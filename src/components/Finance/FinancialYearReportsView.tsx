@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 
 export interface ReportFinancialYearOption {
     id: string;
@@ -75,6 +75,21 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
     const [studentLedgerSearch, setStudentLedgerSearch] = useState('');
     const [studentLedgerClass, setStudentLedgerClass] = useState('All');
     const [studentLedgerStatus, setStudentLedgerStatus] = useState<'all' | 'arrears' | 'prepayment' | 'cleared'>('all');
+    const [studentLedgerPage, setStudentLedgerPage] = useState(1);
+    const [studentLedgerPerPage, setStudentLedgerPerPage] = useState<number | 'All'>(25);
+    const [billingPage, setBillingPage] = useState(1);
+    const [billingPerPage, setBillingPerPage] = useState<number | 'All'>(15);
+    const [expCatPage, setExpCatPage] = useState(1);
+    const EXP_CAT_PER_PAGE = 15;
+
+    useEffect(() => {
+        setStudentLedgerPage(1);
+    }, [studentLedgerSearch, studentLedgerClass, studentLedgerStatus, studentLedgerPerPage, selectedFy?.id]);
+
+    useEffect(() => {
+        setBillingPage(1);
+        setExpCatPage(1);
+    }, [billingPerPage, selectedFy?.id]);
 
     const fyLabel = selectedFy ? selectedFy.name : 'All Financial Years (Cumulative)';
     const fyRangeLabel = selectedFy ? `${selectedFy.startDate} to ${selectedFy.endDate}` : 'All Recorded Dates';
@@ -1049,7 +1064,16 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
             )}
 
             {/* 2. Student FY Ledger (Invoiced at Start of FY, Installments, End-of-Year Arrears / Prepayment & Summary Totals) */}
-            {fySubTab === 'student_ledger' && (
+            {fySubTab === 'student_ledger' && (() => {
+                const totalRows = filteredStudentLedger.length;
+                const totalPages = studentLedgerPerPage === 'All' ? 1 : Math.max(1, Math.ceil(totalRows / studentLedgerPerPage));
+                const safePage = Math.min(Math.max(1, studentLedgerPage), totalPages);
+                const startIdx = studentLedgerPerPage === 'All' ? 0 : (safePage - 1) * studentLedgerPerPage;
+                const visibleRows = studentLedgerPerPage === 'All'
+                    ? filteredStudentLedger
+                    : filteredStudentLedger.slice(startIdx, startIdx + studentLedgerPerPage);
+
+                return (
                 <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-sm p-6 sm:p-8 space-y-5">
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                         <div>
@@ -1057,7 +1081,7 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                                 Student Financial Year Ledger — {fyLabel}
                             </h4>
                             <p className="text-xs text-slate-500 mt-0.5">
-                                Opening B/F, FY Invoiced Amount, Chronological Installments Paid &amp; End-of-Year Arrears / Prepayment ({filteredStudentLedger.length} students)
+                                Opening B/F, FY Invoiced Amount, Chronological Installments Paid &amp; End-of-Year Arrears / Prepayment ({totalRows.toLocaleString()} students)
                             </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2 print:hidden">
@@ -1087,6 +1111,17 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                                 <option value="arrears">Arrears Only</option>
                                 <option value="prepayment">Prepayments Only</option>
                                 <option value="cleared">Cleared (Zero Bal)</option>
+                            </select>
+                            <select
+                                value={studentLedgerPerPage}
+                                onChange={(e) => setStudentLedgerPerPage(e.target.value === 'All' ? 'All' : Number(e.target.value))}
+                                className="px-3.5 py-2 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 rounded-xl text-xs font-bold text-indigo-700 dark:text-indigo-200 outline-none cursor-pointer"
+                                title="Rows per page"
+                            >
+                                <option value={25}>25 / page</option>
+                                <option value={50}>50 / page</option>
+                                <option value={100}>100 / page</option>
+                                <option value="All">All ({totalRows})</option>
                             </select>
                         </div>
                     </div>
@@ -1125,16 +1160,16 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                                {filteredStudentLedger.length === 0 ? (
+                                {totalRows === 0 ? (
                                     <tr>
                                         <td colSpan={studentLedgerTotals.hasExtra ? 17 : 16} className="py-10 text-center text-slate-400 font-semibold">
                                             No students match the selected Financial Year / filters.
                                         </td>
                                     </tr>
                                 ) : (
-                                    filteredStudentLedger.map((r, idx) => (
+                                    visibleRows.map((r, idx) => (
                                         <tr key={r.id || idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                                            <td className="py-2 px-2 border-r border-slate-100 dark:border-slate-800 text-center text-slate-400 font-bold">{idx + 1}</td>
+                                            <td className="py-2 px-2 border-r border-slate-100 dark:border-slate-800 text-center text-slate-400 font-bold">{startIdx + idx + 1}</td>
                                             <td className="py-2 px-2 border-r border-slate-100 dark:border-slate-800 font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">{r.adm}</td>
                                             <td className="py-2 px-2.5 border-r border-slate-100 dark:border-slate-800 font-bold text-slate-900 dark:text-white whitespace-nowrap">{r.name}</td>
                                             <td className="py-2 px-2 border-r border-slate-100 dark:border-slate-800 text-slate-600 dark:text-slate-400 whitespace-nowrap">{r.className}</td>
@@ -1170,10 +1205,10 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                                     ))
                                 )}
                                 {/* Table Summary Totals Row */}
-                                {filteredStudentLedger.length > 0 && (
+                                {totalRows > 0 && (
                                     <tr className="bg-slate-100 dark:bg-slate-800 font-black border-t-2 border-slate-900 dark:border-slate-600 text-xs">
                                         <td colSpan={4} className="py-3 px-2.5 uppercase text-slate-900 dark:text-white">
-                                            SUMMARY TOTALS ({filteredStudentLedger.length} Students)
+                                            SUMMARY TOTALS ({totalRows} Students)
                                         </td>
                                         <td className="py-3 px-2 text-right whitespace-nowrap">{Math.round(studentLedgerTotals.openingBf).toLocaleString()}</td>
                                         <td className="py-3 px-2 text-right whitespace-nowrap">{Math.round(studentLedgerTotals.invoiced).toLocaleString()}</td>
@@ -1201,6 +1236,54 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                         </table>
                     </div>
 
+                    {/* Pagination Bar */}
+                    {totalRows > 0 && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs print:hidden">
+                            <span className="font-bold text-slate-500 dark:text-slate-400">
+                                Showing <span className="text-slate-900 dark:text-white font-black">{startIdx + 1}</span>–<span className="text-slate-900 dark:text-white font-black">{Math.min(startIdx + visibleRows.length, totalRows)}</span> of <span className="text-slate-900 dark:text-white font-black">{totalRows.toLocaleString()}</span> students
+                            </span>
+                            {totalPages > 1 && (
+                                <div className="flex items-center gap-1.5">
+                                    <button
+                                        type="button"
+                                        disabled={safePage <= 1}
+                                        onClick={() => setStudentLedgerPage(1)}
+                                        className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                                    >
+                                        First
+                                    </button>
+                                    <button
+                                        type="button"
+                                        disabled={safePage <= 1}
+                                        onClick={() => setStudentLedgerPage(p => Math.max(1, p - 1))}
+                                        className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                                    >
+                                        Prev
+                                    </button>
+                                    <span className="px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-[10px] font-black uppercase">
+                                        Page {safePage} of {totalPages}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        disabled={safePage >= totalPages}
+                                        onClick={() => setStudentLedgerPage(p => Math.min(totalPages, p + 1))}
+                                        className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                                    >
+                                        Next
+                                    </button>
+                                    <button
+                                        type="button"
+                                        disabled={safePage >= totalPages}
+                                        onClick={() => setStudentLedgerPage(totalPages)}
+                                        className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                                    >
+                                        Last
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+                    )}
+
                     {/* Well-Formatted Summary Totals Cards Below Table */}
                     <div className="grid grid-cols-2 md:grid-cols-5 gap-3 p-4 rounded-2xl bg-slate-900 text-white">
                         <div className="p-3 rounded-xl bg-white/5">
@@ -1226,14 +1309,38 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                         </div>
                     </div>
                 </div>
-            )}
+                );
+            })()}
 
             {/* 2. FY Fee Billing & Collection by Class */}
-            {fySubTab === 'billing' && (
+            {fySubTab === 'billing' && (() => {
+                const billingTotal = current.classRows.length;
+                const billingTotalPages = billingPerPage === 'All' ? 1 : Math.max(1, Math.ceil(billingTotal / billingPerPage));
+                const billingSafePage = Math.min(Math.max(1, billingPage), billingTotalPages);
+                const billingStartIdx = billingPerPage === 'All' ? 0 : (billingSafePage - 1) * billingPerPage;
+                const visibleClassRows = billingPerPage === 'All'
+                    ? current.classRows
+                    : current.classRows.slice(billingStartIdx, billingStartIdx + billingPerPage);
+
+                return (
                 <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-sm p-6 sm:p-8 space-y-4">
-                    <div>
-                        <h4 className="text-base font-black text-slate-900 dark:text-white uppercase tracking-tight">FY Fee Billing &amp; Collection Performance by Class</h4>
-                        <p className="text-xs text-slate-500 mt-0.5">Opening balances brought forward + FY invoiced vs. FY collected ({fyLabel})</p>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <h4 className="text-base font-black text-slate-900 dark:text-white uppercase tracking-tight">FY Fee Billing &amp; Collection Performance by Class</h4>
+                            <p className="text-xs text-slate-500 mt-0.5">Opening balances brought forward + FY invoiced vs. FY collected ({fyLabel})</p>
+                        </div>
+                        {billingTotal > 15 && (
+                            <select
+                                value={billingPerPage}
+                                onChange={(e) => setBillingPerPage(e.target.value === 'All' ? 'All' : Number(e.target.value))}
+                                className="px-3.5 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 outline-none cursor-pointer print:hidden"
+                            >
+                                <option value={15}>15 / page</option>
+                                <option value={25}>25 / page</option>
+                                <option value={50}>50 / page</option>
+                                <option value="All">All ({billingTotal})</option>
+                            </select>
+                        )}
                     </div>
                     <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs border-collapse">
@@ -1249,7 +1356,7 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                                {current.classRows.map(r => (
+                                {visibleClassRows.map(r => (
                                     <tr key={r.className} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
                                         <td className="py-2.5 px-3 font-bold text-slate-900 dark:text-white">{r.className}</td>
                                         <td className="py-2.5 px-3 text-center text-slate-500">{r.studentCount}</td>
@@ -1276,8 +1383,37 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                             </tbody>
                         </table>
                     </div>
+                    {billingTotalPages > 1 && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 text-xs print:hidden">
+                            <span className="font-bold text-slate-500 dark:text-slate-400">
+                                Showing <span className="text-slate-900 dark:text-white font-black">{billingStartIdx + 1}</span>–<span className="text-slate-900 dark:text-white font-black">{Math.min(billingStartIdx + visibleClassRows.length, billingTotal)}</span> of <span className="text-slate-900 dark:text-white font-black">{billingTotal}</span> classes
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                                <button
+                                    type="button"
+                                    disabled={billingSafePage <= 1}
+                                    onClick={() => setBillingPage(p => Math.max(1, p - 1))}
+                                    className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                                >
+                                    Prev
+                                </button>
+                                <span className="px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-[10px] font-black uppercase">
+                                    Page {billingSafePage} of {billingTotalPages}
+                                </span>
+                                <button
+                                    type="button"
+                                    disabled={billingSafePage >= billingTotalPages}
+                                    onClick={() => setBillingPage(p => Math.min(billingTotalPages, p + 1))}
+                                    className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                                >
+                                    Next
+                                </button>
+                            </div>
+                        </div>
+                    )}
                 </div>
-            )}
+                );
+            })()}
 
             {/* 3. FY Cash Flow Statement */}
             {fySubTab === 'cashflow' && (
@@ -1310,7 +1446,14 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
             )}
 
             {/* 4. FY Expenses & Payroll Summary */}
-            {fySubTab === 'exp_payroll' && (
+            {fySubTab === 'exp_payroll' && (() => {
+                const expenseCatRows = Object.entries(current.expenseCatMap).sort((a, b) => b[1].amount - a[1].amount);
+                const expTotalPages = Math.max(1, Math.ceil(expenseCatRows.length / EXP_CAT_PER_PAGE));
+                const expSafePage = Math.min(Math.max(1, expCatPage), expTotalPages);
+                const expStartIdx = (expSafePage - 1) * EXP_CAT_PER_PAGE;
+                const visibleExpRows = expenseCatRows.slice(expStartIdx, expStartIdx + EXP_CAT_PER_PAGE);
+
+                return (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                     <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-sm p-6 sm:p-8 space-y-4">
                         <h4 className="text-base font-black text-slate-900 dark:text-white uppercase tracking-tight">Expenditure by Category ({fyLabel})</h4>
@@ -1323,18 +1466,46 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                                {Object.entries(current.expenseCatMap).sort((a, b) => b[1].amount - a[1].amount).map(([cat, d]) => (
+                                {visibleExpRows.map(([cat, d]) => (
                                     <tr key={cat}>
                                         <td className="py-2.5 font-bold text-slate-800 dark:text-slate-200">{cat}</td>
                                         <td className="py-2.5 text-center text-slate-500">{d.count}</td>
                                         <td className="py-2.5 text-right font-black text-amber-700">{fmtMoney(d.amount)}</td>
                                     </tr>
                                 ))}
-                                {Object.keys(current.expenseCatMap).length === 0 && (
+                                {expenseCatRows.length === 0 && (
                                     <tr><td colSpan={3} className="py-6 text-center text-slate-400">No expenses recorded in this Financial Year.</td></tr>
                                 )}
                             </tbody>
                         </table>
+                        {expTotalPages > 1 && (
+                            <div className="flex items-center justify-between gap-2 pt-2 text-xs print:hidden">
+                                <span className="font-bold text-slate-500 dark:text-slate-400">
+                                    Showing {expStartIdx + 1}–{Math.min(expStartIdx + visibleExpRows.length, expenseCatRows.length)} of {expenseCatRows.length}
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                    <button
+                                        type="button"
+                                        disabled={expSafePage <= 1}
+                                        onClick={() => setExpCatPage(p => Math.max(1, p - 1))}
+                                        className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                                    >
+                                        Prev
+                                    </button>
+                                    <span className="px-2.5 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-[10px] font-black uppercase">
+                                        Page {expSafePage} of {expTotalPages}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        disabled={expSafePage >= expTotalPages}
+                                        onClick={() => setExpCatPage(p => Math.min(expTotalPages, p + 1))}
+                                        className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                                    >
+                                        Next
+                                    </button>
+                                </div>
+                            </div>
+                        )}
                     </div>
 
                     <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-sm p-6 sm:p-8 space-y-4">
@@ -1348,7 +1519,8 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                         </div>
                     </div>
                 </div>
-            )}
+                );
+            })()}
 
             {/* 5. Payment Channels & Funds */}
             {fySubTab === 'channels' && (
