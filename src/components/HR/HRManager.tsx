@@ -1480,27 +1480,31 @@ export const HRManager: React.FC<HRManagerProps> = ({
     }, [currentMonthPayroll, payrollRecords, staff]);
 
     return (
-        <div className="space-y-8 w-full">
-            {/* Elite Top Header Banner - Fintech Prestige Aesthetic */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 text-white border border-slate-800/80 p-6 sm:p-8 rounded-[2.5rem] shadow-2xl relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-80 h-80 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
-                <div className="absolute bottom-0 left-1/4 w-64 h-64 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
-                <div className="relative space-y-2">
-                    <div className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-emerald-500/10 text-emerald-400 text-xs font-black uppercase tracking-[0.2em] rounded-full border border-emerald-500/20">
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                        <span>{isEdu ? 'Faculty & Human Capital Suite' : 'Human Capital & Payroll Architecture'}</span>
+        <div className="space-y-5 w-full">
+            {/* Compact Light HR & Payroll Header Toolbar */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white border border-slate-200/80 px-5 py-3.5 rounded-2xl shadow-xs">
+                <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+                        <UserGroupIcon className="w-5 h-5" />
                     </div>
-                    <h1 className="text-3xl sm:text-4xl font-black text-white tracking-tight">
-                        {isEdu ? 'Faculty & Workforce Command' : 'Workforce & Payroll Operations'}
-                    </h1>
-                    <p className="text-slate-400 text-xs sm:text-sm font-medium max-w-3xl leading-relaxed">
-                        Manage {isEdu ? 'teaching faculty, department heads, and non-teaching support personnel' : 'institutional staff'}: 
-                        statutory salary calculations (PAYE, SHIF 2.75%, NSSF Tier I/II, Affordable Housing Levy 1.5%), biometric attendance, leave approvals, and tax certificates.
-                    </p>
+                    <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h1 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight leading-tight">
+                                {isEdu ? 'HR & Faculty Payroll' : 'HR & Payroll'}
+                            </h1>
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/80 text-emerald-700 text-[10px] font-bold">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                {staff.length} Staff • PAYE / SHIF / NSSF / AHL
+                            </span>
+                        </div>
+                        <p className="text-xs text-slate-500 font-medium truncate mt-0.5">
+                            {isEdu ? 'Teaching faculty, department heads, support staff, attendance & statutory payroll' : 'Staff registry, attendance, leave approvals & statutory payroll'}
+                        </p>
+                    </div>
                 </div>
 
-                {/* Header Action Shortcuts */}
-                <div className="relative flex flex-wrap items-center gap-3 shrink-0">
+                {/* Compact Light Action Shortcuts */}
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <AutoRefreshBadge
                         lastSyncedAt={hrLastSyncedAt}
                         isSyncing={isHRAutoSyncing}
@@ -1508,17 +1512,17 @@ export const HRManager: React.FC<HRManagerProps> = ({
                         isUserPaused={isHRAutoSyncPaused}
                         onTogglePause={toggleHRAutoSyncPause}
                         onRefreshNow={refreshHRNow}
-                        variant="dark"
+                        variant="light"
                         label="Live Sync"
                     />
                     <button
                         type="button"
                         onClick={() => setShowStatutorySettingsModal(true)}
-                        className="px-4 py-2.5 bg-slate-900/80 hover:bg-slate-800 text-purple-300 rounded-2xl font-black uppercase text-[10px] tracking-widest transition-all active:scale-95 flex items-center gap-2 border border-purple-500/20 cursor-pointer"
+                        className="px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl font-bold text-xs transition-all active:scale-95 flex items-center gap-1.5 border border-slate-200 cursor-pointer"
                         title="Configure KRA PAYE, NSSF, SHIF, Housing Levy Rates"
                     >
-                        <Cog8ToothIcon className="w-4 h-4 text-purple-400" />
-                        <span>Tax & Statutory</span>
+                        <Cog8ToothIcon className="w-4 h-4 text-indigo-600" />
+                        <span>Tax &amp; Statutory</span>
                     </button>
                     <button
                         type="button"
@@ -1527,10 +1531,10 @@ export const HRManager: React.FC<HRManagerProps> = ({
                             setImporterInitialTab('import');
                             setShowExcelImportModal(true);
                         }}
-                        className="px-4 py-2.5 bg-slate-900/80 hover:bg-slate-800 text-emerald-300 rounded-2xl font-black uppercase text-[10px] tracking-widest transition-all active:scale-95 flex items-center gap-2 border border-emerald-500/20 cursor-pointer"
+                        className="px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl font-bold text-xs transition-all active:scale-95 flex items-center gap-1.5 border border-slate-200 cursor-pointer"
                         title="Import Staff & Salary Records from Excel / CSV"
                     >
-                        <ArrowUpTrayIcon className="w-4 h-4 text-emerald-400" />
+                        <ArrowUpTrayIcon className="w-4 h-4 text-emerald-600" />
                         <span>Smart Import</span>
                     </button>
                     <button
@@ -1540,13 +1544,13 @@ export const HRManager: React.FC<HRManagerProps> = ({
                             setImporterInitialTab('history');
                             setShowExcelImportModal(true);
                         }}
-                        className="px-4 py-2.5 bg-slate-900/80 hover:bg-slate-800 text-slate-300 rounded-2xl font-black uppercase text-[10px] tracking-widest transition-all active:scale-95 flex items-center gap-2 border border-slate-700 cursor-pointer"
+                        className="px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl font-bold text-xs transition-all active:scale-95 flex items-center gap-1.5 border border-slate-200 cursor-pointer"
                         title="View import batches, rollback erroneous entries, or redo imports"
                     >
-                        <ClockIcon className="w-4 h-4 text-slate-400" />
-                        <span>History & Redo</span>
+                        <ClockIcon className="w-4 h-4 text-slate-500" />
+                        <span>History</span>
                         {activeImportBatchesCount > 0 && (
-                            <span className="w-4 h-4 rounded-full bg-emerald-500 text-slate-950 text-[9px] font-black flex items-center justify-center">
+                            <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-black leading-none">
                                 {activeImportBatchesCount}
                             </span>
                         )}
@@ -1576,7 +1580,7 @@ export const HRManager: React.FC<HRManagerProps> = ({
                             });
                             setShowOnboardModal(true);
                         }}
-                        className="px-5 py-2.5 bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-2xl font-black uppercase text-[10px] tracking-widest shadow-xl shadow-emerald-500/20 transition-all active:scale-95 flex items-center gap-2 cursor-pointer border border-emerald-400/30"
+                        className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-xs shadow-xs transition-all active:scale-95 flex items-center gap-1.5 cursor-pointer"
                     >
                         <PlusIcon className="w-4 h-4" />
                         <span>Onboard Staff</span>

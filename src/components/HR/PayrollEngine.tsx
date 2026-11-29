@@ -933,82 +933,71 @@ export const PayrollEngine: React.FC<PayrollEngineProps> = ({
     const toggleRow = (staffId: string) => setExpandedStaffId(expandedStaffId === staffId ? null : staffId);
 
     return (
-        <div className="space-y-8 animate-in fade-in duration-700">
-            {/* Main Header Card - Fintech Prestige Aesthetic */}
-            <div className="bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-white p-8 sm:p-10 rounded-[3rem] border border-slate-800 shadow-2xl flex flex-col md:flex-row justify-between items-start md:items-center gap-6 relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-80 h-80 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
-                <div className="absolute bottom-0 left-1/4 w-64 h-64 bg-purple-500/10 rounded-full blur-3xl pointer-events-none" />
-                <div className="relative space-y-4">
-                    <div>
-                        <div className="inline-flex items-center gap-2 px-3 py-1 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded-full text-[10px] font-black uppercase tracking-widest mb-2">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                            Statutory Tax Compliant (NSSF • SHIF • Housing Levy • PAYE)
-                        </div>
-                        <h2 className="text-3xl sm:text-4xl font-black text-white tracking-tight">Kenyan Payroll Engine</h2>
-                        <p className="text-slate-400 font-medium text-xs sm:text-sm mt-1">
-                            Disbursement calculation engine with progressive KRA tax bands and direct electronic payment advice.
-                        </p>
+        <div className="space-y-5 animate-in fade-in duration-500">
+            {/* Compact Light Payroll Control Bar */}
+            <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3.5">
+                <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        <h2 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">Kenyan Payroll Engine</h2>
+                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/80 text-emerald-700 text-[10px] font-bold">
+                            Statutory Compliant
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-600 text-[11px] font-bold">
+                            Staff: <strong className="font-mono text-slate-900">{staff.length}</strong>
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
+                            Net Outflow: <strong className="font-mono">KES {Math.round(stats.totalPayout)?.toLocaleString()}</strong>
+                        </span>
                     </div>
-                    <div className="flex gap-4">
-                        <div className="bg-white/5 px-6 py-3 rounded-2xl border border-white/10">
-                            <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Active Staff</p>
-                            <p className="text-lg font-mono font-black text-white">{staff.length}</p>
-                        </div>
-                        <div className="bg-white/5 px-6 py-3 rounded-2xl border border-emerald-500/30">
-                            <p className="text-[10px] font-black text-emerald-400 uppercase tracking-widest">Est. Net Outflow</p>
-                            <p className="text-lg font-mono font-black text-emerald-400">KES {Math.round(stats.totalPayout)?.toLocaleString()}</p>
-                        </div>
-                    </div>
-                </div>
-                <div className="relative flex flex-col items-stretch md:items-end gap-3 w-full md:w-auto">
-                    <select
-                        value={selectedMonth}
-                        onChange={(e) => setSelectedMonth(e.target.value)}
-                        className="px-6 py-3 bg-slate-900 text-white rounded-xl text-[10px] font-black uppercase tracking-widest outline-none border-none cursor-pointer text-center"
-                    >
-                        {MONTH_OPTIONS.map(m => <option key={m}>{m}</option>)}
-                    </select>
+
                     <div className="flex flex-wrap items-center gap-2">
+                        <select
+                            value={selectedMonth}
+                            onChange={(e) => setSelectedMonth(e.target.value)}
+                            className="px-3 py-2 bg-slate-50 border border-slate-200 text-slate-800 rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                        >
+                            {MONTH_OPTIONS.map(m => <option key={m}>{m}</option>)}
+                        </select>
                         <button
                             onClick={() => setShowStatutorySettingsModal(true)}
-                            className="flex items-center justify-center gap-2 px-5 py-3.5 bg-slate-800 hover:bg-slate-900 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-md transition-all active:scale-95 cursor-pointer border border-slate-700"
+                            className="flex items-center gap-1.5 px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-all active:scale-95 cursor-pointer"
                             title="Configure NSSF, Housing Levy (AHL), SHIF, and PAYE calculation modes (% vs Fixed)"
                         >
-                            <Cog8ToothIcon className="w-4 h-4 text-indigo-400" />
-                            <span>Tax & Statutory</span>
+                            <Cog8ToothIcon className="w-4 h-4 text-indigo-600" />
+                            <span>Rates</span>
                         </button>
                         {onOpenExcelImport && (
                             <button
                                 onClick={onOpenExcelImport}
-                                className="flex items-center justify-center gap-2 px-5 py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-md shadow-indigo-500/20 transition-all active:scale-95 cursor-pointer"
+                                className="flex items-center gap-1.5 px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-all active:scale-95 cursor-pointer"
                                 title="Import Excel / CSV Payroll Register"
                             >
-                                <ArrowUpTrayIcon className="w-4 h-4" />
+                                <ArrowUpTrayIcon className="w-4 h-4 text-indigo-600" />
                                 <span>Import Excel</span>
                             </button>
                         )}
                         <button
                             onClick={handleGenerateBulkPayslipsPdf}
                             disabled={isGeneratingPdf || staff.length === 0}
-                            className="flex items-center justify-center gap-2 px-5 py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-md shadow-emerald-500/20 transition-all active:scale-95 disabled:opacity-50"
+                            className="flex items-center gap-1.5 px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
                             title="Generate All Payslips as a single multi-page PDF"
                         >
-                            <DocumentTextIcon className="w-4 h-4" />
+                            <DocumentTextIcon className="w-4 h-4 text-emerald-600" />
                             <span>Bulk Slips ({staff.length})</span>
                         </button>
                         <button
                             onClick={handleGenerateEngineBulkP9}
                             disabled={isGeneratingPdf || staff.length === 0}
-                            className="flex items-center justify-center gap-2 px-5 py-3.5 bg-amber-600 hover:bg-amber-700 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-md shadow-amber-500/20 transition-all active:scale-95 disabled:opacity-50"
+                            className="flex items-center gap-1.5 px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
                             title="Generate Consolidated P9 Tax Certificates for All Staff"
                         >
-                            <DocumentTextIcon className="w-4 h-4" />
+                            <DocumentTextIcon className="w-4 h-4 text-amber-600" />
                             <span>Bulk P9 ({staff.length})</span>
                         </button>
                         <button
                             onClick={handleSendPrePayrollAttendanceSms}
                             disabled={isSendingPrePayrollSms || staff.length === 0}
-                            className="flex items-center justify-center gap-2 px-5 py-3.5 bg-violet-600 hover:bg-violet-700 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-md shadow-violet-500/20 transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+                            className="flex items-center gap-1.5 px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
                             title="Send monthly biometric attendance, night shifts & overtime summary SMS to staff before locking payroll"
                         >
                             <span>{isSendingPrePayrollSms ? 'Sending...' : '📩 Pre-Payroll SMS'}</span>
@@ -1016,50 +1005,50 @@ export const PayrollEngine: React.FC<PayrollEngineProps> = ({
                         <button
                             onClick={handleRunPayroll}
                             disabled={isProcessing || staff.length === 0}
-                            className="flex items-center justify-center gap-2 px-6 py-3.5 bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-600 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest hover:from-emerald-500 hover:to-teal-500 shadow-xl shadow-emerald-500/25 transition-all active:scale-95 disabled:opacity-50 border border-emerald-400/30 cursor-pointer"
+                            className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
                         >
                             <CalculatorIcon className="w-4 h-4 text-white" />
                             <span>Run Payroll</span>
                         </button>
                     </div>
                 </div>
-            </div>
 
-            {/* Biometric & Shift Allowances Toggles - Fintech Prestige */}
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-                <div className="bg-gradient-to-r from-slate-950 via-slate-900 to-emerald-950/30 p-6 sm:p-7 rounded-[2.5rem] text-white flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border border-emerald-500/20 shadow-xl">
-                    <div className="flex items-start gap-4">
-                        <div className="w-12 h-12 bg-emerald-500/10 rounded-2xl flex items-center justify-center text-emerald-400 border border-emerald-500/30 shrink-0">
-                            <FingerPrintIcon className="w-6 h-6 animate-pulse" />
+                {/* Inline Biometric & Shift Allowances Toggles */}
+                <div className="pt-3 border-t border-slate-100 grid grid-cols-1 lg:grid-cols-2 gap-3">
+                    <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-8 h-8 bg-emerald-100/80 rounded-lg flex items-center justify-center text-emerald-700 shrink-0">
+                                <FingerPrintIcon className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                                <h4 className="text-xs font-black text-slate-800 truncate">Biometric Attendance Payroll Link</h4>
+                                <p className="text-[11px] text-slate-500 truncate">Pro-rate basic salaries by linking biometric check-ins.</p>
+                            </div>
                         </div>
-                        <div>
-                            <h4 className="text-sm font-black uppercase tracking-wider text-white">Biometric Attendance Payroll Link</h4>
-                            <p className="text-xs text-slate-300 mt-1">Pro-rate basic salaries by linking biometric check-ins.</p>
+                        <div className="flex items-center gap-2 shrink-0">
+                            <span className={`text-[10px] font-black uppercase tracking-wider ${useBiometric ? 'text-emerald-600' : 'text-slate-400'}`}>{useBiometric ? 'Active' : 'Off'}</span>
+                            <button type="button" onClick={() => setUseBiometric(!useBiometric)} className={`w-11 h-6 rounded-full transition-all duration-200 relative border cursor-pointer ${useBiometric ? 'bg-emerald-600 border-emerald-600' : 'bg-slate-200 border-slate-300'}`}>
+                                <div className={`w-4 h-4 rounded-full bg-white absolute top-0.5 shadow-xs transition-all duration-200 ${useBiometric ? 'right-1' : 'left-1'}`} />
+                            </button>
                         </div>
                     </div>
-                    <div className="flex items-center gap-3 shrink-0">
-                        <span className={`text-[10px] font-black uppercase tracking-widest ${useBiometric ? 'text-emerald-400' : 'text-slate-400'}`}>{useBiometric ? 'Active' : 'Off'}</span>
-                        <button onClick={() => setUseBiometric(!useBiometric)} className={`w-14 h-8 rounded-full transition-all duration-300 relative border ${useBiometric ? 'bg-emerald-500 border-emerald-400' : 'bg-slate-800 border-slate-700'}`}>
-                            <div className={`w-6 h-6 rounded-full bg-white absolute top-0.5 shadow transition-all duration-300 ${useBiometric ? 'right-0.5' : 'left-0.5'}`} />
-                        </button>
-                    </div>
-                </div>
 
-                <div className="bg-gradient-to-r from-slate-950 via-indigo-950/60 to-violet-950/40 p-6 sm:p-7 rounded-[2.5rem] text-white flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border border-violet-500/20 shadow-xl">
-                    <div className="flex items-start gap-4">
-                        <div className="w-12 h-12 bg-violet-500/15 rounded-2xl flex items-center justify-center text-violet-300 border border-violet-500/30 shrink-0 text-xl">
-                            🌙
+                    <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-8 h-8 bg-indigo-100/80 rounded-lg flex items-center justify-center text-indigo-700 shrink-0 text-sm">
+                                🌙
+                            </div>
+                            <div className="min-w-0">
+                                <h4 className="text-xs font-black text-slate-800 truncate">Shift Overtime &amp; Night Allowances</h4>
+                                <p className="text-[11px] text-slate-500 truncate">Auto-add biometric overtime &amp; night-shift allowances from HR Shift Config.</p>
+                            </div>
                         </div>
-                        <div>
-                            <h4 className="text-sm font-black uppercase tracking-wider text-white">Shift Overtime & Night Allowances</h4>
-                            <p className="text-xs text-slate-300 mt-1">Auto-add biometric overtime pay & night-shift allowances from HR Shift Config.</p>
+                        <div className="flex items-center gap-2 shrink-0">
+                            <span className={`text-[10px] font-black uppercase tracking-wider ${autoSyncShiftAllowances ? 'text-indigo-600' : 'text-slate-400'}`}>{autoSyncShiftAllowances ? 'Auto-Sync' : 'Off'}</span>
+                            <button type="button" onClick={() => setAutoSyncShiftAllowances(!autoSyncShiftAllowances)} className={`w-11 h-6 rounded-full transition-all duration-200 relative border cursor-pointer ${autoSyncShiftAllowances ? 'bg-indigo-600 border-indigo-600' : 'bg-slate-200 border-slate-300'}`}>
+                                <div className={`w-4 h-4 rounded-full bg-white absolute top-0.5 shadow-xs transition-all duration-200 ${autoSyncShiftAllowances ? 'right-1' : 'left-1'}`} />
+                            </button>
                         </div>
-                    </div>
-                    <div className="flex items-center gap-3 shrink-0">
-                        <span className={`text-[10px] font-black uppercase tracking-widest ${autoSyncShiftAllowances ? 'text-violet-300' : 'text-slate-400'}`}>{autoSyncShiftAllowances ? 'Auto-Sync' : 'Off'}</span>
-                        <button onClick={() => setAutoSyncShiftAllowances(!autoSyncShiftAllowances)} className={`w-14 h-8 rounded-full transition-all duration-300 relative border ${autoSyncShiftAllowances ? 'bg-violet-500 border-violet-400' : 'bg-slate-800 border-slate-700'}`}>
-                            <div className={`w-6 h-6 rounded-full bg-white absolute top-0.5 shadow transition-all duration-300 ${autoSyncShiftAllowances ? 'right-0.5' : 'left-0.5'}`} />
-                        </button>
                     </div>
                 </div>
             </div>
@@ -1219,56 +1208,55 @@ export const PayrollEngine: React.FC<PayrollEngineProps> = ({
                     </div>
                 </div>
 
-                {/* Right Analytics Sidebar - Fintech Prestige */}
-                <div className="space-y-8 lg:sticky lg:top-4">
-                    <div className="bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 p-8 rounded-[3rem] text-white space-y-6 relative overflow-hidden border border-slate-800 shadow-2xl">
-                        <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-500/10 rounded-full blur-2xl pointer-events-none" />
+                {/* Right Analytics Sidebar */}
+                <div className="space-y-6 lg:sticky lg:top-4">
+                    <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-5 text-slate-900">
                         <div className="flex items-center justify-between">
-                            <h3 className="text-xl font-black tracking-tight">Statutory Breakdown</h3>
-                            <span className="text-[9px] font-black bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded-full uppercase tracking-wider">
+                            <h3 className="text-base font-black text-slate-900 tracking-tight">Statutory Breakdown</h3>
+                            <span className="text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-full">
                                 Compliance Pool
                             </span>
                         </div>
-                        <div className="space-y-5">
+                        <div className="space-y-4">
                             {[
                                 { label: 'PAYE (KRA Tax)', amount: activeStaffCalculations.reduce((sum, c) => sum + c.payroll.netPaye, 0), color: 'bg-purple-500' },
-                                { label: 'SHIF (Health Fund 2.75%)', amount: activeStaffCalculations.reduce((sum, c) => sum + c.payroll.shif, 0), color: 'bg-teal-400' },
-                                { label: 'NSSF (Pension Tier I+II)', amount: activeStaffCalculations.reduce((sum, c) => sum + c.payroll.nssf, 0), color: 'bg-sky-400' },
-                                { label: 'Housing Levy (AHL 1.5%)', amount: activeStaffCalculations.reduce((sum, c) => sum + c.payroll.housingLevy, 0), color: 'bg-amber-400' }
+                                { label: 'SHIF (Health Fund 2.75%)', amount: activeStaffCalculations.reduce((sum, c) => sum + c.payroll.shif, 0), color: 'bg-teal-500' },
+                                { label: 'NSSF (Pension Tier I+II)', amount: activeStaffCalculations.reduce((sum, c) => sum + c.payroll.nssf, 0), color: 'bg-sky-500' },
+                                { label: 'Housing Levy (AHL 1.5%)', amount: activeStaffCalculations.reduce((sum, c) => sum + c.payroll.housingLevy, 0), color: 'bg-amber-500' }
                             ].map((d, i) => {
                                 const pct = Math.round((d.amount / (stats.totalDeductions || 1)) * 100) || 0;
                                 return (
-                                    <div key={i} className="space-y-2">
-                                        <div className="flex justify-between text-[10px] font-black uppercase tracking-widest">
-                                            <span className="text-slate-400">{d.label}</span>
-                                            <span>KES {Math.round(d.amount)?.toLocaleString()}</span>
+                                    <div key={i} className="space-y-1.5">
+                                        <div className="flex justify-between text-[11px] font-bold">
+                                            <span className="text-slate-600">{d.label}</span>
+                                            <span className="font-mono text-slate-900">KES {Math.round(d.amount)?.toLocaleString()}</span>
                                         </div>
-                                        <div className="h-1.5 bg-white/10 rounded-full overflow-hidden">
+                                        <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
                                             <div className={`${d.color} h-full transition-all duration-500`} style={{ width: `${pct}%` }} />
                                         </div>
                                     </div>
                                 );
                             })}
                             {useBiometric && stats.totalBiometricPenalties > 0 && (
-                                <div className="pt-2 border-t border-white/5">
-                                    <div className="flex justify-between text-[10px] font-black uppercase tracking-widest text-rose-400">
+                                <div className="pt-2 border-t border-slate-100">
+                                    <div className="flex justify-between text-[11px] font-bold text-rose-600">
                                         <span>Biometric Penalties</span>
-                                        <span>KES {Math.round(stats.totalBiometricPenalties).toLocaleString()}</span>
+                                        <span className="font-mono">KES {Math.round(stats.totalBiometricPenalties).toLocaleString()}</span>
                                     </div>
                                 </div>
                             )}
                         </div>
 
                         {/* Quick Statutory Export Tools */}
-                        <div className="pt-4 border-t border-white/10 space-y-3">
-                            <label className="text-[9px] font-black uppercase tracking-widest text-slate-400 block">Statutory Schedule Export</label>
+                        <div className="pt-4 border-t border-slate-100 space-y-2.5">
+                            <label className="text-[10px] font-black uppercase tracking-wider text-slate-500 block">Statutory Schedule Export</label>
                             <select
                                 value={statutoryScheduleType}
                                 onChange={e => setStatutoryScheduleType(e.target.value as StatutoryReportType)}
-                                className="w-full bg-slate-800 border border-slate-700 text-white rounded-xl px-3 py-2 text-[10px] font-black uppercase tracking-wider outline-none focus:ring-2 focus:ring-indigo-400"
+                                className="w-full bg-slate-50 border border-slate-200 text-slate-800 rounded-xl px-3 py-2 text-xs font-bold outline-none focus:ring-2 focus:ring-indigo-500"
                             >
                                 <option value="consolidated">📊 Master Statutory Return</option>
-                                <option value="nssf">🛡️ NSSF Return (Tier I & II)</option>
+                                <option value="nssf">🛡️ NSSF Return (Tier I &amp; II)</option>
                                 <option value="shif">🏥 SHIF Medical Fund</option>
                                 <option value="housing_levy">🏠 Housing Levy (AHL)</option>
                                 <option value="paye">📑 KRA PAYE Return</option>
@@ -1278,7 +1266,7 @@ export const PayrollEngine: React.FC<PayrollEngineProps> = ({
                                 <button
                                     onClick={handleGenerateEngineStatutoryPdf}
                                     disabled={isGeneratingPdf || staff.length === 0}
-                                    className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-[9px] font-black uppercase tracking-widest transition-all shadow-md active:scale-95 disabled:opacity-50 flex items-center justify-center gap-1.5"
+                                    className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs active:scale-95 disabled:opacity-50 flex items-center justify-center gap-1.5 cursor-pointer"
                                 >
                                     <DocumentTextIcon className="w-3.5 h-3.5" />
                                     <span>Schedule (PDF)</span>
@@ -1286,7 +1274,7 @@ export const PayrollEngine: React.FC<PayrollEngineProps> = ({
                                 <button
                                     onClick={handleDownloadEngineStatutoryCsv}
                                     disabled={staff.length === 0}
-                                    className="py-2.5 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-[9px] font-black uppercase tracking-widest transition-all active:scale-95 flex items-center justify-center gap-1"
+                                    className="py-2.5 px-3 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold transition-all active:scale-95 flex items-center justify-center gap-1 cursor-pointer"
                                     title="Export Portal CSV"
                                 >
                                     <span>📥 CSV</span>
