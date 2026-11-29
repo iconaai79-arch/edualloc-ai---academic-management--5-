@@ -8683,15 +8683,51 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         }
     }, [studentPendingInvoices, showReconcileModal]);
 
+    const [receiptYearFilter, setReceiptYearFilter] = useState<string>('all');
+
+    const selectedReceiptYearMeta = useMemo(() => {
+        if (!receiptYearFilter || receiptYearFilter === 'all') return null;
+        return (
+            availableBalanceYearOptions.fyOptions.find(o => o.value === receiptYearFilter) ||
+            availableBalanceYearOptions.yearOptions.find(o => o.value === receiptYearFilter) ||
+            null
+        );
+    }, [receiptYearFilter, availableBalanceYearOptions]);
+
+    const yearScopedReceipts = useMemo(() => {
+        if (!selectedReceiptYearMeta) return mappedReceipts;
+        const { startDate, endDate } = selectedReceiptYearMeta;
+        const toIso = (raw: any): string => {
+            if (!raw) return '';
+            if (raw instanceof Date) return isNaN(raw.getTime()) ? '' : raw.toISOString().slice(0, 10);
+            const s = String(raw).trim();
+            if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+            const d = new Date(s);
+            return isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+        };
+        return mappedReceipts.filter(rec => {
+            const dt = toIso(rec.paymentDate || (rec as any).payment_date || (rec as any).date || rec.createdAt || (rec as any).created_at);
+            return Boolean(dt && dt >= startDate && dt <= endDate);
+        });
+    }, [mappedReceipts, selectedReceiptYearMeta]);
+
     const filteredReceipts = useMemo(() => {
         const query = (searchReceiptQuery || '').trim().toLowerCase();
-        return mappedReceipts.filter(rec => {
+        // Pre-index students for O(1) receipt-to-student lookup
+        const studentByKeyMap = new Map<string, any>();
+        for (const s of mergedStudents) {
+            if (s.id) studentByKeyMap.set(String(s.id), s);
+            if ((s as any).student_id) studentByKeyMap.set(String((s as any).student_id), s);
+            if (s.admissionNumber) studentByKeyMap.set(String(s.admissionNumber), s);
+        }
+
+        return yearScopedReceipts.filter(rec => {
             const sId = rec.studentId || (rec as any).student_id;
             const isStudentFee = !!sId;
             if (receiptsMainTab === 'student_fees' && !isStudentFee) return false;
             if (receiptsMainTab === 'other_income' && isStudentFee) return false;
 
-            const student = sId ? mergedStudents.find(s => s.id === sId || (s as any).student_id === sId || s.admissionNumber === sId) : null;
+            const student = sId ? (studentByKeyMap.get(String(sId)) || null) : null;
             
             // Standard matches
             const cleanRef = resolveReceiptDisplayReference(rec);
@@ -8722,7 +8758,13 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
             const timeB = new Date(b.paymentDate || b.payment_date || b.date || b.createdAt || b.created_at || 0).getTime();
             return timeB - timeA;
         });
-    }, [mappedReceipts, searchReceiptQuery, receiptSourceFilter, mergedStudents, receiptsMainTab]);
+    }, [yearScopedReceipts, searchReceiptQuery, receiptSourceFilter, mergedStudents, receiptsMainTab]);
+
+    const filteredReceiptsTotal = useMemo(() => {
+        return filteredReceipts.reduce((sum, rec) => {
+            return sum + parseMoneyAmount(rec.amountPaid || (rec as any).amount_paid || (rec as any).amount || 0);
+        }, 0);
+    }, [filteredReceipts]);
 
     const [receiptCurrentPage, setReceiptCurrentPage] = useState(1);
     const [receiptsPerPage, setReceiptsPerPage] = useState<number>(10);
@@ -8742,7 +8784,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
     useEffect(() => {
         setReceiptCurrentPage(1);
         setSelectedReceiptIds(new Set());
-    }, [searchReceiptQuery, receiptSourceFilter]);
+    }, [searchReceiptQuery, receiptSourceFilter, receiptYearFilter, receiptsMainTab]);
 
     const handleDeleteReceipts = async (ids: string[]) => {
         if (ids.length === 0) return;
@@ -14028,6 +14070,60 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                     <option value="Bank Transfer">Bank Feed</option>
                                     {receiptsMainTab === 'student_fees' && <option value="Bursary">Bursary</option>}
                                 </select>
+                                <select
+                                    value={receiptYearFilter}
+                                    onChange={(e) => setReceiptYearFilter(e.target.value)}
+                                    className={`px-4 py-3 border rounded-2xl outline-none font-bold text-xs cursor-pointer focus:ring-2 focus:ring-indigo-500 ${
+                                        receiptYearFilter !== 'all'
+                                            ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300'
+                                            : 'bg-slate-50 dark:bg-slate-950 border-slate-100 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+                                    }`}
+                                    title="Filter receipts & income by Financial Year or Calendar Year"
+                                >
+                                    <option value="all">📅 All Years</option>
+                                    {availableBalanceYearOptions.fyOptions.length > 0 && (
+                                        <optgroup label="Financial Years">
+                                            {availableBalanceYearOptions.fyOptions.map(opt => (
+                                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                            ))}
+                                        </optgroup>
+                                    )}
+                                    <optgroup label="Calendar Years">
+                                        {availableBalanceYearOptions.yearOptions.map(opt => (
+                                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                        ))}
+                                    </optgroup>
+                                </select>
+                            </div>
+
+                            {/* Live Scoped Receipts Totals Strip */}
+                            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-slate-50 dark:bg-slate-950/80 border border-slate-100 dark:border-slate-800 rounded-2xl text-xs font-bold">
+                                <div className="flex flex-wrap items-center gap-3">
+                                    <span className="text-slate-600 dark:text-slate-300">
+                                        {filteredReceipts.length.toLocaleString()} {receiptsMainTab === 'student_fees' ? 'Receipt(s)' : 'Income Record(s)'}
+                                    </span>
+                                    <span className="font-mono font-black text-emerald-600 dark:text-emerald-400">
+                                        Total: KSh {filteredReceiptsTotal.toLocaleString()}
+                                    </span>
+                                    {selectedReceiptYearMeta && (
+                                        <span className="px-2.5 py-0.5 rounded-lg bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-black uppercase tracking-wider">
+                                            📅 {selectedReceiptYearMeta.shortLabel}
+                                        </span>
+                                    )}
+                                </div>
+                                {(searchReceiptQuery.trim() || receiptSourceFilter !== 'All' || receiptYearFilter !== 'all') && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setSearchReceiptQuery('');
+                                            setReceiptSourceFilter('All');
+                                            setReceiptYearFilter('all');
+                                        }}
+                                        className="px-3 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 text-[10px] font-black uppercase tracking-wider cursor-pointer"
+                                    >
+                                        ✕ Reset Filters
+                                    </button>
+                                )}
                             </div>
 
                             {/* ─ Selection banner ─ */}
@@ -15800,13 +15896,46 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
 
                 {/* ─ Income History & Audit Log Tab ─ */}
                 {activeTab === 'receipts' && receiptsMainTab === 'history' && (
-                    <ReceiptHistoryManager
-                        receipts={mappedReceipts}
-                        students={mergedStudents.length > 0 ? mergedStudents : (props.students || [])}
-                        institution={props.institution}
-                        currentUserName={props.userName || props.currentUser?.name || 'Finance Officer'}
-                        onRefreshData={props.onRefreshData}
-                    />
+                    <div className="space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 px-6 py-4 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm">
+                            <div className="flex items-center gap-2.5 text-xs font-bold text-slate-600 dark:text-slate-300">
+                                <span>📅 Period Scope:</span>
+                                {selectedReceiptYearMeta ? (
+                                    <span className="px-2.5 py-0.5 rounded-lg bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-black uppercase">
+                                        {selectedReceiptYearMeta.label}
+                                    </span>
+                                ) : (
+                                    <span className="text-slate-500">All Years (Cumulative)</span>
+                                )}
+                            </div>
+                            <select
+                                value={receiptYearFilter}
+                                onChange={(e) => setReceiptYearFilter(e.target.value)}
+                                className="px-4 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-700 dark:text-slate-300 text-xs cursor-pointer"
+                            >
+                                <option value="all">📅 All Years</option>
+                                {availableBalanceYearOptions.fyOptions.length > 0 && (
+                                    <optgroup label="Financial Years">
+                                        {availableBalanceYearOptions.fyOptions.map(opt => (
+                                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                        ))}
+                                    </optgroup>
+                                )}
+                                <optgroup label="Calendar Years">
+                                    {availableBalanceYearOptions.yearOptions.map(opt => (
+                                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                    ))}
+                                </optgroup>
+                            </select>
+                        </div>
+                        <ReceiptHistoryManager
+                            receipts={yearScopedReceipts}
+                            students={mergedStudents.length > 0 ? mergedStudents : (props.students || [])}
+                            institution={props.institution}
+                            currentUserName={props.userName || props.currentUser?.name || 'Finance Officer'}
+                            onRefreshData={props.onRefreshData}
+                        />
+                    </div>
                 )}
 
 
