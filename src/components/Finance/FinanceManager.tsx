@@ -5651,22 +5651,42 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
             const balance = Math.max(0, netBalance);
             const prepayment = Math.max(0, -netBalance);
 
-            // Compute last updated timestamp
+            // Compute safe last updated & dedicated latest payment timestamps
+            const parseSafeTs = (v: any): number => {
+                if (!v) return 0;
+                const t = new Date(v).getTime();
+                return isNaN(t) || t < 946684800000 ? 0 : t;
+            };
             let lastUpdatedTime = 0;
-            if ((s as any).updated_at || (s as any).updatedAt) {
-                lastUpdatedTime = new Date((s as any).updated_at || (s as any).updatedAt).getTime() || 0;
-            }
-            if ((s as any).created_at || (s as any).createdAt) {
-                const cTime = new Date((s as any).created_at || (s as any).createdAt).getTime() || 0;
-                if (cTime > lastUpdatedTime) lastUpdatedTime = cTime;
-            }
+            lastUpdatedTime = Math.max(
+                lastUpdatedTime,
+                parseSafeTs((s as any).updated_at || (s as any).updatedAt),
+                parseSafeTs((s as any).created_at || (s as any).createdAt)
+            );
             studentInvoices.forEach(inv => {
-                const invTime = new Date((inv as any).issueDate || (inv as any).createdAt || (inv as any).created_at || 0).getTime();
+                const invTime = Math.max(
+                    parseSafeTs((inv as any).updated_at || (inv as any).updatedAt),
+                    parseSafeTs((inv as any).issueDate || (inv as any).issue_date),
+                    parseSafeTs((inv as any).createdAt || (inv as any).created_at)
+                );
                 if (invTime > lastUpdatedTime) lastUpdatedTime = invTime;
             });
+            let lastPaymentTime = 0;
+            let lastPaymentDate = 0;
             studentReceipts.forEach(rec => {
-                const recTime = new Date((rec as any).paymentDate || (rec as any).payment_date || (rec as any).createdAt || (rec as any).created_at || 0).getTime();
-                if (recTime > lastUpdatedTime) lastUpdatedTime = recTime;
+                const payActivityTs = Math.max(
+                    parseSafeTs((rec as any).updatedAt || (rec as any).updated_at),
+                    parseSafeTs((rec as any).createdAt || (rec as any).created_at),
+                    parseSafeTs((rec as any).paymentDate || (rec as any).payment_date || (rec as any).date)
+                );
+                if (payActivityTs > lastPaymentTime) lastPaymentTime = payActivityTs;
+                if (payActivityTs > lastUpdatedTime) lastUpdatedTime = payActivityTs;
+
+                const payDateTs = Math.max(
+                    parseSafeTs((rec as any).paymentDate || (rec as any).payment_date || (rec as any).date),
+                    parseSafeTs((rec as any).createdAt || (rec as any).created_at)
+                );
+                if (payDateTs > lastPaymentDate) lastPaymentDate = payDateTs;
             });
             
             const isGraduated = String(s.status || '').toLowerCase() === 'graduated' ||
@@ -5748,6 +5768,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                 stream: stream,
                 openingBalance: openingBal,
                 lastUpdatedTime,
+                lastPaymentTime,
+                lastPaymentDate,
                 isGraduated: Boolean(isGraduated),
                 isPendingApproval: Boolean(isPendingApproval),
                 enrollmentStatus: rawEnrStatus || 'active',
@@ -5981,16 +6003,18 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         });
 
         return list.sort((a, b) => {
-            if (balanceSortOption === 'latest') {
-                return (b.lastUpdatedTime || 0) - (a.lastUpdatedTime || 0);
-            } else if (balanceSortOption === 'highest_balance') {
+            if (balanceSortOption === 'highest_balance') {
                 return b.totals.balance - a.totals.balance;
             } else if (balanceSortOption === 'lowest_balance') {
                 return a.totals.balance - b.totals.balance;
             } else if (balanceSortOption === 'name') {
                 return (a.name || '').localeCompare(b.name || '');
             }
-            return (b.lastUpdatedTime || 0) - (a.lastUpdatedTime || 0);
+            const payDiff = ((b as any).lastPaymentTime || 0) - ((a as any).lastPaymentTime || 0);
+            if (payDiff !== 0) return payDiff;
+            const updDiff = (b.lastUpdatedTime || 0) - (a.lastUpdatedTime || 0);
+            if (updDiff !== 0) return updDiff;
+            return (a.name || '').localeCompare(b.name || '');
         });
     }, [studentFinanceData, searchBalances, balColAdmFilter, balColNameFilter, balanceClassFilter, balanceStreamFilter, balanceStatusFilter, balanceGraduationFilter, balOpeningFilter, balMinBalanceFilter, balanceSortOption]);
 
@@ -10922,7 +10946,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                     onChange={(e) => setBalanceSortOption(e.target.value as any)}
                                     className="py-2.5 px-3.5 bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 text-xs font-bold text-indigo-600 dark:text-indigo-400 cursor-pointer"
                                 >
-                                    <option value="latest">Sort: Latest Updated</option>
+                                    <option value="latest">Sort: Latest Payment Updated</option>
                                     <option value="highest_balance">Sort: Highest Balance</option>
                                     <option value="lowest_balance">Sort: Lowest Balance</option>
                                     <option value="name">Sort: Name (A-Z)</option>
@@ -10985,9 +11009,9 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                             <th
                                                 onClick={() => setBalanceSortOption('latest')}
                                                 className="px-3 py-3.5 text-left text-[9px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest cursor-pointer hover:text-indigo-600 select-none whitespace-nowrap"
-                                                title="Sort by Latest Updated"
+                                                title="Sort by Latest Payment Updated"
                                             >
-                                                Last Updated {balanceSortOption === 'latest' ? '↓' : ''}
+                                                Last Payment {balanceSortOption === 'latest' ? '↓' : ''}
                                             </th>
                                             <th className="px-3 py-3.5 text-right text-[9px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest whitespace-nowrap">B/F Arrears / Prepay</th>
                                             <th className="px-3 py-3.5 text-right text-[9px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest">Invoiced</th>
@@ -11207,11 +11231,20 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                                             )}
                                                         </td>
                                                         <td className="px-3 py-3.5 text-left">
-                                                            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                                                                {student.lastUpdatedTime > 0
-                                                                    ? new Date(student.lastUpdatedTime).toLocaleDateString('en-KE', { month: 'short', day: 'numeric', year: '2-digit' })
-                                                                    : '—'}
-                                                            </span>
+                                                            {((student as any).lastPaymentTime || 0) > 0 ? (
+                                                                <span
+                                                                    className="text-xs font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap"
+                                                                    title={`Payment updated: ${new Date((student as any).lastPaymentTime).toLocaleString('en-KE')}`}
+                                                                >
+                                                                    {new Date((student as any).lastPaymentDate || (student as any).lastPaymentTime).toLocaleDateString('en-KE', { month: 'short', day: 'numeric', year: '2-digit' })}
+                                                                </span>
+                                                            ) : (
+                                                                <span className="text-xs font-semibold text-slate-400 dark:text-slate-500 whitespace-nowrap">
+                                                                    {student.lastUpdatedTime > 0
+                                                                        ? new Date(student.lastUpdatedTime).toLocaleDateString('en-KE', { month: 'short', day: 'numeric', year: '2-digit' })
+                                                                        : '—'}
+                                                                </span>
+                                                            )}
                                                         </td>
                                                         <td className="px-3 py-3.5 text-right whitespace-nowrap">
                                                             {student.totals.openingBalance > 0 ? (
