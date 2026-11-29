@@ -44,6 +44,8 @@ import { FinancialAuditDashboard } from './FinancialAuditDashboard';
 import { AnnualReportWizard } from './AnnualReportWizard';
 import { FinancialYearReportsView, ReportFinancialYearOption } from './FinancialYearReportsView';
 import { ServerLedgerExplorer } from './ServerLedgerExplorer';
+import { BankReconciliationView } from './BankReconciliationView';
+import { TrialBalanceCoaView } from './TrialBalanceCoaView';
 import { YearEndRollForwardModal } from './YearEndRollForwardModal';
 import { checkSingleDateClosedFyGuard, FinancialYearPeriod } from '../../utils/financialYearLock';
 import { CpaReportingDashboard } from './CpaReportingDashboard';
@@ -10941,7 +10943,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                     s.totals.balance,
                                     s.totals.prepayment > 0 ? 'Prepaid' : s.totals.balance <= 0 ? 'Fully Paid' : s.totals.paid > 0 ? 'Partial' : 'No Payment'
                                 ]);
-                                exportCSV('fee_balances_registry', ['Adm No', 'Student Name', 'Class', 'Stream', 'Arrears / Prepayment', 'Invoiced Amount', 'Paid Amount', 'Outstanding Balance', 'Payment Status'], exportData);
+                                exportCSV(selectedBalanceYearMeta ? `fee_balances_registry_${selectedBalanceYearMeta.shortLabel.replace(/[^a-zA-Z0-9]/g, '_').toLowerCase()}` : 'fee_balances_registry', ['Adm No', 'Student Name', 'Class', 'Stream', 'Arrears / Prepayment', 'Invoiced Amount', 'Paid Amount', 'Outstanding Balance', 'Payment Status'], exportData);
                             }}
                             className="py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-lg shadow-emerald-500/25 active:scale-95 cursor-pointer shrink-0"
                         >
@@ -10953,8 +10955,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                             onClick={() => {
                                 const list = filteredFinanceStudents;
                                 setPdfPreviewModal({
-                                    title: `FEE BALANCES REGISTER REPORT`,
-                                    subtitle: `${props.institution.name} — ${list.length} Students (${balanceClassFilter === 'All' ? 'All Classes' : balanceClassFilter}${balanceStreamFilter !== 'All' ? ` - ${balanceStreamFilter}` : ''})`,
+                                    title: selectedBalanceYearMeta ? `FEE BALANCES REGISTER REPORT (${selectedBalanceYearMeta.shortLabel.toUpperCase()})` : `FEE BALANCES REGISTER REPORT`,
+                                    subtitle: `${props.institution.name} — ${list.length} Students (${balanceClassFilter === 'All' ? 'All Classes' : balanceClassFilter}${balanceStreamFilter !== 'All' ? ` - ${balanceStreamFilter}` : ''}) | Period: ${selectedBalanceYearMeta ? selectedBalanceYearMeta.label : 'All Years (Cumulative)'}`,
                                     studentName: `Batch Register (${list.length} Students)`,
                                     admNo: `COUNT: ${list.length}`,
                                     className: balanceClassFilter === 'All' ? 'All Classes' : balanceClassFilter,
@@ -10983,8 +10985,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                             onClick={() => {
                                 const list = filteredFinanceStudents;
                                 setPdfPreviewModal({
-                                    title: `FEE BALANCES REGISTER REPORT`,
-                                    subtitle: `${props.institution.name} — ${list.length} Students (${balanceClassFilter === 'All' ? 'All Classes' : balanceClassFilter}${balanceStreamFilter !== 'All' ? ` - ${balanceStreamFilter}` : ''})`,
+                                    title: selectedBalanceYearMeta ? `FEE BALANCES REGISTER REPORT (${selectedBalanceYearMeta.shortLabel.toUpperCase()})` : `FEE BALANCES REGISTER REPORT`,
+                                    subtitle: `${props.institution.name} — ${list.length} Students (${balanceClassFilter === 'All' ? 'All Classes' : balanceClassFilter}${balanceStreamFilter !== 'All' ? ` - ${balanceStreamFilter}` : ''}) | Period: ${selectedBalanceYearMeta ? selectedBalanceYearMeta.label : 'All Years (Cumulative)'}`,
                                     studentName: `Batch Register (${list.length} Students)`,
                                     admNo: `COUNT: ${list.length}`,
                                     className: balanceClassFilter === 'All' ? 'All Classes' : balanceClassFilter,
@@ -11065,7 +11067,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                     s.totals.balance,
                                     s.totals.prepayment > 0 ? 'Prepaid' : s.totals.balance <= 0 ? 'Fully Paid' : s.totals.paid > 0 ? 'Partial' : 'No Payment'
                                 ]);
-                                exportCSV('fee_balances_registry', ['Adm No', 'Student Name', 'Class', 'Stream', 'Arrears / Prepayment', 'Invoiced Amount', 'Paid Amount', 'Outstanding Balance', 'Payment Status'], exportData);
+                                exportCSV(selectedBalanceYearMeta ? `fee_balances_registry_${selectedBalanceYearMeta.shortLabel.replace(/[^a-zA-Z0-9]/g, '_').toLowerCase()}` : 'fee_balances_registry', ['Adm No', 'Student Name', 'Class', 'Stream', 'Arrears / Prepayment', 'Invoiced Amount', 'Paid Amount', 'Outstanding Balance', 'Payment Status'], exportData);
                             }}
                             className="py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 transition-all shadow-xs cursor-pointer active:scale-95"
                         >
@@ -11077,8 +11079,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                             onClick={() => {
                                 const list = filteredFinanceStudents;
                                 setPdfPreviewModal({
-                                    title: `FEE BALANCES REGISTER REPORT`,
-                                    subtitle: `${props.institution.name} — ${list.length} Students (${balanceClassFilter === 'All' ? 'All Classes' : balanceClassFilter}${balanceStreamFilter !== 'All' ? ` - ${balanceStreamFilter}` : ''})`,
+                                    title: selectedBalanceYearMeta ? `FEE BALANCES REGISTER REPORT (${selectedBalanceYearMeta.shortLabel.toUpperCase()})` : `FEE BALANCES REGISTER REPORT`,
+                                    subtitle: `${props.institution.name} — ${list.length} Students (${balanceClassFilter === 'All' ? 'All Classes' : balanceClassFilter}${balanceStreamFilter !== 'All' ? ` - ${balanceStreamFilter}` : ''}) | Period: ${selectedBalanceYearMeta ? selectedBalanceYearMeta.label : 'All Years (Cumulative)'}`,
                                     studentName: `Batch Register (${list.length} Students)`,
                                     admNo: `COUNT: ${list.length}`,
                                     className: balanceClassFilter === 'All' ? 'All Classes' : balanceClassFilter,
@@ -11107,8 +11109,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                             onClick={() => {
                                 const list = filteredFinanceStudents;
                                 setPdfPreviewModal({
-                                    title: `FEE BALANCES REGISTER REPORT`,
-                                    subtitle: `${props.institution.name} — ${list.length} Students (${balanceClassFilter === 'All' ? 'All Classes' : balanceClassFilter}${balanceStreamFilter !== 'All' ? ` - ${balanceStreamFilter}` : ''})`,
+                                    title: selectedBalanceYearMeta ? `FEE BALANCES REGISTER REPORT (${selectedBalanceYearMeta.shortLabel.toUpperCase()})` : `FEE BALANCES REGISTER REPORT`,
+                                    subtitle: `${props.institution.name} — ${list.length} Students (${balanceClassFilter === 'All' ? 'All Classes' : balanceClassFilter}${balanceStreamFilter !== 'All' ? ` - ${balanceStreamFilter}` : ''}) | Period: ${selectedBalanceYearMeta ? selectedBalanceYearMeta.label : 'All Years (Cumulative)'}`,
                                     studentName: `Batch Register (${list.length} Students)`,
                                     admNo: `COUNT: ${list.length}`,
                                     className: balanceClassFilter === 'All' ? 'All Classes' : balanceClassFilter,
@@ -22946,6 +22948,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                     const reportSubTabs = [
                         { id: 'fy_reports', label: 'Financial Year Reports', icon: '📅' },
                         { id: 'sql_ledger', label: 'Live SQL Ledger', icon: '⚡' },
+                        { id: 'bank_recon', label: 'Bank Reconciliation', icon: '🏦' },
+                        { id: 'trial_balance', label: 'Trial Balance & COA', icon: '⚖️' },
                         { id: 'collection', label: 'Fee Collection', icon: '📥' },
                         { id: 'outstanding', label: 'Outstanding Balances', icon: '⚠️' },
                         { id: 'ledger', label: 'Receipts Ledger', icon: '🧾' },
@@ -23058,6 +23062,42 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                     </button>
                                 ))}
                             </div>
+
+                            {/* Bank & M-Pesa Reconciliation Statement */}
+                            {reportsSubTab === 'bank_recon' && (
+                                <BankReconciliationView
+                                    institution={props.institution}
+                                    selectedFy={selectedReportFy}
+                                    bankAccounts={bankAccounts}
+                                    allReceipts={mappedReceipts}
+                                    allExpenses={props.expenses || []}
+                                    letterheadUrl={resolvedFinanceLetterheadUrl}
+                                    logoUrl={resolvedFinanceLogoUrl}
+                                    loadLetterheadImageForPdf={loadLetterheadImageForPdf}
+                                    onExportCsv={exportCSV}
+                                    onLogAction={props.onLogAction}
+                                />
+                            )}
+
+                            {/* Chart of Accounts & Balanced Double-Entry Trial Balance */}
+                            {reportsSubTab === 'trial_balance' && (
+                                <TrialBalanceCoaView
+                                    institution={props.institution}
+                                    isPrivateSchool={isPrivateSchool}
+                                    selectedFy={selectedReportFy}
+                                    students={mergedStudents.length > 0 ? mergedStudents : (props.students || [])}
+                                    allInvoices={mappedInvoices}
+                                    allReceipts={mappedReceipts}
+                                    allExpenses={props.expenses || []}
+                                    allPayroll={props.payrollRecords || []}
+                                    allGokLogs={gokCapLogs || []}
+                                    allBursaries={bursaryRecords || []}
+                                    letterheadUrl={resolvedFinanceLetterheadUrl}
+                                    logoUrl={resolvedFinanceLogoUrl}
+                                    loadLetterheadImageForPdf={loadLetterheadImageForPdf}
+                                    onExportCsv={exportCSV}
+                                />
+                            )}
 
                             {/* Server-Side SQL Ledger & Aggregations */}
                             {reportsSubTab === 'sql_ledger' && (
