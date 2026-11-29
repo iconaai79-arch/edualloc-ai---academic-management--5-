@@ -1,6 +1,7 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
 import { randomUUID } from 'crypto';
+import { ensureRecurringInvoicesTablePg, runDueRecurringInvoicesEngine } from './_recurringEngine';
 
 // Self-contained Supabase service client factory to avoid external lib crashes
 const getSupabase = (req?: VercelRequest) => {
@@ -1498,6 +1499,8 @@ const ensureEssentialSchema = async (pool: any) => {
             ALTER TABLE public.company_invoice_settings ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();
             ALTER TABLE public.company_invoice_settings ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
 
+            await ensureRecurringInvoicesTablePg(pool);
+
             -- 10. Migrate legacy Supabase storage URLs to Talksasa local /storage/eduai/ static path
             IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'system_settings') THEN
                 UPDATE public.system_settings
@@ -2606,6 +2609,7 @@ const TABLES_WITH_METADATA = new Set([
   'school_router_profiles',
   'invoice_clients',
   'company_invoice_settings',
+  'recurring_invoices',
   'mpesa_transactions',
   'airtel_transactions',
   'intasend_transactions',
@@ -3266,6 +3270,35 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             return res.status(200).json({ success: true, cleared: targetMod });
         }
 
+        // ── Trigger Recurring Invoice Generation (single profile or all due) ──
+        if (req.method === 'POST' && (reqAction === 'runDueRecurringInvoices' || reqAction === 'run_due_recurring_invoices')) {
+            try {
+                const bodyObj = (req.body && typeof req.body === 'object') ? req.body : {};
+                const rawInstId = (bodyObj.institutionId || bodyObj.institution_id || getStrParam(req.query.institutionId) || '').trim();
+                const profileId = (bodyObj.profileId || bodyObj.profile_id || getStrParam(req.query.profileId) || '').trim() || undefined;
+                const forceRun = Boolean(bodyObj.force || getStrParam(req.query.force) === 'true');
+                const allInstitutions = Boolean(bodyObj.allInstitutions);
+                const pool = (hasDirectPgConfig && _directPgDisabledUntil < Date.now()) ? await getPgPool().catch(() => null) : null;
+
+                const result = await runDueRecurringInvoicesEngine({
+                    pool,
+                    supabase,
+                    ensureInvoiceColsFn: ensureInvoiceColumnsPg,
+                    syncLegacyInvoiceColsFn: syncLegacyInvoiceCamelCols,
+                    institutionId: rawInstId || 'GLOBAL',
+                    profileId,
+                    force: forceRun,
+                    allInstitutions
+                });
+                _serverModuleMemoryCache.delete('invoices');
+                _serverModuleMemoryCache.delete('recurring_invoices');
+                return res.status(200).json({ success: true, ...result });
+            } catch (recRunErr: any) {
+                console.error('[api/records:runDueRecurringInvoices] Error:', recRunErr);
+                return res.status(500).json({ success: false, error: recRunErr?.message || 'Failed to run recurring invoices' });
+            }
+        }
+
         // ── Server-Side PostgreSQL Finance Aggregations ──
         if (req.method === 'GET' && (reqAction === 'financeSummary' || reqAction === 'finance_summary')) {
             const t0 = Date.now();
@@ -3767,7 +3800,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           'staff_attendance_daily', 'staff_attendance_logs', 'heritage_members', 'heritage_stories', 'heritage_gallery', 'heritage_announcements', 
           'school_remedial_subjects', 'school_remedial_sessions', 'school_remedial_rate_settings', 'school_remedial_payouts', 
           'school_remedial_allocations', 'school_remedial_duty_roster', 'feedback_submissions', 'guest_feedback', 'guest_feedbacks',
-          'invoice_clients', 'company_invoice_settings',
+          'invoice_clients', 'company_invoice_settings', 'recurring_invoices',
           'his_billing_settings', 'his_invoices', 'his_payments', 'his_billing_items', 'his_insurance_remittances',
           'his_insurance_providers', 'his_tariffs', 'his_hospital_rooms', 'his_partner_labs', 'his_branding',
           'his_prescriptions', 'his_prescription_items', 'his_pharmacy_inventory', 'his_pharmacy_batches', 'his_pharmacy_sales', 'his_pharmacy_ledger',
@@ -3790,7 +3823,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           'ds_students', 'ds_lessons', 'ds_leads', 'ds_invoices', 'ds_payments', 'ds_instructors', 'ds_vehicles', 'ds_settings', 'ds_expenditures', 'ds_skill_mastery', 'ds_fee_structures', 'ds_votes', 'ds_license_categories',
           'suppliers', 'security_alerts', 'visitors', 'procurement_suppliers', 'procurement_items', 'procurement_lpos', 'procurement_invoices',
           'system_settings', 'institution_module_states', 'building_visitor_logs',
-          'invoices', 'receipts', 'invoice_clients', 'company_invoice_settings', 'finance_numbering_configs',
+          'invoices', 'receipts', 'invoice_clients', 'company_invoice_settings', 'recurring_invoices', 'finance_numbering_configs',
           'stock_transactions', 'appointments',
           'inventory', 'observation_notes', 'student_attendances', 'student_conduct_records', 'teacher_lesson_plans', 'lesson_allocations', 'class_subject_allocations', 'enrollment_requests',
           'commission_withdrawal_requests', 'pm_units', 'pm_leases', 'pm_inspections', 'pm_notices', 'pm_deposit_refunds', 'pm_utility_readings', 'branches',
@@ -3800,7 +3833,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const isPublicDelete = req.method === 'DELETE' && ([
           'vehicles', 'transport_onboarding', 'vehicle_logs',
           'ds_students', 'ds_lessons', 'ds_leads', 'ds_invoices', 'ds_payments', 'ds_instructors', 'ds_vehicles', 'ds_expenditures',
-          'invoice_clients', 'company_invoice_settings',
+          'invoice_clients', 'company_invoice_settings', 'recurring_invoices',
           'stock_transactions', 'appointments',
           'inventory', 'observation_notes', 'student_attendances', 'student_conduct_records', 'teacher_lesson_plans', 'lesson_allocations', 'class_subject_allocations', 'enrollment_requests',
           'pm_utility_readings', 'branches', 'payroll_records', 'payroll_runs', 'his_expenditures',
@@ -7169,7 +7202,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const isInstitutionAdminRolePost = isInstitutionAdminRole;
             const isInstOrNoInstTable = moduleName === 'institutions' || targetDbTable === 'institutions' || isTableWithoutInstitutionId(moduleName);
             const skipTenancy = isSuperAdminRolePost(user?.role) || (user as any)?.is_super_admin === true || isInstOrNoInstTable;
-            const isBillingModule = ['invoice_clients', 'company_invoice_settings', 'finance_numbering_configs', 'invoices', 'receipts'].includes(moduleName);
+            const isBillingModule = ['invoice_clients', 'company_invoice_settings', 'recurring_invoices', 'finance_numbering_configs', 'invoices', 'receipts'].includes(moduleName);
             const resolveInstId = (r: any) => {
                 if (isInstOrNoInstTable) return undefined;
                 const explicit = r.institution_id || r.institutionId;
@@ -10305,6 +10338,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                 `).catch(() => {});
                             } else if (targetDbTable === 'invoices') {
                                 await ensureInvoiceColumnsPg(pool);
+                            } else if (targetDbTable === 'recurring_invoices') {
+                                await ensureRecurringInvoicesTablePg(pool);
                             }
 
                             // Discover actual columns in public."targetDbTable" so extra frontend keys NEVER cause silent 42703 failures
@@ -13351,6 +13386,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                 `).catch(() => {});
                             } else if (targetDbTable === 'invoices') {
                                 await ensureInvoiceColumnsPg(pool);
+                            } else if (targetDbTable === 'recurring_invoices') {
+                                await ensureRecurringInvoicesTablePg(pool);
                             }
 
                             let validPatchCols: Set<string> | null = null;

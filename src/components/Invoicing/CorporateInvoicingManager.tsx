@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import type { Invoice, InvoiceItem, InvoiceClient, CompanyInvoiceSettings, Receipt, Institution, User, CompanyDetails, MpesaTransaction, LetterheadConfig, OfficialStampConfig } from '../../types';
+import type { Invoice, InvoiceItem, InvoiceClient, CompanyInvoiceSettings, Receipt, Institution, User, CompanyDetails, MpesaTransaction, LetterheadConfig, OfficialStampConfig, RecurringInvoice } from '../../types';
 import { apiService } from '../../services/apiService';
 import { downloadInvoicePdf, downloadQuotePdf, downloadReceiptPdf } from '../../services/pdfService';
 import { sendEmailNotification } from '../../services/emailService';
+import { RecurringInvoicesTab } from './RecurringInvoicesTab';
 
 // Kenyan Stamp Components
 import { KenyanOfficialStamp } from '../common/KenyanOfficialStamp';
@@ -184,12 +185,14 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
     const institutionId = currentInstitution?.id || currentUser?.institutionId || 'GLOBAL';
 
     // Tabs
-    const [activeTab, setActiveTab] = useState<'dashboard' | 'invoices' | 'quotes' | 'payments' | 'clients' | 'statements' | 'settings'>('dashboard');
+    const [activeTab, setActiveTab] = useState<'dashboard' | 'invoices' | 'quotes' | 'recurring' | 'payments' | 'clients' | 'statements' | 'settings'>('dashboard');
 
     // Core Data States
     const [invoices, setInvoices] = useState<Invoice[]>(initialInvoices || []);
     const [receipts, setReceipts] = useState<Receipt[]>(initialReceipts || []);
     const [clients, setClients] = useState<InvoiceClient[]>([]);
+    const [recurringProfiles, setRecurringProfiles] = useState<RecurringInvoice[]>([]);
+    const [seedRecurringInvoice, setSeedRecurringInvoice] = useState<Invoice | null>(null);
     const [settings, setSettings] = useState<CompanyInvoiceSettings | null>(null);
     const [loading, setLoading] = useState(true);
 
@@ -348,13 +351,24 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
             const isGlobal = !institutionId || institutionId === 'GLOBAL';
             const targetInstId = isGlobal ? undefined : institutionId;
 
-            const [invRes, recRes, clientRes, setRes, numConfigsRes] = await Promise.allSettled([
+            const [invRes, recRes, clientRes, setRes, numConfigsRes, recProfRes] = await Promise.allSettled([
                 apiService.fetchInvoices(targetInstId),
                 apiService.fetchModuleRecords<Receipt>('receipts', targetInstId),
                 apiService.fetchInvoiceClients(targetInstId),
                 apiService.fetchCompanyInvoiceSettings(isGlobal ? undefined : institutionId),
-                apiService.fetchModuleRecords<any>('finance_numbering_configs', isGlobal ? undefined : institutionId).catch(() => [])
+                apiService.fetchModuleRecords<any>('finance_numbering_configs', isGlobal ? undefined : institutionId).catch(() => []),
+                apiService.fetchRecurringInvoices(targetInstId).catch(() => [])
             ]);
+
+            if (recProfRes.status === 'fulfilled' && Array.isArray(recProfRes.value)) {
+                let fetchedProf = recProfRes.value;
+                if (isGlobal) {
+                    fetchedProf = fetchedProf.filter(p => !p.institutionId || p.institutionId === 'GLOBAL');
+                } else if (institutionId) {
+                    fetchedProf = fetchedProf.filter(p => p.institutionId === institutionId);
+                }
+                setRecurringProfiles(fetchedProf);
+            }
 
             if (invRes.status === 'fulfilled' && Array.isArray(invRes.value)) {
                 let fetched = invRes.value;
@@ -1792,6 +1806,15 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
                     { id: 'dashboard', label: 'Overview Dashboard', icon: '📊' },
                     { id: 'invoices', label: `Tax Invoices (${invoices.filter(i => i.status !== 'quote').length})`, icon: '📄' },
                     { id: 'quotes', label: `Quotations & Estimates (${invoices.filter(i => i.status === 'quote').length})`, icon: '📑' },
+                    {
+                        id: 'recurring',
+                        label: `Recurring (${recurringProfiles.length})${(() => {
+                            const tdy = new Date().toISOString().split('T')[0];
+                            const due = recurringProfiles.filter(p => p.status === 'active' && p.nextRunDate && p.nextRunDate <= tdy).length;
+                            return due > 0 ? ` • ${due} Due` : '';
+                        })()}`,
+                        icon: '🔁'
+                    },
                     { id: 'payments', label: `Payments & Receipts (${receipts.length})`, icon: '💳' },
                     { id: 'clients', label: `Clients Directory (${clients.length})`, icon: '🏢' },
                     { id: 'statements', label: 'Customer Statements', icon: '📜' },
@@ -2165,6 +2188,18 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
                                                         >
                                                             <DocumentArrowDownIcon className="w-4 h-4" />
                                                         </button>
+                                                        {activeTab === 'invoices' && (
+                                                            <button
+                                                                onClick={() => {
+                                                                    setSeedRecurringInvoice(doc);
+                                                                    setActiveTab('recurring');
+                                                                }}
+                                                                className="p-1.5 text-slate-400 hover:text-indigo-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                                                                title="Make Recurring Schedule from this Invoice"
+                                                            >
+                                                                🔁
+                                                            </button>
+                                                        )}
                                                         <button
                                                             onClick={() => handleShareViaWhatsApp(doc)}
                                                             className="p-1.5 text-slate-400 hover:text-emerald-600 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
@@ -2189,6 +2224,41 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
                         </div>
                     </div>
                 </div>
+            )}
+
+            {/* TAB 3B: RECURRING INVOICES & AUTOMATED SCHEDULES */}
+            {activeTab === 'recurring' && (
+                <RecurringInvoicesTab
+                    institutionId={institutionId}
+                    profiles={recurringProfiles}
+                    clients={clients}
+                    invoices={invoices}
+                    formCurrency={formCurrency}
+                    formDefaultTaxRate={formDefaultTaxRate}
+                    formDefaultTermsDays={formDefaultTermsDays}
+                    formNotesTemplate={formNotesTemplate}
+                    formTermsTemplate={formTermsTemplate}
+                    seedFromInvoice={seedRecurringInvoice}
+                    onClearSeed={() => setSeedRecurringInvoice(null)}
+                    onProfilesChange={setRecurringProfiles}
+                    onInvoicesGenerated={(newInvs) => {
+                        const normalized = (newInvs || []).map(normalizeInvoiceDoc);
+                        if (normalized.length > 0) {
+                            setInvoices(prev => {
+                                const ids = new Set(normalized.map(i => i.id));
+                                return [...normalized, ...prev.filter(p => !ids.has(p.id))];
+                            });
+                        }
+                        onRefreshData?.().catch(() => {});
+                    }}
+                    onPreviewInvoice={(doc) => setPreviewInvoice(doc)}
+                    onDownloadInvoice={(doc) => handleDownloadDocument(doc)}
+                    onOpenAddClient={() => {
+                        setEditingClient(null);
+                        setShowClientModal(true);
+                    }}
+                    onLogAction={onLogAction}
+                />
             )}
 
             {/* TAB 4: PAYMENTS & RECEIPTS */}

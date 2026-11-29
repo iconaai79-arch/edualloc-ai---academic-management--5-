@@ -1,6 +1,24 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { createServiceClient } from '../lib/supabase';
 import * as nodemailer from 'nodemailer';
+import { Pool } from 'pg';
+import { runDueRecurringInvoicesEngine } from './_recurringEngine';
+
+const getCronPgPool = (): Pool | null => {
+    const conn = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.DIRECT_URL || process.env.VITE_DATABASE_URL;
+    if (!conn) return null;
+    try {
+        return new Pool({
+            connectionString: conn,
+            ssl: conn.includes('sslmode=disable') ? false : { rejectUnauthorized: false },
+            max: 2,
+            idleTimeoutMillis: 10000,
+            connectionTimeoutMillis: 8000
+        });
+    } catch {
+        return null;
+    }
+};
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
     // 1. Cron authentication check (Vercel sets Authorization: Bearer <CRON_SECRET> header)
@@ -10,48 +28,58 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const supabase = createServiceClient();
-    if (!supabase) {
-        console.error('[Cron Billing] Supabase client could not be initialized.');
+    const pgPool = getCronPgPool();
+    if (!supabase && !pgPool) {
+        console.error('[Cron Billing] Neither Supabase client nor PostgreSQL pool could be initialized.');
         return res.status(500).json({ success: false, error: 'Database service unavailable' });
     }
 
     try {
-        console.log('[Cron Billing] Starting daily subscription check...');
+        console.log('[Cron Billing] Starting daily subscription & recurring invoice check...');
 
-        // Calculate date boundaries (expiring in the next 7 days)
         const today = new Date();
         const sevenDaysFromNow = new Date();
         sevenDaysFromNow.setDate(today.getDate() + 7);
 
-        // Fetch active institutions with a subscription expiring in the next 7 days (optimized projection)
-        const { data: institutions, error: instError } = await supabase
-            .from('institutions')
-            .select('id, name, custom_subscription_price, subscription_ends_at, email, phoneNumber:phone_number')
-            .eq('status', 'active')
-            .gte('subscription_ends_at', today.toISOString())
-            .lte('subscription_ends_at', sevenDaysFromNow.toISOString());
+        let institutions: any[] = [];
+        if (supabase) {
+            const { data: instRows, error: instError } = await supabase
+                .from('institutions')
+                .select('id, name, custom_subscription_price, subscription_ends_at, email, phoneNumber:phone_number')
+                .eq('status', 'active')
+                .gte('subscription_ends_at', today.toISOString())
+                .lte('subscription_ends_at', sevenDaysFromNow.toISOString());
 
-        if (instError) {
-            console.error('[Cron Billing] Database error fetching institutions:', instError);
-            return res.status(500).json({ success: false, error: instError.message });
+            if (instError) {
+                console.error('[Cron Billing] Database error fetching institutions:', instError);
+            } else {
+                institutions = instRows || [];
+            }
         }
 
-        if (!institutions || institutions.length === 0) {
-            console.log('[Cron Billing] No active institutions expiring in the next 7 days.');
-            return res.status(200).json({ success: true, message: 'No expiring subscriptions found.' });
-        }
-
-        console.log(`[Cron Billing] Found ${institutions.length} institutions expiring soon. Checking invoices...`);
-
-        // Fetch global system settings
+        // Fetch global system settings (PG first, fallback Supabase)
         let settings: any = {};
-        const { data: settingsData } = await supabase.from('system_settings').select('data').eq('id', 1).maybeSingle();
-        if (settingsData) settings = settingsData.data;
+        if (pgPool) {
+            try {
+                const sysRes = await pgPool.query(`SELECT data FROM public.system_settings WHERE id = 1 LIMIT 1`);
+                if (sysRes?.rows?.[0]?.data) settings = sysRes.rows[0].data;
+            } catch {}
+        }
+        if (Object.keys(settings).length === 0 && supabase) {
+            const { data: settingsData } = await supabase.from('system_settings').select('data').eq('id', 1).maybeSingle();
+            if (settingsData) settings = settingsData.data;
+        }
 
         const emailConfig = settings.email_config || settings.emailConfig;
         const smsConfig = settings.sms_config;
         const defaultMonthlyPrice = settings.subscriptionConfig?.monthly || 10000;
         const results: any[] = [];
+
+        if (institutions.length === 0) {
+            console.log('[Cron Billing] No active institutions expiring in the next 7 days.');
+        } else {
+            console.log(`[Cron Billing] Found ${institutions.length} institutions expiring soon. Checking invoices...`);
+        }
 
         // Setup HTML email wrapper helper
         const wrapHtml = (content: string, branding: any) => {
@@ -255,10 +283,118 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             });
         }
 
-        console.log(`[Cron Billing] Finished billing run. Processed ${results.length} invoices.`);
-        return res.status(200).json({ success: true, processedCount: results.length, details: results });
+        // 2. Process all due Commercial / Corporate Recurring Invoices
+        const recurringDetails: any[] = [];
+        let recurringResult = { generatedCount: 0, skippedCount: 0 };
+        try {
+            const runRes = await runDueRecurringInvoicesEngine({
+                pool: pgPool,
+                supabase,
+                allInstitutions: true
+            });
+            recurringResult = { generatedCount: runRes.generatedCount, skippedCount: runRes.skippedCount };
+
+            for (const { profile, invoice } of runRes.generatedPairs) {
+                let recEmailSent = false;
+                let recSmsSent = false;
+                const invNo = invoice.invoice_number || invoice.invoiceNumber;
+                const totalAmt = Number(invoice.total_amount ?? invoice.totalAmount ?? 0);
+                const currency = invoice.currency || profile.currency || 'KES';
+                const dueYmd = invoice.due_date || invoice.dueDate || '';
+                const clientName = profile.client_name || profile.clientName || 'Valued Client';
+
+                if (profile.auto_send_email && profile.client_email && emailConfig) {
+                    try {
+                        const transporter = nodemailer.createTransport({
+                            host: emailConfig.host,
+                            port: Number(emailConfig.port || 587),
+                            auth: { user: emailConfig.username, pass: emailConfig.password },
+                            tls: { rejectUnauthorized: false }
+                        });
+                        const brandName = settings.appName || 'EduAi Billing';
+                        const html = wrapHtml(`
+                            <h2 style="color: #4f46e5; margin-top: 0;">Tax Invoice ${invNo}</h2>
+                            <p>Dear <strong>${clientName}</strong>,</p>
+                            <p>Please find your scheduled recurring invoice (${profile.profile_name || 'Billing Cycle'}) summary below:</p>
+                            <div style="background-color: #f8fafc; border-radius: 12px; padding: 16px; margin: 16px 0;">
+                                <p style="margin: 4px 0;"><strong>Invoice Number:</strong> ${invNo}</p>
+                                <p style="margin: 4px 0;"><strong>Issue Date:</strong> ${invoice.issue_date || ''}</p>
+                                <p style="margin: 4px 0;"><strong>Due Date:</strong> ${dueYmd}</p>
+                                <p style="margin: 4px 0;"><strong>Total Amount Due:</strong> ${currency} ${totalAmt.toLocaleString()}</p>
+                            </div>
+                            <p style="margin-bottom: 0;">Thank you for your continued partnership.</p>
+                        `, {
+                            logoUrl: (settings.logoUrl || settings.logo_url) || 'https://eduai.co.ke/logo.png',
+                            primaryColor: settings.themeColor || settings.primary_color || '#4f46e5',
+                            name: brandName
+                        });
+                        await transporter.sendMail({
+                            from: `"${brandName}" <${emailConfig.fromEmail || emailConfig.username}>`,
+                            to: profile.client_email,
+                            subject: `Invoice ${invNo} - ${clientName}`,
+                            html
+                        });
+                        recEmailSent = true;
+                    } catch (err) {
+                        console.warn(`[Cron Billing] Recurring email failed for ${invNo}:`, err);
+                    }
+                }
+
+                if (profile.auto_send_sms && profile.client_phone && smsConfig) {
+                    try {
+                        const provider = smsConfig.provider || 'Zettatel';
+                        let phone = String(profile.client_phone).replace(/[^\d]/g, '');
+                        if (phone.startsWith('2540')) phone = '254' + phone.substring(4);
+                        else if (phone.startsWith('0')) phone = '254' + phone.substring(1);
+                        else if (phone.length === 9) phone = '254' + phone;
+
+                        const smsMessage = `Dear ${clientName}, Invoice ${invNo} of ${currency} ${totalAmt.toLocaleString()} has been issued (Due: ${dueYmd}). Thank you.`;
+                        const baseUrl = smsConfig.baseUrl || smsConfig.api_url || (provider === 'Zettatel' ? 'https://sms.zettatel.com/smsapi/send' : 'https://sms.abmis.co.ke/SMSApi/send');
+                        const smsParams = new URLSearchParams({
+                            userid: smsConfig.apiKey || smsConfig.api_key || smsConfig.username || smsConfig.userId,
+                            password: smsConfig.apiSecret || smsConfig.api_secret || smsConfig.password,
+                            mobile: phone,
+                            msg: smsMessage,
+                            senderid: smsConfig.fromNumber || provider,
+                            msgType: 'text',
+                            output: 'json'
+                        });
+                        await fetch(`${baseUrl}${baseUrl.includes('?') ? '&' : '?'}${smsParams.toString()}`, { method: 'GET' });
+                        recSmsSent = true;
+                    } catch (err) {
+                        console.warn(`[Cron Billing] Recurring SMS failed for ${invNo}:`, err);
+                    }
+                }
+
+                recurringDetails.push({
+                    profileId: profile.id,
+                    profileName: profile.profile_name,
+                    invoiceNumber: invNo,
+                    amount: totalAmt,
+                    currency,
+                    emailSent: recEmailSent,
+                    smsSent: recSmsSent
+                });
+            }
+        } catch (recCronErr: any) {
+            console.error('[Cron Billing] Recurring invoice phase error:', recCronErr);
+        }
+
+        console.log(`[Cron Billing] Finished billing run. Subscriptions: ${results.length}, Recurring: ${recurringResult.generatedCount}.`);
+        return res.status(200).json({
+            success: true,
+            processedCount: results.length,
+            recurringGeneratedCount: recurringResult.generatedCount,
+            recurringSkippedCount: recurringResult.skippedCount,
+            details: results,
+            recurringDetails
+        });
     } catch (err: any) {
         console.error('[Cron Billing] Uncaught exception during execution:', err);
         return res.status(500).json({ success: false, error: err.message });
+    } finally {
+        if (pgPool) {
+            await pgPool.end().catch(() => {});
+        }
     }
 }

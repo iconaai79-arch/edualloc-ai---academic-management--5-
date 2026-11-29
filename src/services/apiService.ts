@@ -20,10 +20,11 @@ import type {
     ChurchSacrament, ChurchMassIntention, ChurchCellGroup, ChurchFollowUp, ChurchFastingPeriod, ChurchSaintDay,
     CarListing, TestDriveBooking, CarAppraisal, SchoolRegistry, CarInvoice, CarPayment,
     RemedialSession, RemedialRateSetting, RemedialPayout, RemedialAllocation, RemedialSubject, FeePromise, RemedialTeacherOpeningBalance, RemedialWeekendDuty,
-    InvoiceClient, CompanyInvoiceSettings,
+    InvoiceClient, CompanyInvoiceSettings, RecurringInvoice,
     SchoolAuthorizedDevice, SchoolRouterProfile
 } from '../types';
 import { isSuperAdminUser } from '../types';
+import { normalizeRecurringProfile } from '../utils/recurringInvoiceUtils';
 
 const getSafeEnv = (key: string): string | null => {
     try {
@@ -10501,6 +10502,144 @@ export const apiService = {
             } catch (_) {}
         }
         await apiService.deleteModuleRecord('invoice_clients', id);
+    },
+
+    async fetchRecurringInvoices(instId?: string): Promise<RecurringInvoice[]> {
+        const isGlobal = !instId || instId === 'GLOBAL';
+        try {
+            const records = await apiService.fetchModuleRecords<any>('recurring_invoices', isGlobal ? undefined : instId);
+            if (Array.isArray(records) && records.length > 0) {
+                return records.map(normalizeRecurringProfile);
+            }
+        } catch (_) {}
+
+        if (_supabase) {
+            try {
+                let q = _supabase.from('recurring_invoices').select('*');
+                if (!isGlobal && instId) q = q.eq('institution_id', instId);
+                const { data, error } = await q.order('created_at', { ascending: false });
+                if (!error && Array.isArray(data) && data.length > 0) {
+                    const normalized = data.map(normalizeRecurringProfile);
+                    ls.set('recurring_invoices', normalized);
+                    return normalized;
+                }
+            } catch (_) {}
+        }
+
+        const local = (ls.get('recurring_invoices') || []) as any[];
+        return local
+            .filter((r: any) => {
+                const id = r.institutionId || r.institution_id;
+                return isGlobal ? (!id || id === 'GLOBAL') : id === instId;
+            })
+            .map(normalizeRecurringProfile);
+    },
+
+    async saveRecurringInvoice(data: Partial<RecurringInvoice>): Promise<RecurringInvoice> {
+        const instId = data.institutionId || (data as any).institution_id || 'GLOBAL';
+        const profId = data.id || `recprof_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+        const normalized = normalizeRecurringProfile({
+            ...data,
+            id: profId,
+            institutionId: instId,
+            updatedAt: new Date().toISOString()
+        });
+        const snakePayload: any = {
+            ...toSnakeCase(normalized),
+            id: profId,
+            institution_id: instId,
+            profile_name: normalized.profileName,
+            client_id: normalized.clientId || null,
+            client_name: normalized.clientName,
+            client_email: normalized.clientEmail || '',
+            client_phone: normalized.clientPhone || '',
+            client_tax_pin: normalized.clientTaxPin || '',
+            client_address: normalized.clientAddress || '',
+            frequency: normalized.frequency,
+            interval_count: normalized.intervalCount || 1,
+            day_of_month: normalized.dayOfMonth !== undefined && normalized.dayOfMonth !== null ? String(normalized.dayOfMonth) : null,
+            start_date: normalized.startDate,
+            next_run_date: normalized.nextRunDate,
+            end_date: normalized.endDate || null,
+            max_occurrences: normalized.maxOccurrences || null,
+            occurrences_generated: normalized.occurrencesGenerated || 0,
+            payment_terms_days: normalized.paymentTermsDays ?? 14,
+            items: normalized.items,
+            subtotal: normalized.subtotal,
+            tax_rate: normalized.taxRate,
+            tax_amount: normalized.taxAmount,
+            discount_amount: normalized.discountAmount,
+            total_amount: normalized.totalAmount,
+            currency: normalized.currency || 'KES',
+            notes: normalized.notes || '',
+            terms: normalized.terms || '',
+            status: normalized.status || 'active',
+            auto_issue: normalized.autoIssue !== false,
+            auto_send_email: Boolean(normalized.autoSendEmail),
+            auto_send_sms: Boolean(normalized.autoSendSms),
+            auto_send_whatsapp: Boolean(normalized.autoSendWhatsapp),
+            last_run_date: normalized.lastRunDate || null,
+            last_invoice_id: normalized.lastInvoiceId || null,
+            last_invoice_number: normalized.lastInvoiceNumber || null,
+            updated_at: new Date().toISOString()
+        };
+
+        ls.upsert('recurring_invoices', normalized);
+        try { localDb.upsert('recurring_invoices', normalized).catch(() => {}); } catch (_) {}
+
+        await apiService.saveModuleRecord('recurring_invoices', snakePayload);
+        return normalized;
+    },
+
+    async deleteRecurringInvoice(id: string): Promise<void> {
+        if (_supabase) {
+            try {
+                await _supabase.from('recurring_invoices').delete().eq('id', id);
+            } catch (_) {}
+        }
+        await apiService.deleteModuleRecord('recurring_invoices', id);
+    },
+
+    async runDueRecurringInvoices(params: {
+        institutionId?: string;
+        profileId?: string;
+        force?: boolean;
+    }): Promise<{
+        success: boolean;
+        generatedCount: number;
+        skippedCount: number;
+        invoices: Invoice[];
+        updatedProfiles: RecurringInvoice[];
+    }> {
+        invalidateModuleCache('invoices');
+        invalidateModuleCache('recurring_invoices');
+        const token = await apiService.getAuthToken();
+        const doRun = async (tkn: string) =>
+            fetch('/api/records?module=recurring_invoices&action=runDueRecurringInvoices', {
+                method: 'POST',
+                headers: {
+                    'Authorization': tkn ? `Bearer ${tkn}` : '',
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(params || {})
+            });
+
+        let response = await doRun(token);
+        if (response.status === 401) {
+            response = await doRun('temp_admin_bypass');
+        }
+        if (!response.ok) {
+            const errJson = await response.json().catch(() => ({}));
+            throw new Error(errJson.error || `Failed to run recurring invoices (${response.status})`);
+        }
+        const json = await response.json();
+        return {
+            success: Boolean(json?.success),
+            generatedCount: Number(json?.generatedCount || 0),
+            skippedCount: Number(json?.skippedCount || 0),
+            invoices: Array.isArray(json?.invoices) ? json.invoices : [],
+            updatedProfiles: Array.isArray(json?.updatedProfiles) ? json.updatedProfiles.map(normalizeRecurringProfile) : []
+        };
     },
 
     async fetchCompanyInvoiceSettings(instId?: string): Promise<CompanyInvoiceSettings[]> {

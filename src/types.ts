@@ -2210,6 +2210,58 @@ export interface InvoiceClient {
     updatedAt?: string;
 }
 
+export type RecurringInvoiceFrequency =
+    | 'weekly'
+    | 'biweekly'
+    | 'monthly'
+    | 'quarterly'
+    | 'semi_annual'
+    | 'annual'
+    | 'custom_days';
+
+export type RecurringInvoiceStatus = 'active' | 'paused' | 'completed' | 'cancelled';
+
+export interface RecurringInvoice {
+    id: string;
+    institutionId: string;
+    profileName: string;
+    clientId?: string;
+    clientName: string;
+    clientEmail?: string;
+    clientPhone?: string;
+    clientTaxPin?: string;
+    clientAddress?: string;
+    frequency: RecurringInvoiceFrequency;
+    intervalCount?: number;
+    dayOfMonth?: number | 'last' | string;
+    startDate: string;
+    nextRunDate: string;
+    endDate?: string;
+    maxOccurrences?: number;
+    occurrencesGenerated?: number;
+    paymentTermsDays: number;
+    items: InvoiceItem[];
+    subtotal: number;
+    taxRate: number;
+    taxAmount: number;
+    discountAmount: number;
+    totalAmount: number;
+    currency: string;
+    notes?: string;
+    terms?: string;
+    status: RecurringInvoiceStatus;
+    autoIssue: boolean;
+    autoSendEmail?: boolean;
+    autoSendSms?: boolean;
+    autoSendWhatsapp?: boolean;
+    lastRunDate?: string;
+    lastInvoiceId?: string;
+    lastInvoiceNumber?: string;
+    metadata?: Record<string, any>;
+    createdAt?: string;
+    updatedAt?: string;
+}
+
 export interface CompanyInvoiceSettings {
     id?: string;
     institutionId: string;
