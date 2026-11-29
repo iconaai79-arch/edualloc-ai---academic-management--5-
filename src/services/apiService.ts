@@ -1417,9 +1417,11 @@ export const apiService = {
             return { success: false, message: "Connection failure." };
         }
     },
-    async runMigration(sql: string): Promise<any> {
+    async runMigration(sql: string, options?: { timeoutMs?: number; silent?: boolean }): Promise<any> {
         const trimmedSql = sql.trim();
         const isDdl = /^(CREATE|DROP|ALTER|GRANT|REVOKE|DO\s+\$\$)/i.test(trimmedSql);
+        const timeoutMs = options?.timeoutMs ?? 30000;
+        const silent = Boolean(options?.silent);
 
         // Avoid re-running identical static DDL migrations in the same session
         if (isDdl && _executedMigrations.has(trimmedSql)) {
@@ -1433,39 +1435,55 @@ export const apiService = {
         // Serialize migration execution to avoid concurrent lock deadlocks in Postgres
         const task = _migrationQueue.then(async () => {
             const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-            const timeoutId = controller ? setTimeout(() => controller.abort(), 15000) : null;
+            let timedOut = false;
+            const timeoutId = controller ? setTimeout(() => {
+                timedOut = true;
+                try {
+                    controller.abort(new Error(`Migration request timed out after ${timeoutMs}ms`));
+                } catch {
+                    controller.abort();
+                }
+            }, timeoutMs) : null;
             try {
                 const response = await fetch('/api/system?action=execute_sql', {
                     signal: controller ? controller.signal : undefined,
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ sql: trimmedSql })
+                    body: JSON.stringify({ sql: trimmedSql, background: silent })
                 });
-                
+
                 const contentType = response.headers.get("content-type");
                 let result: any;
                 if (contentType && contentType.indexOf("application/json") !== -1) {
                     result = await response.json();
                 } else {
                     const text = await response.text();
-                    console.error(`[SQL Engine] Server Error (${response.status}):`, text.substring(0, 500));
-                    result = { 
-                        success: response.ok, 
+                    if (!silent) {
+                        console.error(`[SQL Engine] Server Error (${response.status}):`, text.substring(0, 500));
+                    }
+                    result = {
+                        success: response.ok,
                         message: text.substring(0, 200) || (response.ok ? "Operation completed successfully" : `Server Error (${response.status}) - The execution engine returned an invalid response.`)
                     };
                 }
 
                 return result;
             } catch (e: any) {
-                const isNetworkErr = String(e?.message || '').toLowerCase().includes('network') || 
-                                     String(e?.message || '').toLowerCase().includes('fetch') ||
-                                     e?.name === 'AbortError';
-                if (isNetworkErr) {
-                    console.warn("Migration Notice (Network or Timeout):", e.message || e);
-                } else {
-                    console.error("Migration Error:", e);
+                const rawMsg = typeof e === 'string' ? e : (e?.message || String(e || ''));
+                const isAbortOrTimeout = timedOut || e?.name === 'AbortError' || /abort|timeout|timed out/i.test(rawMsg);
+                const isNetworkErr = isAbortOrTimeout || /network|fetch/i.test(rawMsg);
+                const cleanMessage = timedOut
+                    ? `Migration request timed out after ${timeoutMs}ms`
+                    : (rawMsg || 'Execution engine failure.');
+
+                if (!silent) {
+                    if (isNetworkErr) {
+                        console.warn("Migration Notice (Network or Timeout):", cleanMessage);
+                    } else {
+                        console.error("Migration Error:", e);
+                    }
                 }
-                return { success: false, message: e.message || "Execution engine failure." };
+                return { success: false, timedOut: isAbortOrTimeout, message: cleanMessage };
             } finally {
                 if (timeoutId) clearTimeout(timeoutId);
             }

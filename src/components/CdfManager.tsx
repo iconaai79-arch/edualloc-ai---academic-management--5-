@@ -120,7 +120,7 @@ export const CdfManager: React.FC<CdfManagerProps> = ({
             CREATE POLICY "Enable all access for authenticated users" ON public.ng_cdf_school_grants FOR ALL USING (auth.role() = 'authenticated' OR auth.role() = 'anon');
             GRANT ALL ON public.ng_cdf_school_grants TO anon, authenticated, service_role;
         `;
-        apiService.runMigration(migrationSql).catch(() => {});
+        apiService.runMigration(migrationSql, { silent: true, timeoutMs: 25000 }).catch(() => {});
         loadCdfData();
     }, [currentInstitution]);
 

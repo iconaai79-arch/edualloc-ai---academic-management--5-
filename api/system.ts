@@ -831,7 +831,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             }
 
             if (action === 'execute_sql') {
-                const { sql, statements: providedStatements, continueOnError = false } = req.body;
+                const { sql, statements: providedStatements, continueOnError = false, background = false } = req.body;
                 if (!sql && (!providedStatements || !Array.isArray(providedStatements) || providedStatements.length === 0)) {
                     return res.status(400).json({ error: 'SQL query or statements array required' });
                 }
@@ -871,11 +871,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 }
 
                 let cleanConnString = connectionString.trim();
-                let disableSsl = false;
+                let disableSsl = _forcePlaintextPg;
                 try {
                     const parsedUrl = new URL(cleanConnString);
                     const h = (parsedUrl.hostname || '').toLowerCase();
                     if (
+                        _forcePlaintextPg ||
                         parsedUrl.searchParams.get('sslmode') === 'disable' ||
                         parsedUrl.searchParams.get('ssl') === 'false' ||
                         process.env.PGSSLMODE === 'disable' ||
@@ -888,7 +889,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     parsedUrl.searchParams.delete('sslmode');
                     cleanConnString = parsedUrl.toString();
                 } catch {
-                    if (/([?&])sslmode=disable/i.test(cleanConnString) || /([?&])ssl=false/i.test(cleanConnString) || process.env.PGSSLMODE === 'disable') {
+                    if (_forcePlaintextPg || /([?&])sslmode=disable/i.test(cleanConnString) || /([?&])ssl=false/i.test(cleanConnString) || process.env.PGSSLMODE === 'disable') {
                         disableSsl = true;
                     }
                     cleanConnString = cleanConnString
@@ -899,7 +900,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 const createPool = (useSsl: boolean) => new Pool({
                     connectionString: cleanConnString,
                     ssl: useSsl ? { rejectUnauthorized: false } : false,
-                    connectionTimeoutMillis: 10000,
+                    connectionTimeoutMillis: 6000,
                     max: 1, // Single connection per serverless execution to prevent connection exhaustion
                     idleTimeoutMillis: 1000
                 });
@@ -914,6 +915,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     if (!disableSsl && (/does not support SSL/i.test(connErr?.message || '') || connErr?.code === '08006' || connErr?.code === '08001')) {
                         console.warn('[SQL Engine] Target PostgreSQL host does not support SSL. Falling back to non-SSL connection (ssl: false)...');
                         try { await pool.end(); } catch {}
+                        _forcePlaintextPg = true;
                         disableSsl = true;
                         pool = createPool(false);
                     }
@@ -1016,12 +1018,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 let successCount = 0;
 
                 // Pre-import schema resilience for critical tables (library_settings, ds_settings, etc.)
-                // Ensures all compatibility columns and column-sync triggers are installed before batch execution.
-                const touchesSettings = statementsToRun.some((st: string) => /library_settings|ds_settings/i.test(st));
-                const touchesBranches = statementsToRun.some((st: string) => /\bbranches\b/i.test(st));
+                // Only run heavy dump-compatibility DDL blocks when actual SQL data import (INSERT/COPY) is present.
+                const hasDataImport = statementsToRun.some((st: string) => /\b(INSERT\s+INTO|COPY\s+)/i.test(st));
+                const touchesSettings = hasDataImport && statementsToRun.some((st: string) => /library_settings|ds_settings/i.test(st));
+                const touchesBranches = hasDataImport && statementsToRun.some((st: string) => /\bbranches\b/i.test(st));
                 if (touchesSettings) {
                     try {
                         const initClient = await pool.connect();
+                        await initClient.query("SET lock_timeout = '3000ms'; SET statement_timeout = '10000ms';").catch(() => {});
                         await initClient.query(`
                             ALTER TABLE IF EXISTS public.library_settings ADD COLUMN IF NOT EXISTS "institutionId" TEXT;
                             ALTER TABLE IF EXISTS public.library_settings ADD COLUMN IF NOT EXISTS "overdueFinePerDay" TEXT;
@@ -1128,6 +1132,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 if (touchesBranches) {
                     try {
                         const branchClient = await pool.connect();
+                        await branchClient.query("SET lock_timeout = '3000ms'; SET statement_timeout = '10000ms';").catch(() => {});
                         await branchClient.query(`
                             ALTER TABLE IF EXISTS public.branches ADD COLUMN IF NOT EXISTS "institution_id" TEXT;
                             ALTER TABLE IF EXISTS public.branches ADD COLUMN IF NOT EXISTS "created_at" TIMESTAMPTZ;
@@ -1145,10 +1150,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 }
 
                 // Pre-import resilience for his_pharmacy_sale_items: ensure quantity is NUMERIC and camelCase columns exist
-                const touchesPharmacySaleItems = statementsToRun.some((st: string) => /his_pharmacy_sale_items/i.test(st));
+                const touchesPharmacySaleItems = hasDataImport && statementsToRun.some((st: string) => /his_pharmacy_sale_items/i.test(st));
                 if (touchesPharmacySaleItems) {
                     try {
                         const pharmClient = await pool.connect();
+                        await pharmClient.query("SET lock_timeout = '3000ms'; SET statement_timeout = '10000ms';").catch(() => {});
                         await pharmClient.query(`
                             DO $$ BEGIN
                                 IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'his_pharmacy_sale_items') THEN
@@ -1178,10 +1184,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 }
 
                 // Pre-import resilience for his_lab_requests: ensure results is TEXT (not JSONB) so free-text reports don't crash PostgreSQL
-                const touchesLabRequests = statementsToRun.some((st: string) => /his_lab_requests/i.test(st));
+                const touchesLabRequests = hasDataImport && statementsToRun.some((st: string) => /his_lab_requests/i.test(st));
                 if (touchesLabRequests) {
                     try {
                         const labClient = await pool.connect();
+                        await labClient.query("SET lock_timeout = '3000ms'; SET statement_timeout = '10000ms';").catch(() => {});
                         await labClient.query(`
                             DO $$ BEGIN
                                 IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'his_lab_requests') THEN
@@ -1211,10 +1218,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 }
 
                 // Pre-import resilience for system_settings: ensure id is TEXT (not INTEGER) so alphanumeric keys like 'ping' don't crash
-                const touchesSystemSettings = statementsToRun.some((st: string) => /system_settings/i.test(st));
+                const touchesSystemSettings = hasDataImport && statementsToRun.some((st: string) => /system_settings/i.test(st));
                 if (touchesSystemSettings) {
                     try {
                         const sysClient = await pool.connect();
+                        await sysClient.query("SET lock_timeout = '3000ms'; SET statement_timeout = '10000ms';").catch(() => {});
                         await sysClient.query(`
                             DO $$ BEGIN
                                 IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'system_settings') THEN
@@ -1246,10 +1254,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 }
 
                 // Pre-import resilience for driving school tables: ensure ds_invoices, ds_students, and companion columns exist
-                const touchesDs = statementsToRun.some((st: string) => /ds_(students|invoices|payments|fee_structures|lessons|vehicles|instructors|expenditures)/i.test(st));
+                const touchesDs = hasDataImport && statementsToRun.some((st: string) => /ds_(students|invoices|payments|fee_structures|lessons|vehicles|instructors|expenditures)/i.test(st));
                 if (touchesDs) {
                     try {
                         const studentClient = await pool.connect();
+                        await studentClient.query("SET lock_timeout = '3000ms'; SET statement_timeout = '10000ms';").catch(() => {});
                         await studentClient.query(`
                             DO $$ BEGIN
                                 IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'ds_invoices') THEN
@@ -1321,10 +1330,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 }
 
                 // Pre-import resilience for retail tables: ensure retail_inventory_items, delivery_rates, couriers and companion columns exist
-                const touchesRetail = statementsToRun.some((st: string) => /retail_(inventory_items|inventory|stores|store_stock|suppliers|expenses|sales|delivery_rates|couriers|customers|stock_receipts|stock_transfers|stock_transfer_items|wishlist|commissions_ledger)/i.test(st));
+                const touchesRetail = hasDataImport && statementsToRun.some((st: string) => /retail_(inventory_items|inventory|stores|store_stock|suppliers|expenses|sales|delivery_rates|couriers|customers|stock_receipts|stock_transfers|stock_transfer_items|wishlist|commissions_ledger)/i.test(st));
                 if (touchesRetail) {
                     try {
                         const retailClient = await pool.connect();
+                        await retailClient.query("SET lock_timeout = '3000ms'; SET statement_timeout = '10000ms';").catch(() => {});
                         await retailClient.query(`
                             DO $$ BEGIN
                                 -- retail_couriers
@@ -1570,7 +1580,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     return s;
                 };
 
+                const execStartTime = Date.now();
                 for (const rawStmt of statementsToRun) {
+                    if (background && Date.now() - execStartTime > 20000) {
+                        console.warn(`[SQL Engine] Background migration time budget exceeded (${Date.now() - execStartTime}ms); returning partial success cleanly.`);
+                        break;
+                    }
                     const singleStmt = sanitizeSqlStatement(rawStmt);
                     let stmtSuccess = false;
 
@@ -1599,6 +1614,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                             if (!disableSsl && /does not support SSL/i.test(err?.message || '')) {
                                 console.warn('[SQL Engine] Recovering from non-SSL host handshake rejection in query loop...');
                                 try { await pool.end(); } catch {}
+                                _forcePlaintextPg = true;
                                 disableSsl = true;
                                 pool = createPool(false);
                                 continue;
