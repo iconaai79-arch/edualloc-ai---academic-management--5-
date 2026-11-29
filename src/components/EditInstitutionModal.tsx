@@ -65,6 +65,7 @@ export const EditInstitutionModal: React.FC<EditInstitutionModalProps> = ({ inst
     logoUrl: '',
     letterheadUrl: '',
     footerImageUrl: '',
+    schoolOwnership: 'Public' as 'Public' | 'Private',
   });
 
   const [activeTab, setActiveTab] = useState<'identity' | 'financials' | 'modules'>(initialTab);
@@ -97,6 +98,15 @@ export const EditInstitutionModal: React.FC<EditInstitutionModalProps> = ({ inst
         } catch (_) {}
       }
 
+      const resolvedOwnership: 'Public' | 'Private' =
+        (institution.schoolOwnership === 'Private' ||
+         (institution as any).school_ownership === 'Private' ||
+         (institution as any).metadata?.schoolOwnership === 'Private' ||
+         (institution as any).data?.schoolOwnership === 'Private' ||
+         (institution as any).settings?.schoolOwnership === 'Private')
+          ? 'Private'
+          : 'Public';
+
       setFormData({
         name: institution.name,
         email: institution.email,
@@ -121,6 +131,7 @@ export const EditInstitutionModal: React.FC<EditInstitutionModalProps> = ({ inst
         logoUrl: institution.logoUrl || (institution as any).logo || '',
         letterheadUrl: institution.letterheadConfig?.headerImageUrl || institution.letterheadUrl || (institution as any).header_image_url || '',
         footerImageUrl: institution.letterheadConfig?.footerImageUrl || institution.footerImageUrl || (institution as any).footer_image_url || '',
+        schoolOwnership: resolvedOwnership,
       });
       fetchLatestModuleStates();
     }
@@ -262,6 +273,14 @@ export const EditInstitutionModal: React.FC<EditInstitutionModalProps> = ({ inst
         headerImageUrl: formData.letterheadUrl || null,
         footerImageUrl: formData.footerImageUrl || null,
       },
+      schoolOwnership: formData.schoolOwnership,
+      ...({
+        school_ownership: formData.schoolOwnership,
+        metadata: {
+          ...((institution as any).metadata || {}),
+          schoolOwnership: formData.schoolOwnership,
+        },
+      } as any),
     };
     onSave(institution.id, saveData);
   };
@@ -407,6 +426,37 @@ export const EditInstitutionModal: React.FC<EditInstitutionModalProps> = ({ inst
                       </select>
                     </div>
                   )}
+                  {(() => {
+                    const t = String(formData.institutionType || '').toLowerCase();
+                    const c = String(formData.category || '').toLowerCase();
+                    const isEducationalInstitution = [
+                      'education', 'primary', 'secondary', 'high school', 'kindergarten', 'ecd',
+                      'international', 'college', 'tvet', 'institute', 'polytechnic', 'university',
+                      'school', 'academy'
+                    ].some(k => t.includes(k) || c.includes(k));
+                    if (!isEducationalInstitution) return null;
+                    return (
+                      <div className="animate-fade-in-up">
+                        <label className="block text-[10px] font-black uppercase text-indigo-500 tracking-widest mb-1.5 ml-1">
+                          School Ownership Type
+                        </label>
+                        <select
+                          name="schoolOwnership"
+                          value={formData.schoolOwnership}
+                          onChange={e => setFormData({ ...formData, schoolOwnership: e.target.value as 'Public' | 'Private' })}
+                          className="form-select border-2 border-indigo-200 font-bold"
+                        >
+                          <option value="Public">Public School (GoK Capitation &amp; NG-CDF Enabled)</option>
+                          <option value="Private">Private School (No GoK / NG-CDF • Commercial Mode)</option>
+                        </select>
+                        <p className="text-[10px] text-slate-400 font-semibold mt-1 ml-1">
+                          {formData.schoolOwnership === 'Private'
+                            ? 'Hides GoK Capitation & NG-CDF tabs; uses Jan–Dec Financial Year cycle by default.'
+                            : 'Enables GoK Capitation & NG-CDF Bursaries; uses Jul–Jun Kenya Public FY cycle by default.'}
+                        </p>
+                      </div>
+                    );
+                  })()}
                   {(formData.institutionType === 'Maize Miller' || formData.institutionType === 'Milling') && (
                     <div className="animate-fade-in-up">
                       <label className="block text-[10px] font-black uppercase text-indigo-500 tracking-widest mb-1.5 ml-1">Milling & Processing Scale</label>
