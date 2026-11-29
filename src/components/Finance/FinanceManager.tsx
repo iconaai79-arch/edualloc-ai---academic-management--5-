@@ -5123,7 +5123,11 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
     const [balanceGraduationFilter, setBalanceGraduationFilter] = useState<'all' | 'active' | 'graduated'>('all');
     const [balanceSortOption, setBalanceSortOption] = useState<'latest' | 'highest_balance' | 'lowest_balance' | 'name'>('latest');
     const [balancesCurrentPage, setBalancesCurrentPage] = useState(1);
-    const [balancesPerPage, setBalancesPerPage] = useState<number | 'All'>(15);
+    const [balancesPerPage, setBalancesPerPage] = useState<number | 'All'>(25);
+    const [balColAdmFilter, setBalColAdmFilter] = useState('');
+    const [balColNameFilter, setBalColNameFilter] = useState('');
+    const [balOpeningFilter, setBalOpeningFilter] = useState<'all' | 'arrears' | 'prepayment' | 'zero'>('all');
+    const [balMinBalanceFilter, setBalMinBalanceFilter] = useState('');
     const [isFeeBalancesHeaderCollapsed, setIsFeeBalancesHeaderCollapsed] = useState<boolean>(() => {
         try {
             const saved = localStorage.getItem('eduai_fee_balances_header_collapsed');
@@ -5258,7 +5262,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
     // Reset pagination to page 1 whenever search, filters, or items per page change
     useEffect(() => {
         setBalancesCurrentPage(1);
-    }, [searchBalances, balanceClassFilter, balanceStreamFilter, balanceStatusFilter, balanceGraduationFilter, balanceSortOption, balancesPerPage]);
+    }, [searchBalances, balColAdmFilter, balColNameFilter, balanceClassFilter, balanceStreamFilter, balanceStatusFilter, balanceGraduationFilter, balOpeningFilter, balMinBalanceFilter, balanceSortOption, balancesPerPage]);
 
     // Fee Collection Report States
     const [collectionClassFilter, setCollectionClassFilter] = useState<string>('All');
@@ -5947,7 +5951,33 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                 matchesGraduation = s.isGraduated !== true;
             }
 
-            return matchesSearch && matchesClass && matchesStream && matchesStatus && matchesGraduation;
+            const colAdmQ = (balColAdmFilter || '').trim().toLowerCase();
+            const matchesColAdm = !colAdmQ || (
+                (s.admissionNumber || '').toLowerCase().includes(colAdmQ) ||
+                ((s as any).admission_number || '').toLowerCase().includes(colAdmQ) ||
+                (s.metadata?.admissionNumber || '').toLowerCase().includes(colAdmQ) ||
+                (adm && adm !== '—' && adm.toLowerCase().includes(colAdmQ))
+            );
+
+            const colNameQ = (balColNameFilter || '').trim().toLowerCase();
+            const matchesColName = !colNameQ || (s.name || '').toLowerCase().includes(colNameQ);
+
+            const opBal = s.totals.openingBalance || 0;
+            let matchesOpening = true;
+            if (balOpeningFilter === 'arrears') matchesOpening = opBal > 0;
+            else if (balOpeningFilter === 'prepayment') matchesOpening = opBal < 0;
+            else if (balOpeningFilter === 'zero') matchesOpening = opBal === 0;
+
+            let matchesMinBal = true;
+            const trimmedMin = (balMinBalanceFilter || '').trim();
+            if (trimmedMin !== '') {
+                const minVal = Number(trimmedMin);
+                if (!isNaN(minVal)) {
+                    matchesMinBal = s.totals.balance >= minVal;
+                }
+            }
+
+            return matchesSearch && matchesClass && matchesStream && matchesStatus && matchesGraduation && matchesColAdm && matchesColName && matchesOpening && matchesMinBal;
         });
 
         return list.sort((a, b) => {
@@ -5962,7 +5992,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
             }
             return (b.lastUpdatedTime || 0) - (a.lastUpdatedTime || 0);
         });
-    }, [studentFinanceData, searchBalances, balanceClassFilter, balanceStreamFilter, balanceStatusFilter, balanceGraduationFilter, balanceSortOption]);
+    }, [studentFinanceData, searchBalances, balColAdmFilter, balColNameFilter, balanceClassFilter, balanceStreamFilter, balanceStatusFilter, balanceGraduationFilter, balOpeningFilter, balMinBalanceFilter, balanceSortOption]);
 
     const paginatedFinanceStudents = useMemo(() => {
         if (balancesPerPage === 'All') return filteredFinanceStudents;
@@ -10844,326 +10874,436 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                 </div>
             )}
 
-            {/* Filter Bar */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-4 bg-white dark:bg-slate-900 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm items-center">
-                {/* Search Bar */}
-                <div className="lg:col-span-2 relative">
-                    <SearchIcon className="absolute left-4 top-3.5 w-4 h-4 text-slate-400" />
-                    <input
-                        type="text"
-                        placeholder="Search student by name or admission number..."
-                        value={searchBalances}
-                        onChange={(e) => setSearchBalances(e.target.value)}
-                        className="w-full pl-12 pr-4 py-3 bg-slate-50 dark:bg-slate-950 border-none rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 text-xs font-bold text-slate-900 dark:text-white"
-                    />
-                </div>
+{(() => {
+                const totalOpeningAll = filteredFinanceStudents.reduce((acc, s) => acc + (s.totals.openingBalance || 0), 0);
+                const totalInvoicedAll = filteredFinanceStudents.reduce((acc, s) => acc + s.totals.invoiced, 0);
+                const totalPaidAll = filteredFinanceStudents.reduce((acc, s) => acc + s.totals.paid, 0);
+                const totalBalAll = filteredFinanceStudents.reduce((acc, s) => acc + s.totals.balance, 0);
+                const hasActiveBalFilters = Boolean(
+                    searchBalances.trim() ||
+                    balColAdmFilter.trim() ||
+                    balColNameFilter.trim() ||
+                    balanceClassFilter !== 'All' ||
+                    balanceStreamFilter !== 'All' ||
+                    balanceGraduationFilter !== 'all' ||
+                    balanceStatusFilter !== 'All' ||
+                    balOpeningFilter !== 'all' ||
+                    balMinBalanceFilter.trim()
+                );
+                const clearAllBalanceFilters = () => {
+                    setSearchBalances('');
+                    setBalColAdmFilter('');
+                    setBalColNameFilter('');
+                    setBalanceClassFilter('All');
+                    setBalanceStreamFilter('All');
+                    setBalanceGraduationFilter('all');
+                    setBalanceStatusFilter('All');
+                    setBalOpeningFilter('all');
+                    setBalMinBalanceFilter('');
+                };
 
-                {/* Class Filter */}
-                <div>
-                    <select
-                        value={balanceClassFilter}
-                        onChange={(e) => setBalanceClassFilter(e.target.value)}
-                        className="w-full py-3 px-4 bg-slate-50 dark:bg-slate-950 border-none rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer"
-                    >
-                        <option value="All">All Classes</option>
-                        {availableClassesForBalances.map((cls: string) => (
-                            <option key={cls} value={cls}>{cls}</option>
-                        ))}
-                    </select>
-                </div>
-
-                {/* Stream Filter */}
-                <div>
-                    <select
-                        value={balanceStreamFilter}
-                        onChange={(e) => setBalanceStreamFilter(e.target.value)}
-                        className="w-full py-3 px-4 bg-slate-50 dark:bg-slate-950 border-none rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer"
-                    >
-                        <option value="All">All Streams</option>
-                        {availableStreamsForBalances.map(strm => (
-                            <option key={strm} value={strm}>{strm}</option>
-                        ))}
-                    </select>
-                </div>
-
-                {/* Graduation / Alumni Filter */}
-                <div>
-                    <select
-                        value={balanceGraduationFilter}
-                        onChange={(e) => setBalanceGraduationFilter(e.target.value as any)}
-                        className={`w-full py-3 px-3.5 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 text-xs font-black cursor-pointer transition-all ${
-                            balanceGraduationFilter === 'graduated'
-                                ? 'bg-purple-100 text-purple-900 dark:bg-purple-950/80 dark:text-purple-200 border border-purple-300 dark:border-purple-700 shadow-xs'
-                                : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-none'
-                        }`}
-                        title="Filter active enrolled vs graduated alumni"
-                    >
-                        <option value="all">🎓 All (Active & Alumni)</option>
-                        <option value="graduated">🎓 Graduated Students Only</option>
-                        <option value="active">🟢 Active Students Only</option>
-                    </select>
-                </div>
-
-                {/* Status Filter */}
-                <div>
-                    <select
-                        value={balanceStatusFilter}
-                        onChange={(e) => setBalanceStatusFilter(e.target.value)}
-                        className={`w-full py-3 px-3.5 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 text-xs font-bold cursor-pointer transition-all ${
-                            balanceStatusFilter === 'no_balance' || balanceStatusFilter === 'zero_balance' || balanceStatusFilter === 'fully_paid'
-                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-                                : balanceStatusFilter === 'has_balance'
-                                ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
-                                : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-none'
-                        }`}
-                    >
-                        <option value="All">All Payment Statuses (Approved Active)</option>
-                        <option value="pending_approval">⏳ Pending Approval Stage</option>
-                        <option value="no_balance">✅ No Balance (Cleared / Paid / Credit)</option>
-                        <option value="exact_zero_balance">✨ Zero Balance Only (Exact 0.00)</option>
-                        <option value="fully_paid">✨ Fully Paid (0 Balance)</option>
-                        <option value="prepaid">💰 Prepaid / Credit (Overpaid)</option>
-                        <option value="has_balance">⚠️ Has Balance (Owing Arrears)</option>
-                        <option value="no_payment">❌ No Payment Made</option>
-                        <option value="graduated">🎓 Graduated (Alumni)</option>
-                        <option value="graduated_with_balance">🎓 Graduated with Balance</option>
-                        <option value="active_only">🟢 Active Students Only</option>
-                    </select>
-                </div>
-
-                {/* Sort Option */}
-                <div>
-                    <select
-                        value={balanceSortOption}
-                        onChange={(e) => setBalanceSortOption(e.target.value as any)}
-                        className="w-full py-3 px-4 bg-slate-50 dark:bg-slate-950 border-none rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 text-xs font-bold text-indigo-600 dark:text-indigo-400 cursor-pointer"
-                    >
-                        <option value="latest">Sort: Latest Updated</option>
-                        <option value="highest_balance">Sort: Highest Balance</option>
-                        <option value="lowest_balance">Sort: Lowest Balance</option>
-                        <option value="name">Sort: Name (A-Z)</option>
-                    </select>
-                </div>
-            </div>
-
-            {/* Vertically Grouped Students per Class */}
-            <div className="space-y-8 text-left">
-                {Object.keys(groupedStudents).length === 0 ? (
-                    <div className="p-8 text-center text-slate-400 font-medium bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800/60 rounded-[2rem]">
-                        No students found matching your criteria.
-                    </div>
-                ) : (
-                    Object.entries(groupedStudents).map(([className, classData]) => {
-                        const totalOpening = classData.reduce((acc, s) => acc + (s.totals.openingBalance || 0), 0);
-                        const totalInvoiced = classData.reduce((acc, s) => acc + s.totals.invoiced, 0);
-                        const totalPaid = classData.reduce((acc, s) => acc + s.totals.paid, 0);
-                        const totalBal = classData.reduce((acc, s) => acc + s.totals.balance, 0);
-                        
-                        return (
-                            <div key={className} className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm overflow-hidden animate-in fade-in duration-300">
-                                {/* Class Header Banner */}
-                                <div className="bg-slate-50 dark:bg-slate-800/50 p-6 md:p-8 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-slate-100 dark:border-slate-800">
-                                    <div>
-                                        <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">{className}</h3>
-                                        <p className="text-slate-500 dark:text-slate-400 text-xs font-semibold">{classData.length} Students enrolled</p>
-                                    </div>
-                                    <div className="flex gap-6">
-                                        <div>
-                                            <span className="block text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Arrears / Prepay</span>
-                                            <span className={`text-xs font-black ${totalOpening > 0 ? 'text-amber-600 dark:text-amber-400' : totalOpening < 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500'}`}>
-                                                {totalOpening > 0 ? `KSh ${totalOpening.toLocaleString()}` : totalOpening < 0 ? `-KSh ${Math.abs(totalOpening).toLocaleString()}` : 'KSh 0'}
-                                            </span>
-                                        </div>
-                                        <div>
-                                            <span className="block text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Invoiced</span>
-                                            <span className="text-xs font-black text-slate-700 dark:text-slate-300">KSh {totalInvoiced.toLocaleString()}</span>
-                                        </div>
-                                        <div>
-                                            <span className="block text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Paid</span>
-                                            <span className="text-xs font-black text-emerald-600 dark:text-emerald-450">KSh {totalPaid.toLocaleString()}</span>
-                                        </div>
-                                        <div>
-                                            <span className="block text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Outstanding</span>
-                                            <span className="text-xs font-black text-rose-600 dark:text-rose-400">KSh {totalBal.toLocaleString()}</span>
-                                        </div>
-                                    </div>
+                return (
+                    <>
+                        {/* Compact Toolbar & Filtered Summary KPIs */}
+                        <div className="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4 text-left">
+                            <div className="flex flex-wrap items-center gap-3 w-full xl:w-auto">
+                                <div className="relative flex-1 sm:w-72">
+                                    <SearchIcon className="absolute left-3.5 top-3 w-4 h-4 text-slate-400" />
+                                    <input
+                                        type="text"
+                                        placeholder="Quick search student or Adm No..."
+                                        value={searchBalances}
+                                        onChange={(e) => setSearchBalances(e.target.value)}
+                                        className="w-full pl-10 pr-4 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 text-xs font-bold text-slate-900 dark:text-white"
+                                    />
                                 </div>
+                                <select
+                                    value={balanceSortOption}
+                                    onChange={(e) => setBalanceSortOption(e.target.value as any)}
+                                    className="py-2.5 px-3.5 bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 text-xs font-bold text-indigo-600 dark:text-indigo-400 cursor-pointer"
+                                >
+                                    <option value="latest">Sort: Latest Updated</option>
+                                    <option value="highest_balance">Sort: Highest Balance</option>
+                                    <option value="lowest_balance">Sort: Lowest Balance</option>
+                                    <option value="name">Sort: Name (A-Z)</option>
+                                </select>
+                                {hasActiveBalFilters && (
+                                    <button
+                                        type="button"
+                                        onClick={clearAllBalanceFilters}
+                                        className="px-3.5 py-2.5 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 rounded-xl text-[10px] font-black uppercase tracking-wider cursor-pointer transition-all"
+                                    >
+                                        ✕ Reset Filters
+                                    </button>
+                                )}
+                            </div>
 
-                                {/* Students List inside class */}
-                                <div className="overflow-x-auto">
-                                    <table className="w-full border-collapse">
-                                        <thead>
-                                            <tr className="border-b border-slate-50 dark:border-slate-800/60">
-                                                <th className="px-8 py-4 text-left text-[9px] font-black text-slate-400 uppercase tracking-widest">Adm Number</th>
-                                                <th className="px-6 py-4 text-left text-[9px] font-black text-slate-400 uppercase tracking-widest">Student</th>
-                                                <th className="px-6 py-4 text-left text-[9px] font-black text-slate-400 uppercase tracking-widest">Last Updated</th>
-                                                <th className="px-6 py-4 text-right text-[9px] font-black text-slate-400 uppercase tracking-widest">Arrears / Prepayment</th>
-                                                <th className="px-6 py-4 text-right text-[9px] font-black text-slate-400 uppercase tracking-widest">Invoiced</th>
-                                                <th className="px-6 py-4 text-right text-[9px] font-black text-slate-400 uppercase tracking-widest">Paid</th>
-                                                <th className="px-6 py-4 text-right text-[9px] font-black text-slate-400 uppercase tracking-widest">Balance</th>
-                                                <th className="px-6 py-4 text-center text-[9px] font-black text-slate-400 uppercase tracking-widest">Status</th>
-                                                <th className="px-8 py-4 text-center text-[9px] font-black text-slate-400 uppercase tracking-widest">Action</th>
+                            <div className="flex flex-wrap items-center gap-5 sm:gap-6">
+                                <div>
+                                    <span className="block text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Students</span>
+                                    <span className="text-xs font-black text-slate-900 dark:text-white">{filteredFinanceStudents.length.toLocaleString()}</span>
+                                </div>
+                                <div>
+                                    <span className="block text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">B/F Arrears / Prepay</span>
+                                    <span className={`text-xs font-black ${totalOpeningAll > 0 ? 'text-amber-600 dark:text-amber-400' : totalOpeningAll < 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500'}`}>
+                                        {totalOpeningAll > 0 ? `KSh ${totalOpeningAll.toLocaleString()}` : totalOpeningAll < 0 ? `-KSh ${Math.abs(totalOpeningAll).toLocaleString()}` : 'KSh 0'}
+                                    </span>
+                                </div>
+                                <div>
+                                    <span className="block text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Invoiced</span>
+                                    <span className="text-xs font-black text-slate-700 dark:text-slate-300">KSh {totalInvoicedAll.toLocaleString()}</span>
+                                </div>
+                                <div>
+                                    <span className="block text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Paid</span>
+                                    <span className="text-xs font-black text-emerald-600 dark:text-emerald-400">KSh {totalPaidAll.toLocaleString()}</span>
+                                </div>
+                                <div>
+                                    <span className="block text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Outstanding</span>
+                                    <span className="text-xs font-black text-rose-600 dark:text-rose-400">KSh {totalBalAll.toLocaleString()}</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Continuous Paginated Student Balances Table with Inline Header Filters */}
+                        <div className="bg-white dark:bg-slate-900 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm overflow-hidden animate-in fade-in duration-300 text-left">
+                            <div className="overflow-x-auto">
+                                <table className="w-full border-collapse">
+                                    <thead>
+                                        {/* Row 1: Sortable Column Headers */}
+                                        <tr className="bg-slate-50/90 dark:bg-slate-800/60 border-b border-slate-100 dark:border-slate-800">
+                                            <th className="pl-6 pr-3 py-3.5 text-left text-[9px] font-black text-slate-400 uppercase tracking-widest w-12">#</th>
+                                            <th className="px-3 py-3.5 text-left text-[9px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest">Adm No</th>
+                                            <th
+                                                onClick={() => setBalanceSortOption('name')}
+                                                className="px-3 py-3.5 text-left text-[9px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest cursor-pointer hover:text-indigo-600 select-none"
+                                                title="Sort by Student Name (A–Z)"
+                                            >
+                                                Student {balanceSortOption === 'name' ? '↓' : ''}
+                                            </th>
+                                            <th className="px-3 py-3.5 text-left text-[9px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest">Class / Grade</th>
+                                            <th className="px-3 py-3.5 text-left text-[9px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest">Stream</th>
+                                            <th
+                                                onClick={() => setBalanceSortOption('latest')}
+                                                className="px-3 py-3.5 text-left text-[9px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest cursor-pointer hover:text-indigo-600 select-none whitespace-nowrap"
+                                                title="Sort by Latest Updated"
+                                            >
+                                                Last Updated {balanceSortOption === 'latest' ? '↓' : ''}
+                                            </th>
+                                            <th className="px-3 py-3.5 text-right text-[9px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest whitespace-nowrap">B/F Arrears / Prepay</th>
+                                            <th className="px-3 py-3.5 text-right text-[9px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest">Invoiced</th>
+                                            <th className="px-3 py-3.5 text-right text-[9px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest">Paid</th>
+                                            <th
+                                                onClick={() => setBalanceSortOption(prev => prev === 'highest_balance' ? 'lowest_balance' : 'highest_balance')}
+                                                className="px-3 py-3.5 text-right text-[9px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest cursor-pointer hover:text-indigo-600 select-none whitespace-nowrap"
+                                                title="Toggle Balance Sort Order"
+                                            >
+                                                Balance {balanceSortOption === 'highest_balance' ? '↓' : balanceSortOption === 'lowest_balance' ? '↑' : ''}
+                                            </th>
+                                            <th className="px-3 py-3.5 text-center text-[9px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest">Status</th>
+                                            <th className="pl-3 pr-6 py-3.5 text-center text-[9px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest">Action</th>
+                                        </tr>
+
+                                        {/* Row 2: Inline Column Header Filters */}
+                                        <tr className="bg-slate-50/40 dark:bg-slate-900/80 border-b border-slate-200/80 dark:border-slate-800">
+                                            <th className="pl-6 pr-3 py-2 text-[9px] font-bold text-slate-300">—</th>
+                                            <th className="px-3 py-2">
+                                                <input
+                                                    type="text"
+                                                    placeholder="Filter adm..."
+                                                    value={balColAdmFilter}
+                                                    onChange={(e) => setBalColAdmFilter(e.target.value)}
+                                                    className="w-24 px-2 py-1.5 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg text-[11px] font-bold text-slate-800 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                                                />
+                                            </th>
+                                            <th className="px-3 py-2">
+                                                <div className="flex items-center gap-1.5">
+                                                    <input
+                                                        type="text"
+                                                        placeholder="Filter name..."
+                                                        value={balColNameFilter}
+                                                        onChange={(e) => setBalColNameFilter(e.target.value)}
+                                                        className="w-36 px-2 py-1.5 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg text-[11px] font-bold text-slate-800 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                                                    />
+                                                    <select
+                                                        value={balanceGraduationFilter}
+                                                        onChange={(e) => setBalanceGraduationFilter(e.target.value as any)}
+                                                        className="px-2 py-1.5 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg text-[10px] font-bold text-slate-700 dark:text-slate-300 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                                                        title="Active vs Graduated Alumni"
+                                                    >
+                                                        <option value="all">All</option>
+                                                        <option value="active">Active</option>
+                                                        <option value="graduated">Alumni</option>
+                                                    </select>
+                                                </div>
+                                            </th>
+                                            <th className="px-3 py-2">
+                                                <select
+                                                    value={balanceClassFilter}
+                                                    onChange={(e) => setBalanceClassFilter(e.target.value)}
+                                                    className="w-full min-w-[110px] px-2 py-1.5 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg text-[11px] font-bold text-slate-700 dark:text-slate-300 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                                                >
+                                                    <option value="All">All Classes</option>
+                                                    {availableClassesForBalances.map((cls: string) => (
+                                                        <option key={cls} value={cls}>{cls}</option>
+                                                    ))}
+                                                </select>
+                                            </th>
+                                            <th className="px-3 py-2">
+                                                <select
+                                                    value={balanceStreamFilter}
+                                                    onChange={(e) => setBalanceStreamFilter(e.target.value)}
+                                                    className="w-full min-w-[95px] px-2 py-1.5 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg text-[11px] font-bold text-slate-700 dark:text-slate-300 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                                                >
+                                                    <option value="All">All Streams</option>
+                                                    {availableStreamsForBalances.map(strm => (
+                                                        <option key={strm} value={strm}>{strm}</option>
+                                                    ))}
+                                                </select>
+                                            </th>
+                                            <th className="px-3 py-2 text-[9px] font-bold text-slate-300 text-left">—</th>
+                                            <th className="px-3 py-2 text-right">
+                                                <select
+                                                    value={balOpeningFilter}
+                                                    onChange={(e) => setBalOpeningFilter(e.target.value as any)}
+                                                    className="px-2 py-1.5 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg text-[10px] font-bold text-slate-700 dark:text-slate-300 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                                                >
+                                                    <option value="all">All B/F</option>
+                                                    <option value="arrears">Arrears (&gt;0)</option>
+                                                    <option value="prepayment">Prepay (&lt;0)</option>
+                                                    <option value="zero">Zero (0)</option>
+                                                </select>
+                                            </th>
+                                            <th className="px-3 py-2 text-right text-[9px] font-bold text-slate-300">—</th>
+                                            <th className="px-3 py-2 text-right text-[9px] font-bold text-slate-300">—</th>
+                                            <th className="px-3 py-2 text-right">
+                                                <input
+                                                    type="number"
+                                                    placeholder="Min KSh..."
+                                                    value={balMinBalanceFilter}
+                                                    onChange={(e) => setBalMinBalanceFilter(e.target.value)}
+                                                    className="w-24 px-2 py-1.5 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg text-[11px] font-bold text-slate-800 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500 text-right"
+                                                    title="Show students with balance >= amount"
+                                                />
+                                            </th>
+                                            <th className="px-3 py-2">
+                                                <select
+                                                    value={balanceStatusFilter}
+                                                    onChange={(e) => setBalanceStatusFilter(e.target.value)}
+                                                    className="w-full min-w-[130px] px-2 py-1.5 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg text-[11px] font-bold text-slate-700 dark:text-slate-300 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                                                >
+                                                    <option value="All">All Statuses</option>
+                                                    <option value="pending_approval">⏳ Pending Approval</option>
+                                                    <option value="no_balance">✅ No Balance (Cleared/Credit)</option>
+                                                    <option value="exact_zero_balance">✨ Zero Balance (0.00)</option>
+                                                    <option value="fully_paid">✨ Fully Paid</option>
+                                                    <option value="prepaid">💰 Prepaid / Credit</option>
+                                                    <option value="has_balance">⚠️ Has Balance</option>
+                                                    <option value="no_payment">❌ No Payment Made</option>
+                                                    <option value="graduated">🎓 Graduated (Alumni)</option>
+                                                    <option value="graduated_with_balance">🎓 Graduated w/ Balance</option>
+                                                    <option value="active_only">🟢 Active Only</option>
+                                                </select>
+                                            </th>
+                                            <th className="pl-3 pr-6 py-2 text-center">
+                                                {hasActiveBalFilters ? (
+                                                    <button
+                                                        type="button"
+                                                        onClick={clearAllBalanceFilters}
+                                                        className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 text-[9px] font-black uppercase cursor-pointer"
+                                                    >
+                                                        Clear
+                                                    </button>
+                                                ) : (
+                                                    <span className="text-[9px] font-bold text-slate-300">—</span>
+                                                )}
+                                            </th>
+                                        </tr>
+                                    </thead>
+
+                                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/40">
+                                        {paginatedFinanceStudents.length === 0 ? (
+                                            <tr>
+                                                <td colSpan={12} className="px-6 py-14 text-center text-slate-400 font-bold text-sm">
+                                                    No students found matching your header filter criteria.
+                                                </td>
                                             </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-slate-50 dark:divide-slate-800/30">
-                                            {classData.map(student => (
-                                                <tr key={student.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/10 transition-colors">
-                                                    <td className="px-8 py-4 text-left">
-                                                        <span className="text-xs font-bold text-slate-700 dark:text-slate-300 font-mono">{student.admissionNumber || student.admission_number || '—'}</span>
-                                                    </td>
-                                                    <td className="px-6 py-4 text-left">
-                                                        <div className="flex flex-col gap-1">
-                                                            <div className="flex items-center gap-2 flex-wrap">
-                                                                <span className="text-sm font-black text-slate-900 dark:text-white">{student.name}</span>
-                                                                {student.isGraduated && (
-                                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-purple-100 dark:bg-purple-950/80 text-purple-800 dark:text-purple-300 border border-purple-300 dark:border-purple-800/60 rounded-lg text-[9px] font-black uppercase tracking-wider shrink-0 shadow-xs">
-                                                                        🎓 Graduated
-                                                                    </span>
-                                                                )}
-                                                                {getStudentStream(student) && (
-                                                                    <span className="inline-flex items-center px-2 py-0.5 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/50 rounded-lg text-[9px] font-black uppercase tracking-wider shrink-0">
-                                                                        Stream: {getStudentStream(student)}
-                                                                    </span>
-                                                                )}
-                                                                {(() => {
-                                                                    const pPhone = getStudentParentPhone(student);
-                                                                    const siblings = pPhone ? phoneSiblingMap[pPhone] : null;
-                                                                    if (!siblings || siblings.length <= 1) return null;
-                                                                    const siblingNames = siblings.filter(s => s.id !== student.id).map(s => s.name).join(', ');
-                                                                    return (
-                                                                        <span
-                                                                            className="inline-flex items-center gap-1 px-2 py-0.5 bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800/50 rounded-lg text-[9px] font-black uppercase tracking-wider cursor-help shrink-0"
-                                                                            title={`Shares parent contact (${pPhone}) with ${siblingNames}`}
-                                                                        >
-                                                                            <UserGroupIcon className="w-3 h-3 text-purple-600" />
-                                                                            {siblings.length} Siblings
+                                        ) : (
+                                            paginatedFinanceStudents.map((student, idx) => {
+                                                const serial = balancesPerPage === 'All'
+                                                    ? idx + 1
+                                                    : (balancesCurrentPage - 1) * (balancesPerPage as number) + idx + 1;
+                                                const studentCls = student.className || studentClassGroup(student) || 'Unassigned';
+                                                const studentStrm = getStudentStream(student) || '—';
+
+                                                return (
+                                                    <tr key={student.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors">
+                                                        <td className="pl-6 pr-3 py-3.5 text-left text-[11px] font-mono font-bold text-slate-400">
+                                                            {serial}
+                                                        </td>
+                                                        <td className="px-3 py-3.5 text-left">
+                                                            <span className="text-xs font-bold text-slate-700 dark:text-slate-300 font-mono">
+                                                                {student.admissionNumber || (student as any).admission_number || '—'}
+                                                            </span>
+                                                        </td>
+                                                        <td className="px-3 py-3.5 text-left">
+                                                            <div className="flex flex-col gap-1">
+                                                                <div className="flex items-center gap-2 flex-wrap">
+                                                                    <span className="text-sm font-black text-slate-900 dark:text-white">{student.name}</span>
+                                                                    {student.isGraduated && (
+                                                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-purple-100 dark:bg-purple-950/80 text-purple-800 dark:text-purple-300 border border-purple-300 dark:border-purple-800/60 rounded-lg text-[9px] font-black uppercase tracking-wider shrink-0 shadow-xs">
+                                                                            🎓 Graduated
                                                                         </span>
+                                                                    )}
+                                                                    {(() => {
+                                                                        const pPhone = getStudentParentPhone(student);
+                                                                        const siblings = pPhone ? phoneSiblingMap[pPhone] : null;
+                                                                        if (!siblings || siblings.length <= 1) return null;
+                                                                        const siblingNames = siblings.filter(s => s.id !== student.id).map(s => s.name).join(', ');
+                                                                        return (
+                                                                            <span
+                                                                                className="inline-flex items-center gap-1 px-2 py-0.5 bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800/50 rounded-lg text-[9px] font-black uppercase tracking-wider cursor-help shrink-0"
+                                                                                title={`Shares parent contact (${pPhone}) with ${siblingNames}`}
+                                                                            >
+                                                                                <UserGroupIcon className="w-3 h-3 text-purple-600" />
+                                                                                {siblings.length} Siblings
+                                                                            </span>
+                                                                        );
+                                                                    })()}
+                                                                </div>
+                                                                {studentActivePromiseMap[student.id] && (() => {
+                                                                    const p = studentActivePromiseMap[student.id];
+                                                                    const isOverdue = p.status === 'overdue';
+                                                                    return (
+                                                                        <div className="flex items-center gap-1">
+                                                                            <span
+                                                                                onClick={() => setIsPtpDashboardOpen(true)}
+                                                                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[9px] font-black uppercase tracking-wider cursor-pointer border shrink-0 transition-all active:scale-95 ${
+                                                                                    isOverdue
+                                                                                    ? 'bg-rose-100 dark:bg-rose-950/80 text-rose-800 dark:text-rose-200 border-rose-300 dark:border-rose-800/60 shadow-xs'
+                                                                                    : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/60'
+                                                                                }`}
+                                                                                title={p.notes || `Promised KSh ${p.promisedAmount.toLocaleString()} on ${p.promisedDate}`}
+                                                                            >
+                                                                                <ClockIcon className={`w-3 h-3 ${isOverdue ? 'text-rose-600 animate-pulse' : 'text-amber-600'}`} />
+                                                                                {isOverdue ? `🚨 Overdue: KSh ${p.promisedAmount.toLocaleString()} (${p.promisedDate})` : `⏳ PTP: KSh ${p.promisedAmount.toLocaleString()} (${p.promisedDate})`}
+                                                                            </span>
+                                                                        </div>
                                                                     );
                                                                 })()}
                                                             </div>
-                                                            {/* PTP Promise Badge */}
-                                                            {studentActivePromiseMap[student.id] && (() => {
-                                                                const p = studentActivePromiseMap[student.id];
-                                                                const isOverdue = p.status === 'overdue';
-                                                                return (
-                                                                    <div className="flex items-center gap-1">
-                                                                        <span
-                                                                            onClick={() => setIsPtpDashboardOpen(true)}
-                                                                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[9px] font-black uppercase tracking-wider cursor-pointer border shrink-0 transition-all active:scale-95 ${
-                                                                                isOverdue
-                                                                                ? 'bg-rose-100 dark:bg-rose-950/80 text-rose-800 dark:text-rose-200 border-rose-300 dark:border-rose-800/60 shadow-xs'
-                                                                                : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/60'
-                                                                            }`}
-                                                                            title={p.notes || `Promised KSh ${p.promisedAmount.toLocaleString()} on ${p.promisedDate}`}
-                                                                        >
-                                                                            <ClockIcon className={`w-3 h-3 ${isOverdue ? 'text-rose-600 animate-pulse' : 'text-amber-600'}`} />
-                                                                            {isOverdue ? `🚨 Overdue: KSh ${p.promisedAmount.toLocaleString()} (${p.promisedDate})` : `⏳ PTP: KSh ${p.promisedAmount.toLocaleString()} (${p.promisedDate})`}
-                                                                        </span>
-                                                                    </div>
-                                                                );
-                                                            })()}
-                                                        </div>
-                                                    </td>
-                                                    <td className="px-6 py-4 text-left">
-                                                        <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                                                            {student.lastUpdatedTime > 0 
-                                                                ? new Date(student.lastUpdatedTime).toLocaleDateString('en-KE', { month: 'short', day: 'numeric', year: '2-digit' }) 
-                                                                : '—'}
-                                                        </span>
-                                                    </td>
-                                                    <td className="px-6 py-4 text-right">
-                                                        {student.totals.openingBalance > 0 ? (
-                                                            <span className="text-xs font-bold text-amber-600 dark:text-amber-400" title="Brought forward fee arrears">
-                                                                KSh {student.totals.openingBalance.toLocaleString()}
+                                                        </td>
+                                                        <td className="px-3 py-3.5 text-left whitespace-nowrap">
+                                                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-bold">
+                                                                {studentCls}
                                                             </span>
-                                                        ) : student.totals.openingBalance < 0 ? (
-                                                            <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400" title="Brought forward prepayment / credit">
-                                                                -KSh {Math.abs(student.totals.openingBalance).toLocaleString()}
+                                                        </td>
+                                                        <td className="px-3 py-3.5 text-left whitespace-nowrap">
+                                                            {studentStrm !== '—' ? (
+                                                                <span className="inline-flex items-center px-2 py-0.5 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/50 rounded-lg text-[10px] font-black uppercase tracking-wider">
+                                                                    {studentStrm}
+                                                                </span>
+                                                            ) : (
+                                                                <span className="text-xs text-slate-400">—</span>
+                                                            )}
+                                                        </td>
+                                                        <td className="px-3 py-3.5 text-left">
+                                                            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                                                {student.lastUpdatedTime > 0
+                                                                    ? new Date(student.lastUpdatedTime).toLocaleDateString('en-KE', { month: 'short', day: 'numeric', year: '2-digit' })
+                                                                    : '—'}
                                                             </span>
-                                                        ) : (
-                                                            <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">
-                                                                —
+                                                        </td>
+                                                        <td className="px-3 py-3.5 text-right whitespace-nowrap">
+                                                            {student.totals.openingBalance > 0 ? (
+                                                                <span className="text-xs font-bold text-amber-600 dark:text-amber-400" title="Brought forward fee arrears">
+                                                                    KSh {student.totals.openingBalance.toLocaleString()}
+                                                                </span>
+                                                            ) : student.totals.openingBalance < 0 ? (
+                                                                <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400" title="Brought forward prepayment / credit">
+                                                                    -KSh {Math.abs(student.totals.openingBalance).toLocaleString()}
+                                                                </span>
+                                                            ) : (
+                                                                <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">—</span>
+                                                            )}
+                                                        </td>
+                                                        <td className="px-3 py-3.5 text-right whitespace-nowrap">
+                                                            <span className="text-xs font-bold text-slate-800 dark:text-slate-200">KSh {student.totals.invoiced.toLocaleString()}</span>
+                                                        </td>
+                                                        <td className="px-3 py-3.5 text-right whitespace-nowrap">
+                                                            <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">KSh {student.totals.paid.toLocaleString()}</span>
+                                                        </td>
+                                                        <td className="px-3 py-3.5 text-right whitespace-nowrap">
+                                                            <span className={`text-xs font-black ${student.totals.balance > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-800 dark:text-slate-300'}`}>
+                                                                KSh {student.totals.balance.toLocaleString()}
                                                             </span>
-                                                        )}
-                                                    </td>
-                                                    <td className="px-6 py-4 text-right">
-                                                        <span className="text-xs font-bold text-slate-800 dark:text-slate-200">KSh {student.totals.invoiced.toLocaleString()}</span>
-                                                    </td>
-                                                    <td className="px-6 py-4 text-right">
-                                                        <span className="text-xs font-bold text-emerald-600 dark:text-emerald-450">KSh {student.totals.paid.toLocaleString()}</span>
-                                                    </td>
-                                                    <td className="px-6 py-4 text-right">
-                                                        <span className={`text-xs font-black ${student.totals.balance > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-800 dark:text-slate-300'}`}>
-                                                            KSh {student.totals.balance.toLocaleString()}
-                                                        </span>
-                                                    </td>
-                                                    <td className="px-6 py-4 text-center">
-                                                        <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider border ${
-                                                            student.totals.prepayment > 0
-                                                            ? 'bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border-indigo-200 dark:border-indigo-500/20'
-                                                            : student.totals.balance <= 0
-                                                            ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20'
-                                                            : student.totals.paid > 0
-                                                            ? 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/20'
-                                                            : 'bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-500/20'
-                                                        }`}>
-                                                            {student.totals.prepayment > 0 
-                                                                ? `Prepaid (KSh ${student.totals.prepayment.toLocaleString()})`
-                                                                : student.totals.balance <= 0 
-                                                                ? 'Fully Paid' 
-                                                                : student.totals.paid > 0 
-                                                                ? 'Partial' 
-                                                                : 'No Payment'
-                                                            }
-                                                        </span>
-                                                    </td>
-                                                    <td className="px-8 py-4 text-center">
-                                                        <div className="flex items-center justify-center gap-2">
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    setBalPreviewStudentId(student.id);
-                                                                    setBalPreviewViewMode('preview');
-                                                                }}
-                                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 dark:bg-indigo-900/30 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all border border-indigo-200 dark:border-indigo-800/40 shadow-xs active:scale-95 hover:shadow-sm cursor-pointer"
-                                                                title="View Official Student Statement (PDF Preview Mode)"
-                                                            >
-                                                                <PrinterIcon className="w-3.5 h-3.5" />
-                                                                Statement
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    setBalPreviewStudentId(student.id);
-                                                                    setBalPreviewViewMode('preview');
-                                                                }}
-                                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 dark:bg-rose-900/30 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all border border-rose-200 dark:border-rose-800/40 shadow-xs active:scale-95 hover:shadow-sm cursor-pointer"
-                                                                title="Open Official On-Screen PDF Statement Preview with Transactions & Stamp"
-                                                            >
-                                                                <EyeIcon className="w-3.5 h-3.5" />
-                                                                PDF Preview
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => handleOpenLogPromiseModal(student)}
-                                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 dark:bg-amber-900/30 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all border border-amber-200 dark:border-amber-800/40 shadow-xs active:scale-95 hover:shadow-sm"
-                                                                title="Log Parent Promise to Pay (PTP)"
-                                                            >
-                                                                <CalendarDaysIcon className="w-3.5 h-3.5" />
-                                                                Log PTP
-                                                            </button>
-                                                        </div>
-                                                    </td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                </div>
+                                                        </td>
+                                                        <td className="px-3 py-3.5 text-center whitespace-nowrap">
+                                                            <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider border ${
+                                                                student.totals.prepayment > 0
+                                                                ? 'bg-indigo-50 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border-indigo-200 dark:border-indigo-500/20'
+                                                                : student.totals.balance <= 0
+                                                                ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20'
+                                                                : student.totals.paid > 0
+                                                                ? 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-500/20'
+                                                                : 'bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-500/20'
+                                                            }`}>
+                                                                {student.totals.prepayment > 0
+                                                                    ? `Prepaid (KSh ${student.totals.prepayment.toLocaleString()})`
+                                                                    : student.totals.balance <= 0
+                                                                    ? 'Fully Paid'
+                                                                    : student.totals.paid > 0
+                                                                    ? 'Partial'
+                                                                    : 'No Payment'}
+                                                            </span>
+                                                        </td>
+                                                        <td className="pl-3 pr-6 py-3.5 text-center">
+                                                            <div className="flex items-center justify-center gap-1.5">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        setBalPreviewStudentId(student.id);
+                                                                        setBalPreviewViewMode('preview');
+                                                                    }}
+                                                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-indigo-50 dark:bg-indigo-900/30 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all border border-indigo-200 dark:border-indigo-800/40 shadow-xs active:scale-95 cursor-pointer"
+                                                                    title="View Official Student Statement (PDF Preview Mode)"
+                                                                >
+                                                                    <PrinterIcon className="w-3.5 h-3.5" />
+                                                                    Statement
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        setBalPreviewStudentId(student.id);
+                                                                        setBalPreviewViewMode('preview');
+                                                                    }}
+                                                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 dark:bg-rose-900/30 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all border border-rose-200 dark:border-rose-800/40 shadow-xs active:scale-95 cursor-pointer"
+                                                                    title="Open Official On-Screen PDF Statement Preview with Transactions & Stamp"
+                                                                >
+                                                                    <EyeIcon className="w-3.5 h-3.5" />
+                                                                    PDF
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleOpenLogPromiseModal(student)}
+                                                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-amber-50 dark:bg-amber-900/30 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all border border-amber-200 dark:border-amber-800/40 shadow-xs active:scale-95 cursor-pointer"
+                                                                    title="Log Parent Promise to Pay (PTP)"
+                                                                >
+                                                                    <CalendarDaysIcon className="w-3.5 h-3.5" />
+                                                                    PTP
+                                                                </button>
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })
+                                        )}
+                                    </tbody>
+                                </table>
                             </div>
-                        );
-                    })
-                )}
-            </div>
+                        </div>
+                    </>
+                );
+            })()}
 
             {/* Pagination Controls Footer */}
             {filteredFinanceStudents.length > 0 && (
