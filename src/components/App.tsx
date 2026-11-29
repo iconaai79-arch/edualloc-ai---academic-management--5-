@@ -7612,9 +7612,39 @@ GRANT EXECUTE ON FUNCTION public.process_teacher_checkin(TEXT, TEXT, VARCHAR, VA
         onUpdateInvoice: async (invoiceId: string, updates: Partial<Invoice>) => {
             const existing = invoices.find((inv: any) => inv.id === invoiceId);
             if (existing) {
-                const updated = { ...existing, ...updates };
+                const updAny = updates as any;
+                const syncedSnake: Record<string, any> = {};
+                const camelToSnakeInvoice: ReadonlyArray<[string, string]> = [
+                    ['invoiceNumber', 'invoice_number'],
+                    ['issueDate', 'issue_date'],
+                    ['dueDate', 'due_date'],
+                    ['taxRate', 'tax_rate'],
+                    ['taxAmount', 'tax_amount'],
+                    ['discountAmount', 'discount_amount'],
+                    ['totalAmount', 'total_amount'],
+                    ['amountPaid', 'amount_paid'],
+                    ['institutionId', 'institution_id'],
+                    ['clientId', 'client_id'],
+                    ['clientName', 'client_name'],
+                    ['clientEmail', 'client_email'],
+                    ['clientPhone', 'client_phone'],
+                    ['clientTaxPin', 'client_tax_pin'],
+                    ['clientAddress', 'client_address'],
+                ];
+                for (const [cm, sn] of camelToSnakeInvoice) {
+                    const resolvedVal = updAny[cm] !== undefined ? updAny[cm] : updAny[sn];
+                    if (resolvedVal !== undefined) {
+                        syncedSnake[cm] = resolvedVal;
+                        syncedSnake[sn] = resolvedVal;
+                    }
+                }
+                if (syncedSnake.amount_paid !== undefined) {
+                    syncedSnake.paid_amount = syncedSnake.amount_paid;
+                    syncedSnake.paidAmount = syncedSnake.amount_paid;
+                }
+                const updated = { ...existing, ...updates, ...syncedSnake };
                 await apiService.saveModuleRecord('invoices', updated);
-                await handleLogAction(`Super Admin updated invoice ${existing.invoiceNumber}`);
+                await handleLogAction(`Super Admin updated invoice ${(updated as any).invoiceNumber || existing.invoiceNumber}`);
                 await loadData(false, false);
             }
         },

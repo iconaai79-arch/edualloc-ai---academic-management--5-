@@ -83,6 +83,107 @@ const ensureFinanceSqlIndexes = async (pool: any): Promise<void> => {
   }
 };
 
+let _invoiceColsEnsured = false;
+const ensureInvoiceColumnsPg = async (pool: any): Promise<void> => {
+  if (_invoiceColsEnsured) return;
+  _invoiceColsEnsured = true;
+  await pool.query(`
+    ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS invoice_number TEXT;
+    ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS issue_date TEXT;
+    ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS due_date TEXT;
+    ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS subtotal NUMERIC;
+    ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS tax_rate NUMERIC;
+    ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS tax_amount NUMERIC;
+    ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS discount_amount NUMERIC;
+    ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS total_amount NUMERIC DEFAULT 0;
+    ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS amount_paid NUMERIC DEFAULT 0;
+    ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS paid_amount NUMERIC DEFAULT 0;
+    ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS balance NUMERIC DEFAULT 0;
+    ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS currency TEXT DEFAULT 'KES';
+    ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS notes TEXT;
+    ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS terms TEXT;
+    ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS client_id TEXT;
+    ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS client_name TEXT;
+    ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS client_email TEXT;
+    ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS client_phone TEXT;
+    ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS client_tax_pin TEXT;
+    ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS client_address TEXT;
+    ALTER TABLE public.invoices ADD COLUMN IF NOT EXISTS metadata JSONB DEFAULT '{}'::jsonb;
+  `).catch(() => { _invoiceColsEnsured = false; });
+};
+
+const INVOICE_SNAKE_TO_CAMEL_MAP: ReadonlyArray<[string, string]> = [
+  ['invoice_number', 'invoiceNumber'],
+  ['issue_date', 'issueDate'],
+  ['due_date', 'dueDate'],
+  ['total_amount', 'totalAmount'],
+  ['amount_paid', 'amountPaid'],
+  ['paid_amount', 'paidAmount'],
+  ['tax_rate', 'taxRate'],
+  ['tax_amount', 'taxAmount'],
+  ['discount_amount', 'discountAmount'],
+  ['client_id', 'clientId'],
+  ['client_name', 'clientName'],
+  ['client_email', 'clientEmail'],
+  ['client_phone', 'clientPhone'],
+  ['client_tax_pin', 'clientTaxPin'],
+  ['client_address', 'clientAddress'],
+  ['institution_id', 'institutionId'],
+];
+
+const syncLegacyInvoiceCamelCols = (target: any, validCols: Set<string> | null) => {
+  if (!target || !validCols || validCols.size === 0) return;
+  for (const [sn, cm] of INVOICE_SNAKE_TO_CAMEL_MAP) {
+    if (validCols.has(cm) && target[sn] !== undefined) {
+      target[cm] = target[sn];
+    }
+  }
+};
+
+const INVOICE_WRITE_CAMEL_TO_SNAKE: ReadonlyArray<[string, string]> = [
+  ['invoiceNumber', 'invoice_number'],
+  ['issueDate', 'issue_date'],
+  ['dueDate', 'due_date'],
+  ['totalAmount', 'total_amount'],
+  ['amountPaid', 'amount_paid'],
+  ['paidAmount', 'paid_amount'],
+  ['taxRate', 'tax_rate'],
+  ['taxAmount', 'tax_amount'],
+  ['discountAmount', 'discount_amount'],
+  ['clientId', 'client_id'],
+  ['clientName', 'client_name'],
+  ['clientEmail', 'client_email'],
+  ['clientPhone', 'client_phone'],
+  ['clientTaxPin', 'client_tax_pin'],
+  ['clientAddress', 'client_address'],
+  ['institutionId', 'institution_id'],
+  ['branchId', 'branch_id'],
+  ['studentId', 'student_id'],
+  ['studentName', 'student_name'],
+  ['admissionNumber', 'admission_number'],
+];
+
+const normalizeInvoiceKeysForWrite = (copy: any) => {
+  if (!copy || typeof copy !== 'object') return;
+  for (const [cm, sn] of INVOICE_WRITE_CAMEL_TO_SNAKE) {
+    if (copy[cm] !== undefined) {
+      if (copy[sn] === undefined) copy[sn] = copy[cm];
+      delete copy[cm];
+    }
+  }
+  if (copy.metadata && typeof copy.metadata === 'object') {
+    const metaPatch = { ...copy.metadata };
+    for (const [cm, sn] of INVOICE_WRITE_CAMEL_TO_SNAKE) {
+      if (copy[sn] !== undefined) {
+        metaPatch[cm] = copy[sn];
+        metaPatch[sn] = copy[sn];
+      }
+    }
+    if (copy.subtotal !== undefined) metaPatch.subtotal = copy.subtotal;
+    copy.metadata = metaPatch;
+  }
+};
+
 const buildFinanceInstVariants = (rawInstId: string): string[] => {
   const t = String(rawInstId || '').trim();
   if (!t) return [];
@@ -5445,6 +5546,59 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                             : Math.max(0, r.total_amount - cleanPaid);
                         r.balance = bal;
 
+                        const subRaw = r.subtotal ?? meta.subtotal;
+                        if (subRaw !== undefined && subRaw !== null && !isNaN(Number(subRaw))) {
+                            r.subtotal = Number(subRaw);
+                        }
+                        const taxRateRaw = r.tax_rate ?? r.taxRate ?? meta.taxRate ?? meta.tax_rate;
+                        if (taxRateRaw !== undefined && taxRateRaw !== null && !isNaN(Number(taxRateRaw))) {
+                            const cleanTaxRate = Number(taxRateRaw);
+                            r.tax_rate = cleanTaxRate;
+                            r.taxRate = cleanTaxRate;
+                        }
+                        const taxAmtRaw = r.tax_amount ?? r.taxAmount ?? meta.taxAmount ?? meta.tax_amount;
+                        if (taxAmtRaw !== undefined && taxAmtRaw !== null && !isNaN(Number(taxAmtRaw))) {
+                            const cleanTaxAmt = Number(taxAmtRaw);
+                            r.tax_amount = cleanTaxAmt;
+                            r.taxAmount = cleanTaxAmt;
+                        }
+                        const discRaw = r.discount_amount ?? r.discountAmount ?? meta.discountAmount ?? meta.discount_amount;
+                        if (discRaw !== undefined && discRaw !== null && !isNaN(Number(discRaw))) {
+                            const cleanDisc = Number(discRaw);
+                            r.discount_amount = cleanDisc;
+                            r.discountAmount = cleanDisc;
+                        }
+                        const cliId = r.client_id || r.clientId || meta.clientId || meta.client_id;
+                        if (cliId) {
+                            r.client_id = cliId;
+                            r.clientId = cliId;
+                        }
+                        const cliName = r.client_name || r.clientName || meta.clientName || meta.client_name;
+                        if (cliName) {
+                            r.client_name = cliName;
+                            r.clientName = cliName;
+                        }
+                        const cliEmail = r.client_email || r.clientEmail || meta.clientEmail || meta.client_email;
+                        if (cliEmail) {
+                            r.client_email = cliEmail;
+                            r.clientEmail = cliEmail;
+                        }
+                        const cliPhone = r.client_phone || r.clientPhone || meta.clientPhone || meta.client_phone;
+                        if (cliPhone) {
+                            r.client_phone = cliPhone;
+                            r.clientPhone = cliPhone;
+                        }
+                        const cliTaxPin = r.client_tax_pin || r.clientTaxPin || meta.clientTaxPin || meta.client_tax_pin;
+                        if (cliTaxPin) {
+                            r.client_tax_pin = cliTaxPin;
+                            r.clientTaxPin = cliTaxPin;
+                        }
+                        const cliAddr = r.client_address || r.clientAddress || meta.clientAddress || meta.client_address;
+                        if (cliAddr) {
+                            r.client_address = cliAddr;
+                            r.clientAddress = cliAddr;
+                        }
+
                         if (typeof r.items === 'string') {
                             try { r.items = JSON.parse(r.items); } catch (_) { r.items = []; }
                         } else if (!Array.isArray(r.items)) {
@@ -8124,6 +8278,37 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                         if (copy.client_phone && !metaObj.clientPhone) metaObj.clientPhone = copy.client_phone;
                         if (copy.client_tax_pin && !metaObj.clientTaxPin) metaObj.clientTaxPin = copy.client_tax_pin;
                         if (copy.client_address && !metaObj.clientAddress) metaObj.clientAddress = copy.client_address;
+                        if (copy.invoice_number !== undefined) {
+                            metaObj.invoiceNumber = copy.invoice_number;
+                            metaObj.invoice_number = copy.invoice_number;
+                        }
+                        if (copy.issue_date !== undefined) {
+                            metaObj.issueDate = copy.issue_date;
+                            metaObj.issue_date = copy.issue_date;
+                        }
+                        if (copy.due_date !== undefined) {
+                            metaObj.dueDate = copy.due_date;
+                            metaObj.due_date = copy.due_date;
+                        }
+                        if (copy.subtotal !== undefined) {
+                            metaObj.subtotal = copy.subtotal;
+                        }
+                        if (copy.tax_rate !== undefined) {
+                            metaObj.taxRate = copy.tax_rate;
+                            metaObj.tax_rate = copy.tax_rate;
+                        }
+                        if (copy.tax_amount !== undefined) {
+                            metaObj.taxAmount = copy.tax_amount;
+                            metaObj.tax_amount = copy.tax_amount;
+                        }
+                        if (copy.discount_amount !== undefined) {
+                            metaObj.discountAmount = copy.discount_amount;
+                            metaObj.discount_amount = copy.discount_amount;
+                        }
+                        if (copy.total_amount !== undefined) {
+                            metaObj.totalAmount = copy.total_amount;
+                            metaObj.total_amount = copy.total_amount;
+                        }
                         copy.metadata = metaObj;
                     }
 
@@ -8178,14 +8363,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     });
 
                     if (moduleName === 'invoices') {
-                        if (copy.studentName !== undefined) {
-                            if (copy.student_name === undefined) copy.student_name = copy.studentName;
-                            delete copy.studentName;
-                        }
-                        if (copy.admissionNumber !== undefined) {
-                            if (copy.admission_number === undefined) copy.admission_number = copy.admissionNumber;
-                            delete copy.admissionNumber;
-                        }
+                        normalizeInvoiceKeysForWrite(copy);
                         const allowedInvoiceCols = new Set([
                             'id', 'invoice_number', 'institution_id', 'branch_id',
                             'issue_date', 'due_date', 'items', 'total_amount',
@@ -10125,6 +10303,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                     ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS stamp_url TEXT;
                                     ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS letterhead_config JSONB DEFAULT '{}'::jsonb;
                                 `).catch(() => {});
+                            } else if (targetDbTable === 'invoices') {
+                                await ensureInvoiceColumnsPg(pool);
                             }
 
                             // Discover actual columns in public."targetDbTable" so extra frontend keys NEVER cause silent 42703 failures
@@ -10156,6 +10336,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                                 }
                                             }
                                         });
+                                        if (targetDbTable === 'invoices') {
+                                            syncLegacyInvoiceCamelCols(item, validDbCols);
+                                        }
                                     }
                                     const keys = Object.keys(item).filter(k =>
                                         /^[a-zA-Z0-9_]+$/.test(k) &&
@@ -12361,14 +12544,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     });
 
                     if (moduleName === 'invoices') {
-                        if (copy.studentName !== undefined) {
-                            if (copy.student_name === undefined) copy.student_name = copy.studentName;
-                            delete copy.studentName;
-                        }
-                        if (copy.admissionNumber !== undefined) {
-                            if (copy.admission_number === undefined) copy.admission_number = copy.admissionNumber;
-                            delete copy.admissionNumber;
-                        }
+                        normalizeInvoiceKeysForWrite(copy);
                         const allowedInvoiceCols = new Set([
                             'id', 'invoice_number', 'institution_id', 'branch_id',
                             'issue_date', 'due_date', 'items', 'total_amount',
@@ -13173,6 +13349,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                     ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS stamp_url TEXT;
                                     ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS letterhead_config JSONB DEFAULT '{}'::jsonb;
                                 `).catch(() => {});
+                            } else if (targetDbTable === 'invoices') {
+                                await ensureInvoiceColumnsPg(pool);
                             }
 
                             let validPatchCols: Set<string> | null = null;
@@ -13199,6 +13377,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                         }
                                     }
                                 });
+                                if (targetDbTable === 'invoices') {
+                                    syncLegacyInvoiceCamelCols(patchPayload, validPatchCols);
+                                }
                             }
 
                             const rawKeys = Object.keys(patchPayload).filter(k =>

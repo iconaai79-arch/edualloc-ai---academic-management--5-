@@ -372,19 +372,29 @@ export const TenantInvoiceManager: React.FC<TenantInvoiceManagerProps> = ({
 
         if (editingInvoice) {
             if (onUpdateInvoice) {
+                const nextInvNo = editingInvoice.invoiceNumber || (editingInvoice as any).invoice_number;
+                const nextSubtotal = calculateSubtotal();
+                const nextTax = calculateTax();
+                const nextTotal = calculateTotal();
                 onUpdateInvoice(editingInvoice.id, {
                     institutionId: selectedInstId,
+                    institution_id: selectedInstId,
+                    invoiceNumber: nextInvNo,
+                    invoice_number: nextInvNo,
                     issueDate: resolvedIssueDate,
                     issue_date: resolvedIssueDate,
                     dueDate,
                     due_date: dueDate,
                     items,
-                    subtotal: calculateSubtotal(),
+                    subtotal: nextSubtotal,
                     taxRate: taxRate,
-                    taxAmount: calculateTax(),
-                    totalAmount: calculateTotal(),
+                    tax_rate: taxRate,
+                    taxAmount: nextTax,
+                    tax_amount: nextTax,
+                    totalAmount: nextTotal,
+                    total_amount: nextTotal,
                     status: documentType === 'quote' ? 'quote' : (editingInvoice.status === 'quote' ? 'pending' : editingInvoice.status)
-                });
+                } as any);
             }
             setEditingInvoice(null);
         } else {

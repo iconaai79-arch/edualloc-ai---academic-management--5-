@@ -77,6 +77,97 @@ export const formatDateDisplay = (dateStr?: string | null): string => {
     }
 };
 
+/**
+ * Normalize an invoice record from API / parent props so both camelCase and snake_case fields are in sync.
+ */
+const normalizeInvoiceDoc = (inv: any): Invoice => {
+    let items = inv.items;
+    if (typeof items === 'string') {
+        try { items = JSON.parse(items); } catch { items = []; }
+    }
+    if (!Array.isArray(items)) items = [];
+    const normalizedItems = items.map((it: any) => {
+        const qty = Number(it.quantity) || 1;
+        const amt = Number(it.amount);
+        let uPrice = Number(it.unitPrice ?? it.unit_price ?? it.rate ?? it.price);
+        if (isNaN(uPrice) || uPrice <= 0) {
+            uPrice = (!isNaN(amt) && qty > 0) ? (amt / qty) : 0;
+        }
+        const finalAmt = (!isNaN(amt) && amt > 0) ? amt : (qty * uPrice);
+        return {
+            description: it.description || it.name || '',
+            quantity: qty,
+            unitPrice: uPrice,
+            unit_price: uPrice,
+            amount: finalAmt
+        };
+    });
+
+    const meta = (typeof inv.metadata === 'string')
+        ? (() => { try { return JSON.parse(inv.metadata); } catch { return {}; } })()
+        : (inv.metadata || {});
+
+    const rawName = inv.clientName || inv.client_name || meta.clientName || meta.client_name || meta.customer_name;
+    const normalizedClientName = (rawName && typeof rawName === 'string' && rawName.trim().length > 0) ? rawName.trim() : '';
+
+    const invoiceNumber = inv.invoiceNumber || inv.invoice_number || meta.invoiceNumber || meta.invoice_number || inv.invoice_no || '';
+    const issueDate = inv.issueDate || inv.issue_date || meta.issueDate || meta.issue_date || (inv.created_at ? String(inv.created_at).split('T')[0] : '');
+    const dueDate = inv.dueDate || inv.due_date || meta.dueDate || meta.due_date || '';
+    const totalAmount = Number(inv.totalAmount ?? inv.total_amount ?? meta.totalAmount ?? meta.total_amount ?? inv.total ?? 0);
+    const amountPaid = Number(inv.amountPaid ?? inv.amount_paid ?? inv.paidAmount ?? inv.paid_amount ?? 0);
+    const balance = Number(inv.balance ?? Math.max(0, totalAmount - amountPaid));
+    const subtotal = Number(inv.subtotal ?? meta.subtotal ?? 0);
+    const taxRate = Number(inv.taxRate ?? inv.tax_rate ?? meta.taxRate ?? meta.tax_rate ?? 0);
+    const taxAmount = Number(inv.taxAmount ?? inv.tax_amount ?? meta.taxAmount ?? meta.tax_amount ?? 0);
+    const discountAmount = Number(inv.discountAmount ?? inv.discount_amount ?? meta.discountAmount ?? meta.discount_amount ?? 0);
+    const clientId = inv.clientId || inv.client_id || meta.clientId || meta.client_id;
+    const clientEmail = inv.clientEmail || inv.client_email || meta.clientEmail || meta.client_email;
+    const clientPhone = inv.clientPhone || inv.client_phone || meta.clientPhone || meta.client_phone;
+    const clientTaxPin = inv.clientTaxPin || inv.client_tax_pin || meta.clientTaxPin || meta.client_tax_pin;
+    const clientAddress = inv.clientAddress || inv.client_address || meta.clientAddress || meta.client_address;
+
+    return {
+        ...inv,
+        id: inv.id || inv._id,
+        invoiceNumber,
+        invoice_number: invoiceNumber,
+        clientId,
+        client_id: clientId,
+        clientName: normalizedClientName,
+        client_name: normalizedClientName,
+        clientEmail,
+        client_email: clientEmail,
+        clientPhone,
+        client_phone: clientPhone,
+        clientTaxPin,
+        client_tax_pin: clientTaxPin,
+        clientAddress,
+        client_address: clientAddress,
+        issueDate,
+        issue_date: issueDate,
+        dueDate,
+        due_date: dueDate,
+        totalAmount,
+        total_amount: totalAmount,
+        amountPaid,
+        amount_paid: amountPaid,
+        paid_amount: amountPaid,
+        balance,
+        subtotal,
+        taxRate,
+        tax_rate: taxRate,
+        taxAmount,
+        tax_amount: taxAmount,
+        discountAmount,
+        discount_amount: discountAmount,
+        currency: inv.currency || 'KES',
+        notes: inv.notes || '',
+        terms: inv.terms || '',
+        items: normalizedItems,
+        metadata: meta
+    };
+};
+
 export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps> = ({
     currentUser,
     currentInstitution,
@@ -108,7 +199,8 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
         setInvoices(prev => {
             const prevMap = new Map<string, Invoice>();
             prev.forEach(i => prevMap.set(i.id, i));
-            return initialInvoices.map(incoming => {
+            return initialInvoices.map(rawIncoming => {
+                const incoming = normalizeInvoiceDoc(rawIncoming);
                 const existing = prevMap.get(incoming.id);
                 const incomingName = incoming.clientName || (incoming as any).client_name;
                 const existingName = existing?.clientName || (existing as any)?.client_name;
@@ -175,6 +267,8 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
         return d.toISOString().split('T')[0];
     });
     const [invTaxRate, setInvTaxRate] = useState<number>(16);
+    const [invTaxAmount, setInvTaxAmount] = useState<number>(0);
+    const [taxInputMode, setTaxInputMode] = useState<'rate' | 'amount'>('rate');
     const [invDiscount, setInvDiscount] = useState<number>(0);
     const [invNotes, setInvNotes] = useState('');
     const [invTerms, setInvTerms] = useState('');
@@ -273,63 +367,6 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
                 } else if (institutionId) {
                     fetched = fetched.filter(i => (i.institutionId || (i as any).institution_id) === institutionId);
                 }
-                const normalizeInvoiceDoc = (inv: any): Invoice => {
-                    let items = inv.items;
-                    if (typeof items === 'string') {
-                        try { items = JSON.parse(items); } catch { items = []; }
-                    }
-                    if (!Array.isArray(items)) items = [];
-                    const normalizedItems = items.map((it: any) => {
-                        const qty = Number(it.quantity) || 1;
-                        const amt = Number(it.amount);
-                        let uPrice = Number(it.unitPrice ?? it.unit_price ?? it.rate ?? it.price);
-                        if (isNaN(uPrice) || uPrice <= 0) {
-                            uPrice = (!isNaN(amt) && qty > 0) ? (amt / qty) : 0;
-                        }
-                        const finalAmt = (!isNaN(amt) && amt > 0) ? amt : (qty * uPrice);
-                        return {
-                            description: it.description || it.name || '',
-                            quantity: qty,
-                            unitPrice: uPrice,
-                            unit_price: uPrice,
-                            amount: finalAmt
-                        };
-                    });
-
-                    const meta = (typeof inv.metadata === 'string')
-                        ? (() => { try { return JSON.parse(inv.metadata); } catch { return {}; } })()
-                        : (inv.metadata || {});
-
-                    const rawName = inv.clientName || inv.client_name || meta.clientName || meta.client_name || meta.customer_name;
-                    const normalizedClientName = (rawName && typeof rawName === 'string' && rawName.trim().length > 0) ? rawName.trim() : '';
-
-                    return {
-                        ...inv,
-                        id: inv.id || inv._id,
-                        invoiceNumber: inv.invoiceNumber || inv.invoice_number || inv.invoice_no,
-                        clientId: inv.clientId || inv.client_id || meta.clientId || meta.client_id,
-                        clientName: normalizedClientName,
-                        client_name: normalizedClientName,
-                        clientEmail: inv.clientEmail || inv.client_email || meta.clientEmail || meta.client_email,
-                        clientPhone: inv.clientPhone || inv.client_phone || meta.clientPhone || meta.client_phone,
-                        clientTaxPin: inv.clientTaxPin || inv.client_tax_pin || meta.clientTaxPin || meta.client_tax_pin,
-                        clientAddress: inv.clientAddress || inv.client_address || meta.clientAddress || meta.client_address,
-                        issueDate: inv.issueDate || inv.issue_date || (inv.created_at ? String(inv.created_at).split('T')[0] : ''),
-                        dueDate: inv.dueDate || inv.due_date,
-                        totalAmount: Number(inv.totalAmount ?? inv.total_amount ?? inv.total ?? 0),
-                        amountPaid: Number(inv.amountPaid ?? inv.amount_paid ?? inv.paid_amount ?? 0),
-                        balance: Number(inv.balance ?? (Number(inv.totalAmount ?? inv.total_amount ?? 0) - Number(inv.amountPaid ?? inv.amount_paid ?? 0))),
-                        subtotal: Number(inv.subtotal ?? 0),
-                        taxRate: Number(inv.taxRate ?? inv.tax_rate ?? 0),
-                        taxAmount: Number(inv.taxAmount ?? inv.tax_amount ?? 0),
-                        discountAmount: Number(inv.discountAmount ?? inv.discount_amount ?? 0),
-                        currency: inv.currency || 'KES',
-                        notes: inv.notes || '',
-                        terms: inv.terms || '',
-                        items: normalizedItems,
-                        metadata: meta
-                    };
-                };
 
                 const mapById = new Map<string, Invoice>();
                 (initialInvoices || []).forEach(i => {
@@ -905,8 +942,11 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
     }, [invItems]);
 
     const calculatedTaxAmount = useMemo(() => {
-        return (calculatedSubtotal * (Number(invTaxRate) || 0)) / 100;
-    }, [calculatedSubtotal, invTaxRate]);
+        if (taxInputMode === 'amount') {
+            return Math.max(0, Number(invTaxAmount) || 0);
+        }
+        return Number(((calculatedSubtotal * (Number(invTaxRate) || 0)) / 100).toFixed(2));
+    }, [calculatedSubtotal, invTaxRate, invTaxAmount, taxInputMode]);
 
     const calculatedGrandTotal = useMemo(() => {
         return Math.max(0, calculatedSubtotal + calculatedTaxAmount - (Number(invDiscount) || 0));
@@ -933,7 +973,9 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
         const d = new Date();
         d.setDate(d.getDate() + (formDefaultTermsDays || 14));
         setInvDueDate(d.toISOString().split('T')[0]);
+        setTaxInputMode('rate');
         setInvTaxRate(formDefaultTaxRate ?? 16);
+        setInvTaxAmount(0);
         setInvDiscount(0);
         setInvNotes(formNotesTemplate || '');
         setInvTerms(formTermsTemplate || '');
@@ -954,18 +996,20 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
         setEditingInvoice(doc);
         const isQuote = doc.status === 'quote';
         setIsQuoteMode(isQuote);
-        setCustomDocNumber(doc.invoiceNumber || '');
+        setCustomDocNumber(doc.invoiceNumber || (doc as any).invoice_number || '');
         setInvClientId(doc.clientId || (doc as any).client_id || '');
-        setInvIssueDate(doc.issueDate ? doc.issueDate.split('T')[0] : new Date().toISOString().split('T')[0]);
-        setInvDueDate(doc.dueDate ? doc.dueDate.split('T')[0] : new Date().toISOString().split('T')[0]);
-        setInvTaxRate(Number(doc.taxRate !== undefined ? doc.taxRate : (formDefaultTaxRate ?? 16)));
-        setInvDiscount(Number(doc.discountAmount || (doc as any).discount_amount || 0));
+        const resolvedIssueDate = (doc.issueDate || (doc as any).issue_date || '').toString().split('T')[0];
+        const resolvedDueDate = (doc.dueDate || (doc as any).due_date || '').toString().split('T')[0];
+        setInvIssueDate(resolvedIssueDate || new Date().toISOString().split('T')[0]);
+        setInvDueDate(resolvedDueDate || new Date().toISOString().split('T')[0]);
+        setInvDiscount(Number(doc.discountAmount ?? (doc as any).discount_amount ?? 0));
         setInvNotes(doc.notes || '');
         setInvTerms(doc.terms || '');
 
         const rawItems = doc.items && Array.isArray(doc.items) && doc.items.length > 0 ? doc.items : [];
+        let editItems: InvoiceItem[];
         if (rawItems.length > 0) {
-            setInvItems(rawItems.map(it => {
+            editItems = rawItems.map(it => {
                 const qty = Number(it.quantity) || 1;
                 const uPrice = Number(it.unitPrice ?? (it as any).unit_price) || 0;
                 const amt = Number(it.amount) || (qty * uPrice);
@@ -975,16 +1019,32 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
                     unitPrice: uPrice,
                     amount: amt
                 };
-            }));
+            });
         } else {
-            setInvItems([
+            editItems = [
                 {
                     description: doc.notes || 'Service / Product Billing',
                     quantity: 1,
                     unitPrice: Number(doc.subtotal || doc.totalAmount) || 0,
                     amount: Number(doc.subtotal || doc.totalAmount) || 0
                 }
-            ]);
+            ];
+        }
+        setInvItems(editItems);
+
+        const editSubtotal = editItems.reduce((sum, it) => sum + (Number(it.amount) || 0), 0);
+        const hasTaxRate = doc.taxRate !== undefined || (doc as any).tax_rate !== undefined;
+        const docTaxRate = Number(doc.taxRate ?? (doc as any).tax_rate ?? 0);
+        const docTaxAmt = Number(doc.taxAmount ?? (doc as any).tax_amount ?? 0);
+        if (docTaxRate === 0 && docTaxAmt > 0) {
+            setTaxInputMode('amount');
+            setInvTaxAmount(docTaxAmt);
+            setInvTaxRate(editSubtotal > 0 ? Number(((docTaxAmt / editSubtotal) * 100).toFixed(2)) : 0);
+        } else {
+            const effectiveRate = hasTaxRate ? docTaxRate : (formDefaultTaxRate ?? 16);
+            setTaxInputMode('rate');
+            setInvTaxRate(effectiveRate);
+            setInvTaxAmount(docTaxAmt);
         }
 
         if (previewInvoice) {
@@ -1005,64 +1065,95 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
 
         // Editing an existing invoice or quote
         if (editingInvoice) {
-            const currentAmountPaid = Number(editingInvoice.amountPaid || 0);
+            const currentAmountPaid = Number(editingInvoice.amountPaid ?? (editingInvoice as any).amount_paid ?? (editingInvoice as any).paid_amount ?? 0);
             const newBalance = Math.max(0, calculatedGrandTotal - currentAmountPaid);
             const newStatus = isQuoteMode
                 ? 'quote'
                 : (newBalance <= 0 ? 'paid' : (currentAmountPaid > 0 ? 'partial' : 'pending'));
+            const nextInvoiceNo = customDocNumber.trim() || editingInvoice.invoiceNumber || (editingInvoice as any).invoice_number;
+            const nextClientId = client?.id || invClientId || editingInvoice.clientId || (editingInvoice as any).client_id;
+            const nextClientEmail = client?.email || (client as any)?.client_email || editingInvoice.clientEmail || (editingInvoice as any).client_email;
+            const nextClientPhone = client?.phone || (client as any)?.client_phone || editingInvoice.clientPhone || (editingInvoice as any).client_phone;
+            const nextClientTaxPin = client?.taxPin || (client as any)?.tax_pin || editingInvoice.clientTaxPin || (editingInvoice as any).client_tax_pin;
+            const nextClientAddress = client?.address || (client as any)?.client_address || editingInvoice.clientAddress || (editingInvoice as any).client_address;
+            const normalizedEditItems = invItems.map(it => {
+                const qty = Number(it.quantity) || 1;
+                const uPrice = Number(it.unitPrice) || 0;
+                const amt = Number(it.amount) || (qty * uPrice);
+                return {
+                    description: it.description || '',
+                    quantity: qty,
+                    unitPrice: uPrice,
+                    unit_price: uPrice,
+                    amount: amt
+                } as any;
+            });
 
-            const updatedDoc: Invoice = {
+            const updatedDoc: Invoice = normalizeInvoiceDoc({
                 ...editingInvoice,
-                invoiceNumber: customDocNumber.trim() || editingInvoice.invoiceNumber,
+                invoiceNumber: nextInvoiceNo,
+                invoice_number: nextInvoiceNo,
                 issueDate: invIssueDate,
+                issue_date: invIssueDate,
                 dueDate: invDueDate,
-                items: invItems.map(it => {
-                    const qty = Number(it.quantity) || 1;
-                    const uPrice = Number(it.unitPrice) || 0;
-                    const amt = Number(it.amount) || (qty * uPrice);
-                    return {
-                        description: it.description || '',
-                        quantity: qty,
-                        unitPrice: uPrice,
-                        unit_price: uPrice,
-                        amount: amt
-                    } as any;
-                }),
+                due_date: invDueDate,
+                items: normalizedEditItems,
                 subtotal: calculatedSubtotal,
                 taxRate: invTaxRate,
+                tax_rate: invTaxRate,
                 taxAmount: calculatedTaxAmount,
+                tax_amount: calculatedTaxAmount,
                 discountAmount: invDiscount,
+                discount_amount: invDiscount,
                 totalAmount: calculatedGrandTotal,
+                total_amount: calculatedGrandTotal,
                 amountPaid: currentAmountPaid,
+                amount_paid: currentAmountPaid,
+                paid_amount: currentAmountPaid,
                 balance: newBalance,
                 status: newStatus,
-                clientId: client?.id || invClientId || editingInvoice.clientId,
-                client_id: client?.id || invClientId || (editingInvoice as any).client_id,
+                clientId: nextClientId,
+                client_id: nextClientId,
                 clientName: resolvedClientName,
                 client_name: resolvedClientName,
-                clientEmail: client?.email || (client as any)?.client_email || editingInvoice.clientEmail,
-                client_email: client?.email || (client as any)?.client_email || (editingInvoice as any).client_email,
-                clientPhone: client?.phone || (client as any)?.client_phone || editingInvoice.clientPhone,
-                client_phone: client?.phone || (client as any)?.client_phone || (editingInvoice as any).client_phone,
-                clientTaxPin: client?.taxPin || (client as any)?.tax_pin || editingInvoice.clientTaxPin,
-                client_tax_pin: client?.taxPin || (client as any)?.tax_pin || (editingInvoice as any).client_tax_pin,
-                clientAddress: client?.address || (client as any)?.client_address || editingInvoice.clientAddress,
-                client_address: client?.address || (client as any)?.client_address || (editingInvoice as any).client_address,
+                clientEmail: nextClientEmail,
+                client_email: nextClientEmail,
+                clientPhone: nextClientPhone,
+                client_phone: nextClientPhone,
+                clientTaxPin: nextClientTaxPin,
+                client_tax_pin: nextClientTaxPin,
+                clientAddress: nextClientAddress,
+                client_address: nextClientAddress,
                 currency: formCurrency || editingInvoice.currency || 'KES',
                 notes: invNotes,
                 terms: invTerms,
                 metadata: {
                     ...(editingInvoice.metadata || {}),
-                    clientId: client?.id || invClientId || editingInvoice.clientId,
-                    client_id: client?.id || invClientId || (editingInvoice as any).client_id,
+                    invoiceNumber: nextInvoiceNo,
+                    invoice_number: nextInvoiceNo,
+                    issueDate: invIssueDate,
+                    issue_date: invIssueDate,
+                    dueDate: invDueDate,
+                    due_date: invDueDate,
+                    subtotal: calculatedSubtotal,
+                    taxRate: invTaxRate,
+                    tax_rate: invTaxRate,
+                    taxAmount: calculatedTaxAmount,
+                    tax_amount: calculatedTaxAmount,
+                    discountAmount: invDiscount,
+                    discount_amount: invDiscount,
+                    totalAmount: calculatedGrandTotal,
+                    total_amount: calculatedGrandTotal,
+                    clientId: nextClientId,
+                    client_id: nextClientId,
                     clientName: resolvedClientName,
                     client_name: resolvedClientName,
-                    clientEmail: client?.email || (client as any)?.client_email || editingInvoice.clientEmail,
-                    clientPhone: client?.phone || (client as any)?.client_phone || editingInvoice.clientPhone,
-                    clientTaxPin: client?.taxPin || (client as any)?.tax_pin || editingInvoice.clientTaxPin,
-                    clientAddress: client?.address || (client as any)?.client_address || editingInvoice.clientAddress
+                    clientEmail: nextClientEmail,
+                    clientPhone: nextClientPhone,
+                    clientTaxPin: nextClientTaxPin,
+                    clientAddress: nextClientAddress
                 }
-            };
+            });
 
             try {
                 await apiService.saveModuleRecord('invoices', updatedDoc);
@@ -1074,6 +1165,8 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
                 alert(`Success: ${isQuoteMode ? 'Quotation' : 'Invoice'} ${updatedDoc.invoiceNumber} updated successfully!`);
                 setInvItems([{ description: '', quantity: 1, unitPrice: 0, amount: 0 }]);
                 setInvDiscount(0);
+                setTaxInputMode('rate');
+                setInvTaxAmount(0);
             } catch (err: any) {
                 alert('Failed to update document: ' + err.message);
             }
@@ -1097,12 +1190,16 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
             setFormInvoiceNextNumber(prev => prev + 1);
         }
 
-        const newDoc: Invoice = {
+        const newDoc: Invoice = normalizeInvoiceDoc({
             id: `inv_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
             invoiceNumber: serial,
+            invoice_number: serial,
             institutionId,
+            institution_id: institutionId,
             issueDate: invIssueDate,
+            issue_date: invIssueDate,
             dueDate: invDueDate,
+            due_date: invDueDate,
             items: invItems.map(it => {
                 const qty = Number(it.quantity) || 1;
                 const uPrice = Number(it.unitPrice) || 0;
@@ -1117,10 +1214,16 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
             }),
             subtotal: calculatedSubtotal,
             taxRate: invTaxRate,
+            tax_rate: invTaxRate,
             taxAmount: calculatedTaxAmount,
+            tax_amount: calculatedTaxAmount,
             discountAmount: invDiscount,
+            discount_amount: invDiscount,
             totalAmount: calculatedGrandTotal,
+            total_amount: calculatedGrandTotal,
             amountPaid: 0,
+            amount_paid: 0,
+            paid_amount: 0,
             balance: calculatedGrandTotal,
             status: isQuoteMode ? 'quote' : 'pending',
             clientId: client?.id || invClientId,
@@ -1139,6 +1242,21 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
             notes: invNotes || formNotesTemplate,
             terms: invTerms || formTermsTemplate,
             metadata: {
+                invoiceNumber: serial,
+                invoice_number: serial,
+                issueDate: invIssueDate,
+                issue_date: invIssueDate,
+                dueDate: invDueDate,
+                due_date: invDueDate,
+                subtotal: calculatedSubtotal,
+                taxRate: invTaxRate,
+                tax_rate: invTaxRate,
+                taxAmount: calculatedTaxAmount,
+                tax_amount: calculatedTaxAmount,
+                discountAmount: invDiscount,
+                discount_amount: invDiscount,
+                totalAmount: calculatedGrandTotal,
+                total_amount: calculatedGrandTotal,
                 clientId: client?.id || invClientId,
                 client_id: client?.id || invClientId,
                 clientName: resolvedClientName,
@@ -1148,7 +1266,7 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
                 clientTaxPin: client?.taxPin || (client as any)?.tax_pin,
                 clientAddress: client?.address || (client as any)?.client_address
             }
-        };
+        });
 
         try {
             await apiService.saveModuleRecord('invoices', newDoc);
@@ -1159,6 +1277,8 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
             // Reset form
             setInvItems([{ description: '', quantity: 1, unitPrice: 0, amount: 0 }]);
             setInvDiscount(0);
+            setTaxInputMode('rate');
+            setInvTaxAmount(0);
         } catch (err: any) {
             alert('Failed to save document: ' + err.message);
         }
@@ -1170,13 +1290,27 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
 
         const newInvoiceNumber = await apiService.getNextDocumentNumber(institutionId, 'invoice');
         setFormInvoiceNextNumber(prev => prev + 1);
-        const updatedDoc: Invoice = {
+        const newIssueDate = new Date().toISOString().split('T')[0];
+        const newDueDate = new Date(Date.now() + (formDefaultTermsDays || 14) * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+        const updatedDoc: Invoice = normalizeInvoiceDoc({
             ...quote,
             invoiceNumber: newInvoiceNumber,
+            invoice_number: newInvoiceNumber,
             status: 'pending',
-            issueDate: new Date().toISOString().split('T')[0],
-            dueDate: new Date(Date.now() + (formDefaultTermsDays || 14) * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
-        };
+            issueDate: newIssueDate,
+            issue_date: newIssueDate,
+            dueDate: newDueDate,
+            due_date: newDueDate,
+            metadata: {
+                ...(quote.metadata || {}),
+                invoiceNumber: newInvoiceNumber,
+                invoice_number: newInvoiceNumber,
+                issueDate: newIssueDate,
+                issue_date: newIssueDate,
+                dueDate: newDueDate,
+                due_date: newDueDate
+            }
+        });
 
         try {
             await apiService.saveModuleRecord('invoices', updatedDoc);
@@ -1213,12 +1347,14 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
             paidFor: `Payment for Invoice ${paymentTargetInvoice.invoiceNumber} (${paymentTargetInvoice.clientName || 'Client'})`
         };
 
-        const updatedInvoice: Invoice = {
+        const updatedInvoice: Invoice = normalizeInvoiceDoc({
             ...paymentTargetInvoice,
             amountPaid: newPaidTotal,
+            amount_paid: newPaidTotal,
+            paid_amount: newPaidTotal,
             balance: remaining,
             status: remaining <= 0 ? 'paid' : 'partial'
-        };
+        });
 
         try {
             await apiService.saveModuleRecord('receipts', newReceipt);
@@ -2992,17 +3128,41 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
                                     <span>Subtotal</span>
                                     <span className="font-mono font-bold">{formCurrency} {calculatedSubtotal.toLocaleString()}</span>
                                 </div>
-                                <div className="flex justify-between items-center text-slate-600 dark:text-slate-400">
+                                <div className="flex justify-between items-center text-slate-600 dark:text-slate-400 gap-2">
                                     <span className="flex items-center gap-1.5">
                                         VAT / Tax (%)
                                         <input
                                             type="number"
+                                            step="any"
+                                            min="0"
                                             value={invTaxRate}
-                                            onChange={e => setInvTaxRate(Number(e.target.value))}
-                                            className="w-12 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded px-1 text-center font-mono text-[11px] font-bold text-slate-900 dark:text-white outline-none focus:border-indigo-600"
+                                            onChange={e => {
+                                                const rateVal = Number(e.target.value);
+                                                setTaxInputMode('rate');
+                                                setInvTaxRate(isNaN(rateVal) ? 0 : rateVal);
+                                            }}
+                                            className="w-16 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded px-1.5 py-0.5 text-center font-mono text-[11px] font-bold text-slate-900 dark:text-white outline-none focus:border-indigo-600"
                                         />
                                     </span>
-                                    <span className="font-mono font-bold">{formCurrency} {calculatedTaxAmount.toLocaleString()}</span>
+                                    <div className="flex items-center gap-1">
+                                        <span className="font-mono text-[11px] text-slate-500">{formCurrency}</span>
+                                        <input
+                                            type="number"
+                                            step="any"
+                                            min="0"
+                                            value={calculatedTaxAmount}
+                                            onChange={e => {
+                                                const taxAmtVal = Math.max(0, Number(e.target.value) || 0);
+                                                setTaxInputMode('amount');
+                                                setInvTaxAmount(taxAmtVal);
+                                                if (calculatedSubtotal > 0) {
+                                                    setInvTaxRate(Number(((taxAmtVal / calculatedSubtotal) * 100).toFixed(2)));
+                                                }
+                                            }}
+                                            className="w-24 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded px-2 py-0.5 text-right font-mono text-[11px] font-bold text-slate-900 dark:text-white outline-none focus:border-indigo-600"
+                                            title="Enter Tax Amount directly or adjust VAT / Tax (%)"
+                                        />
+                                    </div>
                                 </div>
                                 <div className="flex justify-between items-center text-slate-600 dark:text-slate-400">
                                     <span>Discount Amount</span>
