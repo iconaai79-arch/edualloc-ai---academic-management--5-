@@ -25,6 +25,7 @@ interface FinancialYearReportsViewProps {
     logoUrl?: string;
     loadLetterheadImageForPdf: (url: string) => Promise<{ dataUrl: string; width: number; height: number; format: 'PNG' | 'JPEG' } | null>;
     onExportCsv: (filename: string, headers: string[], rows: any[][]) => void;
+    onOpenYearEndRollForward?: (fyId?: string) => void;
 }
 
 const parseAmt = (v: any): number => {
@@ -68,6 +69,7 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
     logoUrl = '',
     loadLetterheadImageForPdf,
     onExportCsv,
+    onOpenYearEndRollForward,
 }) => {
     const [fySubTab, setFySubTab] = useState<'income_exp' | 'student_ledger' | 'billing' | 'cashflow' | 'exp_payroll' | 'channels'>('income_exp');
     const [showComparative, setShowComparative] = useState<boolean>(true);
@@ -912,6 +914,15 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                         >
                             {isDownloadingPdf ? 'Generating...' : (fySubTab === 'student_ledger' ? '📥 Download Student Ledger PDF' : '📥 Download FY PDF')}
                         </button>
+                        {onOpenYearEndRollForward && (
+                            <button
+                                type="button"
+                                onClick={() => onOpenYearEndRollForward(selectedFy?.id)}
+                                className="px-4 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-[10px] font-black uppercase tracking-widest cursor-pointer transition-all"
+                            >
+                                🔄 Year-End Roll-Forward
+                            </button>
+                        )}
                     </div>
                 </div>
 

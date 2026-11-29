@@ -24,6 +24,12 @@ import { whatsappService } from '../../services/whatsappService';
 import { resolveRealStudentAdmNo } from '../../utils/academicUtils';
 import { extractParentPhoneNumber } from '../../utils/stringUtils';
 import { buildCustomPaymentNotification } from '../../utils/paymentNotificationHelper';
+import {
+    checkSingleDateClosedFyGuard,
+    findClosedFyForDate,
+    isAuthorizedFyOverrideUser,
+    FinancialYearPeriod
+} from '../../utils/financialYearLock';
 
 export interface VoteHeadAllocationItem {
     voteHead: string;
@@ -85,6 +91,7 @@ export interface ReceiveFeesModalProps {
     onRefreshData?: () => Promise<void>;
     onLogAction?: (msg: string) => Promise<void> | void;
     defaultTab?: 'excel' | 'manual';
+    closedFinancialYears?: FinancialYearPeriod[];
 }
 
 const DEFAULT_VOTEHEAD_PRIORITIES = [
@@ -113,7 +120,8 @@ export const ReceiveFeesModal: React.FC<ReceiveFeesModalProps> = ({
     onReceiptCreated,
     onRefreshData,
     onLogAction,
-    defaultTab = 'excel'
+    defaultTab = 'excel',
+    closedFinancialYears = []
 }) => {
     const [activeTab, setActiveTab] = useState<'excel' | 'manual'>(defaultTab);
 
@@ -1365,7 +1373,7 @@ export const ReceiveFeesModal: React.FC<ReceiveFeesModalProps> = ({
         const skippedExistingCount = skipExisting
             ? reconciledItems.filter(i => i.matchStatus === 'matched' && i.rawAmount > 0 && i.isExistingPayment).length
             : 0;
-        const readyItems = reconciledItems.filter(i =>
+        let readyItems = reconciledItems.filter(i =>
             i.matchStatus === 'matched' &&
             i.rawAmount > 0 &&
             (!skipExisting || !i.isExistingPayment)
@@ -1377,6 +1385,59 @@ export const ReceiveFeesModal: React.FC<ReceiveFeesModalProps> = ({
                     : "No matched payment rows with positive amounts to post."
             );
             return;
+        }
+
+        // Guard against posting into Closed / Archived Financial Years
+        let closedFyOverrideNote = '';
+        if (closedFinancialYears && closedFinancialYears.length > 0) {
+            const lockedItems: Array<{ item: ReconciledFeeItem; fyName: string }> = [];
+            const openItems: ReconciledFeeItem[] = [];
+            readyItems.forEach(item => {
+                const lockedFy = findClosedFyForDate(item.rawDate, closedFinancialYears);
+                if (lockedFy) {
+                    lockedItems.push({ item, fyName: lockedFy.name });
+                } else {
+                    openItems.push(item);
+                }
+            });
+
+            if (lockedItems.length > 0) {
+                const lockedFyNames = Array.from(new Set(lockedItems.map(x => x.fyName))).join(', ');
+                if (isAuthorizedFyOverrideUser(currentUser)) {
+                    const confirmOverride = window.confirm(
+                        `CLOSED FINANCIAL YEAR LOCK\n\n` +
+                        `${lockedItems.length} of ${readyItems.length} payment(s) are dated inside Closed Financial Period(s): ${lockedFyNames}.\n\n` +
+                        `As an authorized Administrator/Director, click OK to OVERRIDE this lock and post all ${readyItems.length} payment(s) (will be audit-logged).\n` +
+                        `Click Cancel to skip closed-period rows or abort.`
+                    );
+                    if (confirmOverride) {
+                        closedFyOverrideNote = ` [CLOSED FY OVERRIDE: ${lockedItems.length} row(s) in ${lockedFyNames}]`;
+                    } else if (openItems.length > 0) {
+                        const postOpenOnly = window.confirm(
+                            `Post ONLY the ${openItems.length} payment(s) in open Financial Periods and skip the ${lockedItems.length} locked row(s) in ${lockedFyNames}?`
+                        );
+                        if (!postOpenOnly) return;
+                        readyItems = openItems;
+                    } else {
+                        return;
+                    }
+                } else if (openItems.length > 0) {
+                    const postOpenOnly = window.confirm(
+                        `CLOSED FINANCIAL YEAR LOCKED\n\n` +
+                        `${lockedItems.length} payment(s) fall inside Closed Financial Period(s): ${lockedFyNames}, and cannot be posted by non-admin users.\n\n` +
+                        `Click OK to SKIP those ${lockedItems.length} locked row(s) and post ONLY the remaining ${openItems.length} open-period payment(s).`
+                    );
+                    if (!postOpenOnly) return;
+                    readyItems = openItems;
+                } else {
+                    window.alert(
+                        `CLOSED FINANCIAL YEAR LOCKED\n\n` +
+                        `All ${lockedItems.length} matched payment(s) fall inside Closed Financial Period(s): ${lockedFyNames}.\n\n` +
+                        `Ask a Principal, Director, or System Administrator to reopen the period in Fiscal Settings → Financial Year or authorize an override.`
+                    );
+                    return;
+                }
+            }
         }
 
         setIsProcessingBulk(true);
@@ -1625,7 +1686,7 @@ export const ReceiveFeesModal: React.FC<ReceiveFeesModalProps> = ({
             } catch {}
 
             if (onLogAction) {
-                await onLogAction(`Imported ${postedCount} payments totaling KES ${totalVal.toLocaleString()} into ${selectedAccount?.accountName || 'Bank'} with Automated Votehead Distribution.`);
+                await onLogAction(`Imported ${postedCount} payments totaling KES ${totalVal.toLocaleString()} into ${selectedAccount?.accountName || 'Bank'} with Automated Votehead Distribution.${closedFyOverrideNote}`);
             }
 
             if (onRefreshData) {
@@ -1667,6 +1728,19 @@ export const ReceiveFeesModal: React.FC<ReceiveFeesModalProps> = ({
             return;
         }
 
+        const fyGuard = checkSingleDateClosedFyGuard(
+            manualDate,
+            closedFinancialYears,
+            currentUser,
+            'post a manual fee receipt'
+        );
+        if (!fyGuard.allowed) {
+            return;
+        }
+        const manualFyOverrideNote = fyGuard.overridden && fyGuard.closedFy
+            ? ` [CLOSED FY OVERRIDE - ${fyGuard.closedFy.name}]`
+            : '';
+
         setIsPostingManual(true);
         const instId = institution?.id || '';
         const sAdm = resolveRealStudentAdmNo(manualSelectedStudent);
@@ -1704,7 +1778,7 @@ export const ReceiveFeesModal: React.FC<ReceiveFeesModalProps> = ({
         try {
             await apiService.saveModuleRecord('receipts', receiptRecord);
             if (onReceiptCreated) onReceiptCreated(receiptRecord);
-            if (onLogAction) await onLogAction(`Manually received KES ${Number(manualAmount).toLocaleString()} for ${manualSelectedStudent.name} (${sAdm}) with Receipt ${receiptNumber}`);
+            if (onLogAction) await onLogAction(`Manually received KES ${Number(manualAmount).toLocaleString()} for ${manualSelectedStudent.name} (${sAdm}) with Receipt ${receiptNumber}${manualFyOverrideNote}`);
             
             // Dispatch SMS if checked
             let smsSuccessNote = '';
@@ -2970,6 +3044,15 @@ export const ReceiveFeesModal: React.FC<ReceiveFeesModalProps> = ({
                                         className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
                                         required
                                     />
+                                    {(() => {
+                                        const lockedFy = findClosedFyForDate(manualDate, closedFinancialYears);
+                                        if (!lockedFy) return null;
+                                        return (
+                                            <div className="mt-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                                                🔒 Date falls inside Closed Period: {lockedFy.name} ({lockedFy.startDate} → {lockedFy.endDate}). {isAuthorizedFyOverrideUser(currentUser) ? 'Admin override confirmation required.' : 'Blocked for non-admin users.'}
+                                            </div>
+                                        );
+                                    })()}
                                 </div>
                                 <div className="space-y-1">
                                     <label className="block text-[11px] font-black uppercase tracking-wider text-slate-500">

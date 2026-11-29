@@ -43,6 +43,8 @@ import { localDb } from '../../services/localDb';
 import { FinancialAuditDashboard } from './FinancialAuditDashboard';
 import { AnnualReportWizard } from './AnnualReportWizard';
 import { FinancialYearReportsView, ReportFinancialYearOption } from './FinancialYearReportsView';
+import { YearEndRollForwardModal } from './YearEndRollForwardModal';
+import { checkSingleDateClosedFyGuard, FinancialYearPeriod } from '../../utils/financialYearLock';
 import { CpaReportingDashboard } from './CpaReportingDashboard';
 import { BankFeedsManager } from './BankFeedsManager';
 import { ParentLedgerPortal } from './ParentLedgerPortal';
@@ -3176,22 +3178,63 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
     const [editFyEndDate, setEditFyEndDate] = useState('');
     const [editFyStatus, setEditFyStatus] = useState<'Active' | 'Closed' | 'Draft' | 'Archived'>('Active');
 
+    const enforcedClosedFinancialYears = useMemo<FinancialYearPeriod[]>(() => {
+        if (!hasCustomFinancialYears) return [];
+        return financialYears.filter(f => f.status === 'Closed' || f.status === 'Archived');
+    }, [hasCustomFinancialYears, financialYears]);
+
+    const [isYearEndRollForwardOpen, setIsYearEndRollForwardOpen] = useState(false);
+    const [rollForwardSourceFyId, setRollForwardSourceFyId] = useState<string | undefined>(undefined);
+
     const updateAndPersistFinancialYears = (updated: Array<{ id: string; name: string; startDate: string; endDate: string; status: 'Active' | 'Closed' | 'Draft' | 'Archived' }>) => {
         setFinancialYears(updated);
         setHasCustomFinancialYears(updated.length > 0);
         try {
             localStorage.setItem(`eduai_financial_periods_${props.institution.id}`, JSON.stringify(updated));
+            const nowIso = new Date().toISOString();
             apiService.saveModuleRecord('institution_module_states', {
                 id: `financial_periods_${props.institution.id}`,
                 institutionId: props.institution.id,
+                institution_id: props.institution.id,
+                moduleId: 'finance_periods',
+                module_id: 'finance_periods',
                 module: 'finance_periods',
+                status: 'active',
+                data: { periods: updated },
                 state: updated,
-                updatedAt: new Date().toISOString()
+                updatedAt: nowIso,
+                updated_at: nowIso
             }).catch(() => {});
         } catch (e) {
             console.error('Error persisting financial periods:', e);
         }
     };
+
+    // Hydrate Financial Year periods from PostgreSQL (institution_module_states) so locks sync across all devices
+    useEffect(() => {
+        let cancelled = false;
+        const instId = props.institution?.id;
+        if (!instId) return;
+        apiService.fetchModuleRecords<any>('institution_module_states', instId)
+            .then((records: any[]) => {
+                if (cancelled || !Array.isArray(records)) return;
+                const match = records.find((r: any) => {
+                    const rid = String(r?.id || '');
+                    const mod = String(r?.moduleId || r?.module_id || r?.module || '');
+                    return rid === `financial_periods_${instId}` || mod === 'finance_periods';
+                });
+                const rawPeriods = match?.data?.periods || match?.state || (Array.isArray(match?.data) ? match.data : null);
+                if (Array.isArray(rawPeriods) && rawPeriods.length > 0) {
+                    setFinancialYears(rawPeriods);
+                    setHasCustomFinancialYears(true);
+                    try {
+                        localStorage.setItem(`eduai_financial_periods_${instId}`, JSON.stringify(rawPeriods));
+                    } catch {}
+                }
+            })
+            .catch(() => {});
+        return () => { cancelled = true; };
+    }, [props.institution?.id]);
 
     const handleStartEditFy = (fy: { id: string; name: string; startDate: string; endDate: string; status: 'Active' | 'Closed' | 'Draft' | 'Archived' }) => {
         setEditingFyId(fy.id);
@@ -9380,6 +9423,17 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
             alert("Please enter a valid payer and amount.");
             return;
         }
+        const targetIncomeDate = otherIncomeDate || new Date().toISOString().split('T')[0];
+        const incomeFyGuard = checkSingleDateClosedFyGuard(
+            targetIncomeDate,
+            enforcedClosedFinancialYears,
+            props.currentUser,
+            'record other income'
+        );
+        if (!incomeFyGuard.allowed) return;
+        if (incomeFyGuard.overridden && props.onLogAction) {
+            await props.onLogAction(`[CLOSED FY OVERRIDE - ${incomeFyGuard.closedFy?.name}] Recorded other income KES ${Number(otherIncomeAmount).toLocaleString()} (${otherIncomeCategory}) dated ${targetIncomeDate}`);
+        }
         setIsSavingOtherIncome(true);
         try {
             const instId = props.institution.id;
@@ -9420,6 +9474,17 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         if (expAmount <= 0 || !expDescription) {
             alert("Please enter a valid amount and description.");
             return;
+        }
+        const targetExpDate = expDate || new Date().toISOString().split('T')[0];
+        const expFyGuard = checkSingleDateClosedFyGuard(
+            targetExpDate,
+            enforcedClosedFinancialYears,
+            props.currentUser,
+            'record an expense'
+        );
+        if (!expFyGuard.allowed) return;
+        if (expFyGuard.overridden && props.onLogAction) {
+            await props.onLogAction(`[CLOSED FY OVERRIDE - ${expFyGuard.closedFy?.name}] Recorded expense KES ${Number(expAmount).toLocaleString()} (${expDescription}) dated ${targetExpDate}`);
         }
         setIsSavingExpense(true);
         try {
@@ -19538,11 +19603,23 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
 
                                 {/* Configured Financial Years Registry */}
                                 <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm space-y-6">
-                                    <div className="flex items-center justify-between">
-                                        <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">Configured Financial Periods</h3>
-                                        <span className="text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                                            {financialYears.length} Periods
-                                        </span>
+                                    <div className="flex flex-wrap items-center justify-between gap-3">
+                                        <div className="flex items-center gap-2.5">
+                                            <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">Configured Financial Periods</h3>
+                                            <span className="text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                                {financialYears.length} Periods
+                                            </span>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setRollForwardSourceFyId(undefined);
+                                                setIsYearEndRollForwardOpen(true);
+                                            }}
+                                            className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-[10px] font-black uppercase tracking-wider shadow-sm transition-all cursor-pointer"
+                                        >
+                                            🔄 Year-End Roll-Forward &amp; Close
+                                        </button>
                                     </div>
 
                                     {financialYears.length === 0 ? (
@@ -19654,14 +19731,32 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                                                 }`}>
                                                                     {fy.status}
                                                                 </span>
+                                                                {hasCustomFinancialYears && (fy.status === 'Closed' || fy.status === 'Archived') && (
+                                                                    <span className="px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-wider bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                                                                        🔒 Locked
+                                                                    </span>
+                                                                )}
                                                             </div>
                                                             <p className="text-[9px] text-slate-500 font-bold uppercase tracking-widest mt-1">
                                                                 Cycle: {fy.startDate || '—'} to {fy.endDate || '—'}
                                                             </p>
                                                         </div>
 
-                                                        {/* Action Buttons: Status Toggle, Edit, Delete */}
+                                                        {/* Action Buttons: Roll & Close, Status Toggle, Edit, Delete */}
                                                         <div className="flex items-center gap-1.5 self-end sm:self-auto">
+                                                            {fy.status === 'Active' && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        setRollForwardSourceFyId(fy.id);
+                                                                        setIsYearEndRollForwardOpen(true);
+                                                                    }}
+                                                                    className="px-3 py-1.5 rounded-xl text-[9px] font-black uppercase tracking-wider bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 transition-all"
+                                                                    title="Carry forward closing balances to next year and close this period"
+                                                                >
+                                                                    Roll &amp; Close
+                                                                </button>
+                                                            )}
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleToggleFyStatus(fy.id)}
@@ -22529,6 +22624,10 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                     logoUrl={resolvedFinanceLogoUrl}
                                     loadLetterheadImageForPdf={loadLetterheadImageForPdf}
                                     onExportCsv={exportCSV}
+                                    onOpenYearEndRollForward={(fyId) => {
+                                        setRollForwardSourceFyId(fyId);
+                                        setIsYearEndRollForwardOpen(true);
+                                    }}
                                 />
                             )}
 
@@ -29219,6 +29318,27 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                     }}
                     onRefreshData={props.onRefreshData}
                     onLogAction={props.onLogAction}
+                    closedFinancialYears={enforcedClosedFinancialYears}
+                />
+            )}
+
+            {/* Year-End Closing & Balance Roll-Forward Wizard */}
+            {isYearEndRollForwardOpen && (
+                <YearEndRollForwardModal
+                    isOpen={isYearEndRollForwardOpen}
+                    onClose={() => setIsYearEndRollForwardOpen(false)}
+                    institution={props.institution}
+                    isPrivateSchool={isPrivateSchool}
+                    availableFinancialYears={availableReportFinancialYears}
+                    configuredFinancialYears={financialYears}
+                    students={mergedStudents.length > 0 ? mergedStudents : (props.students || [])}
+                    allInvoices={mappedInvoices}
+                    allReceipts={mappedReceipts}
+                    defaultSourceFyId={rollForwardSourceFyId}
+                    onUpdateFinancialYears={updateAndPersistFinancialYears}
+                    onRefreshData={props.onRefreshData}
+                    onLogAction={props.onLogAction}
+                    onExportCsv={exportCSV}
                 />
             )}
 
