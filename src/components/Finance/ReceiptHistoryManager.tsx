@@ -1,4 +1,4 @@
-﻿import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import type { User, Institution } from '../../types';
 import { apiService } from '../../services/apiService';
 import { SearchIcon } from '../icons/SearchIcon';
@@ -38,6 +38,8 @@ export const ReceiptHistoryManager: React.FC<Props> = ({ receipts, students, ins
     const BATCH_PER_PAGE = 20;
     const [modalPage, setModalPage] = useState(1);
     const MODAL_PER_PAGE = 25;
+    const [batchDateMode, setBatchDateMode] = useState<'year_only' | 'single_date'>('year_only');
+    const [batchTargetYear, setBatchTargetYear] = useState<string>(String(new Date().getFullYear() - 1));
 
     const stMap=useMemo(()=>{const m=new Map<string,User>();(students||[]).forEach(s=>{if(s?.id)m.set(s.id,s);});return m;},[students]);
 
@@ -114,14 +116,45 @@ export const ReceiptHistoryManager: React.FC<Props> = ({ receipts, students, ins
     };
 
     const doSaveBatchDate=async()=>{
-        if(!bed||!nbd)return;setSbd(true);
+        if(!bed)return;
+        if(batchDateMode==='single_date'&&!nbd)return;
+        if(batchDateMode==='year_only'&&!/^\d{4}$/.test(batchTargetYear.trim()))return;
+        setSbd(true);
         try{
-            const iso=new Date(nbd).toISOString();
-            save(pb.map(b=>b.id===bed.id?{...b,addedOn:iso,createdAt:iso}:b));
-            const br=(receipts||[]).filter(r=>bed.receiptIds.includes(r.id));
-            if(br.length>0)await apiService.saveModuleRecords('receipts',br.map(r=>({...r,paymentDate:nbd,payment_date:nbd,date:nbd,updatedAt:iso,updated_at:iso})));
+            const nowIso=new Date().toISOString();
+            const idSet=new Set(bed.receiptIds);
+            const br=(receipts||[]).filter(r=>idSet.has(r.id));
+            const yrNum=Number(batchTargetYear.trim());
+            const isLeap=(yrNum%4===0&&yrNum%100!==0)||yrNum%400===0;
+
+            const updatedRecs=br.map(r=>{
+                let nextDate=nbd;
+                if(batchDateMode==='year_only'){
+                    const rawCur=String(r.paymentDate||r.payment_date||r.date||r.createdAt||nowIso).trim().slice(0,10);
+                    const m=rawCur.match(/^\d{4}-(\d{2})-(\d{2})$/);
+                    if(m){
+                        const mm=m[1];
+                        const dd=(mm==='02'&&m[2]==='29'&&!isLeap)?'28':m[2];
+                        nextDate=`${yrNum}-${mm}-${dd}`;
+                    }else{
+                        nextDate=`${yrNum}-01-01`;
+                    }
+                }
+                return {...r,paymentDate:nextDate,payment_date:nextDate,date:nextDate,updatedAt:nowIso,updated_at:nowIso};
+            });
+
+            if(batchDateMode==='single_date'){
+                const iso=new Date(nbd).toISOString();
+                save(pb.map(b=>b.id===bed.id?{...b,addedOn:iso,createdAt:iso}:b));
+            }
+            for(let i=0;i<updatedRecs.length;i+=100){
+                await apiService.saveModuleRecords('receipts',updatedRecs.slice(i,i+100));
+            }
             if(onRefreshData)await onRefreshData();
-            setMsg('Batch date updated to '+nbd+'.');setBed(null);setTimeout(()=>setMsg(null),5000);
+            setMsg(batchDateMode==='year_only'
+                ? `Updated payment year to ${yrNum} for ${updatedRecs.length} receipt(s) (day & month preserved).`
+                : `Batch date updated to ${nbd} (${updatedRecs.length} receipt(s)).`);
+            setBed(null);setTimeout(()=>setMsg(null),5000);
         }catch{alert('Failed to update batch date.');}
         finally{setSbd(false);}
     };
@@ -270,12 +303,28 @@ export const ReceiptHistoryManager: React.FC<Props> = ({ receipts, students, ins
                             <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-950/80 text-amber-600 flex items-center justify-center"><CalendarDaysIcon className="w-6 h-6"/></div>
                             <div><h4 className="text-base font-black text-slate-900 dark:text-white uppercase tracking-tight">Edit Batch Payment Date</h4><p className="text-xs font-semibold text-slate-500 mt-0.5">{bed.description}</p></div>
                         </div>
-                        <input type="date" value={nbd} onChange={e=>setNbd(e.target.value)} className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 focus:border-amber-500 text-xs font-black text-slate-800 dark:text-white outline-none"/>
-                        <p className="text-xs font-semibold text-slate-500 bg-slate-50 dark:bg-slate-850 p-3 rounded-xl border border-slate-200 dark:border-slate-800">Updates payment date for all <strong>{bed.noOfRecords}</strong> receipts in this batch.</p>
+                        <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-[10px] font-black uppercase">
+                            <button type="button" onClick={()=>setBatchDateMode('year_only')} className={`py-2 rounded-lg transition-all cursor-pointer ${batchDateMode==='year_only'?'bg-amber-600 text-white shadow-sm':'text-slate-500 dark:text-slate-300'}`}>📅 Change Year Only</button>
+                            <button type="button" onClick={()=>setBatchDateMode('single_date')} className={`py-2 rounded-lg transition-all cursor-pointer ${batchDateMode==='single_date'?'bg-amber-600 text-white shadow-sm':'text-slate-500 dark:text-slate-300'}`}>📌 Single Date</button>
+                        </div>
+                        {batchDateMode==='year_only'?(
+                            <div className="space-y-2">
+                                <label className="block text-[10px] font-black uppercase tracking-wider text-slate-500">Target Payment Year (Keeps Day &amp; Month)</label>
+                                <select value={batchTargetYear} onChange={e=>setBatchTargetYear(e.target.value)} className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 focus:border-amber-500 text-xs font-black text-slate-800 dark:text-white outline-none">
+                                    {[0,1,2,3,4,5].map(off=>{const yr=String(new Date().getFullYear()-off);return <option key={yr} value={yr}>{yr}</option>;})}
+                                </select>
+                                <p className="text-xs font-semibold text-slate-500 bg-slate-50 dark:bg-slate-850 p-3 rounded-xl border border-slate-200 dark:border-slate-800">Changes only the year to <strong>{batchTargetYear}</strong> across all <strong>{bed.noOfRecords}</strong> receipts while keeping each receipt&apos;s exact month and day.</p>
+                            </div>
+                        ):(
+                            <div className="space-y-2">
+                                <input type="date" value={nbd} onChange={e=>setNbd(e.target.value)} className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 focus:border-amber-500 text-xs font-black text-slate-800 dark:text-white outline-none"/>
+                                <p className="text-xs font-semibold text-slate-500 bg-slate-50 dark:bg-slate-850 p-3 rounded-xl border border-slate-200 dark:border-slate-800">Overwrites payment date to <strong>{nbd||'selected date'}</strong> for all <strong>{bed.noOfRecords}</strong> receipts in this batch.</p>
+                            </div>
+                        )}
                         <div className="flex items-center justify-end gap-3">
                             <button type="button" onClick={()=>setBed(null)} disabled={sbd} className="px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">Cancel</button>
-                            <button type="button" onClick={doSaveBatchDate} disabled={sbd||!nbd} className="px-6 py-2.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white rounded-xl text-xs font-black uppercase tracking-wider shadow-lg transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50">
-                                <CheckCircleIcon className="w-4 h-4"/>{sbd?'Saving...':'Update Date'}
+                            <button type="button" onClick={doSaveBatchDate} disabled={sbd||(batchDateMode==='single_date'&&!nbd)} className="px-6 py-2.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white rounded-xl text-xs font-black uppercase tracking-wider shadow-lg transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50">
+                                <CheckCircleIcon className="w-4 h-4"/>{sbd?'Saving...':(batchDateMode==='year_only'?`Update Year to ${batchTargetYear}`:'Update Date')}
                             </button>
                         </div>
                     </div>

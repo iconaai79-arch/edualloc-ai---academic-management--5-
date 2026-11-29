@@ -3715,22 +3715,38 @@ export const apiService = {
             if (module === 'invoices' || module === 'receipts') {
                 const parseDateHelper = (val: any): string | null => {
                     if (!val && val !== 0) return null;
-                    if (val instanceof Date && !isNaN(val.getTime())) return val.toISOString().split('T')[0];
+                    const pad2 = (n: number) => String(n).padStart(2, '0');
+                    if (val instanceof Date && !isNaN(val.getTime())) {
+                        const adj = val.getHours() >= 22 ? new Date(val.getTime() + 3 * 3600 * 1000) : val;
+                        return `${adj.getFullYear()}-${pad2(adj.getMonth() + 1)}-${pad2(adj.getDate())}`;
+                    }
                     const str = String(val).trim();
                     if (!str) return null;
-                    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+                    const isoPrefix = str.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})(?:[T\s].*)?$/);
+                    if (isoPrefix) return `${isoPrefix[1]}-${isoPrefix[2].padStart(2, '0')}-${isoPrefix[3].padStart(2, '0')}`;
                     const num = Number(str);
-                    if (!isNaN(num) && num > 1000 && num < 100000) {
-                        const d = new Date(Math.round((num - 25569) * 86400 * 1000));
-                        if (!isNaN(d.getTime())) return d.toISOString().split('T')[0];
+                    if (!isNaN(num) && num > 1000 && num < 150000 && /^\d+(?:\.\d+)?$/.test(str)) {
+                        const d = new Date(Date.UTC(1899, 11, 30) + Math.round(num) * 86400 * 1000);
+                        if (!isNaN(d.getTime())) return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
                     }
-                    const ddmmyyyyMatch = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+                    const ddmmyyyyMatch = str.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})(?:[T\s].*)?$/);
                     if (ddmmyyyyMatch) {
-                        return `${ddmmyyyyMatch[3]}-${ddmmyyyyMatch[2].padStart(2, '0')}-${ddmmyyyyMatch[1].padStart(2, '0')}`;
+                        const p1 = Number(ddmmyyyyMatch[1]), p2 = Number(ddmmyyyyMatch[2]), yr = Number(ddmmyyyyMatch[3]);
+                        return p2 > 12 && p1 <= 12
+                            ? `${yr}-${pad2(p1)}-${pad2(p2)}`
+                            : `${yr}-${pad2(p2)}-${pad2(p1)}`;
+                    }
+                    const ddmmyyMatch = str.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2})(?:[T\s].*)?$/);
+                    if (ddmmyyMatch) {
+                        const p1 = Number(ddmmyyMatch[1]), p2 = Number(ddmmyyMatch[2]), yy = Number(ddmmyyMatch[3]);
+                        const yr = yy >= 70 ? 1900 + yy : 2000 + yy;
+                        return p2 > 12 && p1 <= 12
+                            ? `${yr}-${pad2(p1)}-${pad2(p2)}`
+                            : `${yr}-${pad2(p2)}-${pad2(p1)}`;
                     }
                     const parsed = new Date(str);
                     if (!isNaN(parsed.getTime()) && parsed.getFullYear() > 1900) {
-                        return parsed.toISOString().split('T')[0];
+                        return `${parsed.getFullYear()}-${pad2(parsed.getMonth() + 1)}-${pad2(parsed.getDate())}`;
                     }
                     return null;
                 };

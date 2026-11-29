@@ -162,6 +162,7 @@ export const ReceiveFeesModal: React.FC<ReceiveFeesModalProps> = ({
     const [dateCol, setDateCol] = useState<string>('');
     const [modeCol, setModeCol] = useState<string>('');
     const [receiptCol, setReceiptCol] = useState<string>('');
+    const [forcePaymentYear, setForcePaymentYear] = useState<string>('');
 
     // Reconciled rows
     const [reconciledItems, setReconciledItems] = useState<ReconciledFeeItem[]>([]);
@@ -627,20 +628,136 @@ export const ReceiveFeesModal: React.FC<ReceiveFeesModalProps> = ({
         return isNaN(num) ? 0 : Math.abs(num);
     };
 
-    // Helper: Parse Excel Date
-    const parseExcelDate = (val: any): string => {
-        if (!val) return new Date().toISOString().split('T')[0];
-        if (typeof val === 'number') {
-            const excelEpoch = new Date(Date.UTC(1899, 11, 30));
-            const ms = excelEpoch.getTime() + val * 86400 * 1000;
-            const d = new Date(ms);
-            if (!isNaN(d.getTime())) return d.toISOString().split('T')[0];
+    // Helper: Format Y/M/D safely and optionally override only the 4-digit year (preserving month & day)
+    const applyYearOverride = (isoYmd: string, overrideYear?: string): string => {
+        if (!overrideYear || !/^\d{4}$/.test(overrideYear.trim())) return isoYmd;
+        const yr = Number(overrideYear.trim());
+        const parts = isoYmd.split('-');
+        if (parts.length !== 3) return isoYmd;
+        const mm = parts[1];
+        let dd = parts[2];
+        if (mm === '02' && dd === '29') {
+            const isLeap = (yr % 4 === 0 && yr % 100 !== 0) || yr % 400 === 0;
+            if (!isLeap) dd = '28';
         }
-        const str = String(val).trim();
-        if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
-        const d = new Date(str);
-        if (!isNaN(d.getTime())) return d.toISOString().split('T')[0];
-        return new Date().toISOString().split('T')[0];
+        return `${yr}-${mm}-${dd}`;
+    };
+
+    // Robust Excel & Kenya Bank Statement Date Parser (handles DD/MM/YYYY, DD-MM-YY, named months, serial numbers & local Date objects without UTC-shift)
+    const parseExcelDate = (val: any, overrideYear?: string): string => {
+        const nowLocal = new Date();
+        const todayIso = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
+        const pad2 = (n: number) => String(n).padStart(2, '0');
+        const fmtYmd = (y: number, m: number, d: number): string | null => {
+            if (y < 1970 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+            return `${y}-${pad2(m)}-${pad2(d)}`;
+        };
+        const expandYr = (yy: number) => (yy >= 70 ? 1900 + yy : 2000 + yy);
+        const MONTHS: Record<string, number> = {
+            jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4,
+            may: 5, jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8,
+            sep: 9, sept: 9, september: 9, oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12
+        };
+
+        let resolved: string | null = null;
+
+        if (!val && val !== 0) {
+            return applyYearOverride(todayIso, overrideYear);
+        }
+
+        if (val instanceof Date && !isNaN(val.getTime())) {
+            // SheetJS cellDates:true can emit dates 1-2 minutes before midnight (e.g. 23:59:16 of prior day)
+            const adj = val.getHours() >= 22 ? new Date(val.getTime() + 3 * 3600 * 1000) : val;
+            resolved = fmtYmd(adj.getFullYear(), adj.getMonth() + 1, adj.getDate());
+        } else if (typeof val === 'number' || /^\d{5}(?:\.\d+)?$/.test(String(val).trim())) {
+            const num = typeof val === 'number' ? val : Number(String(val).trim());
+            if (!isNaN(num) && num > 1000 && num < 150000) {
+                const utc = new Date(Date.UTC(1899, 11, 30) + Math.round(num) * 86400000);
+                if (!isNaN(utc.getTime())) {
+                    resolved = fmtYmd(utc.getUTCFullYear(), utc.getUTCMonth() + 1, utc.getUTCDate());
+                }
+            }
+        }
+
+        if (!resolved) {
+            const str = String(val).trim();
+            if (!str) return applyYearOverride(todayIso, overrideYear);
+
+            // 1. YYYY-MM-DD or YYYY/MM/DD (with optional timestamp)
+            const isoM = str.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})(?:[T\s].*)?$/);
+            if (isoM) {
+                resolved = fmtYmd(Number(isoM[1]), Number(isoM[2]), Number(isoM[3]));
+            }
+
+            // 2. DD/MM/YYYY or DD-MM-YYYY or DD.MM.YYYY (Kenya default DMY; auto-flips if middle part > 12)
+            if (!resolved) {
+                const dmy4 = str.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})(?:[T\s].*)?$/);
+                if (dmy4) {
+                    const p1 = Number(dmy4[1]);
+                    const p2 = Number(dmy4[2]);
+                    const yr = Number(dmy4[3]);
+                    resolved = p2 > 12 && p1 <= 12 ? fmtYmd(yr, p1, p2) : fmtYmd(yr, p2, p1);
+                }
+            }
+
+            // 3. 2-digit year: DD/MM/YY, DD-MM-YY, DD.MM.YY
+            if (!resolved) {
+                const dmy2 = str.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2})(?:[T\s].*)?$/);
+                if (dmy2) {
+                    const p1 = Number(dmy2[1]);
+                    const p2 = Number(dmy2[2]);
+                    const yr = expandYr(Number(dmy2[3]));
+                    resolved = p2 > 12 && p1 <= 12 ? fmtYmd(yr, p1, p2) : fmtYmd(yr, p2, p1);
+                }
+            }
+
+            // 4. Named months: DD-MMM-YYYY, DD MMM YY, MMM DD YYYY, or yearless DD-MMM / DD/MM
+            if (!resolved) {
+                const dMonY = str.match(/^(\d{1,2})[\s,\/-]+([A-Za-z]{3,9})[\s,\/-]+(\d{2,4})(?:\s.*)?$/);
+                if (dMonY) {
+                    const mNum = MONTHS[dMonY[2].toLowerCase()];
+                    const rawY = Number(dMonY[3]);
+                    const yr = dMonY[3].length === 2 ? expandYr(rawY) : rawY;
+                    if (mNum) resolved = fmtYmd(yr, mNum, Number(dMonY[1]));
+                }
+            }
+            if (!resolved) {
+                const monDY = str.match(/^([A-Za-z]{3,9})[\s,\/-]+(\d{1,2})(?:st|nd|rd|th)?[\s,\/-]+(\d{2,4})(?:\s.*)?$/);
+                if (monDY) {
+                    const mNum = MONTHS[monDY[1].toLowerCase()];
+                    const rawY = Number(monDY[3]);
+                    const yr = monDY[3].length === 2 ? expandYr(rawY) : rawY;
+                    if (mNum) resolved = fmtYmd(yr, mNum, Number(monDY[2]));
+                }
+            }
+            if (!resolved) {
+                const fallbackYr = overrideYear && /^\d{4}$/.test(overrideYear) ? Number(overrideYear) : nowLocal.getFullYear();
+                const dMonOnly = str.match(/^(\d{1,2})[\s,\/-]+([A-Za-z]{3,9})$/);
+                if (dMonOnly && MONTHS[dMonOnly[2].toLowerCase()]) {
+                    resolved = fmtYmd(fallbackYr, MONTHS[dMonOnly[2].toLowerCase()], Number(dMonOnly[1]));
+                } else {
+                    const monDOnly = str.match(/^([A-Za-z]{3,9})[\s,\/-]+(\d{1,2})$/);
+                    if (monDOnly && MONTHS[monDOnly[1].toLowerCase()]) {
+                        resolved = fmtYmd(fallbackYr, MONTHS[monDOnly[1].toLowerCase()], Number(monDOnly[2]));
+                    } else {
+                        const dmOnly = str.match(/^(\d{1,2})[\/-](\d{1,2})$/);
+                        if (dmOnly) {
+                            resolved = fmtYmd(fallbackYr, Number(dmOnly[2]), Number(dmOnly[1]));
+                        }
+                    }
+                }
+            }
+
+            // 5. Fallback native Date parse
+            if (!resolved) {
+                const d = new Date(str);
+                if (!isNaN(d.getTime())) {
+                    resolved = fmtYmd(d.getFullYear(), d.getMonth() + 1, d.getDate());
+                }
+            }
+        }
+
+        return applyYearOverride(resolved || todayIso, overrideYear);
     };
 
     // Automated Votehead Allocation Split Algorithm
@@ -829,7 +946,8 @@ export const ReceiveFeesModal: React.FC<ReceiveFeesModalProps> = ({
         },
         priorities: string[] = voteheadPriorities,
         splitEnabled: boolean = autoSplitVoteheads,
-        fallbackMode: 'M-Pesa' | 'Bank Transfer' | 'Cash' | 'Cheque' | 'Bursary' | 'Direct Deposit' = defaultPaymentMethod
+        fallbackMode: 'M-Pesa' | 'Bank Transfer' | 'Cash' | 'Cheque' | 'Bursary' | 'Direct Deposit' = defaultPaymentMethod,
+        overrideYear: string = forcePaymentYear
     ) => {
         const items: ReconciledFeeItem[] = new Array(rows.length);
         const nowTs = Date.now();
@@ -869,7 +987,7 @@ export const ReceiveFeesModal: React.FC<ReceiveFeesModalProps> = ({
             const rawName = mappings.nmCol ? String(row[mappings.nmCol] ?? '').trim() : '';
             const rawAmount = mappings.amtCol ? parseMoney(row[mappings.amtCol]) : 0;
             const rawRef = mappings.refCol ? String(row[mappings.refCol] ?? '').trim() : `REF-${nowTs}-${idx + 1}`;
-            const rawDate = mappings.dtCol ? parseExcelDate(row[mappings.dtCol]) : todayIso;
+            const rawDate = mappings.dtCol ? parseExcelDate(row[mappings.dtCol], overrideYear) : applyYearOverride(todayIso, overrideYear);
             const rawMode = mappings.mdCol ? String(row[mappings.mdCol] ?? '').trim() : '';
             const rawReceiptNo = mappings.rcptCol ? String(row[mappings.rcptCol] ?? '').trim() : '';
 
@@ -1001,6 +1119,7 @@ export const ReceiveFeesModal: React.FC<ReceiveFeesModalProps> = ({
         setExcelFile(file);
         setIsParsingExcel(true);
         setSuccessSummary(null);
+        setForcePaymentYear('');
 
         // Yield to allow UI spinner to render immediately
         await new Promise(resolve => setTimeout(resolve, 20));
@@ -1053,7 +1172,7 @@ export const ReceiveFeesModal: React.FC<ReceiveFeesModalProps> = ({
                 dtCol: detectedDate,
                 mdCol: detectedMode,
                 rcptCol: detectedReceipt
-            }, voteheadPriorities, autoSplitVoteheads, defaultPaymentMethod);
+            }, voteheadPriorities, autoSplitVoteheads, defaultPaymentMethod, '');
             setExcelPage(1);
         } catch (err: any) {
             console.error("Excel parse error:", err);
@@ -1093,7 +1212,23 @@ export const ReceiveFeesModal: React.FC<ReceiveFeesModalProps> = ({
                 dtCol: newDate,
                 mdCol: newMode,
                 rcptCol: newRcpt
-            }, voteheadPriorities, autoSplitVoteheads, defaultPaymentMethod);
+            }, voteheadPriorities, autoSplitVoteheads, defaultPaymentMethod, forcePaymentYear);
+        }
+    };
+
+    // When Payment Year Override changes (keeps each row's exact month & day)
+    const handleForcePaymentYearChange = (newYr: string) => {
+        setForcePaymentYear(newYr);
+        if (rawRows.length > 0) {
+            reconcileRows(rawRows, {
+                admCol: admissionCol,
+                nmCol: nameCol,
+                amtCol: amountCol,
+                refCol: referenceCol,
+                dtCol: dateCol,
+                mdCol: modeCol,
+                rcptCol: receiptCol
+            }, voteheadPriorities, autoSplitVoteheads, defaultPaymentMethod, newYr);
         }
     };
 
@@ -1109,7 +1244,7 @@ export const ReceiveFeesModal: React.FC<ReceiveFeesModalProps> = ({
                 dtCol: dateCol,
                 mdCol: modeCol,
                 rcptCol: receiptCol
-            }, voteheadPriorities, autoSplitVoteheads, mode);
+            }, voteheadPriorities, autoSplitVoteheads, mode, forcePaymentYear);
         }
     };
 
@@ -2166,6 +2301,52 @@ export const ReceiveFeesModal: React.FC<ReceiveFeesModalProps> = ({
                                             <ChevronDownIcon className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                                         </div>
                                     </div>
+
+                                    {/* Payment Year Override + Parsed Years Indicator */}
+                                    <div className="space-y-1">
+                                        <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                                            Payment Year (Optional)
+                                        </label>
+                                        <div className="relative">
+                                            <select
+                                                value={forcePaymentYear}
+                                                onChange={(e) => handleForcePaymentYearChange(e.target.value)}
+                                                className={`w-full appearance-none px-3 py-2 border rounded-lg text-xs font-bold pr-8 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 cursor-pointer ${
+                                                    forcePaymentYear
+                                                        ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-400 text-indigo-700 dark:text-indigo-300'
+                                                        : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100'
+                                                }`}
+                                                title="Override ONLY the year while preserving each row's exact month & day (useful if Excel omitted year or defaulted to current year)"
+                                            >
+                                                <option value="">✨ Auto (From Excel Dates)</option>
+                                                {[0, 1, 2, 3, 4, 5].map(off => {
+                                                    const yr = String(new Date().getFullYear() - off);
+                                                    return (
+                                                        <option key={yr} value={yr}>
+                                                            Force Year {yr} (Keep Day/Mo)
+                                                        </option>
+                                                    );
+                                                })}
+                                            </select>
+                                            <ChevronDownIcon className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                        </div>
+                                        {reconciledItems.length > 0 && (() => {
+                                            const yrCounts = new Map<string, number>();
+                                            reconciledItems.forEach(it => {
+                                                const y = String(it.rawDate || '').slice(0, 4);
+                                                if (/^\d{4}$/.test(y)) yrCounts.set(y, (yrCounts.get(y) || 0) + 1);
+                                            });
+                                            const summary = Array.from(yrCounts.entries())
+                                                .sort((a, b) => b[0].localeCompare(a[0]))
+                                                .map(([y, c]) => `${y} (${c})`)
+                                                .join(', ');
+                                            return summary ? (
+                                                <p className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 mt-0.5">
+                                                    📅 Parsed: {summary}
+                                                </p>
+                                            ) : null;
+                                        })()}
+                                    </div>
                                 </div>
 
                                 {/* ── Pre-Posting Options Bar: Deposit Account, Default Mode, SMS & Voteheads ── */}
@@ -2275,7 +2456,7 @@ export const ReceiveFeesModal: React.FC<ReceiveFeesModalProps> = ({
                                                                 dtCol: dateCol,
                                                                 mdCol: modeCol,
                                                                 rcptCol: receiptCol
-                                                            }, voteheadPriorities, newVal, defaultPaymentMethod);
+                                                            }, voteheadPriorities, newVal, defaultPaymentMethod, forcePaymentYear);
                                                         }
                                                     }}
                                                     className="w-4 h-4 rounded text-purple-600 accent-purple-600 cursor-pointer"
