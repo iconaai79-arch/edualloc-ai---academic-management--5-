@@ -2560,7 +2560,7 @@ GRANT EXECUTE ON FUNCTION public.process_teacher_checkin(TEXT, TEXT, VARCHAR, VA
                     ]) : Promise.resolve([]),
                     // System Batch
                     Promise.all([
-                        apiService.fetchModuleRecords<BankTransaction>('bank_transactions', effectiveInstIdFinal, undefined, { order: 'created_at.desc', limit: 100000 }).catch(() => []),
+                        apiService.fetchModuleRecords<BankTransaction>('bank_transactions', effectiveInstIdFinal, undefined, { order: 'created_at.desc', limit: 500 }).catch(() => []),
                         apiService.fetchModuleRecords<Supplier>('suppliers', effectiveInstIdFinal).catch(() => []),
                         apiService.fetchModuleRecords<StockTransaction>('stock_transactions', effectiveInstIdFinal).catch(() => []),
                         apiService.fetchModuleRecords<Appointment>('appointments', effectiveInstIdFinal).catch(() => []),
@@ -2583,7 +2583,7 @@ GRANT EXECUTE ON FUNCTION public.process_teacher_checkin(TEXT, TEXT, VARCHAR, VA
                         apiService.fetchModuleRecords<BuildingOffice>('building_offices').catch(() => []),
                         apiService.fetchModuleRecords<BuildingVisitorLog>('building_visitor_logs', effectiveInstIdFinal).catch(() => []),
                         apiService.fetchModuleRecords<BuildingVisitorAsset>('building_visitor_assets').catch(() => []),
-                        apiService.fetchTransactions(effectiveInstIdFinal, { limit: 100000, order: 'created_at.desc' }).catch(() => []),
+                        apiService.fetchTransactions(effectiveInstIdFinal, { limit: 500, order: 'created_at.desc' }).catch(() => []),
                     ])
                 ]) as any[];
                 

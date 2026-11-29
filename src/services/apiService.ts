@@ -9083,6 +9083,55 @@ export const apiService = {
         });
     },
     async fetchReceipts(instId?: string): Promise<Receipt[]> { return apiService.fetchModuleRecords('receipts', instId); },
+    async fetchFinanceSummary(instId: string, params?: { startDate?: string; endDate?: string }): Promise<any> {
+        try {
+            const token = await apiService.getAuthToken();
+            const qs = new URLSearchParams({ action: 'financeSummary', institutionId: instId });
+            if (params?.startDate) qs.set('startDate', params.startDate);
+            if (params?.endDate) qs.set('endDate', params.endDate);
+            const res = await fetch(`/api/records?${qs.toString()}`, {
+                headers: token ? { Authorization: `Bearer ${token}` } : {}
+            });
+            if (!res.ok) return { success: false };
+            return await res.json();
+        } catch (err) {
+            return { success: false };
+        }
+    },
+    async fetchFinanceLedgerPage(
+        instId: string,
+        params: {
+            entity: 'receipts' | 'invoices' | 'expenses';
+            page?: number;
+            pageSize?: number;
+            search?: string;
+            startDate?: string;
+            endDate?: string;
+            method?: string;
+        }
+    ): Promise<any> {
+        try {
+            const token = await apiService.getAuthToken();
+            const qs = new URLSearchParams({
+                action: 'financeLedgerPage',
+                institutionId: instId,
+                entity: params.entity,
+                page: String(params.page || 1),
+                pageSize: String(params.pageSize || 25)
+            });
+            if (params.search && params.search.trim()) qs.set('search', params.search.trim());
+            if (params.startDate) qs.set('startDate', params.startDate);
+            if (params.endDate) qs.set('endDate', params.endDate);
+            if (params.method && params.method !== 'All') qs.set('method', params.method);
+            const res = await fetch(`/api/records?${qs.toString()}`, {
+                headers: token ? { Authorization: `Bearer ${token}` } : {}
+            });
+            if (!res.ok) return { success: false };
+            return await res.json();
+        } catch (err) {
+            return { success: false };
+        }
+    },
     async fetchInvoices(instId?: string): Promise<Invoice[]> { return apiService.fetchModuleRecords('invoices', instId); },
     async fetchSmsLogs(instId?: string): Promise<SmsLog[]> { return apiService.fetchModuleRecords('sms_logs', instId); },
     async fetchExtensionRequests(instId?: string): Promise<ExtensionRequest[]> { return apiService.fetchModuleRecords('institution_extension_requests', instId); },

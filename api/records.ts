@@ -51,6 +51,67 @@ interface CachedServerModule {
 const _serverModuleMemoryCache = new Map<string, CachedServerModule>();
 const CACHEABLE_MODULES = ['institutions', 'counties', 'constituencies', 'wards', 'political_parties', 'system_settings', 'school_registry'];
 
+// ── Finance Server-Side SQL Helpers & Column Metadata Cache ──
+const _financeColCache = new Map<string, Set<string>>();
+let _financeIndexesEnsured = false;
+
+const getFinanceTableCols = async (pool: any, tableName: string): Promise<Set<string>> => {
+  if (_financeColCache.has(tableName)) return _financeColCache.get(tableName)!;
+  try {
+    const r = await pool.query(
+      `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1`,
+      [tableName]
+    );
+    const cols = new Set<string>((r?.rows || []).map((row: any) => String(row.column_name)));
+    if (cols.size > 0) _financeColCache.set(tableName, cols);
+    return cols;
+  } catch {
+    return new Set<string>();
+  }
+};
+
+const ensureFinanceSqlIndexes = async (pool: any): Promise<void> => {
+  if (_financeIndexesEnsured) return;
+  _financeIndexesEnsured = true;
+  const stmts = [
+    `CREATE INDEX IF NOT EXISTS idx_receipts_inst_paydate ON public.receipts (institution_id, payment_date)`,
+    `CREATE INDEX IF NOT EXISTS idx_invoices_inst_issuedate ON public.invoices (institution_id, issue_date)`,
+    `CREATE INDEX IF NOT EXISTS idx_expenses_inst_date ON public.expenses (institution_id, date)`,
+  ];
+  for (const sql of stmts) {
+    try { await pool.query(sql); } catch {}
+  }
+};
+
+const buildFinanceInstVariants = (rawInstId: string): string[] => {
+  const t = String(rawInstId || '').trim();
+  if (!t) return [];
+  const raw = t.replace(/^inst_/, '');
+  const prefixed = t.startsWith('inst_') ? t : `inst_${raw}`;
+  return Array.from(new Set([t, raw, prefixed])).filter(Boolean);
+};
+
+const safePgNumExpr = (alias: string, cols: Set<string>, candidates: string[]): string => {
+  const parts = candidates
+    .filter(c => cols.has(c))
+    .map(c => `CASE WHEN TRIM(COALESCE(${alias}.${c}::text, '')) ~ '^-?[0-9]+(\\.[0-9]+)?$' THEN TRIM(${alias}.${c}::text)::numeric ELSE NULL END`);
+  if (parts.length === 0) return '0::numeric';
+  return `COALESCE(${parts.join(', ')}, 0)`;
+};
+
+const safePgDateExpr = (alias: string, cols: Set<string>, candidates: string[]): string => {
+  const parts = candidates
+    .filter(c => cols.has(c))
+    .map(c => {
+      if (c === 'created_at') {
+        return `CASE WHEN ${alias}.created_at IS NOT NULL THEN TO_CHAR(${alias}.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') ELSE NULL END`;
+      }
+      return `CASE WHEN NULLIF(TRIM(COALESCE(${alias}.${c}::text, '')), '') IS NOT NULL THEN LEFT(TRIM(${alias}.${c}::text), 10) ELSE NULL END`;
+    });
+  if (parts.length === 0) return `''`;
+  return `COALESCE(${parts.join(', ')}, '')`;
+};
+
 
 const getPgPool = async () => {
   // Direct PG is the primary and permanent database connection engine for PostgreSQL.
@@ -3102,6 +3163,282 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const targetMod = (req.body?.module || getStrParam(req.query.module) || 'institutions').toString().trim();
             _serverModuleMemoryCache.delete(targetMod);
             return res.status(200).json({ success: true, cleared: targetMod });
+        }
+
+        // ── Server-Side PostgreSQL Finance Aggregations ──
+        if (req.method === 'GET' && (reqAction === 'financeSummary' || reqAction === 'finance_summary')) {
+            const t0 = Date.now();
+            const rawInstId = (getStrParam(req.query.institutionId) || getStrParam(req.query.institution_id) || '').trim();
+            if (!rawInstId) {
+                return res.status(400).json({ success: false, error: 'missing_institution_id', message: 'institutionId is required.' });
+            }
+            const startDate = getStrParam(req.query.startDate).trim().slice(0, 10);
+            const endDate = getStrParam(req.query.endDate).trim().slice(0, 10);
+
+            if (!hasDirectPgConfig || _directPgDisabledUntil >= Date.now()) {
+                return res.status(200).json({ success: false, engine: 'unavailable', message: 'Direct PostgreSQL unavailable' });
+            }
+
+            const pool = await getPgPool().catch(() => null);
+            if (!pool) {
+                return res.status(200).json({ success: false, engine: 'unavailable', message: 'PostgreSQL pool unavailable' });
+            }
+
+            ensureFinanceSqlIndexes(pool).catch(() => {});
+            const instVariants = buildFinanceInstVariants(rawInstId);
+
+            const runAggTable = async (
+                tableName: string,
+                amtCandidates: string[],
+                dateCandidates: string[],
+                groupCandidates?: string[],
+                defaultGroup?: string
+            ) => {
+                const cols = await getFinanceTableCols(pool, tableName);
+                if (cols.size === 0 || !cols.has('institution_id')) {
+                    return { totalAmount: 0, count: 0, monthly: [] as any[], grouped: [] as any[] };
+                }
+                const amtExpr = safePgNumExpr('t', cols, amtCandidates);
+                const dateExpr = safePgDateExpr('t', cols, dateCandidates);
+                const params: any[] = [instVariants];
+                const whereParts = [`t.institution_id = ANY($1::text[])`];
+                if (startDate && /^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+                    params.push(startDate);
+                    whereParts.push(`LEFT(${dateExpr}, 10) >= $${params.length}`);
+                }
+                if (endDate && /^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+                    params.push(endDate);
+                    whereParts.push(`LEFT(${dateExpr}, 10) <= $${params.length}`);
+                }
+                const whereSql = whereParts.join(' AND ');
+
+                const totRes = await pool.query(
+                    `SELECT COALESCE(SUM(${amtExpr}), 0)::float8 AS total_amount, COUNT(*)::int AS total_count FROM public.${tableName} t WHERE ${whereSql}`,
+                    params
+                );
+                const monRes = await pool.query(
+                    `SELECT LEFT(${dateExpr}, 7) AS month, COALESCE(SUM(${amtExpr}), 0)::float8 AS amount FROM public.${tableName} t WHERE ${whereSql} AND LENGTH(TRIM(${dateExpr})) >= 7 GROUP BY 1 ORDER BY 1 ASC`,
+                    params
+                );
+
+                let groupedRows: any[] = [];
+                if (groupCandidates && groupCandidates.length > 0) {
+                    const gCol = groupCandidates.find(c => cols.has(c));
+                    const gExpr = gCol ? `COALESCE(NULLIF(TRIM(t.${gCol}::text), ''), '${defaultGroup || 'Other'}')` : `'${defaultGroup || 'Other'}'`;
+                    const gRes = await pool.query(
+                        `SELECT ${gExpr} AS label, COUNT(*)::int AS count, COALESCE(SUM(${amtExpr}), 0)::float8 AS amount FROM public.${tableName} t WHERE ${whereSql} GROUP BY 1 ORDER BY amount DESC`,
+                        params
+                    );
+                    groupedRows = gRes.rows || [];
+                }
+
+                return {
+                    totalAmount: Number(totRes?.rows?.[0]?.total_amount || 0),
+                    count: Number(totRes?.rows?.[0]?.total_count || 0),
+                    monthly: monRes?.rows || [],
+                    grouped: groupedRows,
+                };
+            };
+
+            const [invAgg, recAgg, expAgg, payAgg] = await Promise.all([
+                runAggTable('invoices', ['total_amount', 'amount'], ['issue_date', 'date', 'created_at']).catch(() => ({ totalAmount: 0, count: 0, monthly: [], grouped: [] })),
+                runAggTable('receipts', ['amount_paid', 'amount'], ['payment_date', 'date', 'created_at'], ['payment_method'], 'Other').catch(() => ({ totalAmount: 0, count: 0, monthly: [], grouped: [] })),
+                runAggTable('expenses', ['amount', 'total_amount'], ['date', 'expense_date', 'created_at'], ['category'], 'General').catch(() => ({ totalAmount: 0, count: 0, monthly: [], grouped: [] })),
+                runAggTable('payroll_records', ['gross_pay', 'net_pay', 'amount'], ['payment_date', 'date', 'created_at']).catch(() => ({ totalAmount: 0, count: 0, monthly: [], grouped: [] })),
+            ]);
+
+            const monthMap = new Map<string, { month: string; invoiced: number; collected: number; expenses: number; net: number }>();
+            const ensureM = (m: string) => {
+                if (!monthMap.has(m)) monthMap.set(m, { month: m, invoiced: 0, collected: 0, expenses: 0, net: 0 });
+                return monthMap.get(m)!;
+            };
+            invAgg.monthly.forEach((r: any) => { if (r.month) ensureM(r.month).invoiced += Number(r.amount || 0); });
+            recAgg.monthly.forEach((r: any) => { if (r.month) ensureM(r.month).collected += Number(r.amount || 0); });
+            expAgg.monthly.forEach((r: any) => { if (r.month) ensureM(r.month).expenses += Number(r.amount || 0); });
+            const monthlyTrend = Array.from(monthMap.values())
+                .sort((a, b) => a.month.localeCompare(b.month))
+                .map(m => ({ ...m, net: m.collected - m.expenses }));
+
+            const totalExpenditure = expAgg.totalAmount + payAgg.totalAmount;
+            const collectionRate = invAgg.totalAmount > 0 ? Math.round((recAgg.totalAmount / invAgg.totalAmount) * 1000) / 10 : 0;
+
+            return res.status(200).json({
+                success: true,
+                engine: 'postgresql',
+                queryMs: Date.now() - t0,
+                institutionId: rawInstId,
+                startDate: startDate || null,
+                endDate: endDate || null,
+                totals: {
+                    totalInvoiced: invAgg.totalAmount,
+                    invoiceCount: invAgg.count,
+                    totalCollected: recAgg.totalAmount,
+                    receiptCount: recAgg.count,
+                    totalExpenses: expAgg.totalAmount,
+                    expenseCount: expAgg.count,
+                    totalPayroll: payAgg.totalAmount,
+                    payrollCount: payAgg.count,
+                    netCashflow: recAgg.totalAmount - totalExpenditure,
+                    collectionRate,
+                },
+                byPaymentMethod: recAgg.grouped.map((r: any) => ({ method: r.label, count: Number(r.count || 0), amount: Number(r.amount || 0) })),
+                byExpenseCategory: expAgg.grouped.map((r: any) => ({ category: r.label, count: Number(r.count || 0), amount: Number(r.amount || 0) })),
+                monthlyTrend,
+            });
+        }
+
+        // ── Server-Side PostgreSQL Paginated Ledger Query ──
+        if (req.method === 'GET' && (reqAction === 'financeLedgerPage' || reqAction === 'finance_ledger_page')) {
+            const t0 = Date.now();
+            const rawInstId = (getStrParam(req.query.institutionId) || getStrParam(req.query.institution_id) || '').trim();
+            if (!rawInstId) {
+                return res.status(400).json({ success: false, error: 'missing_institution_id', message: 'institutionId is required.' });
+            }
+            const rawEntity = getStrParam(req.query.entity).trim().toLowerCase();
+            const entity: 'receipts' | 'invoices' | 'expenses' = rawEntity === 'invoices' ? 'invoices' : rawEntity === 'expenses' ? 'expenses' : 'receipts';
+            const page = Math.max(1, parseInt(getStrParam(req.query.page) || '1', 10) || 1);
+            const pageSize = Math.min(200, Math.max(10, parseInt(getStrParam(req.query.pageSize) || '25', 10) || 25));
+            const search = getStrParam(req.query.search).trim();
+            const startDate = getStrParam(req.query.startDate).trim().slice(0, 10);
+            const endDate = getStrParam(req.query.endDate).trim().slice(0, 10);
+            const method = getStrParam(req.query.method).trim();
+
+            if (!hasDirectPgConfig || _directPgDisabledUntil >= Date.now()) {
+                return res.status(200).json({ success: false, engine: 'unavailable', message: 'Direct PostgreSQL unavailable' });
+            }
+
+            const pool = await getPgPool().catch(() => null);
+            if (!pool) {
+                return res.status(200).json({ success: false, engine: 'unavailable', message: 'PostgreSQL pool unavailable' });
+            }
+
+            ensureFinanceSqlIndexes(pool).catch(() => {});
+            const cols = await getFinanceTableCols(pool, entity);
+            if (cols.size === 0 || !cols.has('institution_id')) {
+                return res.status(200).json({
+                    success: true,
+                    engine: 'postgresql',
+                    queryMs: Date.now() - t0,
+                    entity,
+                    page,
+                    pageSize,
+                    totalCount: 0,
+                    totalAmount: 0,
+                    totalPages: 1,
+                    rows: [],
+                });
+            }
+
+            const instVariants = buildFinanceInstVariants(rawInstId);
+            const params: any[] = [instVariants];
+            const whereParts = [`t.institution_id = ANY($1::text[])`];
+
+            const amtExpr =
+                entity === 'receipts'
+                    ? safePgNumExpr('t', cols, ['amount_paid', 'amount'])
+                    : entity === 'invoices'
+                    ? safePgNumExpr('t', cols, ['total_amount', 'amount'])
+                    : safePgNumExpr('t', cols, ['amount', 'total_amount']);
+
+            const dateExpr =
+                entity === 'receipts'
+                    ? safePgDateExpr('t', cols, ['payment_date', 'date', 'created_at'])
+                    : entity === 'invoices'
+                    ? safePgDateExpr('t', cols, ['issue_date', 'date', 'created_at'])
+                    : safePgDateExpr('t', cols, ['date', 'expense_date', 'created_at']);
+
+            if (startDate && /^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+                params.push(startDate);
+                whereParts.push(`LEFT(${dateExpr}, 10) >= $${params.length}`);
+            }
+            if (endDate && /^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+                params.push(endDate);
+                whereParts.push(`LEFT(${dateExpr}, 10) <= $${params.length}`);
+            }
+
+            if (method && method !== 'All') {
+                const filterCol = entity === 'receipts' ? 'payment_method' : entity === 'invoices' ? 'status' : 'category';
+                if (cols.has(filterCol)) {
+                    params.push(method.toLowerCase());
+                    whereParts.push(`LOWER(TRIM(COALESCE(t.${filterCol}::text, ''))) = $${params.length}`);
+                }
+            }
+
+            const usersCols = (entity === 'receipts' || entity === 'invoices') && cols.has('student_id')
+                ? await getFinanceTableCols(pool, 'users')
+                : new Set<string>();
+            const canJoinUsers = usersCols.size > 0 && usersCols.has('id');
+            const joinSql = canJoinUsers ? 'LEFT JOIN public.users u ON u.id = t.student_id' : '';
+
+            if (search) {
+                params.push(`%${search}%`);
+                const pIdx = params.length;
+                const searchCols = entity === 'receipts'
+                    ? ['receipt_number', 'related_transaction_id', 'student_name', 'admission_number', 'paid_for', 'payment_method', 'notes']
+                    : entity === 'invoices'
+                    ? ['invoice_number', 'student_name', 'admission_number', 'class_name', 'status']
+                    : ['reference_number', 'category', 'payee_name', 'description', 'payment_method', 'recorded_by'];
+                const likeExprs = searchCols
+                    .filter(c => cols.has(c))
+                    .map(c => `COALESCE(t.${c}::text, '') ILIKE $${pIdx}`);
+                if (canJoinUsers) {
+                    if (usersCols.has('name')) likeExprs.push(`COALESCE(u.name::text, '') ILIKE $${pIdx}`);
+                    if (usersCols.has('admission_number')) likeExprs.push(`COALESCE(u.admission_number::text, '') ILIKE $${pIdx}`);
+                }
+                if (likeExprs.length > 0) {
+                    whereParts.push(`(${likeExprs.join(' OR ')})`);
+                }
+            }
+
+            const whereSql = whereParts.join(' AND ');
+            const countRes = await pool.query(
+                `SELECT COUNT(*)::int AS total_count, COALESCE(SUM(${amtExpr}), 0)::float8 AS total_amount FROM public.${entity} t ${joinSql} WHERE ${whereSql}`,
+                params
+            );
+            const totalCount = Number(countRes?.rows?.[0]?.total_count || 0);
+            const totalAmount = Number(countRes?.rows?.[0]?.total_amount || 0);
+            const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+            const safePage = Math.min(page, totalPages);
+            const offset = (safePage - 1) * pageSize;
+
+            const selectFields: string[] = [
+                't.id',
+                `${amtExpr}::float8 AS resolved_amount`,
+                `${dateExpr} AS resolved_date`,
+            ];
+            if (cols.has('created_at')) selectFields.push('t.created_at');
+
+            const pickCols = entity === 'receipts'
+                ? ['receipt_number', 'payment_date', 'payment_method', 'related_transaction_id', 'paid_for', 'student_id', 'student_name', 'admission_number', 'notes']
+                : entity === 'invoices'
+                ? ['invoice_number', 'issue_date', 'due_date', 'total_amount', 'amount_paid', 'paid_amount', 'balance', 'status', 'student_id', 'student_name', 'admission_number', 'class_name']
+                : ['reference_number', 'date', 'category', 'description', 'payee_name', 'payment_method', 'approved_by', 'recorded_by', 'status'];
+            pickCols.forEach(c => { if (cols.has(c)) selectFields.push(`t.${c}`); });
+
+            if (canJoinUsers) {
+                if (usersCols.has('name')) selectFields.push(`u.name AS joined_student_name`);
+                if (usersCols.has('admission_number')) selectFields.push(`u.admission_number AS joined_adm_no`);
+            }
+
+            const orderExtra = cols.has('created_at') ? ', t.created_at DESC NULLS LAST' : '';
+            const dataParams = [...params, pageSize, offset];
+            const rowsRes = await pool.query(
+                `SELECT ${selectFields.join(', ')} FROM public.${entity} t ${joinSql} WHERE ${whereSql} ORDER BY resolved_date DESC${orderExtra} LIMIT $${dataParams.length - 1} OFFSET $${dataParams.length}`,
+                dataParams
+            );
+
+            return res.status(200).json({
+                success: true,
+                engine: 'postgresql',
+                queryMs: Date.now() - t0,
+                entity,
+                page: safePage,
+                pageSize,
+                totalCount,
+                totalAmount,
+                totalPages,
+                rows: rowsRes?.rows || [],
+            });
         }
 
         // ── Direct Authentication Gate (Login Action) ──

@@ -43,6 +43,7 @@ import { localDb } from '../../services/localDb';
 import { FinancialAuditDashboard } from './FinancialAuditDashboard';
 import { AnnualReportWizard } from './AnnualReportWizard';
 import { FinancialYearReportsView, ReportFinancialYearOption } from './FinancialYearReportsView';
+import { ServerLedgerExplorer } from './ServerLedgerExplorer';
 import { YearEndRollForwardModal } from './YearEndRollForwardModal';
 import { checkSingleDateClosedFyGuard, FinancialYearPeriod } from '../../utils/financialYearLock';
 import { CpaReportingDashboard } from './CpaReportingDashboard';
@@ -938,7 +939,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         setAllBranchInvoices([]);
         setAllBranchReceipts([]);
         setAllBranchEnrollments([]);
-        if (props.institution?.id) {
+        if (props.institution?.id && (!props.receipts || props.receipts.length === 0)) {
             apiService.fetchModuleRecords('receipts', props.institution.id, undefined, { limit: 100000, order: 'payment_date.desc' })
                 .then((recs: any[]) => {
                     if (recs && Array.isArray(recs) && recs.length > 0) {
@@ -22493,6 +22494,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
 
                     const reportSubTabs = [
                         { id: 'fy_reports', label: 'Financial Year Reports', icon: '📅' },
+                        { id: 'sql_ledger', label: 'Live SQL Ledger', icon: '⚡' },
                         { id: 'collection', label: 'Fee Collection', icon: '📥' },
                         { id: 'outstanding', label: 'Outstanding Balances', icon: '⚠️' },
                         { id: 'ledger', label: 'Receipts Ledger', icon: '🧾' },
@@ -22605,6 +22607,19 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                     </button>
                                 ))}
                             </div>
+
+                            {/* Server-Side SQL Ledger & Aggregations */}
+                            {reportsSubTab === 'sql_ledger' && (
+                                <ServerLedgerExplorer
+                                    institution={props.institution}
+                                    selectedFy={selectedReportFy}
+                                    fallbackInvoices={mappedInvoices}
+                                    fallbackReceipts={mappedReceipts}
+                                    fallbackExpenses={props.expenses || []}
+                                    fallbackPayroll={props.payrollRecords || []}
+                                    onExportCsv={exportCSV}
+                                />
+                            )}
 
                             {/* Financial Year Reports Pack */}
                             {reportsSubTab === 'fy_reports' && (

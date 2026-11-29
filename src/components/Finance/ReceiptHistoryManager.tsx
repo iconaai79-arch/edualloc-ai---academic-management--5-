@@ -1,4 +1,4 @@
-﻿import React, { useState, useMemo } from 'react';
+﻿import React, { useState, useMemo, useEffect } from 'react';
 import type { User, Institution } from '../../types';
 import { apiService } from '../../services/apiService';
 import { SearchIcon } from '../icons/SearchIcon';
@@ -34,6 +34,10 @@ export const ReceiptHistoryManager: React.FC<Props> = ({ receipts, students, ins
     const [vb,setVb]=useState<ReceiptBatch|null>(null); const [bed,setBed]=useState<ReceiptBatch|null>(null);
     const [nbd,setNbd]=useState(''); const [sbd,setSbd]=useState(false);
     const [red,setRed]=useState<any|null>(null); const [nrd,setNrd]=useState(''); const [srd,setSrd]=useState(false);
+    const [batchPage, setBatchPage] = useState(1);
+    const BATCH_PER_PAGE = 20;
+    const [modalPage, setModalPage] = useState(1);
+    const MODAL_PER_PAGE = 25;
 
     const stMap=useMemo(()=>{const m=new Map<string,User>();(students||[]).forEach(s=>{if(s?.id)m.set(s.id,s);});return m;},[students]);
 
@@ -82,6 +86,16 @@ export const ReceiptHistoryManager: React.FC<Props> = ({ receipts, students, ins
     },[receipts,pb,currentUserName]);
 
     const fb=useMemo(()=>allB.filter(b=>{const q=sq.toLowerCase();const ok=b.description.toLowerCase().includes(q)||b.addedBy.toLowerCase().includes(q);if(!ok)return false;if(sf==='active')return b.status==='active';if(sf==='reversed')return b.status==='reversed';return true;}),[allB,sq,sf]);
+    useEffect(() => { setBatchPage(1); }, [sq, sf]);
+    useEffect(() => { setModalPage(1); }, [vb?.id]);
+    const totalBatchPages = Math.max(1, Math.ceil(fb.length / BATCH_PER_PAGE));
+    const safeBatchPage = Math.min(batchPage, totalBatchPages);
+    const pagedFb = useMemo(() => fb.slice((safeBatchPage - 1) * BATCH_PER_PAGE, safeBatchPage * BATCH_PER_PAGE), [fb, safeBatchPage]);
+    const vbIdSet = useMemo(() => new Set(vb?.receiptIds || []), [vb]);
+    const vbReceipts = useMemo(() => vb ? (receipts || []).filter(r => vbIdSet.has(r.id)) : [], [receipts, vb, vbIdSet]);
+    const totalModalPages = Math.max(1, Math.ceil(vbReceipts.length / MODAL_PER_PAGE));
+    const safeModalPage = Math.min(modalPage, totalModalPages);
+    const pagedVbReceipts = useMemo(() => vbReceipts.slice((safeModalPage - 1) * MODAL_PER_PAGE, safeModalPage * MODAL_PER_PAGE), [vbReceipts, safeModalPage]);
     const st=useMemo(()=>{const a=allB.filter(b=>b.status==='active');const r=allB.filter(b=>b.status==='reversed');return{total:allB.length,ac:a.length,rc:r.length,tv:a.reduce((s,b)=>s+b.totalValue,0),tr:a.reduce((s,b)=>s+b.noOfRecords,0)};},[allB]);
     const tsa=(v:boolean)=>setSel(v?new Set(fb.filter(b=>b.status==='active').map(b=>b.id)):new Set());
     const tb=(id:string)=>{const n=new Set(sel);n.has(id)?n.delete(id):n.add(id);setSel(n);};
@@ -190,9 +204,9 @@ export const ReceiptHistoryManager: React.FC<Props> = ({ receipts, students, ins
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 bg-white dark:bg-slate-900">
-                            {fb.length===0?(
+                            {pagedFb.length===0?(
                                 <tr><td colSpan={7} className="px-6 py-14 text-center text-slate-400 font-bold">No receipt history records found.</td></tr>
-                            ):fb.map(batch=>{
+                            ):pagedFb.map(batch=>{
                                 const isRev=batch.status==='reversed';
                                 return(
                                     <tr key={batch.id} className={'hover:bg-slate-50/60 dark:hover:bg-slate-850/60 transition-colors'+(isRev?' bg-rose-50/30 dark:bg-rose-950/20 opacity-70':'')}>
@@ -237,6 +251,16 @@ export const ReceiptHistoryManager: React.FC<Props> = ({ receipts, students, ins
                         </tbody>
                     </table>
                 </div>
+                {fb.length > BATCH_PER_PAGE && (
+                    <div className="flex items-center justify-between text-xs font-bold text-slate-500 pt-2">
+                        <span>Showing {(safeBatchPage - 1) * BATCH_PER_PAGE + 1}–{Math.min(safeBatchPage * BATCH_PER_PAGE, fb.length)} of {fb.length} batches</span>
+                        <div className="flex items-center gap-2">
+                            <button type="button" onClick={() => setBatchPage(p => Math.max(1, p - 1))} disabled={safeBatchPage <= 1} className="px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 disabled:opacity-40 cursor-pointer">Prev</button>
+                            <span className="font-mono">Page {safeBatchPage} / {totalBatchPages}</span>
+                            <button type="button" onClick={() => setBatchPage(p => Math.min(totalBatchPages, p + 1))} disabled={safeBatchPage >= totalBatchPages} className="px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 disabled:opacity-40 cursor-pointer">Next</button>
+                        </div>
+                    </div>
+                )}
             </div>
             {/* Edit Batch Date Modal */}
             {bed&&(
@@ -319,7 +343,7 @@ export const ReceiptHistoryManager: React.FC<Props> = ({ receipts, students, ins
                                     <tr>{['Receipt No','Student','ADM No','Amount (KES)','Method','Payment Date','Edit'].map(h=><th key={h} className="px-4 py-3 text-[10px] font-black uppercase text-slate-400">{h}</th>)}</tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 bg-white dark:bg-slate-900">
-                                    {(receipts||[]).filter(r=>vb.receiptIds.includes(r.id)).map(rec=>{
+                                    {pagedVbReceipts.map(rec=>{
                                         const s=stMap.get(rec.studentId||rec.student_id||'');
                                         const adm=s?.admissionNumber||(s as any)?.admission_number||rec.admissionNumber||rec.admission_number||'—';
                                         const amt=pm(rec.amountPaid??rec.amount_paid??rec.amount??0);
@@ -344,7 +368,15 @@ export const ReceiptHistoryManager: React.FC<Props> = ({ receipts, students, ins
                                 </tbody>
                             </table>
                         </div>
-                        <div className="flex justify-end pt-2">
+                        <div className="flex items-center justify-between pt-2 gap-3">
+                            {vbReceipts.length > MODAL_PER_PAGE ? (
+                                <div className="flex items-center gap-2 text-xs font-bold text-slate-500">
+                                    <span>{(safeModalPage - 1) * MODAL_PER_PAGE + 1}–{Math.min(safeModalPage * MODAL_PER_PAGE, vbReceipts.length)} of {vbReceipts.length}</span>
+                                    <button type="button" onClick={() => setModalPage(p => Math.max(1, p - 1))} disabled={safeModalPage <= 1} className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 disabled:opacity-40 cursor-pointer">Prev</button>
+                                    <span className="font-mono">{safeModalPage}/{totalModalPages}</span>
+                                    <button type="button" onClick={() => setModalPage(p => Math.min(totalModalPages, p + 1))} disabled={safeModalPage >= totalModalPages} className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 disabled:opacity-40 cursor-pointer">Next</button>
+                                </div>
+                            ) : <span />}
                             <button type="button" onClick={()=>setVb(null)} className="px-6 py-2 bg-slate-900 text-white rounded-xl text-xs font-black uppercase tracking-wider hover:bg-slate-800 transition-all">Close</button>
                         </div>
                     </div>

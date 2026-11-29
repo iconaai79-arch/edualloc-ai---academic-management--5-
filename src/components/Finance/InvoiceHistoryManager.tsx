@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import type { Invoice, User, Institution } from '../../types';
 import { apiService } from '../../services/apiService';
 import { SearchIcon } from '../icons/SearchIcon';
@@ -94,6 +94,11 @@ export const InvoiceHistoryManager: React.FC<InvoiceHistoryManagerProps> = ({
     const [invoiceToEditDate, setInvoiceToEditDate] = useState<Invoice | null>(null);
     const [newInvoiceDate, setNewInvoiceDate] = useState('');
     const [isSavingInvoiceDate, setIsSavingInvoiceDate] = useState(false);
+
+    const [batchPage, setBatchPage] = useState(1);
+    const BATCH_PER_PAGE = 20;
+    const [modalPage, setModalPage] = useState(1);
+    const MODAL_PER_PAGE = 25;
 
     // Build student lookup
     const studentMap = useMemo(() => {
@@ -231,6 +236,17 @@ export const InvoiceHistoryManager: React.FC<InvoiceHistoryManagerProps> = ({
             return true;
         });
     }, [allBatches, searchQuery, statusFilter]);
+
+    useEffect(() => { setBatchPage(1); }, [searchQuery, statusFilter]);
+    useEffect(() => { setModalPage(1); }, [viewingBatch?.id]);
+    const totalBatchPages = Math.max(1, Math.ceil(filteredBatches.length / BATCH_PER_PAGE));
+    const safeBatchPage = Math.min(batchPage, totalBatchPages);
+    const pagedBatches = useMemo(() => filteredBatches.slice((safeBatchPage - 1) * BATCH_PER_PAGE, safeBatchPage * BATCH_PER_PAGE), [filteredBatches, safeBatchPage]);
+    const viewingIdSet = useMemo(() => new Set(viewingBatch?.invoiceIds || []), [viewingBatch]);
+    const viewingBatchInvoices = useMemo(() => viewingBatch ? (invoices || []).filter(i => viewingIdSet.has(i.id)) : [], [invoices, viewingBatch, viewingIdSet]);
+    const totalModalPages = Math.max(1, Math.ceil(viewingBatchInvoices.length / MODAL_PER_PAGE));
+    const safeModalPage = Math.min(modalPage, totalModalPages);
+    const pagedViewingInvoices = useMemo(() => viewingBatchInvoices.slice((safeModalPage - 1) * MODAL_PER_PAGE, safeModalPage * MODAL_PER_PAGE), [viewingBatchInvoices, safeModalPage]);
 
     // Statistics
     const stats = useMemo(() => {
@@ -578,14 +594,14 @@ export const InvoiceHistoryManager: React.FC<InvoiceHistoryManagerProps> = ({
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 bg-white dark:bg-slate-900">
-                            {filteredBatches.length === 0 ? (
+                            {pagedBatches.length === 0 ? (
                                 <tr>
                                     <td colSpan={7} className="px-6 py-12 text-center text-slate-400 font-bold">
                                         No invoice generation history records found.
                                     </td>
                                 </tr>
                             ) : (
-                                filteredBatches.map(batch => {
+                                pagedBatches.map(batch => {
                                     const isReversed = batch.status === 'reversed';
                                     const isChecked = selectedBatchIds.has(batch.id);
 
@@ -696,6 +712,16 @@ export const InvoiceHistoryManager: React.FC<InvoiceHistoryManagerProps> = ({
                         </tbody>
                     </table>
                 </div>
+                {filteredBatches.length > BATCH_PER_PAGE && (
+                    <div className="flex items-center justify-between text-xs font-bold text-slate-500 pt-2">
+                        <span>Showing {(safeBatchPage - 1) * BATCH_PER_PAGE + 1}–{Math.min(safeBatchPage * BATCH_PER_PAGE, filteredBatches.length)} of {filteredBatches.length} batches</span>
+                        <div className="flex items-center gap-2">
+                            <button type="button" onClick={() => setBatchPage(p => Math.max(1, p - 1))} disabled={safeBatchPage <= 1} className="px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 disabled:opacity-40 cursor-pointer">Prev</button>
+                            <span className="font-mono">Page {safeBatchPage} / {totalBatchPages}</span>
+                            <button type="button" onClick={() => setBatchPage(p => Math.min(totalBatchPages, p + 1))} disabled={safeBatchPage >= totalBatchPages} className="px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 disabled:opacity-40 cursor-pointer">Next</button>
+                        </div>
+                    </div>
+                )}
 
             </div>
 
@@ -920,7 +946,7 @@ export const InvoiceHistoryManager: React.FC<InvoiceHistoryManagerProps> = ({
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 bg-white dark:bg-slate-900">
-                                    {invoices.filter(i => viewingBatch.invoiceIds.includes(i.id)).map(inv => {
+                                    {pagedViewingInvoices.map(inv => {
                                         const st = studentMap.get(inv.studentId || '');
                                         const adm = st?.admissionNumber || st?.admission_number || (st?.metadata as any)?.admissionNumber || '—';
                                         const cls = inv.className || (st?.metadata as any)?.className || '—';
@@ -976,7 +1002,15 @@ export const InvoiceHistoryManager: React.FC<InvoiceHistoryManagerProps> = ({
                             </table>
                         </div>
 
-                        <div className="flex justify-end pt-2">
+                        <div className="flex items-center justify-between pt-2 gap-3">
+                            {viewingBatchInvoices.length > MODAL_PER_PAGE ? (
+                                <div className="flex items-center gap-2 text-xs font-bold text-slate-500">
+                                    <span>{(safeModalPage - 1) * MODAL_PER_PAGE + 1}–{Math.min(safeModalPage * MODAL_PER_PAGE, viewingBatchInvoices.length)} of {viewingBatchInvoices.length}</span>
+                                    <button type="button" onClick={() => setModalPage(p => Math.max(1, p - 1))} disabled={safeModalPage <= 1} className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 disabled:opacity-40 cursor-pointer">Prev</button>
+                                    <span className="font-mono">{safeModalPage}/{totalModalPages}</span>
+                                    <button type="button" onClick={() => setModalPage(p => Math.min(totalModalPages, p + 1))} disabled={safeModalPage >= totalModalPages} className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 disabled:opacity-40 cursor-pointer">Next</button>
+                                </div>
+                            ) : <span />}
                             <button
                                 type="button"
                                 onClick={() => setViewingBatch(null)}
