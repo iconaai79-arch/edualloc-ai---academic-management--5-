@@ -5128,6 +5128,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
     const [balColNameFilter, setBalColNameFilter] = useState('');
     const [balOpeningFilter, setBalOpeningFilter] = useState<'all' | 'arrears' | 'prepayment' | 'zero'>('all');
     const [balMinBalanceFilter, setBalMinBalanceFilter] = useState('');
+    const [balanceYearFilter, setBalanceYearFilter] = useState<string>('all');
     const [isFeeBalancesHeaderCollapsed, setIsFeeBalancesHeaderCollapsed] = useState<boolean>(() => {
         try {
             const saved = localStorage.getItem('eduai_fee_balances_header_collapsed');
@@ -5262,7 +5263,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
     // Reset pagination to page 1 whenever search, filters, or items per page change
     useEffect(() => {
         setBalancesCurrentPage(1);
-    }, [searchBalances, balColAdmFilter, balColNameFilter, balanceClassFilter, balanceStreamFilter, balanceStatusFilter, balanceGraduationFilter, balOpeningFilter, balMinBalanceFilter, balanceSortOption, balancesPerPage]);
+    }, [searchBalances, balColAdmFilter, balColNameFilter, balanceClassFilter, balanceStreamFilter, balanceStatusFilter, balanceGraduationFilter, balOpeningFilter, balMinBalanceFilter, balanceYearFilter, balanceSortOption, balancesPerPage]);
 
     // Fee Collection Report States
     const [collectionClassFilter, setCollectionClassFilter] = useState<string>('All');
@@ -5767,6 +5768,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                 gradeLevel: cls,
                 stream: stream,
                 openingBalance: openingBal,
+                _studentKeys: Array.from(studentIds),
                 lastUpdatedTime,
                 lastPaymentTime,
                 lastPaymentDate,
@@ -5916,9 +5918,254 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         return { totalSum, withBal, zeroBal, prepayment };
     }, [studentListForOpeningBalances, openingBalancesMap, extractStudentOpeningBalance]);
 
+    const availableBalanceYearOptions = useMemo(() => {
+        const fyOptions = (availableReportFinancialYears || []).map(fy => ({
+            value: `fy:${fy.id}`,
+            label: `${fy.name} (${fy.startDate} → ${fy.endDate})`,
+            shortLabel: fy.name,
+            startDate: fy.startDate,
+            endDate: fy.endDate,
+            openingYear: (fy.startDate || '').slice(0, 4),
+        }));
+
+        const curYr = new Date().getFullYear();
+        const yearSet = new Set<string>([String(curYr), String(curYr - 1), String(curYr - 2)]);
+        const tryAddYr = (raw: any) => {
+            if (!raw) return;
+            const s = String(raw).trim();
+            const m = s.match(/^(\d{4})-/);
+            if (m) {
+                const y = Number(m[1]);
+                if (y >= 2018 && y <= curYr + 1) yearSet.add(String(y));
+            }
+        };
+        mappedInvoices.forEach(i => tryAddYr(i.issueDate || (i as any).issue_date || (i as any).date || i.createdAt || (i as any).created_at));
+        mappedReceipts.forEach(r => tryAddYr(r.paymentDate || (r as any).payment_date || (r as any).date || r.createdAt || (r as any).created_at));
+        studentFinanceData.forEach((s: any) => {
+            const byYr = s.metadata?.openingBalancesByYear || s.metadata?.opening_balances_by_year;
+            if (byYr && typeof byYr === 'object') {
+                Object.keys(byYr).forEach(k => {
+                    if (/^\d{4}$/.test(k)) yearSet.add(k);
+                });
+            }
+        });
+
+        const yearOptions = Array.from(yearSet)
+            .sort((a, b) => b.localeCompare(a))
+            .map(yr => ({
+                value: `year:${yr}`,
+                label: `Calendar Year ${yr}`,
+                shortLabel: `Year ${yr}`,
+                startDate: `${yr}-01-01`,
+                endDate: `${yr}-12-31`,
+                openingYear: yr,
+            }));
+
+        return { fyOptions, yearOptions };
+    }, [availableReportFinancialYears, mappedInvoices, mappedReceipts, studentFinanceData]);
+
+    const selectedBalanceYearMeta = useMemo(() => {
+        if (!balanceYearFilter || balanceYearFilter === 'all') return null;
+        return (
+            availableBalanceYearOptions.fyOptions.find(o => o.value === balanceYearFilter) ||
+            availableBalanceYearOptions.yearOptions.find(o => o.value === balanceYearFilter) ||
+            null
+        );
+    }, [balanceYearFilter, availableBalanceYearOptions]);
+
+    const yearScopedFinanceStudents = useMemo(() => {
+        if (!selectedBalanceYearMeta) return studentFinanceData;
+
+        const { startDate, endDate, openingYear } = selectedBalanceYearMeta;
+        const curYrStr = String(new Date().getFullYear());
+
+        const toIso = (raw: any): string => {
+            if (!raw) return '';
+            if (raw instanceof Date) return isNaN(raw.getTime()) ? '' : raw.toISOString().slice(0, 10);
+            const s = String(raw).trim();
+            if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+            const d = new Date(s);
+            return isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+        };
+
+        const parseSafeTs = (v: any): number => {
+            if (!v) return 0;
+            const t = new Date(v).getTime();
+            return isNaN(t) || t < 946684800000 ? 0 : t;
+        };
+
+        // Pre-index period invoices & receipts with O(1) lookups
+        const pInvByKey = new Map<string, any[]>();
+        const pInvAdmMap = new Map<string, string>();
+        const allPeriodInvIds = new Map<string, string[]>(); // studentId keys not needed directly, just match via _studentKeys
+
+        for (const inv of mappedInvoices) {
+            if (!inv || inv.status === 'cancelled' || inv.status === 'quote') continue;
+            const dt = toIso(inv.issueDate || (inv as any).issue_date || (inv as any).date || inv.createdAt || (inv as any).created_at);
+            if (!dt || dt < startDate || dt > endDate) continue;
+
+            const invAdm = String(inv.admissionNumber || (inv as any).admission_number || (inv as any).studentAdmissionNumber || (inv as any).admNo || (inv as any).adm_no || (inv as any).metadata?.admissionNumber || (inv as any).metadata?.admNo || '').trim().toLowerCase();
+            const cleanInvAdm = invAdm.replace(/^0+/, '');
+            if (cleanInvAdm) pInvAdmMap.set(String(inv.id), cleanInvAdm);
+
+            const invStudentId = String(inv.studentId || (inv as any).student_id || (inv as any).userId || (inv as any).user_id || '').trim().toLowerCase();
+            if (invStudentId) {
+                const l = pInvByKey.get(invStudentId) || []; l.push(inv); pInvByKey.set(invStudentId, l);
+                const cId = cleanId(invStudentId).toLowerCase();
+                if (cId && cId !== invStudentId) {
+                    const cl = pInvByKey.get(cId) || []; cl.push(inv); pInvByKey.set(cId, cl);
+                }
+            }
+            if (invAdm && invAdm !== '—') {
+                const al = pInvByKey.get(invAdm) || []; al.push(inv); pInvByKey.set(invAdm, al);
+                if (cleanInvAdm && cleanInvAdm !== invAdm) {
+                    const cal = pInvByKey.get(cleanInvAdm) || []; cal.push(inv); pInvByKey.set(cleanInvAdm, cal);
+                }
+            }
+        }
+
+        const pRecByKey = new Map<string, any[]>();
+        const pRecByInvId = new Map<string, any[]>();
+        const pRecAdmMap = new Map<string, string>();
+
+        for (const rec of mappedReceipts) {
+            if (!rec) continue;
+            const dt = toIso(rec.paymentDate || (rec as any).payment_date || (rec as any).date || rec.createdAt || (rec as any).created_at);
+            if (!dt || dt < startDate || dt > endDate) continue;
+
+            const recAdm = String(rec.admissionNumber || (rec as any).admission_number || (rec as any).studentAdmissionNumber || (rec as any).admNo || (rec as any).adm_no || (rec as any).metadata?.admissionNumber || (rec as any).metadata?.admNo || '').trim().toLowerCase();
+            const cleanRecAdm = recAdm.replace(/^0+/, '');
+            if (cleanRecAdm) pRecAdmMap.set(String(rec.id), cleanRecAdm);
+
+            const recStudentId = String(rec.studentId || (rec as any).student_id || (rec as any).userId || (rec as any).user_id || '').trim().toLowerCase();
+            if (recStudentId) {
+                const rl = pRecByKey.get(recStudentId) || []; rl.push(rec); pRecByKey.set(recStudentId, rl);
+                const cId = cleanId(recStudentId).toLowerCase();
+                if (cId && cId !== recStudentId) {
+                    const cl = pRecByKey.get(cId) || []; cl.push(rec); pRecByKey.set(cId, cl);
+                }
+            }
+            if (recAdm && recAdm !== '—') {
+                const al = pRecByKey.get(recAdm) || []; al.push(rec); pRecByKey.set(recAdm, al);
+                if (cleanRecAdm && cleanRecAdm !== recAdm) {
+                    const cal = pRecByKey.get(cleanRecAdm) || []; cal.push(rec); pRecByKey.set(cleanRecAdm, cal);
+                }
+            }
+            const recInvId = rec.invoiceId || (rec as any).invoice_id;
+            if (recInvId) {
+                const il = pRecByInvId.get(String(recInvId)) || []; il.push(rec); pRecByInvId.set(String(recInvId), il);
+            }
+        }
+
+        const isPurePrepaymentRec = (r: any): boolean => {
+            let allocs: any[] = [];
+            try { allocs = typeof r.allocations === 'string' ? JSON.parse(r.allocations) : (r.allocations || []); } catch {}
+            return Array.isArray(allocs) && allocs.length > 0 && allocs.every((a: any) => a.invoiceNumber === 'Prepayment' || a.invoiceNumber === 'Prepayment / Credit');
+        };
+
+        return studentFinanceData.map((s: any) => {
+            const keys: string[] = s._studentKeys || [String(s.id || '').toLowerCase()];
+            const keySet = new Set<string>(keys);
+
+            const byYr = s.metadata?.openingBalancesByYear || s.metadata?.opening_balances_by_year;
+            const rawYrOpening = (byYr && byYr[openingYear] !== undefined)
+                ? parseMoneyAmount(byYr[openingYear])
+                : (openingYear === curYrStr ? parseMoneyAmount(s.metadata?.openingBalance ?? s.metadata?.opening_balance ?? 0) : 0);
+
+            const stInvsMap = new Map<string, any>();
+            for (const k of keys) {
+                const cand = pInvByKey.get(k);
+                if (cand) {
+                    for (const inv of cand) {
+                        const ik = String(inv.id);
+                        if (!stInvsMap.has(ik)) {
+                            const cAdm = pInvAdmMap.get(ik);
+                            if (cAdm && cAdm !== '—' && !keySet.has(cAdm) && !keySet.has(cAdm.replace(/^0+/, ''))) continue;
+                            stInvsMap.set(ik, inv);
+                        }
+                    }
+                }
+            }
+            const stInvs = Array.from(stInvsMap.values());
+            const yrInvoicedWithoutOpening = stInvs.reduce((sum, inv) => sum + parseMoneyAmount(inv.totalAmount || inv.total_amount || inv.amount || 0), 0);
+
+            const stRecsMap = new Map<string, any>();
+            for (const k of keys) {
+                const cand = pRecByKey.get(k);
+                if (cand) {
+                    for (const rec of cand) {
+                        const rk = String(rec.id);
+                        if (!stRecsMap.has(rk)) {
+                            const cAdm = pRecAdmMap.get(rk);
+                            if (cAdm && cAdm !== '—' && !keySet.has(cAdm) && !keySet.has(cAdm.replace(/^0+/, ''))) continue;
+                            stRecsMap.set(rk, rec);
+                        }
+                    }
+                }
+            }
+            for (const inv of stInvs) {
+                const cand = pRecByInvId.get(String(inv.id));
+                if (cand) {
+                    for (const rec of cand) {
+                        const rk = String(rec.id);
+                        if (!stRecsMap.has(rk)) {
+                            const cAdm = pRecAdmMap.get(rk);
+                            if (cAdm && cAdm !== '—' && !keySet.has(cAdm) && !keySet.has(cAdm.replace(/^0+/, ''))) continue;
+                            stRecsMap.set(rk, rec);
+                        }
+                    }
+                }
+            }
+            const stRecs = Array.from(stRecsMap.values());
+
+            const hasMatchCredit = rawYrOpening < 0 && stRecs.some(r => Math.abs(parseMoneyAmount(r.amountPaid || r.amount_paid || r.amount || 0) - Math.abs(rawYrOpening)) < 0.01);
+            const yrOpeningBal = (rawYrOpening < 0 && (hasMatchCredit || stRecs.some(r => isPurePrepaymentRec(r)))) ? 0 : rawYrOpening;
+
+            const yrTotalInvoiced = (yrOpeningBal > 0 ? yrOpeningBal : 0) + yrInvoicedWithoutOpening;
+            const yrReceiptsPaid = stRecs.reduce((sum, rec) => sum + parseMoneyAmount(rec.amountPaid || rec.amount_paid || rec.amount || 0), 0);
+            const yrTotalPaid = (yrOpeningBal < 0 ? Math.abs(yrOpeningBal) : 0) + yrReceiptsPaid;
+            const netBal = yrTotalInvoiced - yrTotalPaid;
+            const yrBalance = Math.max(0, netBal);
+            const yrPrepayment = Math.max(0, -netBal);
+
+            let yrLastPaymentTime = 0;
+            let yrLastPaymentDate = 0;
+            stRecs.forEach(rec => {
+                const payTs = Math.max(
+                    parseSafeTs(rec.updatedAt || rec.updated_at),
+                    parseSafeTs(rec.createdAt || rec.created_at),
+                    parseSafeTs(rec.paymentDate || rec.payment_date || rec.date)
+                );
+                if (payTs > yrLastPaymentTime) yrLastPaymentTime = payTs;
+                const pdTs = Math.max(
+                    parseSafeTs(rec.paymentDate || rec.payment_date || rec.date),
+                    parseSafeTs(rec.createdAt || rec.created_at)
+                );
+                if (pdTs > yrLastPaymentDate) yrLastPaymentDate = pdTs;
+            });
+
+            return {
+                ...s,
+                openingBalance: yrOpeningBal,
+                lastPaymentTime: yrLastPaymentTime,
+                lastPaymentDate: yrLastPaymentDate,
+                totals: {
+                    ...s.totals,
+                    openingBalance: yrOpeningBal,
+                    invoicedWithoutOpening: yrInvoicedWithoutOpening,
+                    invoiced: yrTotalInvoiced,
+                    paid: yrTotalPaid,
+                    receiptsPaid: yrReceiptsPaid,
+                    balance: yrBalance,
+                    prepayment: yrPrepayment,
+                },
+            };
+        });
+    }, [studentFinanceData, selectedBalanceYearMeta, mappedInvoices, mappedReceipts, cleanId]);
+
     const filteredFinanceStudents = useMemo(() => {
         const query = (searchBalances || '').trim().toLowerCase();
-        const list = studentFinanceData.filter(s => {
+        const list = yearScopedFinanceStudents.filter(s => {
             // Students currently on the approval stage (not yet approved active)
             // must NOT be visible immediately on finance fee balances unless explicitly filtered
             if (s.isPendingApproval && balanceStatusFilter !== 'pending_approval') {
@@ -6016,7 +6263,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
             if (updDiff !== 0) return updDiff;
             return (a.name || '').localeCompare(b.name || '');
         });
-    }, [studentFinanceData, searchBalances, balColAdmFilter, balColNameFilter, balanceClassFilter, balanceStreamFilter, balanceStatusFilter, balanceGraduationFilter, balOpeningFilter, balMinBalanceFilter, balanceSortOption]);
+    }, [yearScopedFinanceStudents, searchBalances, balColAdmFilter, balColNameFilter, balanceClassFilter, balanceStreamFilter, balanceStatusFilter, balanceGraduationFilter, balOpeningFilter, balMinBalanceFilter, balanceSortOption]);
 
     const paginatedFinanceStudents = useMemo(() => {
         if (balancesPerPage === 'All') return filteredFinanceStudents;
@@ -10912,7 +11159,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                     balanceGraduationFilter !== 'all' ||
                     balanceStatusFilter !== 'All' ||
                     balOpeningFilter !== 'all' ||
-                    balMinBalanceFilter.trim()
+                    balMinBalanceFilter.trim() ||
+                    balanceYearFilter !== 'all'
                 );
                 const clearAllBalanceFilters = () => {
                     setSearchBalances('');
@@ -10924,6 +11172,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                     setBalanceStatusFilter('All');
                     setBalOpeningFilter('all');
                     setBalMinBalanceFilter('');
+                    setBalanceYearFilter('all');
                 };
 
                 return (
@@ -10951,6 +11200,35 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                     <option value="lowest_balance">Sort: Lowest Balance</option>
                                     <option value="name">Sort: Name (A-Z)</option>
                                 </select>
+                                <select
+                                    value={balanceYearFilter}
+                                    onChange={(e) => setBalanceYearFilter(e.target.value)}
+                                    className={`py-2.5 px-3.5 border rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 text-xs font-bold cursor-pointer ${
+                                        balanceYearFilter !== 'all'
+                                            ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300'
+                                            : 'bg-slate-50 dark:bg-slate-950 border-slate-200/70 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+                                    }`}
+                                    title="Scope Fee Balances to a specific Financial Year or Calendar Year"
+                                >
+                                    <option value="all">📅 All Years (Cumulative)</option>
+                                    {availableBalanceYearOptions.fyOptions.length > 0 && (
+                                        <optgroup label="Financial Years">
+                                            {availableBalanceYearOptions.fyOptions.map(opt => (
+                                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                            ))}
+                                        </optgroup>
+                                    )}
+                                    <optgroup label="Calendar Years">
+                                        {availableBalanceYearOptions.yearOptions.map(opt => (
+                                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                        ))}
+                                    </optgroup>
+                                </select>
+                                {selectedBalanceYearMeta && (
+                                    <span className="px-2.5 py-1 rounded-lg bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-black uppercase tracking-wider">
+                                        📅 {selectedBalanceYearMeta.shortLabel}
+                                    </span>
+                                )}
                                 {hasActiveBalFilters && (
                                     <button
                                         type="button"
