@@ -48,6 +48,7 @@ import { BankReconciliationView } from './BankReconciliationView';
 import { TrialBalanceCoaView } from './TrialBalanceCoaView';
 import { YearEndRollForwardModal } from './YearEndRollForwardModal';
 import { checkSingleDateClosedFyGuard, FinancialYearPeriod } from '../../utils/financialYearLock';
+import { resolveCalendarOpeningBalance, resolveFinancialYearOpeningBalance } from '../../utils/openingBalanceUtils';
 import { CpaReportingDashboard } from './CpaReportingDashboard';
 import { BankFeedsManager } from './BankFeedsManager';
 import { ParentLedgerPortal } from './ParentLedgerPortal';
@@ -323,7 +324,9 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
     const [hrSubTab, setHrSubTab] = useState<'roster' | 'payroll' | 'leave' | 'attendance' | 'reports' | 'analytics' | 'categories'>('roster');
     const [reportsSubTab, setReportsSubTab] = useState<'fy_reports' | 'collection' | 'outstanding' | 'ledger' | 'expenses' | 'payroll_summary' | 'annual' | 'student_statement' | 'invoices' | 'activity_logs' | 'household_balances' | 'promissory_commitments' | 'revenue_warroom' | 'exam_permits' | 'annual_wizard'>('collection');
     const [invoicesReportSubTab, setInvoicesReportSubTab] = useState<'all_invoices' | 'class_summary' | 'term_summary' | 'voteheads_summary' | 'voteheads_distribution'>('all_invoices');
-    const [invRepYear, setInvRepYear] = useState<string>('All');
+    const currentCalendarYearStr = String(new Date().getFullYear());
+    const defaultCalendarYearFilter = `year:${currentCalendarYearStr}`;
+    const [invRepYear, setInvRepYear] = useState<string>(currentCalendarYearStr);
     const [invRepSearch, setInvRepSearch] = useState<string>('');
     const [invRepStatus, setInvRepStatus] = useState<string>('All');
     const [invRepClass, setInvRepClass] = useState<string>('All');
@@ -3168,7 +3171,18 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         });
     }, [financialYears, hasCustomFinancialYears, isPrivateSchool]);
 
-    const [selectedReportFyId, setSelectedReportFyId] = useState<string>('all');
+    const [selectedReportFyId, setSelectedReportFyId] = useState<string>(() => {
+        const activeFy = availableReportFinancialYears.find(f => f.status === 'Active') || availableReportFinancialYears[0];
+        return activeFy ? activeFy.id : 'all';
+    });
+
+    useEffect(() => {
+        if (selectedReportFyId === 'all' || selectedReportFyId.startsWith('cal:')) return;
+        if (availableReportFinancialYears.length > 0 && !availableReportFinancialYears.some(fy => fy.id === selectedReportFyId)) {
+            const activeFy = availableReportFinancialYears.find(f => f.status === 'Active') || availableReportFinancialYears[0];
+            if (activeFy) setSelectedReportFyId(activeFy.id);
+        }
+    }, [availableReportFinancialYears, selectedReportFyId]);
 
     const [newFyName, setNewFyName] = useState('');
     const [newFyStartDate, setNewFyStartDate] = useState('');
@@ -3188,6 +3202,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
 
     const [isYearEndRollForwardOpen, setIsYearEndRollForwardOpen] = useState(false);
     const [rollForwardSourceFyId, setRollForwardSourceFyId] = useState<string | undefined>(undefined);
+    const [rollForwardDefaultMode, setRollForwardDefaultMode] = useState<'financial_year' | 'calendar_year'>('financial_year');
 
     const updateAndPersistFinancialYears = (updated: Array<{ id: string; name: string; startDate: string; endDate: string; status: 'Active' | 'Closed' | 'Draft' | 'Archived' }>) => {
         setFinancialYears(updated);
@@ -5130,7 +5145,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
     const [balColNameFilter, setBalColNameFilter] = useState('');
     const [balOpeningFilter, setBalOpeningFilter] = useState<'all' | 'arrears' | 'prepayment' | 'zero'>('all');
     const [balMinBalanceFilter, setBalMinBalanceFilter] = useState('');
-    const [balanceYearFilter, setBalanceYearFilter] = useState<string>('all');
+    const [balanceYearFilter, setBalanceYearFilter] = useState<string>(defaultCalendarYearFilter);
     const [isFeeBalancesHeaderCollapsed, setIsFeeBalancesHeaderCollapsed] = useState<boolean>(() => {
         try {
             const saved = localStorage.getItem('eduai_fee_balances_header_collapsed');
@@ -5923,11 +5938,14 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
     const availableBalanceYearOptions = useMemo(() => {
         const fyOptions = (availableReportFinancialYears || []).map(fy => ({
             value: `fy:${fy.id}`,
+            fyId: fy.id,
             label: `${fy.name} (${fy.startDate} → ${fy.endDate})`,
             shortLabel: fy.name,
             startDate: fy.startDate,
             endDate: fy.endDate,
             openingYear: (fy.startDate || '').slice(0, 4),
+            isActive: fy.status === 'Active',
+            isFy: true,
         }));
 
         const curYr = new Date().getFullYear();
@@ -5956,11 +5974,14 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
             .sort((a, b) => b.localeCompare(a))
             .map(yr => ({
                 value: `year:${yr}`,
+                fyId: undefined as string | undefined,
                 label: `Calendar Year ${yr}`,
                 shortLabel: `Year ${yr}`,
                 startDate: `${yr}-01-01`,
                 endDate: `${yr}-12-31`,
                 openingYear: yr,
+                isActive: yr === String(curYr),
+                isFy: false,
             }));
 
         return { fyOptions, yearOptions };
@@ -6069,10 +6090,14 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
             const keys: string[] = s._studentKeys || [String(s.id || '').toLowerCase()];
             const keySet = new Set<string>(keys);
 
-            const byYr = s.metadata?.openingBalancesByYear || s.metadata?.opening_balances_by_year;
-            const rawYrOpening = (byYr && byYr[openingYear] !== undefined)
-                ? parseMoneyAmount(byYr[openingYear])
-                : (openingYear === curYrStr ? parseMoneyAmount(s.metadata?.openingBalance ?? s.metadata?.opening_balance ?? 0) : 0);
+            const rawYrOpening = (selectedBalanceYearMeta as any)?.isFy
+                ? resolveFinancialYearOpeningBalance(s, {
+                    id: (selectedBalanceYearMeta as any).fyId,
+                    startDate,
+                    endDate,
+                    status: (selectedBalanceYearMeta as any).isActive ? 'Active' : 'Closed',
+                })
+                : resolveCalendarOpeningBalance(s, openingYear);
 
             const stInvsMap = new Map<string, any>();
             for (const k of keys) {
@@ -8683,7 +8708,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         }
     }, [studentPendingInvoices, showReconcileModal]);
 
-    const [receiptYearFilter, setReceiptYearFilter] = useState<string>('all');
+    const [receiptYearFilter, setReceiptYearFilter] = useState<string>(defaultCalendarYearFilter);
 
     const selectedReceiptYearMeta = useMemo(() => {
         if (!receiptYearFilter || receiptYearFilter === 'all') return null;
@@ -8958,8 +8983,36 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
     };
 
     // Invoices filtering and pagination
-    const filteredStudentInvoices = useMemo(() => {
+    const [invoiceYearFilter, setInvoiceYearFilter] = useState<string>(defaultCalendarYearFilter);
+
+    const selectedInvoiceYearMeta = useMemo(() => {
+        if (!invoiceYearFilter || invoiceYearFilter === 'all') return null;
+        return (
+            availableBalanceYearOptions.fyOptions.find(o => o.value === invoiceYearFilter) ||
+            availableBalanceYearOptions.yearOptions.find(o => o.value === invoiceYearFilter) ||
+            null
+        );
+    }, [invoiceYearFilter, availableBalanceYearOptions]);
+
+    const yearScopedInvoices = useMemo(() => {
+        if (!selectedInvoiceYearMeta) return mappedInvoices;
+        const { startDate, endDate } = selectedInvoiceYearMeta;
+        const toIso = (raw: any): string => {
+            if (!raw) return '';
+            if (raw instanceof Date) return isNaN(raw.getTime()) ? '' : raw.toISOString().slice(0, 10);
+            const s = String(raw).trim();
+            if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+            const d = new Date(s);
+            return isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+        };
         return mappedInvoices.filter((inv: any) => {
+            const dt = toIso(inv.issueDate || inv.issue_date || inv.date || inv.createdAt || inv.created_at);
+            return Boolean(dt && dt >= startDate && dt <= endDate);
+        });
+    }, [mappedInvoices, selectedInvoiceYearMeta]);
+
+    const filteredStudentInvoices = useMemo(() => {
+        return yearScopedInvoices.filter((inv: any) => {
             const studentId = inv.studentId || inv.student_id;
             const student = studentId 
                 ? (studentFinanceData.find(s => s.id === studentId) || (mergedStudents || []).find((s: any) => s.id === studentId))
@@ -9002,7 +9055,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
 
             return matchesQuery && matchesStatus && matchesClass;
         });
-    }, [mappedInvoices, studentFinanceData, mergedStudents, searchInvoiceQuery, invoiceStatusFilter, invoiceClassFilter, invoicePaidAmountMap, getStudentAdmNumber]);
+    }, [yearScopedInvoices, studentFinanceData, mergedStudents, searchInvoiceQuery, invoiceStatusFilter, invoiceClassFilter, invoicePaidAmountMap, getStudentAdmNumber]);
 
     const [invoiceCurrentPage, setInvoiceCurrentPage] = useState(1);
 
@@ -9015,7 +9068,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
 
     useEffect(() => {
         setInvoiceCurrentPage(1);
-    }, [searchInvoiceQuery, invoiceStatusFilter, invoiceClassFilter]);
+    }, [searchInvoiceQuery, invoiceStatusFilter, invoiceClassFilter, invoiceYearFilter]);
 
     // Un-invoiced students billing scope, periods, and fee structure resolution
     const [uninvoicedBillingScope, setUninvoicedBillingScope] = useState<'all_time' | 'term' | 'annual'>('all_time');
@@ -11204,7 +11257,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                     balanceStatusFilter !== 'All' ||
                     balOpeningFilter !== 'all' ||
                     balMinBalanceFilter.trim() ||
-                    balanceYearFilter !== 'all'
+                    balanceYearFilter !== defaultCalendarYearFilter
                 );
                 const clearAllBalanceFilters = () => {
                     setSearchBalances('');
@@ -11216,7 +11269,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                     setBalanceStatusFilter('All');
                     setBalOpeningFilter('all');
                     setBalMinBalanceFilter('');
-                    setBalanceYearFilter('all');
+                    setBalanceYearFilter(defaultCalendarYearFilter);
                 };
 
                 return (
@@ -11252,27 +11305,40 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                             ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300'
                                             : 'bg-slate-50 dark:bg-slate-950 border-slate-200/70 dark:border-slate-800 text-slate-700 dark:text-slate-300'
                                     }`}
-                                    title="Scope Fee Balances to a specific Financial Year or Calendar Year"
+                                    title="Scope Fee Balances to a specific Calendar Year or Financial Year"
                                 >
-                                    <option value="all">📅 All Years (Cumulative)</option>
-                                    {availableBalanceYearOptions.fyOptions.length > 0 && (
-                                        <optgroup label="Financial Years">
-                                            {availableBalanceYearOptions.fyOptions.map(opt => (
-                                                <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                            ))}
-                                        </optgroup>
-                                    )}
                                     <optgroup label="Calendar Years">
                                         {availableBalanceYearOptions.yearOptions.map(opt => (
                                             <option key={opt.value} value={opt.value}>{opt.label}</option>
                                         ))}
                                     </optgroup>
+                                    {availableBalanceYearOptions.fyOptions.length > 0 && (
+                                        <optgroup label="Financial Years (Audit Period)">
+                                            {availableBalanceYearOptions.fyOptions.map(opt => (
+                                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                            ))}
+                                        </optgroup>
+                                    )}
+                                    <option value="all">📅 All Years (Cumulative)</option>
                                 </select>
                                 {selectedBalanceYearMeta && (
                                     <span className="px-2.5 py-1 rounded-lg bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-black uppercase tracking-wider">
                                         📅 {selectedBalanceYearMeta.shortLabel}
                                     </span>
                                 )}
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const isFySel = balanceYearFilter.startsWith('fy:');
+                                        setRollForwardDefaultMode(isFySel ? 'financial_year' : 'calendar_year');
+                                        setRollForwardSourceFyId(isFySel ? balanceYearFilter.slice(3) : undefined);
+                                        setIsYearEndRollForwardOpen(true);
+                                    }}
+                                    className="px-3 py-2 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 rounded-xl text-[10px] font-black uppercase tracking-wider cursor-pointer transition-all"
+                                    title="Carry forward closing balances to the next Calendar Year (Parents) or Financial Year (Auditors)"
+                                >
+                                    🔄 Year Roll-Forward
+                                </button>
                                 {hasActiveBalFilters && (
                                     <button
                                         type="button"
@@ -12994,11 +13060,14 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
             {/* Main Content Area */}
             <div className="flex-1 w-full space-y-8 min-w-0">
                 {!isDrivingSchool && (
-                    <div className={`flex justify-between items-center ${
+                    <div className={`${
+                        activeTab === 'settings' ? 'flex flex-col gap-3' : 'flex justify-between items-center gap-4'
+                    } ${
                         themeMode === 'futuristic' 
                         ? 'bg-slate-950 text-white border-emerald-500/30 shadow-xl' 
                         : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-800/60'
-                    } p-4 rounded-[2.5rem] border shadow-sm shrink-0 gap-4`}>
+                    } p-4 rounded-[2.5rem] border shadow-sm shrink-0`}>
+                        <div className={activeTab === 'settings' ? 'flex flex-wrap justify-between items-center gap-4 w-full' : 'contents'}>
                         <div className="flex flex-nowrap items-center gap-2 overflow-x-auto custom-scrollbar-horizontal max-w-[70vw] md:max-w-full pb-1">
                             {activeTab === 'student_invoices' ? (
                                 [
@@ -13027,20 +13096,12 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                     </button>
                                 ))
                             ) : activeTab === 'settings' ? (
-                                settingsSubTabs.map(sub => (
-                                    <button
-                                        key={sub.id}
-                                        onClick={() => setSettingsSubTab(sub.id as any)}
-                                        className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl transition-all duration-300 whitespace-nowrap ${
-                                            settingsSubTab === sub.id 
-                                            ? 'bg-indigo-600 text-white shadow-xl shadow-indigo-100 dark:shadow-none scale-105' 
-                                            : 'text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-600'
-                                        }`}
-                                    >
-                                        <sub.icon className={`w-4 h-4 ${settingsSubTab === sub.id ? 'text-white' : 'text-slate-400'}`} />
-                                        <span className="text-[11px] font-black uppercase tracking-widest">{sub.label}</span>
-                                    </button>
-                                ))
+                                <div className="flex items-center gap-2 px-2">
+                                    <div className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse" />
+                                    <span className="text-[11px] font-black text-slate-500 dark:text-slate-300 uppercase tracking-widest">
+                                        Fiscal Settings
+                                    </span>
+                                </div>
                             ) : activeTab === 'receipts' ? (
                                 [
                                     { id: 'student_fees', label: 'Student Fees', icon: CreditCardIcon, count: mappedReceipts.filter((r: any) => r.studentId).length },
@@ -13152,6 +13213,29 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                 </p>
                             </div>
                         </div>
+                        </div>
+
+                        {activeTab === 'settings' && (
+                            <div className={`pt-3 border-t ${themeMode === 'futuristic' ? 'border-emerald-500/20' : 'border-slate-100 dark:border-slate-800'} flex flex-wrap items-center gap-2 w-full`}>
+                                {settingsSubTabs.map(sub => (
+                                    <button
+                                        key={sub.id}
+                                        type="button"
+                                        onClick={() => setSettingsSubTab(sub.id as any)}
+                                        className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl transition-all duration-200 whitespace-nowrap cursor-pointer ${
+                                            settingsSubTab === sub.id
+                                                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-500/20'
+                                                : themeMode === 'futuristic'
+                                                    ? 'text-slate-300 bg-slate-900/70 hover:bg-slate-800 hover:text-white border border-slate-800'
+                                                    : 'text-slate-500 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-white'
+                                        }`}
+                                    >
+                                        <sub.icon className={`w-4 h-4 shrink-0 ${settingsSubTab === sub.id ? 'text-white' : 'text-slate-400'}`} />
+                                        <span className="text-[10px] font-black uppercase tracking-wider">{sub.label}</span>
+                                    </button>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 )}
 
@@ -14078,21 +14162,21 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                             ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300'
                                             : 'bg-slate-50 dark:bg-slate-950 border-slate-100 dark:border-slate-800 text-slate-700 dark:text-slate-300'
                                     }`}
-                                    title="Filter receipts & income by Financial Year or Calendar Year"
+                                    title="Filter receipts & income by Calendar Year or Financial Year"
                                 >
-                                    <option value="all">📅 All Years</option>
-                                    {availableBalanceYearOptions.fyOptions.length > 0 && (
-                                        <optgroup label="Financial Years">
-                                            {availableBalanceYearOptions.fyOptions.map(opt => (
-                                                <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                            ))}
-                                        </optgroup>
-                                    )}
                                     <optgroup label="Calendar Years">
                                         {availableBalanceYearOptions.yearOptions.map(opt => (
                                             <option key={opt.value} value={opt.value}>{opt.label}</option>
                                         ))}
                                     </optgroup>
+                                    {availableBalanceYearOptions.fyOptions.length > 0 && (
+                                        <optgroup label="Financial Years (Audit Period)">
+                                            {availableBalanceYearOptions.fyOptions.map(opt => (
+                                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                            ))}
+                                        </optgroup>
+                                    )}
+                                    <option value="all">📅 All Years (Cumulative)</option>
                                 </select>
                             </div>
 
@@ -14111,13 +14195,13 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                         </span>
                                     )}
                                 </div>
-                                {(searchReceiptQuery.trim() || receiptSourceFilter !== 'All' || receiptYearFilter !== 'all') && (
+                                {(searchReceiptQuery.trim() || receiptSourceFilter !== 'All' || receiptYearFilter !== defaultCalendarYearFilter) && (
                                     <button
                                         type="button"
                                         onClick={() => {
                                             setSearchReceiptQuery('');
                                             setReceiptSourceFilter('All');
-                                            setReceiptYearFilter('all');
+                                            setReceiptYearFilter(defaultCalendarYearFilter);
                                         }}
                                         className="px-3 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 text-[10px] font-black uppercase tracking-wider cursor-pointer"
                                     >
@@ -15913,19 +15997,19 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                 onChange={(e) => setReceiptYearFilter(e.target.value)}
                                 className="px-4 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-700 dark:text-slate-300 text-xs cursor-pointer"
                             >
-                                <option value="all">📅 All Years</option>
-                                {availableBalanceYearOptions.fyOptions.length > 0 && (
-                                    <optgroup label="Financial Years">
-                                        {availableBalanceYearOptions.fyOptions.map(opt => (
-                                            <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                        ))}
-                                    </optgroup>
-                                )}
                                 <optgroup label="Calendar Years">
                                     {availableBalanceYearOptions.yearOptions.map(opt => (
                                         <option key={opt.value} value={opt.value}>{opt.label}</option>
                                     ))}
                                 </optgroup>
+                                {availableBalanceYearOptions.fyOptions.length > 0 && (
+                                    <optgroup label="Financial Years (Audit Period)">
+                                        {availableBalanceYearOptions.fyOptions.map(opt => (
+                                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                        ))}
+                                    </optgroup>
+                                )}
+                                <option value="all">📅 All Years (Cumulative)</option>
                             </select>
                         </div>
                         <ReceiptHistoryManager
@@ -16009,15 +16093,48 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                 onBackToLedger={() => setInvoicesMainTab('ledger')}
                             />
                         ) : invoicesMainTab === 'history' ? (
-                            <InvoiceHistoryManager
-                                invoices={mappedInvoices}
-                                students={mergedStudents || (props.students || [])}
-                                institution={props.institution}
-                                currentUserName={props.userName || props.currentUser?.name || 'Finance Officer'}
-                                onRefreshData={props.onRefreshData}
-                                onOpenWizard={() => setInvoicesMainTab('wizard')}
-                                onOpenExcelImporter={() => setShowExcelInvoiceModal(true)}
-                            />
+                            <div className="space-y-4">
+                                <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 px-6 py-4 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm">
+                                    <div className="flex items-center gap-2.5 text-xs font-bold text-slate-600 dark:text-slate-300">
+                                        <span>📅 Period Scope:</span>
+                                        {selectedInvoiceYearMeta ? (
+                                            <span className="px-2.5 py-0.5 rounded-lg bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-black uppercase">
+                                                {selectedInvoiceYearMeta.label}
+                                            </span>
+                                        ) : (
+                                            <span className="text-slate-500">All Years (Cumulative)</span>
+                                        )}
+                                    </div>
+                                    <select
+                                        value={invoiceYearFilter}
+                                        onChange={(e) => setInvoiceYearFilter(e.target.value)}
+                                        className="px-4 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-700 dark:text-slate-300 text-xs cursor-pointer"
+                                    >
+                                        <optgroup label="Calendar Years">
+                                            {availableBalanceYearOptions.yearOptions.map(opt => (
+                                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                            ))}
+                                        </optgroup>
+                                        {availableBalanceYearOptions.fyOptions.length > 0 && (
+                                            <optgroup label="Financial Years (Audit Period)">
+                                                {availableBalanceYearOptions.fyOptions.map(opt => (
+                                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                                ))}
+                                            </optgroup>
+                                        )}
+                                        <option value="all">📅 All Years (Cumulative)</option>
+                                    </select>
+                                </div>
+                                <InvoiceHistoryManager
+                                    invoices={yearScopedInvoices}
+                                    students={mergedStudents || (props.students || [])}
+                                    institution={props.institution}
+                                    currentUserName={props.userName || props.currentUser?.name || 'Finance Officer'}
+                                    onRefreshData={props.onRefreshData}
+                                    onOpenWizard={() => setInvoicesMainTab('wizard')}
+                                    onOpenExcelImporter={() => setShowExcelInvoiceModal(true)}
+                                />
+                            </div>
                         ) : invoicesMainTab === 'uninvoiced' ? (
                         <div className="space-y-6 text-left animate-in fade-in duration-300">
                             {/* Header stats block for Un-invoiced students */}
@@ -16588,6 +16705,62 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                         <option key={cls} value={cls}>{cls}</option>
                                     ))}
                                 </select>
+                                <select
+                                    value={invoiceYearFilter}
+                                    onChange={(e) => setInvoiceYearFilter(e.target.value)}
+                                    className={`px-4 py-3 border rounded-2xl outline-none font-bold text-xs cursor-pointer focus:ring-2 focus:ring-indigo-500 ${
+                                        invoiceYearFilter !== 'all'
+                                            ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300'
+                                            : 'bg-slate-50 dark:bg-slate-950 border-slate-100 dark:border-slate-800 text-slate-700 dark:text-slate-300'
+                                    }`}
+                                    title="Filter student invoices by Calendar Year or Financial Year"
+                                >
+                                    <optgroup label="Calendar Years">
+                                        {availableBalanceYearOptions.yearOptions.map(opt => (
+                                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                        ))}
+                                    </optgroup>
+                                    {availableBalanceYearOptions.fyOptions.length > 0 && (
+                                        <optgroup label="Financial Years (Audit Period)">
+                                            {availableBalanceYearOptions.fyOptions.map(opt => (
+                                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                            ))}
+                                        </optgroup>
+                                    )}
+                                    <option value="all">📅 All Years (Cumulative)</option>
+                                </select>
+                            </div>
+
+                            {/* Active Period Scope & Reset Strip */}
+                            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-slate-50 dark:bg-slate-950/80 border border-slate-100 dark:border-slate-800 rounded-2xl text-xs font-bold">
+                                <div className="flex flex-wrap items-center gap-3">
+                                    <span className="text-slate-600 dark:text-slate-300">
+                                        {filteredStudentInvoices.length.toLocaleString()} Invoice(s)
+                                    </span>
+                                    {selectedInvoiceYearMeta ? (
+                                        <span className="px-2.5 py-0.5 rounded-lg bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-black uppercase tracking-wider">
+                                            📅 {selectedInvoiceYearMeta.shortLabel}
+                                        </span>
+                                    ) : (
+                                        <span className="px-2.5 py-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-black uppercase tracking-wider">
+                                            📅 All Years (Cumulative)
+                                        </span>
+                                    )}
+                                </div>
+                                {(searchInvoiceQuery.trim() || invoiceStatusFilter !== 'All' || invoiceClassFilter !== 'All' || invoiceYearFilter !== defaultCalendarYearFilter) && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setSearchInvoiceQuery('');
+                                            setInvoiceStatusFilter('All');
+                                            setInvoiceClassFilter('All');
+                                            setInvoiceYearFilter(defaultCalendarYearFilter);
+                                        }}
+                                        className="px-3 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 text-[10px] font-black uppercase tracking-wider cursor-pointer"
+                                    >
+                                        ✕ Reset Filters
+                                    </button>
+                                )}
                             </div>
 
                             {/* Invoices Table */}
@@ -18704,20 +18877,21 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                 )}
 
                 {activeTab === 'settings' && (
-                    <div className="space-y-8 animate-in fade-in duration-300 text-left overflow-y-auto max-h-[calc(100vh-180px)] pr-2 custom-scrollbar">
+                    <div className="space-y-8 animate-in fade-in duration-300 text-left overflow-y-auto max-h-[calc(100vh-240px)] pr-2 custom-scrollbar">
                         {/* Clean Page Title Header */}
-                        <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                        <div className={`bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm flex flex-col justify-between items-start gap-4 ${isDrivingSchool ? 'sticky top-0 z-20' : 'md:flex-row md:items-center'}`}>
                             <div>
                                 <h2 className="text-2xl font-black text-slate-900 dark:text-white uppercase tracking-tight">Institutional settings</h2>
                                 <p className="text-slate-500 dark:text-slate-400 text-xs font-semibold">Manage opening balances, academic years, calendars, and organizational branding.</p>
                             </div>
                             {isDrivingSchool && (
-                                <div className="flex gap-2 bg-slate-100 dark:bg-slate-850 p-1.5 rounded-2xl w-fit">
+                                <div className="flex flex-wrap gap-2 bg-slate-100 dark:bg-slate-850 p-1.5 rounded-2xl w-full">
                                     {settingsSubTabs.map(sub => (
                                         <button
                                             key={sub.id}
+                                            type="button"
                                             onClick={() => setSettingsSubTab(sub.id as any)}
-                                            className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${
+                                            className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap cursor-pointer ${
                                                 settingsSubTab === sub.id
                                                 ? 'bg-white dark:bg-slate-700 text-indigo-600 shadow-md'
                                                 : 'text-slate-500 hover:text-indigo-650'
@@ -20196,6 +20370,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                         <button
                                             type="button"
                                             onClick={() => {
+                                                setRollForwardDefaultMode('financial_year');
                                                 setRollForwardSourceFyId(undefined);
                                                 setIsYearEndRollForwardOpen(true);
                                             }}
@@ -20331,6 +20506,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => {
+                                                                        setRollForwardDefaultMode('financial_year');
                                                                         setRollForwardSourceFyId(fy.id);
                                                                         setIsYearEndRollForwardOpen(true);
                                                                     }}
@@ -23032,14 +23208,35 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                 )}
 
                 {activeTab === 'reports' && (() => {
+                    const calReportYearStr = selectedReportFyId.startsWith('cal:') ? selectedReportFyId.slice(4) : null;
                     const selectedReportFyIdx = availableReportFinancialYears.findIndex(fy => fy.id === selectedReportFyId);
                     const selectedReportFy: ReportFinancialYearOption | null =
                         selectedReportFyId === 'all'
                             ? null
-                            : (selectedReportFyIdx >= 0 ? availableReportFinancialYears[selectedReportFyIdx] : (availableReportFinancialYears.find(f => f.status === 'Active') || availableReportFinancialYears[0] || null));
+                            : calReportYearStr
+                                ? {
+                                    id: `cal:${calReportYearStr}`,
+                                    name: `Calendar Year ${calReportYearStr}`,
+                                    startDate: `${calReportYearStr}-01-01`,
+                                    endDate: `${calReportYearStr}-12-31`,
+                                    status: calReportYearStr === currentCalendarYearStr ? 'Active' : 'Closed',
+                                    isConfigured: false,
+                                }
+                                : (selectedReportFyIdx >= 0 ? availableReportFinancialYears[selectedReportFyIdx] : (availableReportFinancialYears.find(f => f.status === 'Active') || availableReportFinancialYears[0] || null));
                     const previousReportFy: ReportFinancialYearOption | null = (() => {
                         if (!selectedReportFy) return null;
-                        const idx = availableReportFinancialYears.findIndex(f => f.id === selectedReportFy.id);
+                        if (calReportYearStr) {
+                            const prevYr = String(Number(calReportYearStr) - 1);
+                            return {
+                                id: `cal:${prevYr}`,
+                                name: `Calendar Year ${prevYr}`,
+                                startDate: `${prevYr}-01-01`,
+                                endDate: `${prevYr}-12-31`,
+                                status: 'Closed',
+                                isConfigured: false,
+                            };
+                        }
+                        const idx = availableReportFinancialYears.findIndex(fy => fy.id === selectedReportFy.id);
                         return idx >= 0 && idx + 1 < availableReportFinancialYears.length ? availableReportFinancialYears[idx + 1] : null;
                     })();
 
@@ -23140,12 +23337,21 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                         onChange={(e) => setSelectedReportFyId(e.target.value)}
                                         className="px-4 py-2 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 rounded-xl text-xs font-black text-indigo-800 dark:text-indigo-200 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                                     >
-                                        <option value="all">All Financial Years (Cumulative)</option>
-                                        {availableReportFinancialYears.map(fy => (
-                                            <option key={fy.id} value={fy.id}>
-                                                {fy.name} ({fy.startDate} → {fy.endDate}){fy.status === 'Active' ? ' • Active' : ''}
-                                            </option>
-                                        ))}
+                                        <optgroup label="Financial Years (Audit Period)">
+                                            {availableReportFinancialYears.map(fy => (
+                                                <option key={fy.id} value={fy.id}>
+                                                    {fy.name} ({fy.startDate} → {fy.endDate}){fy.status === 'Active' ? ' • Active' : ''}
+                                                </option>
+                                            ))}
+                                        </optgroup>
+                                        <optgroup label="Calendar Years">
+                                            {availableBalanceYearOptions.yearOptions.map(opt => (
+                                                <option key={`rep-cal-${opt.openingYear}`} value={`cal:${opt.openingYear}`}>
+                                                    {opt.label} ({opt.startDate} → {opt.endDate})
+                                                </option>
+                                            ))}
+                                        </optgroup>
+                                        <option value="all">📅 All Years (Cumulative)</option>
                                     </select>
                                     {selectedReportFy ? (
                                         <span className="px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300 font-mono">
@@ -23260,6 +23466,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                     loadLetterheadImageForPdf={loadLetterheadImageForPdf}
                                     onExportCsv={exportCSV}
                                     onOpenYearEndRollForward={(fyId) => {
+                                        setRollForwardDefaultMode('financial_year');
                                         setRollForwardSourceFyId(fyId);
                                         setIsYearEndRollForwardOpen(true);
                                     }}
@@ -29338,6 +29545,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                 });
 
                                 const availYears = Array.from(new Set([
+                                    currentCalendarYearStr,
                                     ...enrichedInvoices.map((i: any) => i.year).filter(Boolean),
                                     ...(props.academicYears || []).map((ay: any) => String(ay.name || ay.year || '').match(/\d{4}/)?.[0]).filter(Boolean) as string[]
                                 ])).sort((a, b) => b.localeCompare(a));
@@ -29970,6 +30178,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                     allInvoices={mappedInvoices}
                     allReceipts={mappedReceipts}
                     defaultSourceFyId={rollForwardSourceFyId}
+                    defaultMode={rollForwardDefaultMode}
                     onUpdateFinancialYears={updateAndPersistFinancialYears}
                     onRefreshData={props.onRefreshData}
                     onLogAction={props.onLogAction}

@@ -1162,7 +1162,7 @@ export const AcademicsOfficerView: React.FC<AcademicsOfficerViewProps> = (props)
                         students={users || []}
                         courses={courses || []}
                         institution={currentInstitution || ({ id: 'inst_demo', name: 'School' } as Institution)}
-                        currentUser={(users || [])[0] || ({ id: 'admin', name: 'Admin', role: 'super_admin' } as User)}
+                        currentUser={currentUser || (users || [])[0] || ({ id: 'admin', name: 'Admin', role: 'super_admin' } as User)}
                         onPromotionSuccess={() => {
                             setIsPromotionWizardOpen(false);
                             onLogAction?.('Executed batch student promotion & academic year rollover');

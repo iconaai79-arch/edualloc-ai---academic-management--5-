@@ -9,7 +9,18 @@ export interface PromotionCandidate {
     targetStream: string;
     action: PromotionAction;
     closingBalance: number;
+    openingBf?: number;
+    yearInvoiced?: number;
+    yearPaid?: number;
+    targetCourseId?: string;
+    targetCourseLevelId?: string;
     notes?: string;
+}
+
+export interface BatchPromotionOptions {
+    courses?: Course[];
+    targetCalendarYear?: string;
+    rollOverCalendarBalances?: boolean;
 }
 
 /**
@@ -105,10 +116,41 @@ export const executeBatchStudentPromotion = async (
     toStartDate: string,
     toEndDate: string,
     promotedByUserId: string,
-    institutionId: string
+    institutionId: string,
+    options?: BatchPromotionOptions
 ): Promise<{ success: boolean; count: number; newAcademicYearId: string }> => {
     const nowIso = new Date().toISOString();
     const newAcademicYearId = `ay_${Date.now()}`;
+    const currentYearStr = String(new Date().getFullYear());
+    const targetCalYear = options?.targetCalendarYear || (toStartDate ? toStartDate.slice(0, 4) : String(new Date().getFullYear() + 1));
+    const shouldRollBalances = options?.rollOverCalendarBalances !== false;
+    const coursesList = options?.courses || [];
+
+    const resolveTargetCourseAndLevel = (targetClass: string, targetStream: string) => {
+        const clsNorm = String(targetClass || '').trim().toLowerCase();
+        if (!clsNorm) return { courseId: undefined, courseLevelId: undefined };
+
+        const matchedCourse = coursesList.find(c => {
+            const cName = String(c.name || '').trim().toLowerCase();
+            const cShort = String(c.shortName || '').trim().toLowerCase();
+            return cName === clsNorm || (cShort && cShort === clsNorm);
+        });
+
+        if (!matchedCourse) return { courseId: undefined, courseLevelId: undefined };
+
+        const levels = matchedCourse.levels || [];
+        const streamNorm = String(targetStream || '').trim().toLowerCase();
+        const matchedLevel =
+            (streamNorm
+                ? levels.find(l => String(l.name || '').trim().toLowerCase() === streamNorm)
+                : undefined) ||
+            (levels.length === 1 ? levels[0] : undefined);
+
+        return {
+            courseId: matchedCourse.id,
+            courseLevelId: matchedLevel?.id,
+        };
+    };
 
     // 1. Save or Create the New Academic Year
     const newAcademicYear: AcademicYear = {
@@ -131,7 +173,7 @@ export const executeBatchStudentPromotion = async (
         });
     }
 
-    // 3. Process candidate promotions & balance carry-forwards
+    // 3. Process candidate promotions & calendar balance carry-forwards (without overwriting audit FY balances)
     let processedCount = 0;
 
     for (const candidate of candidates) {
@@ -140,7 +182,7 @@ export const executeBatchStudentPromotion = async (
         const targetStream = candidate.targetStream || candidate.currentStream;
 
         // Calculate opening balance carry-forward
-        const carriedBalance = candidate.closingBalance;
+        const carriedBalance = Math.round(candidate.closingBalance || 0);
 
         // Create promotion ledger entry
         const record: StudentPromotionRecord = {
@@ -154,14 +196,16 @@ export const executeBatchStudentPromotion = async (
             fromStream: candidate.currentStream,
             toStream: targetStream,
             action: candidate.action,
-            closingBalance: candidate.closingBalance,
-            carriedOpeningBalance: carriedBalance,
+            closingBalance: carriedBalance,
+            carriedOpeningBalance: shouldRollBalances ? carriedBalance : 0,
             promotedBy: promotedByUserId,
             promotedAt: nowIso,
             metadata: {
                 notes: candidate.notes || '',
                 studentName: student.name,
-                admNo: (student as any).admissionNumber || student.staffId || ''
+                admNo: (student as any).admissionNumber || student.staffId || '',
+                targetCalendarYear: targetCalYear,
+                rollOverCalendarBalances: shouldRollBalances,
             }
         };
 
@@ -171,21 +215,61 @@ export const executeBatchStudentPromotion = async (
         const isGraduated = candidate.action === 'graduated';
         const isWithdrawn = candidate.action === 'withdrawn';
 
-        const updatedMetadata = {
+        const existingByYear: Record<string, number> = {
+            ...(student.metadata?.openingBalancesByYear || student.metadata?.opening_balances_by_year || {}),
+        };
+
+        const updatedMetadata: Record<string, any> = {
             ...(student.metadata || {}),
             gradeLevel: targetClass,
             stream: targetStream,
             academicYearId: newAcademicYearId,
-            openingBalance: carriedBalance
+            previousClass: candidate.currentClass,
+            lastPromotedAt: nowIso,
+            lastPromotionAction: candidate.action,
         };
 
-        await apiService.updateModuleRecord('users', student.id, {
+        if (shouldRollBalances) {
+            existingByYear[targetCalYear] = carriedBalance;
+            updatedMetadata.openingBalancesByYear = existingByYear;
+            updatedMetadata.opening_balances_by_year = existingByYear;
+
+            const shouldSyncLegacy =
+                targetCalYear === currentYearStr ||
+                (existingByYear[currentYearStr] === undefined &&
+                    !student.metadata?.openingBalanceYear &&
+                    !student.metadata?.opening_balance_year);
+
+            if (shouldSyncLegacy) {
+                const syncedLegacyBal =
+                    existingByYear[currentYearStr] !== undefined
+                        ? existingByYear[currentYearStr]
+                        : carriedBalance;
+                const syncedLegacyYear = existingByYear[currentYearStr] !== undefined ? currentYearStr : targetCalYear;
+                updatedMetadata.openingBalanceYear = syncedLegacyYear;
+                updatedMetadata.opening_balance_year = syncedLegacyYear;
+                updatedMetadata.openingBalance = syncedLegacyBal;
+                updatedMetadata.opening_balance = syncedLegacyBal;
+            }
+        }
+
+        const userUpdatePayload: Record<string, any> = {
             gradeLevel: targetClass,
             className: targetClass,
             stream: targetStream,
             status: isGraduated ? 'graduated' : isWithdrawn ? 'inactive' : 'active',
             metadata: updatedMetadata
-        });
+        };
+
+        if (!isGraduated && !isWithdrawn) {
+            const resolved = resolveTargetCourseAndLevel(targetClass, targetStream);
+            const nextCourseId = candidate.targetCourseId || resolved.courseId;
+            const nextLevelId = candidate.targetCourseLevelId || resolved.courseLevelId;
+            if (nextCourseId) userUpdatePayload.courseId = nextCourseId;
+            if (nextLevelId) userUpdatePayload.courseLevelId = nextLevelId;
+        }
+
+        await apiService.updateModuleRecord('users', student.id, userUpdatePayload);
 
         processedCount++;
     }

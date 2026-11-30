@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { resolveFinancialYearOpeningBalance } from '../../utils/openingBalanceUtils';
 
 export interface ReportFinancialYearOption {
     id: string;
@@ -191,10 +192,7 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
             const cls = getCls(s);
             if (!classMap[cls]) classMap[cls] = { students: new Set(), openingBf: 0, invoiced: 0, collected: 0 };
             classMap[cls].students.add(String(s.id));
-            const byYr = s.metadata?.openingBalancesByYear || s.metadata?.opening_balances_by_year;
-            const ob = (byYr && byYr[fyStartYear] !== undefined)
-                ? parseAmt(byYr[fyStartYear])
-                : (fyStartYear === String(new Date().getFullYear()) ? parseAmt(s.metadata?.openingBalance ?? s.metadata?.opening_balance ?? 0) : 0);
+            const ob = resolveFinancialYearOpeningBalance(s, fy);
             classMap[cls].openingBf += ob;
         });
 
@@ -314,10 +312,7 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
             const admKey = adm.toLowerCase();
             const cls = getCls(s);
 
-            const byYr = s.metadata?.openingBalancesByYear || s.metadata?.opening_balances_by_year;
-            const openingBf = (byYr && byYr[fyStartYear] !== undefined)
-                ? parseAmt(byYr[fyStartYear])
-                : (fyStartYear === String(new Date().getFullYear()) ? parseAmt(s.metadata?.openingBalance ?? s.metadata?.opening_balance ?? 0) : 0);
+            const openingBf = resolveFinancialYearOpeningBalance(s, fy);
 
             const invoiced = (invByStudentId.get(sid) || 0) + (admKey && !invByStudentId.has(sid) ? (invByAdm.get(admKey) || 0) : 0);
             const totalExpected = openingBf + invoiced;

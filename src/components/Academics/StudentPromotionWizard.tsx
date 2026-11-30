@@ -1,7 +1,8 @@
-import React, { useState, useMemo } from 'react';
-import type { AcademicYear, Semester, User, Course, Institution } from '../../types';
+import React, { useState, useMemo, useEffect } from 'react';
+import type { AcademicYear, Semester, User, Course, Institution, Invoice, Receipt } from '../../types';
 import { checkPromotionUnlockEligibility, buildDefaultClassProgressionMap, executeBatchStudentPromotion, PromotionCandidate } from '../../services/promotionService';
-import { CheckBadgeIcon } from '../icons/CheckBadgeIcon';
+import { apiService } from '../../services/apiService';
+import { computePeriodStudentBalances } from '../../utils/openingBalanceUtils';
 import { XIcon } from '../icons/XIcon';
 import { ShieldCheckIcon } from '../icons/ShieldCheckIcon';
 
@@ -14,6 +15,8 @@ interface StudentPromotionWizardProps {
     courses: Course[];
     institution: Institution;
     currentUser: User;
+    invoices?: Invoice[];
+    receipts?: Receipt[];
     onPromotionSuccess?: () => void;
 }
 
@@ -26,6 +29,8 @@ export const StudentPromotionWizard: React.FC<StudentPromotionWizardProps> = ({
     courses,
     institution,
     currentUser,
+    invoices,
+    receipts,
     onPromotionSuccess
 }) => {
     // 1. Lock & Eligibility Check
@@ -48,20 +53,72 @@ export const StudentPromotionWizard: React.FC<StudentPromotionWizardProps> = ({
         return buildDefaultClassProgressionMap(courses);
     });
 
-    // Step 2: Student Candidates Roster
+    // Step 2: Student Candidates Roster & Ledger Fetching
     const [classFilter, setClassFilter] = useState('All');
     const [searchQuery, setSearchQuery] = useState('');
     const [candidates, setCandidates] = useState<PromotionCandidate[]>([]);
     const [isExecuting, setIsExecuting] = useState(false);
+    const [fetchedInvoices, setFetchedInvoices] = useState<Invoice[]>([]);
+    const [fetchedReceipts, setFetchedReceipts] = useState<Receipt[]>([]);
+    const [isLoadingLedger, setIsLoadingLedger] = useState(false);
+    const [rollOverCalendarBalances, setRollOverCalendarBalances] = useState(true);
+
+    const sourceCalYear = useMemo(() => {
+        const yr = activeAcademicYear?.startDate?.slice(0, 4);
+        return yr && /^\d{4}$/.test(yr) ? yr : String(new Date().getFullYear());
+    }, [activeAcademicYear]);
+
+    const targetCalYear = useMemo(() => {
+        const yr = targetStartDate?.slice(0, 4);
+        return yr && /^\d{4}$/.test(yr) ? yr : String(new Date().getFullYear() + 1);
+    }, [targetStartDate]);
+
+    useEffect(() => {
+        if (!isOpen || !institution?.id) return;
+        if (invoices !== undefined && receipts !== undefined) return;
+        let cancelled = false;
+        setIsLoadingLedger(true);
+        Promise.all([
+            invoices !== undefined ? Promise.resolve(invoices) : apiService.fetchInvoices(institution.id).catch(() => []),
+            receipts !== undefined ? Promise.resolve(receipts) : apiService.fetchReceipts(institution.id).catch(() => []),
+        ])
+            .then(([invs, recs]) => {
+                if (cancelled) return;
+                setFetchedInvoices(Array.isArray(invs) ? invs : []);
+                setFetchedReceipts(Array.isArray(recs) ? recs : []);
+            })
+            .finally(() => {
+                if (!cancelled) setIsLoadingLedger(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [isOpen, institution?.id, invoices, receipts]);
+
+    const effectiveInvoices = invoices !== undefined ? invoices : fetchedInvoices;
+    const effectiveReceipts = receipts !== undefined ? receipts : fetchedReceipts;
 
     // Initialize candidates when entering Step 2 or changing rules
     const initializeCandidates = () => {
         const activeStudents = students.filter(s => s.role === 'student' && (s as any).status !== 'inactive' && (s as any).status !== 'graduated');
+        const periodBalances = computePeriodStudentBalances(
+            activeStudents,
+            effectiveInvoices,
+            effectiveReceipts,
+            {
+                mode: 'calendar_year',
+                startDate: `${sourceCalYear}-01-01`,
+                endDate: `${sourceCalYear}-12-31`,
+                calendarYear: sourceCalYear,
+            }
+        );
+
         const initialCandidates: PromotionCandidate[] = activeStudents.map(s => {
             const cls = (s as any).className || (s as any).gradeLevel || s.metadata?.gradeLevel || 'Unassigned';
             const strm = (s as any).stream || s.metadata?.stream || '';
             const defaultTarget = progressionRules[cls] || 'Next Level';
             const isGrad = defaultTarget === 'Graduated' || cls.toLowerCase().includes('form 4');
+            const bal = periodBalances.get(String(s.id).trim());
 
             return {
                 student: s,
@@ -70,7 +127,10 @@ export const StudentPromotionWizard: React.FC<StudentPromotionWizardProps> = ({
                 targetClass: isGrad ? 'Alumni' : defaultTarget,
                 targetStream: strm,
                 action: isGrad ? 'graduated' : 'promoted',
-                closingBalance: s.metadata?.openingBalance || 0
+                closingBalance: bal ? bal.closingBalance : (s.metadata?.openingBalance || 0),
+                openingBf: bal?.openingBf || 0,
+                yearInvoiced: bal?.invoiced || 0,
+                yearPaid: bal?.paid || 0,
             };
         });
         setCandidates(initialCandidates);
@@ -107,9 +167,14 @@ export const StudentPromotionWizard: React.FC<StudentPromotionWizardProps> = ({
                 targetStartDate,
                 targetEndDate,
                 currentUser.id,
-                institution.id
+                institution.id,
+                {
+                    courses,
+                    targetCalendarYear: targetCalYear,
+                    rollOverCalendarBalances,
+                }
             );
-            alert(`🎉 Success! Promoted and rolled over ${res.count} students to ${targetYearName}.`);
+            alert(`🎉 Success! Promoted ${res.count} students to ${targetYearName}${rollOverCalendarBalances ? ` and rolled Calendar Year ${targetCalYear} opening balances` : ''}.`);
             if (onPromotionSuccess) onPromotionSuccess();
             onClose();
         } catch (err: any) {
@@ -280,8 +345,10 @@ export const StudentPromotionWizard: React.FC<StudentPromotionWizardProps> = ({
                                                         </td>
                                                         <td className="py-3 px-4 font-semibold text-slate-600 dark:text-slate-400">{c.currentClass}</td>
                                                         <td className="py-3 px-4 font-black text-indigo-600 dark:text-indigo-400">{c.targetClass}</td>
-                                                        <td className={`py-3 px-4 font-black ${c.closingBalance > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                                                            KSh {c.closingBalance.toLocaleString()}
+                                                        <td className={`py-3 px-4 font-black ${c.closingBalance > 0 ? 'text-rose-600' : c.closingBalance < 0 ? 'text-indigo-600' : 'text-emerald-600'}`}>
+                                                            {c.closingBalance < 0
+                                                                ? `(KSh ${Math.abs(c.closingBalance).toLocaleString()} Cr)`
+                                                                : `KSh ${c.closingBalance.toLocaleString()}`}
                                                         </td>
                                                         <td className="py-3 px-4 text-center">
                                                             <select
@@ -304,37 +371,74 @@ export const StudentPromotionWizard: React.FC<StudentPromotionWizardProps> = ({
                             )}
 
                             {/* STEP 3: Financial Rollover Review */}
-                            {step === 3 && (
-                                <div className="space-y-6 animate-in fade-in duration-200">
-                                    <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                                        <div className="bg-emerald-50 dark:bg-emerald-950/40 p-5 rounded-2xl border border-emerald-200 dark:border-emerald-900/40 text-center">
-                                            <p className="text-[10px] font-black uppercase text-emerald-600">Promoting</p>
-                                            <p className="text-2xl font-black text-emerald-700 dark:text-emerald-300 mt-1">{candidates.filter(c => c.action === 'promoted').length}</p>
+                            {step === 3 && (() => {
+                                const totalArrears = candidates.reduce((sum, c) => sum + (c.closingBalance > 0 ? c.closingBalance : 0), 0);
+                                const totalPrepayments = candidates.reduce((sum, c) => sum + (c.closingBalance < 0 ? Math.abs(c.closingBalance) : 0), 0);
+                                const netRollForward = candidates.reduce((sum, c) => sum + (c.closingBalance || 0), 0);
+                                return (
+                                    <div className="space-y-6 animate-in fade-in duration-200">
+                                        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                                            <div className="bg-emerald-50 dark:bg-emerald-950/40 p-5 rounded-2xl border border-emerald-200 dark:border-emerald-900/40 text-center">
+                                                <p className="text-[10px] font-black uppercase text-emerald-600">Promoting</p>
+                                                <p className="text-2xl font-black text-emerald-700 dark:text-emerald-300 mt-1">{candidates.filter(c => c.action === 'promoted').length}</p>
+                                            </div>
+                                            <div className="bg-amber-50 dark:bg-amber-950/40 p-5 rounded-2xl border border-amber-200 dark:border-amber-900/40 text-center">
+                                                <p className="text-[10px] font-black uppercase text-amber-600">Repeating</p>
+                                                <p className="text-2xl font-black text-amber-700 dark:text-amber-300 mt-1">{candidates.filter(c => c.action === 'repeated').length}</p>
+                                            </div>
+                                            <div className="bg-purple-50 dark:bg-purple-950/40 p-5 rounded-2xl border border-purple-200 dark:border-purple-900/40 text-center">
+                                                <p className="text-[10px] font-black uppercase text-purple-600">Graduating</p>
+                                                <p className="text-2xl font-black text-purple-700 dark:text-purple-300 mt-1">{candidates.filter(c => c.action === 'graduated').length}</p>
+                                            </div>
+                                            <div className="bg-rose-50 dark:bg-rose-950/40 p-5 rounded-2xl border border-rose-200 dark:border-rose-900/40 text-center">
+                                                <p className="text-[10px] font-black uppercase text-rose-600">Withdrawing</p>
+                                                <p className="text-2xl font-black text-rose-700 dark:text-rose-300 mt-1">{candidates.filter(c => c.action === 'withdrawn').length}</p>
+                                            </div>
                                         </div>
-                                        <div className="bg-amber-50 dark:bg-amber-950/40 p-5 rounded-2xl border border-amber-200 dark:border-amber-900/40 text-center">
-                                            <p className="text-[10px] font-black uppercase text-amber-600">Repeating</p>
-                                            <p className="text-2xl font-black text-amber-700 dark:text-amber-300 mt-1">{candidates.filter(c => c.action === 'repeated').length}</p>
-                                        </div>
-                                        <div className="bg-purple-50 dark:bg-purple-950/40 p-5 rounded-2xl border border-purple-200 dark:border-purple-900/40 text-center">
-                                            <p className="text-[10px] font-black uppercase text-purple-600">Graduating</p>
-                                            <p className="text-2xl font-black text-purple-700 dark:text-purple-300 mt-1">{candidates.filter(c => c.action === 'graduated').length}</p>
-                                        </div>
-                                        <div className="bg-rose-50 dark:bg-rose-950/40 p-5 rounded-2xl border border-rose-200 dark:border-rose-900/40 text-center">
-                                            <p className="text-[10px] font-black uppercase text-rose-600">Withdrawing</p>
-                                            <p className="text-2xl font-black text-rose-700 dark:text-rose-300 mt-1">{candidates.filter(c => c.action === 'withdrawn').length}</p>
-                                        </div>
-                                    </div>
 
-                                    <div className="bg-slate-50 dark:bg-slate-950 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 space-y-3 text-xs">
-                                        <h4 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-tight">Opening Balance Transfer Summary</h4>
-                                        <p className="text-slate-500 font-medium">All closing fee balances will be automatically carried forward into the new academic year ({targetYearName}) as opening balances.</p>
-                                        <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border flex justify-between font-black">
-                                            <span>Total Net Arrears Carried Forward:</span>
-                                            <span className="text-rose-600">KSh {candidates.reduce((sum, c) => sum + (c.closingBalance > 0 ? c.closingBalance : 0), 0).toLocaleString()}</span>
+                                        <div className="bg-slate-50 dark:bg-slate-950 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 space-y-4 text-xs">
+                                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                                <div>
+                                                    <h4 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-tight">Calendar Year Balance Transfer Summary ({sourceCalYear} → {targetCalYear})</h4>
+                                                    <p className="text-slate-500 font-medium mt-0.5">Computed from {sourceCalYear} Opening B/F + {sourceCalYear} Invoiced − {sourceCalYear} Paid.</p>
+                                                </div>
+                                                <label className="flex items-center gap-2.5 bg-white dark:bg-slate-900 px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 cursor-pointer select-none">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={rollOverCalendarBalances}
+                                                        onChange={(e) => setRollOverCalendarBalances(e.target.checked)}
+                                                        className="rounded text-indigo-600"
+                                                    />
+                                                    <span className="font-black text-slate-800 dark:text-slate-100 text-[11px]">
+                                                        Carry forward Dec 31 closing balances as Calendar Year {targetCalYear} Opening B/F for Parents &amp; Fee Balances
+                                                    </span>
+                                                </label>
+                                            </div>
+
+                                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                                <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border flex justify-between items-center font-black">
+                                                    <span className="text-slate-600 dark:text-slate-300">Total Arrears (&gt; 0):</span>
+                                                    <span className="text-rose-600">KSh {totalArrears.toLocaleString()}</span>
+                                                </div>
+                                                <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border flex justify-between items-center font-black">
+                                                    <span className="text-slate-600 dark:text-slate-300">Total Prepayments (&lt; 0):</span>
+                                                    <span className="text-indigo-600">KSh {totalPrepayments.toLocaleString()}</span>
+                                                </div>
+                                                <div className="p-4 bg-white dark:bg-slate-900 rounded-2xl border flex justify-between items-center font-black">
+                                                    <span className="text-slate-600 dark:text-slate-300">Net Balance Roll-Forward:</span>
+                                                    <span className={netRollForward >= 0 ? 'text-amber-600' : 'text-indigo-600'}>
+                                                        {netRollForward < 0 ? `(KSh ${Math.abs(netRollForward).toLocaleString()})` : `KSh ${netRollForward.toLocaleString()}`}
+                                                    </span>
+                                                </div>
+                                            </div>
+
+                                            <div className="p-3.5 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-900/50 text-[11px] font-bold text-indigo-800 dark:text-indigo-200">
+                                                🛡️ Audit Protection: This academic promotion only updates Calendar Year balances (<code>openingBalancesByYear[{targetCalYear}]</code>). Financial Year audit balances (<code>openingBalancesByFy</code>) and Financial Year periods remain untouched for auditors.
+                                            </div>
                                         </div>
                                     </div>
-                                </div>
-                            )}
+                                );
+                            })()}
 
                             {/* STEP 4: Execution Confirmation */}
                             {step === 4 && (
@@ -372,13 +476,14 @@ export const StudentPromotionWizard: React.FC<StudentPromotionWizardProps> = ({
                             {step < 4 && (
                                 <button
                                     type="button"
+                                    disabled={step === 1 && isLoadingLedger}
                                     onClick={() => {
                                         if (step === 1) initializeCandidates();
                                         setStep(prev => (prev + 1) as any);
                                     }}
-                                    className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black uppercase tracking-wider shadow-md cursor-pointer"
+                                    className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black uppercase tracking-wider shadow-md cursor-pointer disabled:opacity-50"
                                 >
-                                    Next Step ➔
+                                    {step === 1 && isLoadingLedger ? 'Loading Fee Ledger...' : 'Next Step ➔'}
                                 </button>
                             )}
                         </div>

@@ -6,6 +6,12 @@ import { XIcon } from '../icons/XIcon';
 import { CheckCircleIcon } from '../icons/CheckCircleIcon';
 import { SearchIcon } from '../icons/SearchIcon';
 import { ArrowPathIcon } from '../icons/ArrowPathIcon';
+import {
+    parseOpeningAmt,
+    isCalendarYearPeriod,
+    getFyOpeningBalanceKey,
+    computePeriodStudentBalances,
+} from '../../utils/openingBalanceUtils';
 
 export interface YearEndRollForwardModalProps {
     isOpen: boolean;
@@ -18,34 +24,12 @@ export interface YearEndRollForwardModalProps {
     allInvoices: any[];
     allReceipts: any[];
     defaultSourceFyId?: string;
+    defaultMode?: 'financial_year' | 'calendar_year';
     onUpdateFinancialYears: (updated: FinancialYearPeriod[]) => void;
     onRefreshData?: () => Promise<void>;
     onLogAction?: (msg: string) => Promise<void> | void;
     onExportCsv?: (filename: string, headers: string[], rows: any[][]) => void;
 }
-
-const parseAmt = (v: any): number => {
-    if (typeof v === 'number') return isNaN(v) ? 0 : v;
-    if (v === null || v === undefined || v === '') return 0;
-    const n = Number(String(v).replace(/[^0-9.-]/g, ''));
-    return isNaN(n) ? 0 : n;
-};
-
-const toIsoDate = (raw: any): string => {
-    if (!raw) return '';
-    const s = String(raw).trim();
-    if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
-    const d = new Date(s);
-    if (isNaN(d.getTime())) return '';
-    return d.toISOString().slice(0, 10);
-};
-
-const inDateRange = (rawDate: any, fy: ReportFinancialYearOption | null): boolean => {
-    if (!fy) return true;
-    const iso = toIsoDate(rawDate);
-    if (!iso) return false;
-    return iso >= fy.startDate && iso <= fy.endDate;
-};
 
 const fmtKes = (v: number) =>
     v < 0 ? `(KSh ${Math.abs(Math.round(v)).toLocaleString()})` : `KSh ${Math.round(v).toLocaleString()}`;
@@ -61,6 +45,7 @@ export const YearEndRollForwardModal: React.FC<YearEndRollForwardModalProps> = (
     allInvoices,
     allReceipts,
     defaultSourceFyId,
+    defaultMode = 'financial_year',
     onUpdateFinancialYears,
     onRefreshData,
     onLogAction,
@@ -68,6 +53,10 @@ export const YearEndRollForwardModal: React.FC<YearEndRollForwardModalProps> = (
 }) => {
     const currentYear = new Date().getFullYear();
     const currentYearStr = String(currentYear);
+
+    const [rollMode, setRollMode] = useState<'financial_year' | 'calendar_year'>(defaultMode || 'financial_year');
+    const [sourceCalYear, setSourceCalYear] = useState<string>(currentYearStr);
+    const [targetCalYear, setTargetCalYear] = useState<string>(String(currentYear + 1));
 
     const [sourceFyId, setSourceFyId] = useState<string>(() => {
         if (defaultSourceFyId && availableFinancialYears.some(f => f.id === defaultSourceFyId)) {
@@ -100,6 +89,22 @@ export const YearEndRollForwardModal: React.FC<YearEndRollForwardModalProps> = (
     const [completionMessage, setCompletionMessage] = useState<string>('');
 
     useEffect(() => {
+        if (isOpen) {
+            setRollMode(defaultMode || 'financial_year');
+            setCompletionMessage('');
+        }
+    }, [isOpen, defaultMode]);
+
+    useEffect(() => {
+        const sy = Number(sourceCalYear);
+        if (!isNaN(sy)) {
+            setTargetCalYear(String(sy + 1));
+        }
+        setCompletionMessage('');
+        setPage(1);
+    }, [sourceCalYear]);
+
+    useEffect(() => {
         if (defaultSourceFyId && availableFinancialYears.some(f => f.id === defaultSourceFyId)) {
             setSourceFyId(defaultSourceFyId);
         }
@@ -118,7 +123,7 @@ export const YearEndRollForwardModal: React.FC<YearEndRollForwardModalProps> = (
 
     useEffect(() => {
         setPage(1);
-    }, [searchQuery, classFilter, statusFilter, perPage, includePrepayments, targetYear]);
+    }, [searchQuery, classFilter, statusFilter, perPage, includePrepayments, targetYear, targetCalYear, rollMode]);
 
     const yearOptions = useMemo(() => {
         const list: string[] = [];
@@ -127,10 +132,44 @@ export const YearEndRollForwardModal: React.FC<YearEndRollForwardModalProps> = (
         }
         if (targetYear && !list.includes(targetYear)) {
             list.push(targetYear);
-            list.sort();
         }
-        return list;
-    }, [currentYear, targetYear]);
+        if (targetCalYear && !list.includes(targetCalYear)) {
+            list.push(targetCalYear);
+        }
+        return Array.from(new Set(list)).sort();
+    }, [currentYear, targetYear, targetCalYear]);
+
+    const targetFySpec = useMemo(() => {
+        const tgtNum = Number(targetYear);
+        const startDate = !isNaN(tgtNum) ? (isPrivateSchool ? `${tgtNum}-01-01` : `${tgtNum}-07-01`) : `${targetYear}-07-01`;
+        const endDate = !isNaN(tgtNum) ? (isPrivateSchool ? `${tgtNum}-12-31` : `${tgtNum + 1}-06-30`) : `${targetYear}-06-30`;
+        const fyId = !isNaN(tgtNum) ? (isPrivateSchool ? `fy_${tgtNum}` : `fy_${tgtNum}_${tgtNum + 1}`) : `fy_${targetYear}`;
+        const label = !isNaN(tgtNum) ? (isPrivateSchool ? `FY ${tgtNum}` : `FY ${tgtNum}/${tgtNum + 1}`) : `FY ${targetYear}`;
+        const fyKey = getFyOpeningBalanceKey({ id: fyId, startDate, endDate });
+        return {
+            fyId,
+            fyKey,
+            startDate,
+            endDate,
+            label,
+            isCalendarAligned: isCalendarYearPeriod(startDate, endDate),
+        };
+    }, [targetYear, isPrivateSchool]);
+
+    const activeTargetLabel = rollMode === 'financial_year' ? targetFySpec.label : `Year ${targetCalYear}`;
+    const activeSourcePeriod = useMemo<ReportFinancialYearOption | null>(() => {
+        if (rollMode === 'calendar_year') {
+            return {
+                id: `cal:${sourceCalYear}`,
+                name: `Calendar Year ${sourceCalYear}`,
+                startDate: `${sourceCalYear}-01-01`,
+                endDate: `${sourceCalYear}-12-31`,
+                status: sourceCalYear === currentYearStr ? 'Active' : 'Closed',
+                isConfigured: false,
+            };
+        }
+        return sourceFy;
+    }, [rollMode, sourceCalYear, currentYearStr, sourceFy]);
 
     const getAdm = (s: any) =>
         String(
@@ -147,62 +186,77 @@ export const YearEndRollForwardModal: React.FC<YearEndRollForwardModalProps> = (
         String(s?.className || s?.grade || s?.class || s?.course || s?.metadata?.className || 'Unassigned').trim() ||
         'Unassigned';
 
-    // Exact closing balance engine matching FinancialYearReportsView studentFyLedgerRows
+    // Exact closing balance engine matching FinancialYearReportsView & Calendar Year balances
     const allRows = useMemo(() => {
-        if (!sourceFy) return [];
-        const fyInvoices = (allInvoices || []).filter(i => inDateRange(i.issueDate || i.date || i.createdAt || i.created_at, sourceFy));
-        const fyReceipts = (allReceipts || []).filter(r => inDateRange(r.paymentDate || r.date || r.createdAt || r.created_at, sourceFy));
-        const sourceStartYear = sourceFy.startDate ? sourceFy.startDate.slice(0, 4) : currentYearStr;
+        if (!activeSourcePeriod) return [];
 
-        const invByStudentId = new Map<string, number>();
-        const invByAdm = new Map<string, number>();
-        fyInvoices.forEach(inv => {
-            const amt = parseAmt(inv.totalAmount ?? inv.total_amount ?? inv.amount);
-            const sid = String(inv.studentId || inv.student_id || inv.userId || '').trim();
-            const adm = String(inv.admissionNumber || inv.admission_number || inv.admNo || '').trim().toLowerCase();
-            if (sid) invByStudentId.set(sid, (invByStudentId.get(sid) || 0) + amt);
-            else if (adm) invByAdm.set(adm, (invByAdm.get(adm) || 0) + amt);
-        });
-
-        const rcptByStudentId = new Map<string, number>();
-        const rcptByAdm = new Map<string, number>();
-        fyReceipts.forEach(r => {
-            const amt = parseAmt(r.amountPaid ?? r.amount_paid ?? r.amount);
-            if (amt <= 0) return;
-            const sid = String(r.studentId || r.student_id || r.userId || '').trim();
-            const adm = String(r.admissionNumber || r.admission_number || r.admNo || '').trim().toLowerCase();
-            if (sid) rcptByStudentId.set(sid, (rcptByStudentId.get(sid) || 0) + amt);
-            else if (adm) rcptByAdm.set(adm, (rcptByAdm.get(adm) || 0) + amt);
-        });
+        const balancesMap = computePeriodStudentBalances(
+            students || [],
+            allInvoices || [],
+            allReceipts || [],
+            rollMode === 'financial_year'
+                ? {
+                    mode: 'financial_year',
+                    startDate: activeSourcePeriod.startDate,
+                    endDate: activeSourcePeriod.endDate,
+                    fy: activeSourcePeriod,
+                }
+                : {
+                    mode: 'calendar_year',
+                    startDate: activeSourcePeriod.startDate,
+                    endDate: activeSourcePeriod.endDate,
+                    calendarYear: sourceCalYear,
+                }
+        );
 
         return (students || [])
             .map(s => {
                 const sid = String(s.id || '').trim();
                 const adm = getAdm(s);
-                const admKey = adm.toLowerCase();
                 const cls = getCls(s);
-
-                const byYr = s.metadata?.openingBalancesByYear || s.metadata?.opening_balances_by_year || {};
-                const sourceOpeningBf =
-                    byYr[sourceStartYear] !== undefined
-                        ? parseAmt(byYr[sourceStartYear])
-                        : sourceStartYear === currentYearStr
-                        ? parseAmt(s.metadata?.openingBalance ?? s.metadata?.opening_balance ?? 0)
-                        : 0;
-
-                const invoiced = (invByStudentId.get(sid) || 0) + (admKey && !invByStudentId.has(sid) ? (invByAdm.get(admKey) || 0) : 0);
-                const paid = (rcptByStudentId.get(sid) || 0) + (admKey && !rcptByStudentId.has(sid) ? (rcptByAdm.get(admKey) || 0) : 0);
+                const bal = balancesMap.get(sid) || { openingBf: 0, invoiced: 0, paid: 0, closingBalance: 0 };
+                const sourceOpeningBf = bal.openingBf;
+                const invoiced = bal.invoiced;
+                const paid = bal.paid;
                 const closingBalance = sourceOpeningBf + invoiced - paid;
                 const rolledBalance = includePrepayments ? Math.round(closingBalance) : Math.max(0, Math.round(closingBalance));
 
-                const existingTargetBf = byYr[targetYear] !== undefined ? parseAmt(byYr[targetYear]) : null;
-                const legacyDiffers =
-                    targetYear === currentYearStr &&
-                    Math.abs(parseAmt(s.metadata?.openingBalance ?? s.metadata?.opening_balance ?? 0) - rolledBalance) > 0.001;
-                const willChange =
-                    existingTargetBf === null
-                        ? rolledBalance !== 0 || legacyDiffers
-                        : Math.abs(existingTargetBf - rolledBalance) > 0.001 || legacyDiffers;
+                const byYr = s.metadata?.openingBalancesByYear || s.metadata?.opening_balances_by_year || {};
+                const byFy = s.metadata?.openingBalancesByFy || s.metadata?.opening_balances_by_fy || {};
+
+                let existingTargetBf: number | null = null;
+                let willChange = false;
+
+                if (rollMode === 'financial_year') {
+                    if (byFy[targetFySpec.fyKey] !== undefined && byFy[targetFySpec.fyKey] !== null) {
+                        existingTargetBf = parseOpeningAmt(byFy[targetFySpec.fyKey]);
+                    } else if (byFy[targetFySpec.fyId] !== undefined && byFy[targetFySpec.fyId] !== null) {
+                        existingTargetBf = parseOpeningAmt(byFy[targetFySpec.fyId]);
+                    } else if (targetFySpec.isCalendarAligned && byYr[targetYear] !== undefined && byYr[targetYear] !== null) {
+                        existingTargetBf = parseOpeningAmt(byYr[targetYear]);
+                    }
+
+                    const calSyncNeeded =
+                        targetFySpec.isCalendarAligned &&
+                        (byYr[targetYear] === undefined || Math.abs(parseOpeningAmt(byYr[targetYear]) - rolledBalance) > 0.001);
+
+                    willChange =
+                        existingTargetBf === null
+                            ? rolledBalance !== 0 || calSyncNeeded
+                            : Math.abs(existingTargetBf - rolledBalance) > 0.001 || calSyncNeeded;
+                } else {
+                    existingTargetBf =
+                        byYr[targetCalYear] !== undefined && byYr[targetCalYear] !== null
+                            ? parseOpeningAmt(byYr[targetCalYear])
+                            : null;
+                    const legacyDiffers =
+                        targetCalYear === currentYearStr &&
+                        Math.abs(parseOpeningAmt(s.metadata?.openingBalance ?? s.metadata?.opening_balance ?? 0) - rolledBalance) > 0.001;
+                    willChange =
+                        existingTargetBf === null
+                            ? rolledBalance !== 0 || legacyDiffers
+                            : Math.abs(existingTargetBf - rolledBalance) > 0.001 || legacyDiffers;
+                }
 
                 const status: 'arrears' | 'prepayment' | 'cleared' =
                     rolledBalance > 0 ? 'arrears' : rolledBalance < 0 ? 'prepayment' : 'cleared';
@@ -224,7 +278,19 @@ export const YearEndRollForwardModal: React.FC<YearEndRollForwardModalProps> = (
                 };
             })
             .sort((a, b) => a.className.localeCompare(b.className) || a.name.localeCompare(b.name));
-    }, [students, allInvoices, allReceipts, sourceFy, targetYear, includePrepayments, currentYearStr]);
+    }, [
+        students,
+        allInvoices,
+        allReceipts,
+        activeSourcePeriod,
+        rollMode,
+        sourceCalYear,
+        targetFySpec,
+        targetYear,
+        targetCalYear,
+        includePrepayments,
+        currentYearStr,
+    ]);
 
     const classes = useMemo(() => {
         const set = new Set<string>();
@@ -291,16 +357,17 @@ export const YearEndRollForwardModal: React.FC<YearEndRollForwardModalProps> = (
 
     const handleDownloadAuditCsv = () => {
         if (!onExportCsv) return;
+        const periodTag = rollMode === 'financial_year' ? 'FY' : 'Calendar';
         const headers = [
             'Adm No',
             'Student Name',
             'Class',
-            `Source Opening B/F (${sourceFy?.name || ''})`,
-            'FY Invoiced',
-            'FY Paid',
+            `Source Opening B/F (${activeSourcePeriod?.name || ''})`,
+            `${periodTag} Invoiced`,
+            `${periodTag} Paid`,
             'Closing Balance',
-            `Existing ${targetYear} B/F`,
-            `Rolled ${targetYear} Opening B/F`,
+            `Existing ${activeTargetLabel} B/F`,
+            `Rolled ${activeTargetLabel} Opening B/F`,
             'Status',
             'Changed',
         ];
@@ -317,31 +384,42 @@ export const YearEndRollForwardModal: React.FC<YearEndRollForwardModalProps> = (
             r.status.toUpperCase(),
             r.willChange ? 'YES' : 'UNCHANGED',
         ]);
-        onExportCsv(`year_end_roll_forward_${sourceFy?.name || 'fy'}_to_${targetYear}.csv`, headers, rows);
+        const safeSource = (activeSourcePeriod?.name || 'period').replace(/[^a-zA-Z0-9_-]+/g, '_');
+        const safeTarget = activeTargetLabel.replace(/[^a-zA-Z0-9_-]+/g, '_');
+        onExportCsv(`year_end_roll_forward_${safeSource}_to_${safeTarget}.csv`, headers, rows);
     };
 
     const handleExecuteRollForward = async () => {
-        if (!sourceFy) {
-            alert('Please select a Source Financial Year.');
+        if (!activeSourcePeriod) {
+            alert(rollMode === 'financial_year' ? 'Please select a Source Financial Year.' : 'Please select a Source Calendar Year.');
             return;
         }
-        const sourceStartYear = sourceFy.startDate ? sourceFy.startDate.slice(0, 4) : '';
-        if (targetYear === sourceStartYear) {
-            if (!window.confirm(`Target Opening Year (${targetYear}) matches the Source FY start year (${sourceStartYear}). Are you sure you want to overwrite ${targetYear} Opening Balances?`)) {
+        if (rollMode === 'financial_year') {
+            const sourceStartYear = activeSourcePeriod.startDate ? activeSourcePeriod.startDate.slice(0, 4) : '';
+            if (targetYear === sourceStartYear) {
+                if (!window.confirm(`Target Opening Year (${targetFySpec.label}) matches the Source FY start year (${sourceStartYear}). Are you sure you want to overwrite ${targetFySpec.label} Opening Balances?`)) {
+                    return;
+                }
+            }
+        } else if (targetCalYear === sourceCalYear) {
+            if (!window.confirm(`Target Calendar Year (${targetCalYear}) matches the Source Calendar Year (${sourceCalYear}). Are you sure you want to overwrite ${targetCalYear} Opening Balances?`)) {
                 return;
             }
         }
 
         const rowsToPersist = allRows.filter(r => r.willChange);
+        const shouldCloseFy = rollMode === 'financial_year' && closeSourceFyAfterRoll;
         const confirmMsg =
-            `CONFIRM YEAR-END BALANCE ROLL-FORWARD\n\n` +
-            `• Source Period: ${sourceFy.name} (${sourceFy.startDate} to ${sourceFy.endDate})\n` +
-            `• Target Opening Balance Year: ${targetYear}\n` +
+            `CONFIRM ${rollMode === 'financial_year' ? 'FINANCIAL YEAR (AUDIT)' : 'CALENDAR YEAR (PARENT)'} ROLL-FORWARD\n\n` +
+            `• Source Period: ${activeSourcePeriod.name} (${activeSourcePeriod.startDate} to ${activeSourcePeriod.endDate})\n` +
+            `• Target Opening Period: ${activeTargetLabel}\n` +
             `• Student Profiles to Update: ${rowsToPersist.length} of ${summary.totalStudents}\n` +
             `• Total Arrears Carried Forward: ${fmtKes(summary.totalArrears)} (${summary.arrearsCount} students)\n` +
             `• Total Prepayments Carried Forward: ${fmtKes(summary.totalPrepayments)} (${summary.prepaymentCount} students)\n` +
             `• Net Roll-Forward: ${fmtKes(summary.netRollForward)}\n` +
-            `• Close & Lock "${sourceFy.name}" after roll-forward: ${closeSourceFyAfterRoll ? 'YES' : 'NO'}\n\n` +
+            (rollMode === 'financial_year'
+                ? `• Close & Lock "${activeSourcePeriod.name}" after roll-forward: ${shouldCloseFy ? 'YES' : 'NO'}\n\n`
+                : `• Financial Year Periods & Audit Locks: UNTOUCHED\n\n`) +
             `Proceed with Year-End Roll-Forward?`;
 
         if (!window.confirm(confirmMsg)) return;
@@ -360,31 +438,55 @@ export const YearEndRollForwardModal: React.FC<YearEndRollForwardModalProps> = (
                         const existingByYear: Record<string, number> = {
                             ...(student.metadata?.openingBalancesByYear || student.metadata?.opening_balances_by_year || {}),
                         };
-                        existingByYear[targetYear] = row.rolledBalance;
-
-                        const syncedLegacyBal =
-                            existingByYear[currentYearStr] !== undefined
-                                ? existingByYear[currentYearStr]
-                                : existingByYear[targetYear] ?? Number(student.metadata?.openingBalance || 0);
-                        const syncedLegacyYear = existingByYear[currentYearStr] !== undefined ? currentYearStr : targetYear;
-
-                        const updatedMetadata = {
-                            ...(student.metadata || {}),
-                            openingBalancesByYear: existingByYear,
-                            opening_balances_by_year: existingByYear,
-                            openingBalanceYear: syncedLegacyYear,
-                            opening_balance_year: syncedLegacyYear,
-                            openingBalance: syncedLegacyBal,
-                            opening_balance: syncedLegacyBal,
+                        const existingByFy: Record<string, number> = {
+                            ...(student.metadata?.openingBalancesByFy || student.metadata?.opening_balances_by_fy || {}),
                         };
 
+                        const updatedMetadata: Record<string, any> = {
+                            ...(student.metadata || {}),
+                        };
+
+                        if (rollMode === 'financial_year') {
+                            existingByFy[targetFySpec.fyKey] = row.rolledBalance;
+                            existingByFy[targetFySpec.fyId] = row.rolledBalance;
+                            updatedMetadata.openingBalancesByFy = existingByFy;
+                            updatedMetadata.opening_balances_by_fy = existingByFy;
+
+                            if (targetFySpec.isCalendarAligned) {
+                                existingByYear[targetYear] = row.rolledBalance;
+                                updatedMetadata.openingBalancesByYear = existingByYear;
+                                updatedMetadata.opening_balances_by_year = existingByYear;
+                                if (targetYear === currentYearStr) {
+                                    updatedMetadata.openingBalanceYear = targetYear;
+                                    updatedMetadata.opening_balance_year = targetYear;
+                                    updatedMetadata.openingBalance = row.rolledBalance;
+                                    updatedMetadata.opening_balance = row.rolledBalance;
+                                }
+                            }
+                        } else {
+                            existingByYear[targetCalYear] = row.rolledBalance;
+                            updatedMetadata.openingBalancesByYear = existingByYear;
+                            updatedMetadata.opening_balances_by_year = existingByYear;
+
+                            const shouldSyncLegacy =
+                                targetCalYear === currentYearStr ||
+                                (existingByYear[currentYearStr] === undefined && !student.metadata?.openingBalanceYear && !student.metadata?.opening_balance_year);
+
+                            if (shouldSyncLegacy) {
+                                const syncedLegacyBal =
+                                    existingByYear[currentYearStr] !== undefined
+                                        ? existingByYear[currentYearStr]
+                                        : existingByYear[targetCalYear] ?? Number(student.metadata?.openingBalance || 0);
+                                const syncedLegacyYear = existingByYear[currentYearStr] !== undefined ? currentYearStr : targetCalYear;
+                                updatedMetadata.openingBalanceYear = syncedLegacyYear;
+                                updatedMetadata.opening_balance_year = syncedLegacyYear;
+                                updatedMetadata.openingBalance = syncedLegacyBal;
+                                updatedMetadata.opening_balance = syncedLegacyBal;
+                            }
+                        }
+
                         if (student.metadata) {
-                            student.metadata.openingBalancesByYear = existingByYear;
-                            student.metadata.opening_balances_by_year = existingByYear;
-                            student.metadata.openingBalanceYear = syncedLegacyYear;
-                            student.metadata.opening_balance_year = syncedLegacyYear;
-                            student.metadata.openingBalance = syncedLegacyBal;
-                            student.metadata.opening_balance = syncedLegacyBal;
+                            Object.assign(student.metadata, updatedMetadata);
                         }
 
                         return apiService.updateModuleRecord('users', student.id, {
@@ -395,8 +497,8 @@ export const YearEndRollForwardModal: React.FC<YearEndRollForwardModalProps> = (
                 setProgress({ current: Math.min(i + chunk.length, rowsToPersist.length), total: rowsToPersist.length });
             }
 
-            // Optionally Close & Lock Source FY and ensure next FY exists as Active
-            if (closeSourceFyAfterRoll) {
+            // Optionally Close & Lock Source FY and ensure next FY exists as Active (Financial Year mode only)
+            if (shouldCloseFy && sourceFy) {
                 const basePeriods: FinancialYearPeriod[] =
                     configuredFinancialYears.length > 0
                         ? configuredFinancialYears.map(p => ({ ...p }))
@@ -430,13 +532,13 @@ export const YearEndRollForwardModal: React.FC<YearEndRollForwardModalProps> = (
                 // Auto-create next FY as Active if not present
                 const tgtNum = Number(targetYear);
                 if (!isNaN(tgtNum)) {
-                    const nextStart = isPrivateSchool ? `${tgtNum}-01-01` : `${tgtNum}-07-01`;
-                    const nextEnd = isPrivateSchool ? `${tgtNum}-12-31` : `${tgtNum + 1}-06-30`;
-                    const nextName = isPrivateSchool ? `FY ${tgtNum}` : `FY ${tgtNum}/${tgtNum + 1}`;
+                    const nextStart = targetFySpec.startDate;
+                    const nextEnd = targetFySpec.endDate;
+                    const nextName = targetFySpec.label;
                     const hasNext = updatedPeriods.some(p => p.startDate === nextStart && p.endDate === nextEnd);
                     if (!hasNext) {
                         updatedPeriods.unshift({
-                            id: isPrivateSchool ? `fy_${tgtNum}` : `fy_${tgtNum}_${tgtNum + 1}`,
+                            id: targetFySpec.fyId,
                             name: nextName,
                             startDate: nextStart,
                             endDate: nextEnd,
@@ -450,7 +552,7 @@ export const YearEndRollForwardModal: React.FC<YearEndRollForwardModalProps> = (
 
             if (onLogAction) {
                 await onLogAction(
-                    `Year-End Roll-Forward (${sourceFy.name} → ${targetYear}): updated ${rowsToPersist.length} student balances (Arrears ${fmtKes(summary.totalArrears)}, Prepayments ${fmtKes(summary.totalPrepayments)})${closeSourceFyAfterRoll ? ` & Closed ${sourceFy.name}` : ''}.`
+                    `${rollMode === 'financial_year' ? 'Financial Year' : 'Calendar Year'} Roll-Forward (${activeSourcePeriod.name} → ${activeTargetLabel}): updated ${rowsToPersist.length} student balances (Arrears ${fmtKes(summary.totalArrears)}, Prepayments ${fmtKes(summary.totalPrepayments)})${shouldCloseFy ? ` & Closed ${activeSourcePeriod.name}` : ''}.`
                 );
             }
 
@@ -459,7 +561,7 @@ export const YearEndRollForwardModal: React.FC<YearEndRollForwardModalProps> = (
             }
 
             setCompletionMessage(
-                `Roll-forward complete! Updated ${rowsToPersist.length} student ledger profile(s) for ${targetYear} (Arrears: ${fmtKes(summary.totalArrears)}, Prepayments: ${fmtKes(summary.totalPrepayments)})${closeSourceFyAfterRoll ? ` and locked "${sourceFy.name}" as Closed.` : '.'}`
+                `Roll-forward complete! Updated ${rowsToPersist.length} student ledger profile(s) for ${activeTargetLabel} (Arrears: ${fmtKes(summary.totalArrears)}, Prepayments: ${fmtKes(summary.totalPrepayments)})${shouldCloseFy ? ` and locked "${activeSourcePeriod.name}" as Closed.` : '.'}`
             );
         } catch (err: any) {
             console.error('[YearEndRollForwardModal] Roll-forward error:', err);
@@ -478,13 +580,15 @@ export const YearEndRollForwardModal: React.FC<YearEndRollForwardModalProps> = (
                 <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 px-6 py-5 text-white flex items-center justify-between gap-4 shrink-0">
                     <div>
                         <span className="px-2.5 py-0.5 rounded-lg bg-amber-500/20 border border-amber-400/30 text-amber-200 text-[10px] font-black uppercase tracking-widest">
-                            Year-End Closing & Balance Roll-Forward Wizard
+                            Year-End Closing &amp; Balance Roll-Forward Wizard
                         </span>
                         <h3 className="text-xl font-black tracking-tight mt-1.5">
-                            Carry Forward Closing Balances & Lock Financial Year
+                            {rollMode === 'financial_year'
+                                ? 'Carry Forward Audit Balances & Lock Financial Year'
+                                : 'Carry Forward Calendar Year Balances (For Parents & Fee Balances)'}
                         </h3>
                         <p className="text-xs text-slate-300 mt-0.5">
-                            {institution?.name} — Automatically computes Closing Balance (Opening B/F + FY Invoiced − FY Paid) and rolls Arrears &amp; Prepayments to the next Opening Balance Year.
+                            {institution?.name} — Computes Closing Balance (Opening B/F + Invoiced − Paid) and rolls Arrears &amp; Prepayments to {activeTargetLabel}.
                         </p>
                     </div>
                     <button
@@ -500,42 +604,111 @@ export const YearEndRollForwardModal: React.FC<YearEndRollForwardModalProps> = (
 
                 {/* Body */}
                 <div className="p-6 overflow-y-auto space-y-5 flex-1">
+                    {/* Mode Toggle Banner */}
+                    <div className="p-3 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-900/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <button
+                                type="button"
+                                disabled={isExecuting}
+                                onClick={() => setRollMode('financial_year')}
+                                className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
+                                    rollMode === 'financial_year'
+                                        ? 'bg-indigo-600 text-white shadow-md'
+                                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50'
+                                }`}
+                            >
+                                🏛️ Financial Year (Auditors)
+                            </button>
+                            <button
+                                type="button"
+                                disabled={isExecuting}
+                                onClick={() => setRollMode('calendar_year')}
+                                className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
+                                    rollMode === 'calendar_year'
+                                        ? 'bg-indigo-600 text-white shadow-md'
+                                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50'
+                                }`}
+                            >
+                                📅 Calendar Year (Parents / Jan–Dec)
+                            </button>
+                        </div>
+                        <p className="text-[11px] font-bold text-indigo-800 dark:text-indigo-200">
+                            {rollMode === 'financial_year'
+                                ? 'Saves to audit FY ledger (openingBalancesByFy) without overwriting Jan 1 parent balances on Jul–Jun cycles.'
+                                : 'Saves to Calendar Year ledger (openingBalancesByYear) for parent statements without locking Financial Years.'}
+                        </p>
+                    </div>
+
                     {/* Period Controls */}
                     <div className="grid grid-cols-1 md:grid-cols-4 gap-4 p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
                         <div>
                             <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1.5">
-                                1. Source Financial Year
+                                {rollMode === 'financial_year' ? '1. Source Financial Year' : '1. Source Calendar Year'}
                             </label>
-                            <select
-                                value={sourceFy?.id || ''}
-                                onChange={(e) => setSourceFyId(e.target.value)}
-                                disabled={isExecuting}
-                                className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
-                            >
-                                {availableFinancialYears.map(fy => (
-                                    <option key={fy.id} value={fy.id}>
-                                        {fy.name} ({fy.startDate} → {fy.endDate}) [{fy.status}]
-                                    </option>
-                                ))}
-                            </select>
+                            {rollMode === 'financial_year' ? (
+                                <select
+                                    value={sourceFy?.id || ''}
+                                    onChange={(e) => setSourceFyId(e.target.value)}
+                                    disabled={isExecuting}
+                                    className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                                >
+                                    {availableFinancialYears.map(fy => (
+                                        <option key={fy.id} value={fy.id}>
+                                            {fy.name} ({fy.startDate} → {fy.endDate}) [{fy.status}]
+                                        </option>
+                                    ))}
+                                </select>
+                            ) : (
+                                <select
+                                    value={sourceCalYear}
+                                    onChange={(e) => setSourceCalYear(e.target.value)}
+                                    disabled={isExecuting}
+                                    className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                                >
+                                    {yearOptions.map(y => (
+                                        <option key={y} value={y}>
+                                            Calendar Year {y} ({y}-01-01 → {y}-12-31)
+                                        </option>
+                                    ))}
+                                </select>
+                            )}
                         </div>
 
                         <div>
                             <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1.5">
-                                2. Target Opening Year
+                                {rollMode === 'financial_year' ? '2. Target Opening FY' : '2. Target Calendar Year'}
                             </label>
-                            <select
-                                value={targetYear}
-                                onChange={(e) => setTargetYear(e.target.value)}
-                                disabled={isExecuting}
-                                className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
-                            >
-                                {yearOptions.map(y => (
-                                    <option key={y} value={y}>
-                                        Opening Balance Year {y}
-                                    </option>
-                                ))}
-                            </select>
+                            {rollMode === 'financial_year' ? (
+                                <select
+                                    value={targetYear}
+                                    onChange={(e) => setTargetYear(e.target.value)}
+                                    disabled={isExecuting}
+                                    className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                                >
+                                    {yearOptions.map(y => {
+                                        const n = Number(y);
+                                        const lbl = isPrivateSchool ? `FY ${y} (Jan–Dec)` : `FY ${y}/${isNaN(n) ? '' : n + 1} (Jul–Jun)`;
+                                        return (
+                                            <option key={y} value={y}>
+                                                {lbl}
+                                            </option>
+                                        );
+                                    })}
+                                </select>
+                            ) : (
+                                <select
+                                    value={targetCalYear}
+                                    onChange={(e) => setTargetCalYear(e.target.value)}
+                                    disabled={isExecuting}
+                                    className="w-full px-3.5 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                                >
+                                    {yearOptions.map(y => (
+                                        <option key={y} value={y}>
+                                            Opening Balance Year {y}
+                                        </option>
+                                    ))}
+                                </select>
+                            )}
                         </div>
 
                         <div className="flex items-center">
@@ -558,25 +731,33 @@ export const YearEndRollForwardModal: React.FC<YearEndRollForwardModalProps> = (
                             </label>
                         </div>
 
-                        <div className="flex items-center">
-                            <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                                <input
-                                    type="checkbox"
-                                    checked={closeSourceFyAfterRoll}
-                                    onChange={(e) => setCloseSourceFyAfterRoll(e.target.checked)}
-                                    disabled={isExecuting}
-                                    className="mt-0.5 rounded text-indigo-600"
-                                />
-                                <span>
-                                    <span className="block text-xs font-black text-slate-800 dark:text-slate-100">
-                                        Close &amp; Lock Source FY
+                        {rollMode === 'financial_year' ? (
+                            <div className="flex items-center">
+                                <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                                    <input
+                                        type="checkbox"
+                                        checked={closeSourceFyAfterRoll}
+                                        onChange={(e) => setCloseSourceFyAfterRoll(e.target.checked)}
+                                        disabled={isExecuting}
+                                        className="mt-0.5 rounded text-indigo-600"
+                                    />
+                                    <span>
+                                        <span className="block text-xs font-black text-slate-800 dark:text-slate-100">
+                                            Close &amp; Lock Source FY
+                                        </span>
+                                        <span className="block text-[10px] text-slate-500">
+                                            Block backdated edits in {sourceFy?.name || 'source FY'}
+                                        </span>
                                     </span>
-                                    <span className="block text-[10px] text-slate-500">
-                                        Block backdated edits in {sourceFy?.name || 'source FY'}
-                                    </span>
-                                </span>
-                            </label>
-                        </div>
+                                </label>
+                            </div>
+                        ) : (
+                            <div className="flex items-center">
+                                <div className="px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/40 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                                    🛡️ Audit Financial Years stay unlocked and unaffected.
+                                </div>
+                            </div>
+                        )}
                     </div>
 
                     {/* Completion Banner */}
@@ -604,7 +785,7 @@ export const YearEndRollForwardModal: React.FC<YearEndRollForwardModalProps> = (
                             <div className="flex items-center justify-between text-xs font-black text-indigo-700 dark:text-indigo-300">
                                 <span className="flex items-center gap-2">
                                     <ArrowPathIcon className="w-4 h-4 animate-spin" />
-                                    Rolling student closing balances to {targetYear}...
+                                    Rolling student closing balances to {activeTargetLabel}...
                                 </span>
                                 <span>{progress.current} / {progress.total}</span>
                             </div>
@@ -644,7 +825,7 @@ export const YearEndRollForwardModal: React.FC<YearEndRollForwardModalProps> = (
                         <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50">
                             <p className="text-[10px] font-black uppercase tracking-widest text-amber-600">Net Roll-Forward</p>
                             <p className="text-lg font-black text-amber-700 dark:text-amber-300 mt-1">{fmtKes(summary.netRollForward)}</p>
-                            <p className="text-[10px] font-bold text-amber-600 mt-0.5">Target Year {targetYear}</p>
+                            <p className="text-[10px] font-bold text-amber-600 mt-0.5">Target {activeTargetLabel}</p>
                         </div>
                     </div>
 
@@ -716,10 +897,10 @@ export const YearEndRollForwardModal: React.FC<YearEndRollForwardModalProps> = (
                                     <th className="py-3 px-3">Student</th>
                                     <th className="py-3 px-3">Class</th>
                                     <th className="py-3 px-3 text-right">Source B/F</th>
-                                    <th className="py-3 px-3 text-right">FY Invoiced</th>
-                                    <th className="py-3 px-3 text-right">FY Paid</th>
-                                    <th className="py-3 px-3 text-right">Existing {targetYear} B/F</th>
-                                    <th className="py-3 px-3 text-right">New {targetYear} B/F</th>
+                                    <th className="py-3 px-3 text-right">{rollMode === 'financial_year' ? 'FY Invoiced' : 'Year Invoiced'}</th>
+                                    <th className="py-3 px-3 text-right">{rollMode === 'financial_year' ? 'FY Paid' : 'Year Paid'}</th>
+                                    <th className="py-3 px-3 text-right">Existing {activeTargetLabel} B/F</th>
+                                    <th className="py-3 px-3 text-right">New {activeTargetLabel} B/F</th>
                                     <th className="py-3 px-3 text-center">Status</th>
                                 </tr>
                             </thead>
@@ -803,8 +984,8 @@ export const YearEndRollForwardModal: React.FC<YearEndRollForwardModalProps> = (
                 {/* Modal Footer Actions */}
                 <div className="px-6 py-4 bg-slate-50 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
                     <p className="text-[11px] font-bold text-slate-500">
-                        Updates <span className="text-slate-900 dark:text-white font-black">{summary.willChangeCount}</span> modified student opening balance(s) for <span className="text-indigo-600 dark:text-indigo-400 font-black">{targetYear}</span>
-                        {closeSourceFyAfterRoll && sourceFy ? ` and locks "${sourceFy.name}" as Closed.` : '.'}
+                        Updates <span className="text-slate-900 dark:text-white font-black">{summary.willChangeCount}</span> modified student opening balance(s) for <span className="text-indigo-600 dark:text-indigo-400 font-black">{activeTargetLabel}</span>
+                        {rollMode === 'financial_year' && closeSourceFyAfterRoll && sourceFy ? ` and locks "${sourceFy.name}" as Closed.` : '.'}
                     </p>
                     <div className="flex items-center gap-3 self-end sm:self-auto">
                         <button
@@ -818,7 +999,7 @@ export const YearEndRollForwardModal: React.FC<YearEndRollForwardModalProps> = (
                         <button
                             type="button"
                             onClick={handleExecuteRollForward}
-                            disabled={isExecuting || !sourceFy || (summary.willChangeCount === 0 && !closeSourceFyAfterRoll)}
+                            disabled={isExecuting || !activeSourcePeriod || (summary.willChangeCount === 0 && !(rollMode === 'financial_year' && closeSourceFyAfterRoll))}
                             className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider shadow-lg shadow-indigo-500/25 disabled:opacity-50 cursor-pointer"
                         >
                             {isExecuting ? `Processing (${progress.current}/${progress.total})...` : `🔄 Execute Roll-Forward (${summary.willChangeCount})`}

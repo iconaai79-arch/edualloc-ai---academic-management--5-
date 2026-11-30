@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import type { ReportFinancialYearOption } from './FinancialYearReportsView';
 import { SearchIcon } from '../icons/SearchIcon';
+import { resolveFinancialYearOpeningBalance } from '../../utils/openingBalanceUtils';
 
 interface TrialBalanceCoaViewProps {
     institution: any;
@@ -108,10 +109,7 @@ export const TrialBalanceCoaView: React.FC<TrialBalanceCoaViewProps> = ({
 
         (students || []).forEach(s => {
             const sid = String(s.id || '').trim();
-            const byYr = s.metadata?.openingBalancesByYear || s.metadata?.opening_balances_by_year;
-            const ob = (byYr && byYr[fyStartYear] !== undefined)
-                ? parseAmt(byYr[fyStartYear])
-                : (fyStartYear === curYrStr ? parseAmt(s.metadata?.openingBalance ?? s.metadata?.opening_balance ?? 0) : 0);
+            const ob = resolveFinancialYearOpeningBalance(s, selectedFy);
             if (ob > 0) openingArrearsBf += ob;
             else if (ob < 0) openingPrepayBf += Math.abs(ob);
 
