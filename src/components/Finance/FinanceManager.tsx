@@ -25913,6 +25913,15 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                 const TH = (label: string) => <th className="py-3 px-3 font-black text-slate-400 uppercase tracking-widest text-[10px] border-b border-slate-100 dark:border-slate-800 whitespace-nowrap">{label}</th>;
                                 const TD = ({ children, cls = '' }: any) => <td className={`py-2.5 px-3 text-xs ${cls}`}>{children}</td>;
 
+                                const activeReportFyOption = availableReportFinancialYears.find(f => f.status === 'Active') || availableReportFinancialYears[0] || null;
+                                const ledgerPeriodLabel = selectedReportFy
+                                    ? `${selectedReportFy.name} (${selectedReportFy.startDate} → ${selectedReportFy.endDate})`
+                                    : 'All Years (Cumulative)';
+                                const resolveLedgerStudentBf = (s: any) =>
+                                    selectedReportFy
+                                        ? resolveFinancialYearOpeningBalance(s, selectedReportFy)
+                                        : Number(s?.metadata?.openingBalance || 0);
+
                                 return (
                                     <div className="flex flex-col lg:flex-row gap-6 items-start animate-in fade-in duration-200">
 
@@ -25954,6 +25963,65 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                         {/* ── Content Panel ── */}
                                         <div className="flex-1 min-w-0 space-y-6">
 
+                                        {/* Synced Calendar & Financial Year Filter Bar */}
+                                        <div className="print:hidden bg-white dark:bg-slate-900 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                                                    📅 Ledger Period:
+                                                </span>
+                                                <span className="px-2.5 py-1 rounded-lg bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-black uppercase tracking-wider">
+                                                    {ledgerPeriodLabel}
+                                                </span>
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setSelectedReportFyId(`cal:${currentCalendarYearStr}`)}
+                                                    className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                                                        selectedReportFyId === `cal:${currentCalendarYearStr}`
+                                                            ? 'bg-indigo-600 text-white shadow-sm'
+                                                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                                    }`}
+                                                >
+                                                    📅 Calendar Year {currentCalendarYearStr}
+                                                </button>
+                                                {activeReportFyOption && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setSelectedReportFyId(activeReportFyOption.id)}
+                                                        className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+                                                            selectedReportFyId === activeReportFyOption.id
+                                                                ? 'bg-emerald-600 text-white shadow-sm'
+                                                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                                        }`}
+                                                    >
+                                                        🏛️ {activeReportFyOption.name}
+                                                    </button>
+                                                )}
+                                                <select
+                                                    value={selectedReportFyId}
+                                                    onChange={(e) => setSelectedReportFyId(e.target.value)}
+                                                    className="px-3.5 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                                                >
+                                                    <optgroup label="Financial Years (Audit Period)">
+                                                        {availableReportFinancialYears.map(fy => (
+                                                            <option key={fy.id} value={fy.id}>
+                                                                {fy.name} ({fy.startDate} → {fy.endDate}){fy.status === 'Active' ? ' • Active' : ''}
+                                                            </option>
+                                                        ))}
+                                                    </optgroup>
+                                                    <optgroup label="Calendar Years">
+                                                        {availableBalanceYearOptions.yearOptions.map(opt => (
+                                                            <option key={`ledger-cal-${opt.openingYear}`} value={`cal:${opt.openingYear}`}>
+                                                                {opt.label} ({opt.startDate} → {opt.endDate})
+                                                            </option>
+                                                        ))}
+                                                    </optgroup>
+                                                    <option value="all">📅 All Years (Cumulative)</option>
+                                                </select>
+                                            </div>
+                                        </div>
+
                                         {/* 1. Collection Tab */}
                                         {ledgerSubTab === 'collection_summary' && (() => {
                                             // Discover voteheads only when Collection Summary is open
@@ -25976,8 +26044,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                             });
                                             const allVoteHeads: string[] = Array.from(voteHeadSet);
 
-                                            // Filter receipts for Daily Collection
-                                            const filteredDailyReceipts = mappedReceipts.filter((rcpt: any) => {
+                                            // Filter receipts for Daily Collection (scoped to active Report Period)
+                                            const filteredDailyReceipts = fyReceipts.filter((rcpt: any) => {
                                                 const dateStr = (rcpt.paymentDate || rcpt.createdAt || '').split('T')[0] || '';
 
                                                 if (dailyColTerm !== 'all' && dateStr) {
@@ -26557,7 +26625,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                         {ledgerSubTab === 'cash_book' && (() => {
                                             // Compute Cash Book entries only when Cash Book tab is active
                                             const allCashEntries = [
-                                                ...mappedReceipts.map((r: any) => ({
+                                                ...fyReceipts.map((r: any) => ({
                                                     date: String(r.paymentDate || r.payment_date || r.createdAt || r.created_at || ''),
                                                     particulars: `Fee Collection — ${r.studentName || r.payerName || 'Student'}`,
                                                     ref: r.receiptNumber || r.id?.slice(-8),
@@ -26565,7 +26633,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                                     credit: 0,
                                                     method: r.paymentMethod || r.method || 'Cash'
                                                 })),
-                                                ...(props.expenses || []).map((e: any) => ({
+                                                ...fyExpenses.map((e: any) => ({
                                                     date: String(e.date || e.expenseDate || e.expense_date || e.paymentDate || e.payment_date || e.createdAt || e.created_at || ''),
                                                     particulars: `Expense — ${e.description || 'General Expenditure'} (${e.category || 'General'})`,
                                                     ref: e.referenceNumber || e.reference_number || e.id?.slice(-8) || 'EXP',
@@ -27397,8 +27465,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
 
                                             // 2. Pre-index receipts by student ID in a single fast O(M) pass
                                             const receiptsByStudent = new Map<string, any[]>();
-                                            for (let i = 0; i < mappedReceipts.length; i++) {
-                                                const r = mappedReceipts[i];
+                                            for (let i = 0; i < fyReceipts.length; i++) {
+                                                const r = fyReceipts[i];
                                                 const sId = r.studentId || r.student_id;
                                                 if (sId) {
                                                     let list = receiptsByStudent.get(sId);
@@ -27410,8 +27478,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                             // 3. Pre-index invoices and pre-sum invoice totals in a single fast O(I) pass
                                             const invoicesByStudent = new Map<string, any[]>();
                                             const invoiceTotalCache = new Map<string, number>();
-                                            for (let i = 0; i < mappedInvoices.length; i++) {
-                                                const inv = mappedInvoices[i];
+                                            for (let i = 0; i < fyInvoices.length; i++) {
+                                                const inv = fyInvoices[i];
                                                 const sId = inv.studentId || inv.student_id;
                                                 if (sId) {
                                                     let list = invoicesByStudent.get(sId);
@@ -27431,7 +27499,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                                 const sRcpts = receiptsByStudent.get(s.id) || [];
                                                 const sInvs = invoicesByStudent.get(s.id) || [];
 
-                                                const bf = Number(s.metadata?.openingBalance || 0);
+                                                const bf = resolveLedgerStudentBf(s);
                                                 let totalInvoiced = 0;
                                                 for (let i = 0; i < sInvs.length; i++) {
                                                     totalInvoiced += invoiceTotalCache.get(sInvs[i].id) || 0;
@@ -27877,7 +27945,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                         {/* 4. Cash Flow Statement */}
                                         {ledgerSubTab === 'cash_flow' && (() => {
                                             // Categorize cash inflows & outflows
-                                            const totalInflows = mappedReceipts.reduce((sum: number, r: any) => sum + (r.amountPaid || 0), 0);
+                                            const totalInflows = fyReceipts.reduce((sum: number, r: any) => sum + (r.amountPaid || 0), 0);
                                             
                                             let operatingOutflow = 0;
                                             let investingOutflow = 0;
@@ -27887,7 +27955,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                             const investingDetails: Array<{ desc: string; amount: number; date: string }> = [];
                                             const financingDetails: Array<{ desc: string; amount: number; date: string }> = [];
 
-                                            (props.expenses || []).forEach((e: any) => {
+                                            fyExpenses.forEach((e: any) => {
                                                 const category = (e.category || '').toLowerCase();
                                                 const desc = (e.description || '').toLowerCase();
                                                 const amount = e.amount || 0;
@@ -27939,9 +28007,9 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                                                 onClick={() => {
                                                                     setPdfPreviewModal({
                                                                         title: `STATEMENT OF CASH FLOWS`,
-                                                                        subtitle: `${props.institution.name} — Operating, Investing & Financing Activities`,
+                                                                        subtitle: `${props.institution.name} — ${ledgerPeriodLabel}`,
                                                                         studentName: `Statement of Cash Flows`,
-                                                                        admNo: `RECEIPTS: ${mappedReceipts.length}`,
+                                                                        admNo: `RECEIPTS: ${fyReceipts.length}`,
                                                                         className: `Net Cash Movement: KSh ${netCashChange.toLocaleString()}`,
                                                                         invoiced: totalInflows,
                                                                         paid: operatingOutflow + investingOutflow + financingOutflow,
@@ -27969,9 +28037,9 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                                                 onClick={() => {
                                                                     setPdfPreviewModal({
                                                                         title: `STATEMENT OF CASH FLOWS`,
-                                                                        subtitle: `${props.institution.name} — Operating, Investing & Financing Activities`,
+                                                                        subtitle: `${props.institution.name} — ${ledgerPeriodLabel}`,
                                                                         studentName: `Statement of Cash Flows`,
-                                                                        admNo: `RECEIPTS: ${mappedReceipts.length}`,
+                                                                        admNo: `RECEIPTS: ${fyReceipts.length}`,
                                                                         className: `Net Cash Movement: KSh ${netCashChange.toLocaleString()}`,
                                                                         invoiced: totalInflows,
                                                                         paid: operatingOutflow + investingOutflow + financingOutflow,
@@ -28014,15 +28082,15 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                                             {showOpPreview && (
                                                                 <div className="print:hidden mt-4 p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 space-y-4 animate-in slide-in-from-top-2 duration-200">
                                                                     <div>
-                                                                        <p className="text-[9px] font-black text-slate-400 uppercase tracking-wider mb-2">Collections breakdown ({mappedReceipts.length} items)</p>
+                                                                        <p className="text-[9px] font-black text-slate-400 uppercase tracking-wider mb-2">Collections breakdown ({fyReceipts.length} items)</p>
                                                                         <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
-                                                                            {mappedReceipts.map((r: any, idx: number) => (
+                                                                            {fyReceipts.map((r: any, idx: number) => (
                                                                                 <div key={idx} className="flex justify-between text-[11px] font-medium text-slate-600 dark:text-slate-400 border-b border-slate-50 dark:border-slate-800/40 pb-1">
                                                                                     <span>{r.createdAt?.split('T')[0] || r.paymentDate?.split('T')[0] || '—'} · {r.studentName || 'Student'} ({r.receiptNumber || r.id?.slice(-8)})</span>
                                                                                     <span className="font-bold text-emerald-600">KSh {r.amountPaid.toLocaleString()}</span>
                                                                                 </div>
                                                                             ))}
-                                                                            {mappedReceipts.length === 0 && <p className="text-[10px] text-slate-400">No collections found.</p>}
+                                                                            {fyReceipts.length === 0 && <p className="text-[10px] text-slate-400">No collections found.</p>}
                                                                         </div>
                                                                     </div>
                                                                     <div>
@@ -28126,7 +28194,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
 
                                             // Map students to their installments
                                             const studentInstallments = filteredStudents.map((s: any) => {
-                                                const sRcpts = mappedReceipts
+                                                const sRcpts = fyReceipts
                                                     .filter((r: any) => r.studentId === s.id)
                                                     .sort((a: any, b: any) => {
                                                         const dA = new Date(a.paymentDate || a.createdAt || 0).getTime();
@@ -28134,8 +28202,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                                         return dA - dB;
                                                     });
 
-                                                const sInvs = mappedInvoices.filter((i: any) => i.studentId === s.id);
-                                                const bf = s.metadata?.openingBalance || 0;
+                                                const sInvs = fyInvoices.filter((i: any) => i.studentId === s.id);
+                                                const bf = resolveLedgerStudentBf(s);
                                                 const totalInvoiced = sInvs.reduce((acc: number, inv: any) => {
                                                     const items = getInvoiceItems(inv);
                                                     return acc + items.reduce((sSum, item) => sSum + (item.amount || 0), 0);
@@ -28230,7 +28298,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                                 doc.setFontSize(9);
                                                 doc.setFont('helvetica', 'normal');
                                                 doc.setTextColor(100, 116, 139);
-                                                doc.text(`Class: ${installmentClass}  |  Class Enrollment: ${filteredStudents.length}  |  Filtered: ${totalInstallmentRecords}`, 14, instHeaderY + 6);
+                                                doc.text(`Period: ${ledgerPeriodLabel}  |  Class: ${installmentClass}  |  Class Enrollment: ${filteredStudents.length}  |  Filtered: ${totalInstallmentRecords}`, 14, instHeaderY + 6);
 
                                                 const headers = [
                                                     ['Adm. No', 'Names', 'Expected Fees', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', 'Totals', 'Balance', '% Paid']
