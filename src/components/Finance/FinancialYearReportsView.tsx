@@ -312,7 +312,7 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
             const admKey = adm.toLowerCase();
             const cls = getCls(s);
 
-            const openingBf = resolveFinancialYearOpeningBalance(s, fy);
+            const openingBf = resolveFinancialYearOpeningBalance(s, selectedFy);
 
             const invoiced = (invByStudentId.get(sid) || 0) + (admKey && !invByStudentId.has(sid) ? (invByAdm.get(admKey) || 0) : 0);
             const totalExpected = openingBf + invoiced;
