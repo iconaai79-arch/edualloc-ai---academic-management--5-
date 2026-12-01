@@ -24,6 +24,13 @@ const tsTargets = [
     'src/components/Finance/BursariesManagerView.tsx',
     'src/components/Finance/GradesStreamsSettingsView.tsx',
     'src/components/Finance/AcademicCalendarSettingsView.tsx',
+    'src/components/Finance/StudentInvoicesTabView.tsx',
+    'src/components/Finance/GokCapitationView.tsx',
+    'src/components/Finance/InterFundTransfersView.tsx',
+    'src/components/Finance/OpeningBalanceSettingsView.tsx',
+    'src/components/Finance/FinancialYearSettingsView.tsx',
+    'src/components/Finance/AccountsGrantsSettingsView.tsx',
+    'src/components/Finance/FeeStructureBuilderSettingsView.tsx',
 ];
 
 const configPath = ts.findConfigFile('./', ts.sys.fileExists, 'tsconfig.json');
@@ -129,6 +136,16 @@ const movedVars = [
     'editingTermName', 'setEditingTermName',
     'editingTermStartDate', 'setEditingTermStartDate',
     'editingTermEndDate', 'setEditingTermEndDate',
+    'selectedInvoiceIds', 'setSelectedInvoiceIds',
+    'isPrintingInvoiceId', 'setIsPrintingInvoiceId',
+    'collapsedUninvoicedClasses', 'setCollapsedUninvoicedClasses',
+    'transfersSubTab', 'setTransfersSubTab',
+    'isSavingOwnership', 'setIsSavingOwnership',
+    'newFyName', 'setNewFyName',
+    'newFyStartDate', 'setNewFyStartDate',
+    'newFyEndDate', 'setNewFyEndDate',
+    'showDsFeeForm', 'setShowDsFeeForm',
+    'editingDsFee', 'setEditingDsFee',
 ];
 const leftover = movedVars.filter(v => new RegExp(`\\b${v}\\b`).test(fmCode));
 if (leftover.length > 0) {
@@ -137,7 +154,7 @@ if (leftover.length > 0) {
 }
 console.log('Reference check passed: 0 leftover moved variables in FinanceManager.tsx.');
 
-// Bundle-verify all 10 lazy-loaded Finance views
+// Bundle-verify all 17 lazy-loaded Finance views
 const lazyViews = [
     'src/components/Finance/ReceiptsLedgerView.tsx',
     'src/components/Finance/CollectionReportsView.tsx',
@@ -149,6 +166,13 @@ const lazyViews = [
     'src/components/Finance/BursariesManagerView.tsx',
     'src/components/Finance/GradesStreamsSettingsView.tsx',
     'src/components/Finance/AcademicCalendarSettingsView.tsx',
+    'src/components/Finance/StudentInvoicesTabView.tsx',
+    'src/components/Finance/GokCapitationView.tsx',
+    'src/components/Finance/InterFundTransfersView.tsx',
+    'src/components/Finance/OpeningBalanceSettingsView.tsx',
+    'src/components/Finance/FinancialYearSettingsView.tsx',
+    'src/components/Finance/AccountsGrantsSettingsView.tsx',
+    'src/components/Finance/FeeStructureBuilderSettingsView.tsx',
 ];
 
 Promise.all(

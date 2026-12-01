@@ -99,6 +99,13 @@ const PaymentInKindView = React.lazy(() => import('./PaymentInKindView').then(m 
 const BursariesManagerView = React.lazy(() => import('./BursariesManagerView').then(m => ({ default: m.BursariesManagerView })));
 const GradesStreamsSettingsView = React.lazy(() => import('./GradesStreamsSettingsView').then(m => ({ default: m.GradesStreamsSettingsView })));
 const AcademicCalendarSettingsView = React.lazy(() => import('./AcademicCalendarSettingsView').then(m => ({ default: m.AcademicCalendarSettingsView })));
+const StudentInvoicesTabView = React.lazy(() => import('./StudentInvoicesTabView').then(m => ({ default: m.StudentInvoicesTabView })));
+const GokCapitationView = React.lazy(() => import('./GokCapitationView').then(m => ({ default: m.GokCapitationView })));
+const InterFundTransfersView = React.lazy(() => import('./InterFundTransfersView').then(m => ({ default: m.InterFundTransfersView })));
+const OpeningBalanceSettingsView = React.lazy(() => import('./OpeningBalanceSettingsView').then(m => ({ default: m.OpeningBalanceSettingsView })));
+const FinancialYearSettingsView = React.lazy(() => import('./FinancialYearSettingsView').then(m => ({ default: m.FinancialYearSettingsView })));
+const AccountsGrantsSettingsView = React.lazy(() => import('./AccountsGrantsSettingsView').then(m => ({ default: m.AccountsGrantsSettingsView })));
+const FeeStructureBuilderSettingsView = React.lazy(() => import('./FeeStructureBuilderSettingsView').then(m => ({ default: m.FeeStructureBuilderSettingsView })));
 import { SiblingPaymentSplitterModal } from './SiblingPaymentSplitterModal';
 import { BoardingHouseholdBalanceManager } from './BoardingHouseholdBalanceManager';
 import { FeePromissoryTracker } from './FeePromissoryTracker';
@@ -215,113 +222,6 @@ interface FinanceManagerProps {
     userName?: string;
     studentEnrollments?: StudentEnrollment[];
 }
-
-interface OpeningBalanceRowProps {
-    student: any;
-    currentBalance: number;
-    admNumber: string;
-    studentClass: string;
-    canEdit: boolean;
-    onBalanceChange: (studentId: string, amount: number) => void;
-}
-
-const OpeningBalanceRow: React.FC<OpeningBalanceRowProps> = React.memo(({
-    student,
-    currentBalance,
-    admNumber,
-    studentClass,
-    canEdit,
-    onBalanceChange
-}) => {
-    const [localVal, setLocalVal] = useState<string>(
-        currentBalance !== undefined && currentBalance !== 0 ? String(currentBalance) : ''
-    );
-    const debounceTimerRef = React.useRef<any>(null);
-
-    useEffect(() => {
-        setLocalVal(currentBalance !== undefined && currentBalance !== 0 ? String(currentBalance) : '');
-    }, [currentBalance]);
-
-    useEffect(() => {
-        return () => {
-            if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-        };
-    }, []);
-
-    const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const val = e.target.value;
-        setLocalVal(val);
-        if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-        debounceTimerRef.current = setTimeout(() => {
-            const num = Number(val) || 0;
-            if (num !== currentBalance) {
-                onBalanceChange(student.id, num);
-            }
-        }, 350);
-    };
-
-    const handleBlur = () => {
-        if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-        const parsed = Number(localVal) || 0;
-        if (parsed !== currentBalance) {
-            onBalanceChange(student.id, parsed);
-        }
-    };
-
-    const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-        if (e.key === 'Enter') {
-            if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-            const parsed = Number(localVal) || 0;
-            onBalanceChange(student.id, parsed);
-            (e.target as HTMLInputElement).blur();
-        }
-    };
-
-    return (
-        <tr className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors group">
-            <td className="px-6 py-4">
-                <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-full bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-100 dark:border-indigo-900/40 flex items-center justify-center text-xs font-black text-indigo-600 dark:text-indigo-400 shrink-0">
-                        {(student.name || 'S').charAt(0).toUpperCase()}
-                    </div>
-                    <div>
-                        <div className="text-sm font-black text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
-                            {student.name}
-                        </div>
-                    </div>
-                </div>
-            </td>
-            <td className="px-6 py-4">
-                <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-mono">
-                    {admNumber}
-                </span>
-            </td>
-            <td className="px-6 py-4">
-                <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                    {studentClass}
-                </span>
-            </td>
-            <td className="px-6 py-4 text-right">
-                <div className="flex items-center justify-end gap-2">
-                    <span className="text-[11px] font-black text-slate-400 uppercase tracking-wider">KSh</span>
-                    <input
-                        type="number"
-                        value={localVal}
-                        disabled={!canEdit}
-                        onChange={handleInputChange}
-                        onBlur={handleBlur}
-                        onKeyDown={handleKeyDown}
-                        placeholder="0.00"
-                        className={`w-44 text-right px-3.5 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 font-black text-slate-900 dark:text-white text-sm transition-all shadow-inner ${
-                            !canEdit ? 'opacity-60 cursor-not-allowed bg-slate-100 dark:bg-slate-900' : 'hover:border-indigo-300'
-                        }`}
-                    />
-                </div>
-            </td>
-        </tr>
-    );
-});
-OpeningBalanceRow.displayName = 'OpeningBalanceRow';
 
 export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
     const isDrivingSchool = props.institution.institutionType === 'Driving School';
@@ -2379,7 +2279,6 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         return raw === 'Private' ? 'Private' : 'Public';
     }, []);
     const [schoolOwnership, setSchoolOwnership] = useState<'Public' | 'Private'>(() => resolveSchoolOwnership(props.institution));
-    const [isSavingOwnership, setIsSavingOwnership] = useState(false);
 
     useEffect(() => {
         setSchoolOwnership(resolveSchoolOwnership(props.institution));
@@ -2418,9 +2317,6 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         ] as const;
     }, [isDrivingSchool, isPrivateSchool]);
 
-    // Driving School Settings Fee Structure States
-    const [showDsFeeForm, setShowDsFeeForm] = useState(false);
-    const [editingDsFee, setEditingDsFee] = useState<any>(null);
     const [openingBalanceSearchInput, setOpeningBalanceSearchInput] = useState('');
     const [openingBalanceSearch, setOpeningBalanceSearch] = useState('');
     const [openingBalanceYear, setOpeningBalanceYear] = useState<string>(() => String(new Date().getFullYear()));
@@ -3081,10 +2977,6 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
             if (activeFy) setSelectedReportFyId(activeFy.id);
         }
     }, [availableReportFinancialYears, selectedReportFyId]);
-
-    const [newFyName, setNewFyName] = useState('');
-    const [newFyStartDate, setNewFyStartDate] = useState('');
-    const [newFyEndDate, setNewFyEndDate] = useState('');
 
     // Editing states for Financial Period
     const [editingFyId, setEditingFyId] = useState<string | null>(null);
@@ -8329,11 +8221,9 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
     // Invoices states
     const [showExcelInvoiceModal, setShowExcelInvoiceModal] = useState(false);
     const [searchInvoiceQuery, setSearchInvoiceQuery] = useState('');
-    const [selectedInvoiceIds, setSelectedInvoiceIds] = useState<Set<string>>(new Set());
     const [invoiceStatusFilter, setInvoiceStatusFilter] = useState('All');
     const [invoiceClassFilter, setInvoiceClassFilter] = useState('All');
     const [selectedInvoiceForDetails, setSelectedInvoiceForDetails] = useState<any | null>(null);
-    const [isPrintingInvoiceId, setIsPrintingInvoiceId] = useState<string | null>(null);
     const [unreconciledFeeds, setUnreconciledFeeds] = useState<any[]>([]);
     const [loadingFeeds, setLoadingFeeds] = useState(false);
     const [selectedFeedTx, setSelectedFeedTx] = useState<any | null>(null);
@@ -8373,7 +8263,6 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
     const [isSavingOtherIncome, setIsSavingOtherIncome] = useState(false);
 
     // Inter-Account Transfers states
-    const [transfersSubTab, setTransfersSubTab] = useState<'bank' | 'vote'>('bank');
     const [bankTransferSourceId, setBankTransferSourceId] = useState('');
     const [bankTransferDestId, setBankTransferDestId] = useState('');
     const [bankTransferAmount, setBankTransferAmount] = useState<number>(0);
@@ -9221,7 +9110,6 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
     const [selectedUninvoicedIds, setSelectedUninvoicedIds] = useState<Set<string>>(new Set());
     const [isAutoInvoicing, setIsAutoInvoicing] = useState(false);
     const [autoInvoiceProgressText, setAutoInvoiceProgressText] = useState('');
-    const [collapsedUninvoicedClasses, setCollapsedUninvoicedClasses] = useState<Set<string>>(new Set());
 
     const rawUninvoicedStudents = useMemo(() => {
         const studentsPool = (mergedStudents && mergedStudents.length > 0) ? mergedStudents : (props.students || []);
@@ -14557,1045 +14445,80 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                 )}
 
 
+                {/* Student Invoices (Lazy-Loaded) */}
                 {activeTab === 'student_invoices' && (
-                    <div className="space-y-6">
-                        {/* Sub-tabs header for Student Invoices */}
-                        <div className="bg-white dark:bg-slate-900 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm p-2 flex items-center justify-between gap-2 overflow-x-auto custom-scrollbar-horizontal">
-                            <div className="flex items-center gap-1.5">
-                                {[
-                                    { id: 'ledger', label: 'Invoices Ledger', icon: ClipboardListIcon, count: filteredStudentInvoices.length },
-                                    { id: 'uninvoiced', label: 'Un-invoiced Students', icon: UserGroupIcon, count: rawUninvoicedStudents.length, isWarning: rawUninvoicedStudents.length > 0 },
-                                    { id: 'history', label: 'Batch History & Undo', icon: ClockIcon },
-                                    { id: 'wizard', label: 'Billing Wizard', icon: SparklesIcon },
-                                ].map(tab => (
-                                    <button
-                                        key={tab.id}
-                                        type="button"
-                                        onClick={() => setInvoicesMainTab(tab.id as any)}
-                                        className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest whitespace-nowrap transition-all duration-200 cursor-pointer ${
-                                            invoicesMainTab === tab.id
-                                                ? (tab.id === 'uninvoiced' ? 'bg-amber-600 text-white shadow-md' : 'bg-indigo-600 text-white shadow-md')
-                                                : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
-                                        }`}
-                                    >
-                                        <tab.icon className="w-3.5 h-3.5" />
-                                        <span>{tab.label}</span>
-                                        {(tab as any).count !== undefined && (tab as any).count > 0 && (
-                                            <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-black leading-none ${
-                                                invoicesMainTab === tab.id 
-                                                    ? 'bg-white/25 text-white' 
-                                                    : (tab.id === 'uninvoiced' ? 'bg-amber-100 dark:bg-amber-950 text-amber-600 dark:text-amber-300 border border-amber-300 dark:border-amber-800' : 'bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-300')
-                                            }`}>
-                                                {(tab as any).count}
-                                            </span>
-                                        )}
-                                    </button>
-                                ))}
-                            </div>
-                            <div className="flex items-center gap-2">
-                                {invoicesMainTab === 'uninvoiced' && rawUninvoicedStudents.length > 0 && (
-                                    <button
-                                        onClick={() => handleAutoInvoiceStudents()}
-                                        disabled={isAutoInvoicing}
-                                        className="flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-md active:scale-95 cursor-pointer whitespace-nowrap disabled:opacity-50"
-                                    >
-                                        <ZapIcon className="w-3.5 h-3.5" />
-                                        <span>{selectedUninvoicedIds.size > 0 ? `⚡ Invoice Selected (${selectedUninvoicedIds.size})` : `⚡ Invoice All Unbilled (${rawUninvoicedStudents.length})`}</span>
-                                    </button>
-                                )}
-                                <button
-                                    onClick={() => setShowExcelInvoiceModal(true)}
-                                    className="flex items-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-sm active:scale-95 cursor-pointer whitespace-nowrap"
-                                >
-                                    <ArrowUpTrayIcon className="w-3.5 h-3.5" />
-                                    <span>Import Excel</span>
-                                </button>
-                            </div>
-                        </div>
-
-                        {invoicesMainTab === 'wizard' ? (
-                            <AutomatedBilling 
-                                feeStructures={props.feeStructures}
-                                students={props.students}
-                                academicYears={props.academicYears}
-                                semesters={props.semesters}
-                                institution={props.institution}
-                                onGenerateInvoices={props.onGenerateInvoices}
-                                companyDetails={props.companyDetails}
-                                courses={props.courses || []}
-                                onOpenHistory={() => setInvoicesMainTab('history')}
-                                onBackToLedger={() => setInvoicesMainTab('ledger')}
-                            />
-                        ) : invoicesMainTab === 'history' ? (
-                            <div className="space-y-4">
-                                <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 px-6 py-4 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm">
-                                    <div className="flex items-center gap-2.5 text-xs font-bold text-slate-600 dark:text-slate-300">
-                                        <span>📅 Period Scope:</span>
-                                        {selectedInvoiceYearMeta ? (
-                                            <span className="px-2.5 py-0.5 rounded-lg bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-black uppercase">
-                                                {selectedInvoiceYearMeta.label}
-                                            </span>
-                                        ) : (
-                                            <span className="text-slate-500">All Years (Cumulative)</span>
-                                        )}
-                                    </div>
-                                    <select
-                                        value={invoiceYearFilter}
-                                        onChange={(e) => setInvoiceYearFilter(e.target.value)}
-                                        className="px-4 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-700 dark:text-slate-300 text-xs cursor-pointer"
-                                    >
-                                        <optgroup label="Calendar Years">
-                                            {availableBalanceYearOptions.yearOptions.map(opt => (
-                                                <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                            ))}
-                                        </optgroup>
-                                        {availableBalanceYearOptions.fyOptions.length > 0 && (
-                                            <optgroup label="Financial Years (Audit Period)">
-                                                {availableBalanceYearOptions.fyOptions.map(opt => (
-                                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                                ))}
-                                            </optgroup>
-                                        )}
-                                        <option value="all">📅 All Years (Cumulative)</option>
-                                    </select>
-                                </div>
-                                <InvoiceHistoryManager
-                                    invoices={yearScopedInvoices}
-                                    students={mergedStudents || (props.students || [])}
-                                    institution={props.institution}
-                                    currentUserName={props.userName || props.currentUser?.name || 'Finance Officer'}
-                                    onRefreshData={props.onRefreshData}
-                                    onOpenWizard={() => setInvoicesMainTab('wizard')}
-                                    onOpenExcelImporter={() => setShowExcelInvoiceModal(true)}
-                                />
-                            </div>
-                        ) : invoicesMainTab === 'uninvoiced' ? (
-                        <div className="space-y-6 text-left animate-in fade-in duration-300">
-                            {/* Header stats block for Un-invoiced students */}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                                <div className="bg-white dark:bg-slate-900 p-6 rounded-[2rem] border border-amber-200 dark:border-amber-900/50 shadow-sm relative overflow-hidden">
-                                    <div className="absolute top-0 right-0 w-24 h-24 bg-amber-500/5 rounded-full blur-2xl -mr-6 -mt-6"></div>
-                                    <span className="text-[10px] font-black uppercase text-amber-600 dark:text-amber-400 tracking-wider">Un-invoiced Students</span>
-                                    <h3 className="text-2xl font-black text-slate-900 dark:text-white mt-1">{rawUninvoicedStudents.length}</h3>
-                                    <p className="text-[10px] text-slate-500 font-semibold mt-1">Students missing billing invoices</p>
-                                </div>
-                                <div className="bg-white dark:bg-slate-900 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm">
-                                    <span className="text-[10px] font-black uppercase text-indigo-600 dark:text-indigo-400 tracking-wider">Estimated Unbilled Fees</span>
-                                    <h3 className="text-2xl font-black text-slate-900 dark:text-white mt-1">
-                                        KES {rawUninvoicedStudents.reduce((sum, s) => sum + s.estimatedAmount, 0).toLocaleString()}
-                                    </h3>
-                                    <p className="text-[10px] text-slate-500 font-semibold mt-1">Based on applicable fee structures</p>
-                                </div>
-                                <div className="bg-white dark:bg-slate-900 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm">
-                                    <span className="text-[10px] font-black uppercase text-purple-600 dark:text-purple-400 tracking-wider">Affected Classes</span>
-                                    <h3 className="text-2xl font-black text-slate-900 dark:text-white mt-1">{Object.keys(groupedUninvoicedByClass).length}</h3>
-                                    <p className="text-[10px] text-slate-500 font-semibold mt-1">Classes containing unbilled students</p>
-                                </div>
-                                <div className="bg-white dark:bg-slate-900 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm">
-                                    <span className="text-[10px] font-black uppercase text-emerald-600 dark:text-emerald-400 tracking-wider">Selected For Invoicing</span>
-                                    <h3 className="text-2xl font-black text-slate-900 dark:text-white mt-1">
-                                        {selectedUninvoicedIds.size > 0 ? selectedUninvoicedIds.size : 'All'}
-                                    </h3>
-                                    <p className="text-[10px] text-slate-500 font-semibold mt-1">
-                                        KES {(selectedUninvoicedIds.size > 0 
-                                            ? rawUninvoicedStudents.filter(s => selectedUninvoicedIds.has(s.id)).reduce((sum, s) => sum + s.estimatedAmount, 0)
-                                            : rawUninvoicedStudents.reduce((sum, s) => sum + s.estimatedAmount, 0)
-                                        ).toLocaleString()} total value
-                                    </p>
-                                </div>
-                            </div>
-
-                            {/* Billing Scope & Period Selection Bar */}
-                            <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-[2.5rem] p-6 lg:p-7 text-white shadow-xl border border-indigo-900/40 relative overflow-hidden">
-                                <div className="absolute right-0 top-0 translate-x-8 -translate-y-8 w-60 h-60 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
-                                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
-                                    <div className="space-y-2">
-                                        <div className="inline-flex items-center gap-2 px-3 py-1 bg-amber-500/20 border border-amber-400/30 rounded-full text-[10px] font-black uppercase tracking-widest text-amber-300">
-                                            <span>⚡</span> Invoicing Target & Audit Scope
-                                        </div>
-                                        <h3 className="text-xl font-black uppercase tracking-tight">Select Audit Scope & Billing Period</h3>
-                                        <p className="text-xs text-indigo-200 max-w-xl font-medium leading-relaxed">
-                                            {uninvoicedBillingScope === 'all_time' && 'Showing students who have NO invoices at all in the system. Use this to catch any unbilled student.'}
-                                            {uninvoicedBillingScope === 'term' && `Showing students missing invoices specifically for ${uninvoicedSelectedSemName} (${uninvoicedSelectedAYName}).`}
-                                            {uninvoicedBillingScope === 'annual' && `Showing students missing annual full-year billing for ${uninvoicedSelectedAYName}.`}
-                                        </p>
-                                    </div>
-
-                                    <div className="bg-white/10 backdrop-blur-md p-4 sm:p-5 rounded-2xl border border-white/15 flex flex-col gap-3 min-w-[320px]">
-                                        {/* Scope Toggle: All-Time vs Term vs Annual */}
-                                        <div className="flex items-center gap-1.5 bg-black/30 p-1.5 rounded-xl border border-white/10 overflow-x-auto">
-                                            <button
-                                                type="button"
-                                                onClick={() => setUninvoicedBillingScope('all_time')}
-                                                className={`flex-1 py-2 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
-                                                    uninvoicedBillingScope === 'all_time'
-                                                        ? 'bg-amber-600 text-white shadow-md'
-                                                        : 'text-indigo-200 hover:text-white'
-                                                }`}
-                                            >
-                                                🌐 All-Time Unbilled
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => setUninvoicedBillingScope('term')}
-                                                className={`flex-1 py-2 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
-                                                    uninvoicedBillingScope === 'term'
-                                                        ? 'bg-indigo-600 text-white shadow-md'
-                                                        : 'text-indigo-200 hover:text-white'
-                                                }`}
-                                            >
-                                                📅 Term Invoicing
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => setUninvoicedBillingScope('annual')}
-                                                className={`flex-1 py-2 px-2.5 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
-                                                    uninvoicedBillingScope === 'annual'
-                                                        ? 'bg-purple-600 text-white shadow-md'
-                                                        : 'text-indigo-200 hover:text-white'
-                                                }`}
-                                            >
-                                                📆 Annual Billing
-                                            </button>
-                                        </div>
-
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                            {/* Academic Year Dropdown */}
-                                            <div className="flex flex-col gap-1">
-                                                <label className="text-[9px] font-black uppercase tracking-widest text-indigo-200">Academic Year</label>
-                                                <select
-                                                    value={uninvoicedAcademicYearId}
-                                                    onChange={(e) => setUninvoicedAcademicYearId(e.target.value)}
-                                                    className="w-full px-3 py-2 bg-slate-900/90 text-white rounded-xl border border-white/20 text-xs font-bold outline-none focus:ring-2 focus:ring-indigo-400 cursor-pointer"
-                                                >
-                                                    {(props.academicYears && props.academicYears.length > 0 ? props.academicYears : [{ id: 'ay_2026', name: '2026' }]).map((ay: any) => (
-                                                        <option key={ay.id} value={ay.id}>
-                                                            {ay.name || ay.id} {ay.status === 'Active' || ay.isCurrent ? '• Active' : ''}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                            </div>
-
-                                            {/* Term Dropdown (Active when in Term mode) */}
-                                            <div className="flex flex-col gap-1">
-                                                <label className="text-[9px] font-black uppercase tracking-widest text-indigo-200">
-                                                    {uninvoicedBillingScope === 'annual' ? 'Billing Mode' : 'Select Term'}
-                                                </label>
-                                                {uninvoicedBillingScope === 'annual' ? (
-                                                    <div className="px-3 py-2 bg-amber-500/20 text-amber-200 border border-amber-400/30 rounded-xl text-xs font-bold flex items-center justify-between">
-                                                        <span>All Terms Combined</span>
-                                                        <span className="text-[10px]">✨ Full Year</span>
-                                                    </div>
-                                                ) : (
-                                                    <select
-                                                        value={uninvoicedSemesterId}
-                                                        onChange={(e) => setUninvoicedSemesterId(e.target.value)}
-                                                        className="w-full px-3 py-2 bg-slate-900/90 text-white rounded-xl border border-white/20 text-xs font-bold outline-none focus:ring-2 focus:ring-indigo-400 cursor-pointer"
-                                                    >
-                                                        {(props.semesters && props.semesters.length > 0 ? props.semesters : [{ id: 'sem_1', name: 'Term 1' }, { id: 'sem_2', name: 'Term 2' }, { id: 'sem_3', name: 'Term 3' }]).map((sem: any) => (
-                                                            <option key={sem.id} value={sem.id}>
-                                                                {sem.name || sem.id} {sem.status === 'Active' || sem.isCurrent ? '• Current' : ''}
-                                                            </option>
-                                                        ))}
-                                                    </select>
-                                                )}
-                                            </div>
-                                        </div>
-
-                                        {/* Transport fee toggle */}
-                                        <div className="flex items-center justify-between pt-2 border-t border-white/10">
-                                            <label className="flex items-center gap-2 text-xs font-bold text-indigo-100 cursor-pointer select-none">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={uninvoicedIncludeTransport}
-                                                    onChange={(e) => setUninvoicedIncludeTransport(e.target.checked)}
-                                                    className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                                                />
-                                                <span>Include Transport Fee</span>
-                                            </label>
-                                            <span className="text-[10px] font-black text-amber-300 uppercase tracking-wider">
-                                                {uninvoicedBillingScope === 'annual' ? 'Annual Aggregate' : 'Term Tariff'}
-                                            </span>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {/* Un-invoiced Filter & Controls */}
-                            <div className="bg-white dark:bg-slate-900 p-6 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm space-y-6">
-                                <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 border-b border-slate-100 dark:border-slate-800 pb-6">
-                                    <div>
-                                        <div className="flex items-center gap-2">
-                                            <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">Un-invoiced Students Audit & Auto-Invoicing</h3>
-                                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
-                                                {filteredUninvoicedStudents.length} Students
-                                            </span>
-                                        </div>
-                                        <p className="text-xs text-slate-500 font-semibold mt-0.5">
-                                            Grouped by Class & Stream. Select any group of students or click Auto-Invoice to bill all missing students instantly.
-                                        </p>
-                                    </div>
-                                    <div className="flex flex-wrap items-center gap-2.5">
-                                        {filteredUninvoicedStudents.length > 0 && (
-                                            <>
-                                                <button
-                                                    onClick={() => {
-                                                        if (selectedUninvoicedIds.size === filteredUninvoicedStudents.length) {
-                                                            setSelectedUninvoicedIds(new Set());
-                                                        } else {
-                                                            setSelectedUninvoicedIds(new Set(filteredUninvoicedStudents.map(s => s.id)));
-                                                        }
-                                                    }}
-                                                    className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-white rounded-2xl text-xs font-bold transition-all cursor-pointer"
-                                                >
-                                                    {selectedUninvoicedIds.size === filteredUninvoicedStudents.length ? 'Deselect All' : `Select All (${filteredUninvoicedStudents.length})`}
-                                                </button>
-                                                <button
-                                                    onClick={() => handleAutoInvoiceStudents()}
-                                                    disabled={isAutoInvoicing}
-                                                    className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white rounded-2xl text-xs font-black uppercase tracking-wider transition-all shadow-md shadow-amber-500/20 active:scale-95 cursor-pointer disabled:opacity-50"
-                                                >
-                                                    {isAutoInvoicing ? (
-                                                        <>
-                                                            <ArrowPathIcon className="w-4 h-4 animate-spin" />
-                                                            <span>{autoInvoiceProgressText || 'Processing Batch Invoices...'}</span>
-                                                        </>
-                                                    ) : (
-                                                        <>
-                                                            <ZapIcon className="w-4 h-4" />
-                                                            <span>{selectedUninvoicedIds.size > 0 ? `⚡ Auto-Invoice Selected (${selectedUninvoicedIds.size})` : `⚡ Auto-Invoice All Filtered (${filteredUninvoicedStudents.length})`}</span>
-                                                        </>
-                                                    )}
-                                                </button>
-                                            </>
-                                        )}
-                                    </div>
-                                </div>
-
-                                {/* Filter Controls Bar */}
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                                    <div className="relative">
-                                        <SearchIcon className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-                                        <input
-                                            type="text"
-                                            value={uninvoicedSearchQuery}
-                                            onChange={(e) => setUninvoicedSearchQuery(e.target.value)}
-                                            placeholder="Search by student name or admission number..."
-                                            className="w-full pl-10 pr-4 py-3 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl text-xs font-bold text-slate-800 dark:text-white outline-none focus:border-amber-500"
-                                        />
-                                    </div>
-                                    <div>
-                                        <select
-                                            value={uninvoicedClassFilter}
-                                            onChange={(e) => {
-                                                setUninvoicedClassFilter(e.target.value);
-                                                setUninvoicedStreamFilter('All');
-                                            }}
-                                            className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl text-xs font-bold text-slate-800 dark:text-white outline-none focus:border-amber-500 cursor-pointer"
-                                        >
-                                            <option value="All">All Classes / Grades ({rawUninvoicedStudents.length})</option>
-                                            {Array.from(new Set(rawUninvoicedStudents.map(s => s.className))).sort().map(cls => (
-                                                <option key={cls} value={cls}>
-                                                    {cls} ({rawUninvoicedStudents.filter(s => s.className === cls).length})
-                                                </option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <select
-                                            value={uninvoicedStreamFilter}
-                                            onChange={(e) => setUninvoicedStreamFilter(e.target.value)}
-                                            className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl text-xs font-bold text-slate-800 dark:text-white outline-none focus:border-amber-500 cursor-pointer"
-                                        >
-                                            <option value="All">All Streams ({availableUninvoicedStreams.length} available)</option>
-                                            {availableUninvoicedStreams.map(st => (
-                                                <option key={st} value={st}>{st}</option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                </div>
-
-                                {/* Class-Grouped Tables List */}
-                                {Object.keys(groupedUninvoicedByClass).length === 0 ? (
-                                    <div className="py-16 text-center bg-slate-50 dark:bg-slate-950/40 rounded-3xl border border-slate-100 dark:border-slate-800/80">
-                                        <CheckBadgeIcon className="w-12 h-12 text-emerald-500 mx-auto mb-3" />
-                                        <h4 className="text-base font-black text-slate-800 dark:text-white">All Students Invoiced!</h4>
-                                        <p className="text-xs text-slate-500 font-semibold max-w-md mx-auto mt-1">
-                                            No un-invoiced student records found matching the active filters. All students have invoices issued in the ledger.
-                                        </p>
-                                    </div>
-                                ) : (
-                                    <div className="space-y-6">
-                                        {Object.entries(groupedUninvoicedByClass).map(([className, classStudents]) => {
-                                            const classTotalEst = classStudents.reduce((sum, s) => sum + s.estimatedAmount, 0);
-                                            const classStudentIds = classStudents.map(s => s.id);
-                                            const isAllClassSelected = classStudentIds.every(id => selectedUninvoicedIds.has(id));
-                                            const isCollapsed = collapsedUninvoicedClasses.has(className);
-
-                                            return (
-                                                <div key={className} className="bg-slate-50/50 dark:bg-slate-950/40 rounded-3xl border border-slate-200/80 dark:border-slate-800 overflow-hidden shadow-xs">
-                                                    {/* Class Banner Header */}
-                                                    <div className="p-4 sm:p-5 bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                                                        <div className="flex items-center gap-3">
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    setCollapsedUninvoicedClasses(prev => {
-                                                                        const next = new Set(prev);
-                                                                        if (next.has(className)) next.delete(className);
-                                                                        else next.add(className);
-                                                                        return next;
-                                                                    });
-                                                                }}
-                                                                className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors cursor-pointer text-slate-500"
-                                                            >
-                                                                <ChevronRightIcon className={`w-4 h-4 transition-transform duration-200 ${!isCollapsed ? 'rotate-90' : ''}`} />
-                                                            </button>
-                                                            <input
-                                                                type="checkbox"
-                                                                checked={isAllClassSelected}
-                                                                onChange={() => {
-                                                                    setSelectedUninvoicedIds(prev => {
-                                                                        const next = new Set(prev);
-                                                                        if (isAllClassSelected) {
-                                                                            classStudentIds.forEach(id => next.delete(id));
-                                                                        } else {
-                                                                            classStudentIds.forEach(id => next.add(id));
-                                                                        }
-                                                                        return next;
-                                                                    });
-                                                                }}
-                                                                className="w-4 h-4 text-amber-600 rounded border-slate-300 focus:ring-amber-500 cursor-pointer"
-                                                            />
-                                                            <div>
-                                                                <div className="flex items-center gap-2">
-                                                                    <h4 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-tight">
-                                                                        {className}
-                                                                    </h4>
-                                                                    <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                                                                        {classStudents.length} Unbilled
-                                                                    </span>
-                                                                </div>
-                                                                <p className="text-[10px] text-slate-500 font-semibold">
-                                                                    Class estimated billing: <span className="font-bold text-slate-700 dark:text-slate-300">KES {classTotalEst.toLocaleString()}</span>
-                                                                </p>
-                                                            </div>
-                                                        </div>
-
-                                                        <div className="flex items-center gap-2">
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => handleAutoInvoiceStudents(classStudentIds)}
-                                                                disabled={isAutoInvoicing}
-                                                                className="px-3.5 py-1.5 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-800 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer disabled:opacity-50"
-                                                            >
-                                                                ⚡ Invoice {className} ({classStudents.length})
-                                                            </button>
-                                                        </div>
-                                                    </div>
-
-                                                    {/* Students Table */}
-                                                    {!isCollapsed && (
-                                                        <div className="overflow-x-auto">
-                                                            <table className="w-full text-left text-xs border-collapse">
-                                                                <thead>
-                                                                    <tr className="bg-slate-100/50 dark:bg-slate-900/50 text-[10px] font-black uppercase text-slate-400 tracking-wider border-b border-slate-200/60 dark:border-slate-800/60">
-                                                                        <th className="p-3.5 pl-6 w-10"></th>
-                                                                        <th className="p-3.5">Adm No</th>
-                                                                        <th className="p-3.5">Student Name</th>
-                                                                        <th className="p-3.5">Stream</th>
-                                                                        <th className="p-3.5">Residence</th>
-                                                                        <th className="p-3.5">Applicable Fees Breakdown</th>
-                                                                        <th className="p-3.5 text-right">Est. Total</th>
-                                                                        <th className="p-3.5 pr-6 text-right">Action</th>
-                                                                    </tr>
-                                                                </thead>
-                                                                <tbody className="divide-y divide-slate-200/50 dark:divide-slate-800/50">
-                                                                    {classStudents.map(studentItem => {
-                                                                        const isSelected = selectedUninvoicedIds.has(studentItem.id);
-                                                                        return (
-                                                                            <tr
-                                                                                key={studentItem.id}
-                                                                                className={`hover:bg-white/80 dark:hover:bg-slate-900/80 transition-colors ${
-                                                                                    isSelected ? 'bg-amber-50/40 dark:bg-amber-950/20' : ''
-                                                                                }`}
-                                                                            >
-                                                                                <td className="p-3.5 pl-6">
-                                                                                    <input
-                                                                                        type="checkbox"
-                                                                                        checked={isSelected}
-                                                                                        onChange={() => {
-                                                                                            setSelectedUninvoicedIds(prev => {
-                                                                                                const next = new Set(prev);
-                                                                                                if (next.has(studentItem.id)) next.delete(studentItem.id);
-                                                                                                else next.add(studentItem.id);
-                                                                                                return next;
-                                                                                            });
-                                                                                        }}
-                                                                                        className="w-4 h-4 text-amber-600 rounded border-slate-300 focus:ring-amber-500 cursor-pointer"
-                                                                                    />
-                                                                                </td>
-                                                                                <td className="p-3.5 font-bold font-mono text-slate-600 dark:text-slate-400">
-                                                                                    {studentItem.admNo}
-                                                                                </td>
-                                                                                <td className="p-3.5 font-bold text-slate-900 dark:text-white">
-                                                                                    {studentItem.name}
-                                                                                </td>
-                                                                                <td className="p-3.5 font-semibold text-slate-600 dark:text-slate-400">
-                                                                                    {studentItem.stream !== '—' ? (
-                                                                                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                                                                                            {studentItem.stream}
-                                                                                        </span>
-                                                                                    ) : '—'}
-                                                                                </td>
-                                                                                <td className="p-3.5">
-                                                                                    <span className={`px-2 py-0.5 rounded-md text-[9px] font-bold uppercase ${
-                                                                                        studentItem.isBoarder 
-                                                                                            ? 'bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300' 
-                                                                                            : 'bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
-                                                                                    }`}>
-                                                                                        {studentItem.isBoarder ? 'Boarder' : 'Day Scholar'}
-                                                                                    </span>
-                                                                                </td>
-                                                                                <td className="p-3.5 max-w-xs">
-                                                                                    <div className="flex flex-wrap gap-1">
-                                                                                        {studentItem.applicableFeeStructures.length > 0 ? (
-                                                                                            studentItem.applicableFeeStructures.slice(0, 3).map((fs: any, idx: number) => (
-                                                                                                <span key={idx} className="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 rounded text-[9px] font-medium text-slate-600 dark:text-slate-400">
-                                                                                                    {fs.name || fs.voteHeadName || 'Fee'}: KES {parseMoneyAmount(fs.amount || (fs as any).allocatedAmount || 0).toLocaleString()}
-                                                                                                </span>
-                                                                                            ))
-                                                                                        ) : (
-                                                                                            <span className="text-[10px] text-amber-500 font-medium italic">Standard fee structure</span>
-                                                                                        )}
-                                                                                        {studentItem.applicableFeeStructures.length > 3 && (
-                                                                                            <span className="px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 rounded text-[9px] font-medium text-slate-500">
-                                                                                                +{studentItem.applicableFeeStructures.length - 3} more
-                                                                                            </span>
-                                                                                        )}
-                                                                                        {studentItem.transportAmount > 0 && (
-                                                                                            <span className="px-1.5 py-0.5 bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 rounded text-[9px] font-bold">
-                                                                                                🚌 Transport: KES {studentItem.transportAmount.toLocaleString()}
-                                                                                            </span>
-                                                                                        )}
-                                                                                    </div>
-                                                                                </td>
-                                                                                <td className="p-3.5 text-right font-black text-slate-900 dark:text-white">
-                                                                                    KES {studentItem.estimatedAmount.toLocaleString()}
-                                                                                </td>
-                                                                                <td className="p-3.5 pr-6 text-right">
-                                                                                    <button
-                                                                                        type="button"
-                                                                                        onClick={() => handleAutoInvoiceStudents([studentItem.id])}
-                                                                                        disabled={isAutoInvoicing}
-                                                                                        className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[10px] font-bold uppercase transition-all shadow-xs active:scale-95 cursor-pointer disabled:opacity-50"
-                                                                                    >
-                                                                                        ⚡ Invoice
-                                                                                    </button>
-                                                                                </td>
-                                                                            </tr>
-                                                                        );
-                                                                    })}
-                                                                </tbody>
-                                                            </table>
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                        ) : (
-                        <div className="space-y-6 text-left animate-in fade-in duration-300">
-                        {/* Header stats block */}
-                        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                            <div className="bg-white dark:bg-slate-900 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm">
-                                <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider">Total Invoices</span>
-                                <h3 className="text-2xl font-black text-slate-900 dark:text-white mt-1">{filteredStudentInvoices.length}</h3>
-                                <p className="text-[10px] text-slate-500 font-semibold mt-1">Generated and loaded records</p>
-                            </div>
-                             <div className="bg-white dark:bg-slate-900 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm">
-                                <span className="text-[10px] font-black uppercase text-indigo-600 dark:text-indigo-400 tracking-wider">Total Invoiced</span>
-                                <h3 className="text-2xl font-black text-slate-900 dark:text-white mt-1">
-                                    KES {filteredStudentInvoices.reduce((sum, inv) => {
-                                        const amt = inv.totalAmount || (inv as any).total_amount || 0;
-                                        return sum + parseMoneyAmount(amt);
-                                    }, 0).toLocaleString()}
-                                </h3>
-                                <p className="text-[10px] text-slate-500 font-semibold mt-1">Cumulative student billings</p>
-                            </div>
-                            <div className="bg-white dark:bg-slate-900 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm">
-                                <span className="text-[10px] font-black uppercase text-emerald-600 dark:text-emerald-450 tracking-wider">Collected / Paid</span>
-                                <h3 className="text-2xl font-black text-slate-900 dark:text-white mt-1">
-                                    KES {filteredStudentInvoices.reduce((sum, inv) => {
-                                        const paid = invoicePaidAmountMap.get(inv.id) || 0;
-                                        return sum + paid;
-                                    }, 0).toLocaleString()}
-                                </h3>
-                                <p className="text-[10px] text-slate-500 font-semibold mt-1">Amount cleared from receipts</p>
-                            </div>
-                            <div className="bg-white dark:bg-slate-900 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm">
-                                <span className="text-[10px] font-black uppercase text-rose-650 tracking-wider">Outstanding Balance</span>
-                                <h3 className="text-2xl font-black text-slate-900 dark:text-white mt-1">
-                                    KES {Math.max(0, filteredStudentInvoices.reduce((sum, inv) => {
-                                        const paid = invoicePaidAmountMap.get(inv.id) || 0;
-                                        const totalAmt = parseMoneyAmount(inv.totalAmount || (inv as any).total_amount || 0);
-                                        return sum + Math.max(0, totalAmt - paid);
-                                    }, 0)).toLocaleString()}
-                                </h3>
-                                <p className="text-[10px] text-slate-500 font-semibold mt-1">Unpaid billing totals</p>
-                            </div>
-                        </div>
-
-                        {/* Invoice List & Filters */}
-                        <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm space-y-6">
-                            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-slate-100 dark:border-slate-800 pb-6">
-                                <div>
-                                    <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">Student Invoices Ledger</h3>
-                                    <p className="text-xs text-slate-500 font-semibold mt-0.5">Track, audit, print and manage all academic billing invoices issued to students.</p>
-                                </div>
-                                <div className="flex items-center gap-2.5">
-                                    <button
-                                        onClick={() => setShowExcelInvoiceModal(true)}
-                                        className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl text-xs font-black uppercase tracking-wider transition-all shadow-md shadow-emerald-500/20 active:scale-95 cursor-pointer"
-                                        title="Import and bill students directly from Excel / CSV spreadsheet"
-                                    >
-                                        <ArrowUpTrayIcon className="w-4 h-4" />
-                                        <span>📥 Import Excel Invoices</span>
-                                    </button>
-                                    <button
-                                        onClick={() => setInvoicesMainTab('history')}
-                                        className="flex items-center gap-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 text-white rounded-2xl text-xs font-black uppercase tracking-wider transition-all shadow-md active:scale-95 cursor-pointer"
-                                        title="View batch billing history and undo invoices"
-                                    >
-                                        <ClockIcon className="w-4 h-4" />
-                                        <span>📜 Batch History & Undo</span>
-                                    </button>
-                                    <button
-                                        onClick={() => setInvoicesMainTab('wizard')}
-                                        className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl text-xs font-black uppercase tracking-wider transition-all shadow-md shadow-indigo-500/20 active:scale-95 cursor-pointer"
-                                    >
-                                        <SparklesIcon className="w-4 h-4" />
-                                        <span>⚡ Open Billing Wizard</span>
-                                    </button>
-                                </div>
-                                {selectedInvoiceIds.size > 0 && (
-                                    <button
-                                        onClick={async () => {
-                                            if (!window.confirm(`Are you sure you want to permanently delete the ${selectedInvoiceIds.size} selected invoice(s)? This will remove them completely and cannot be undone.`)) return;
-                                            try {
-                                                const idsArray = Array.from(selectedInvoiceIds);
-                                                await apiService.deleteModuleRecord('invoices', idsArray.join(','));
-                                                setSelectedInvoiceIds(new Set());
-                                                if (props.onRefreshData) {
-                                                    await props.onRefreshData();
-                                                }
-                                                alert("Selected invoice(s) deleted successfully.");
-                                            } catch (err) {
-                                                console.error("Failed to delete invoices:", err);
-                                                alert("Failed to delete selected invoices.");
-                                            }
-                                        }}
-                                        className="flex items-center gap-2 px-5 py-3 bg-rose-600 hover:bg-rose-700 text-white rounded-2xl text-xs font-black uppercase tracking-wider transition-all shadow-lg shadow-rose-500/20 active:scale-95 animate-in slide-in-from-right duration-300"
-                                    >
-                                        <Trash2Icon className="w-4 h-4" />
-                                        Delete Selected ({selectedInvoiceIds.size})
-                                    </button>
-                                )}
-                            </div>
-
-                            {/* Filters Bar */}
-                            <div className="flex flex-col md:flex-row gap-4">
-                                <div className="relative flex-1">
-                                    <SearchIcon className="absolute left-4 top-3.5 w-4 h-4 text-slate-400" />
-                                    <input
-                                        type="text"
-                                        placeholder="Search by student name, admission number, or invoice reference..."
-                                        value={searchInvoiceQuery}
-                                        onChange={(e) => setSearchInvoiceQuery(e.target.value)}
-                                        className="w-full pl-12 pr-4 py-3 bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 text-xs font-bold text-slate-900 dark:text-white"
-                                    />
-                                </div>
-                                <select
-                                    value={invoiceStatusFilter}
-                                    onChange={(e) => setInvoiceStatusFilter(e.target.value)}
-                                    className="px-4 py-3 bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 rounded-2xl outline-none font-bold text-slate-700 dark:text-slate-300 text-xs cursor-pointer focus:ring-2 focus:ring-indigo-500"
-                                >
-                                    <option value="All">All Statuses</option>
-                                    <option value="pending">Pending</option>
-                                    <option value="paid">Paid</option>
-                                    <option value="partial">Partial</option>
-                                    <option value="cancelled">Cancelled</option>
-                                </select>
-                                <select
-                                    value={invoiceClassFilter}
-                                    onChange={(e) => setInvoiceClassFilter(e.target.value)}
-                                    className="px-4 py-3 bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 rounded-2xl outline-none font-bold text-slate-700 dark:text-slate-300 text-xs cursor-pointer focus:ring-2 focus:ring-indigo-500"
-                                >
-                                    <option value="All">All Classes</option>
-                                    {Array.from(new Set(props.students.map(s => studentClassGroup(s)))).map(cls => (
-                                        <option key={cls} value={cls}>{cls}</option>
-                                    ))}
-                                </select>
-                                <select
-                                    value={invoiceYearFilter}
-                                    onChange={(e) => setInvoiceYearFilter(e.target.value)}
-                                    className={`px-4 py-3 border rounded-2xl outline-none font-bold text-xs cursor-pointer focus:ring-2 focus:ring-indigo-500 ${
-                                        invoiceYearFilter !== 'all'
-                                            ? 'bg-indigo-50 dark:bg-indigo-950/60 border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300'
-                                            : 'bg-slate-50 dark:bg-slate-950 border-slate-100 dark:border-slate-800 text-slate-700 dark:text-slate-300'
-                                    }`}
-                                    title="Filter student invoices by Calendar Year or Financial Year"
-                                >
-                                    <optgroup label="Calendar Years">
-                                        {availableBalanceYearOptions.yearOptions.map(opt => (
-                                            <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                        ))}
-                                    </optgroup>
-                                    {availableBalanceYearOptions.fyOptions.length > 0 && (
-                                        <optgroup label="Financial Years (Audit Period)">
-                                            {availableBalanceYearOptions.fyOptions.map(opt => (
-                                                <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                            ))}
-                                        </optgroup>
-                                    )}
-                                    <option value="all">📅 All Years (Cumulative)</option>
-                                </select>
-                            </div>
-
-                            {/* Active Period Scope & Reset Strip */}
-                            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-slate-50 dark:bg-slate-950/80 border border-slate-100 dark:border-slate-800 rounded-2xl text-xs font-bold">
-                                <div className="flex flex-wrap items-center gap-3">
-                                    <span className="text-slate-600 dark:text-slate-300">
-                                        {filteredStudentInvoices.length.toLocaleString()} Invoice(s)
-                                    </span>
-                                    {selectedInvoiceYearMeta ? (
-                                        <span className="px-2.5 py-0.5 rounded-lg bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-black uppercase tracking-wider">
-                                            📅 {selectedInvoiceYearMeta.shortLabel}
-                                        </span>
-                                    ) : (
-                                        <span className="px-2.5 py-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-black uppercase tracking-wider">
-                                            📅 All Years (Cumulative)
-                                        </span>
-                                    )}
-                                </div>
-                                {(searchInvoiceQuery.trim() || invoiceStatusFilter !== 'All' || invoiceClassFilter !== 'All' || invoiceYearFilter !== defaultCalendarYearFilter) && (
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setSearchInvoiceQuery('');
-                                            setInvoiceStatusFilter('All');
-                                            setInvoiceClassFilter('All');
-                                            setInvoiceYearFilter(defaultCalendarYearFilter);
-                                        }}
-                                        className="px-3 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 text-[10px] font-black uppercase tracking-wider cursor-pointer"
-                                    >
-                                        ✕ Reset Filters
-                                    </button>
-                                )}
-                            </div>
-
-                            {/* Invoices Table */}
-                            <div className="overflow-x-auto border border-slate-100 dark:border-slate-800/60 rounded-3xl">
-                                <table className="w-full border-collapse">
-                                    <thead>
-                                        <tr className="bg-slate-50 dark:bg-slate-800/50 border-b border-slate-100 dark:border-slate-800/60">
-                                            <th className="px-6 py-4 text-left w-10">
-                                                <input
-                                                    type="checkbox"
-                                                    className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer"
-                                                    checked={paginatedStudentInvoices.length > 0 && paginatedStudentInvoices.every(inv => selectedInvoiceIds.has(inv.id))}
-                                                    onChange={(e) => {
-                                                        const newSelected = new Set(selectedInvoiceIds);
-                                                        if (e.target.checked) {
-                                                            paginatedStudentInvoices.forEach(inv => newSelected.add(inv.id));
-                                                        } else {
-                                                            paginatedStudentInvoices.forEach(inv => newSelected.delete(inv.id));
-                                                        }
-                                                        setSelectedInvoiceIds(newSelected);
-                                                    }}
-                                                />
-                                            </th>
-                                            <th className="px-6 py-4 text-left text-[9px] font-black text-slate-400 uppercase tracking-widest">Invoice Number</th>
-                                            <th className="px-6 py-4 text-left text-[9px] font-black text-slate-400 uppercase tracking-widest">Student</th>
-                                            <th className="px-6 py-4 text-left text-[9px] font-black text-slate-400 uppercase tracking-widest">Class / Grade</th>
-                                            <th className="px-6 py-4 text-right text-[9px] font-black text-slate-400 uppercase tracking-widest">Total Amount</th>
-                                            <th className="px-6 py-4 text-right text-[9px] font-black text-slate-400 uppercase tracking-widest">Paid Amount</th>
-                                            <th className="px-6 py-4 text-center text-[9px] font-black text-slate-400 uppercase tracking-widest">Status</th>
-                                            <th className="px-6 py-4 text-left text-[9px] font-black text-slate-400 uppercase tracking-widest">Date Issued</th>
-                                            <th className="px-6 py-4 text-center text-[9px] font-black text-slate-400 uppercase tracking-widest">Action</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-slate-50 dark:divide-slate-850">
-                                        {paginatedStudentInvoices.map(inv => {
-                                            const rawStudentId = String(inv.studentId || (inv as any).student_id || (inv as any).userId || (inv as any).user_id || '').trim();
-                                            const invAdm = String(inv.admissionNumber || (inv as any).admission_number || (inv as any).studentAdmissionNumber || (inv as any).admNo || (inv as any).adm_no || (inv as any).metadata?.admissionNumber || (inv as any).metadata?.admNo || '').trim();
-                                            const invName = String((inv as any).studentName || (inv as any).student_name || '').trim();
-
-                                            let student = rawStudentId ? (mergedStudentsMap.get(rawStudentId) || mergedStudentsMap.get(rawStudentId.toLowerCase()) || mergedStudentsMap.get(cleanId(rawStudentId)) || mergedStudentsMap.get(rawStudentId.replace(/^(u_|enr_|usr_|stu_|student_)/i, ''))) : null;
-                                            if (!student && invAdm) {
-                                                student = mergedStudentsMap.get(invAdm) || mergedStudentsMap.get(invAdm.toLowerCase()) || mergedStudentsMap.get(invAdm.replace(/^(adm-|adm)/i, ''));
-                                            }
-                                            if (!student && invName && !isNameUnknown(invName)) {
-                                                student = mergedStudentsMap.get(invName.toLowerCase());
-                                            }
-                                            if (!student) {
-                                                student = (mergedStudents.length > 0 ? mergedStudents : (props.students || [])).find((s: any) => {
-                                                    if (!s) return false;
-                                                    const sId = String(s.id || s.userId || s.user_id || '').trim().toLowerCase();
-                                                    const rawSId = sId.replace(/^(u_|enr_|usr_|stu_|student_)/i, '');
-                                                    const cleanStId = rawStudentId.toLowerCase().replace(/^(u_|enr_|usr_|stu_|student_)/i, '');
-                                                    if (rawStudentId && (sId === rawStudentId.toLowerCase() || rawSId === cleanStId || sId === cleanStId)) return true;
-                                                    const sAdm = String(getStudentAdmNumber(s) || '').trim().toLowerCase();
-                                                    if (rawStudentId && sAdm && (sAdm === rawStudentId.toLowerCase() || sAdm === cleanStId)) return true;
-                                                    if (invAdm && sAdm && (sAdm === invAdm.toLowerCase() || sAdm === invAdm.toLowerCase().replace(/^(adm-|adm)/i, ''))) return true;
-                                                    if (invName && s.name && String(s.name).trim().toLowerCase() === invName.toLowerCase()) return true;
-                                                    return false;
-                                                }) || (rawStudentId ? studentFinanceData.find(s => s.id === rawStudentId) : null);
-                                            }
-
-                                            const admNum = (student ? getStudentAdmNumber(student) : '') || (invAdm && !isSyntheticAdm(invAdm) ? invAdm : '') || (student && student.admissionNumber) || '—';
-                                            const studentName = (student && student.name && !isNameUnknown(student.name)) ? student.name :
-                                                                (student && (student as any).studentName && !isNameUnknown((student as any).studentName)) ? (student as any).studentName :
-                                                                (invName && !isNameUnknown(invName)) ? invName :
-                                                                (admNum && admNum !== '—' ? `Student ${admNum}` : 'Unknown Student');
-                                            const gradeName = (student ? studentClassGroup(student) : null) || (inv as any).studentClass || (inv as any).className || (inv as any).gradeLevel || '—';
-                                            const paidAmount = invoicePaidAmountMap.get(inv.id) || 0;
-                                            const totalAmount = Number(inv.totalAmount || (inv as any).total_amount || 0);
-                                            const effectiveStatus = (paidAmount >= totalAmount && totalAmount > 0)
-                                                ? 'paid'
-                                                : (paidAmount > 0 ? 'partial' : (inv.status || 'pending'));
-
-                                            return (
-                                                <tr key={inv.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/10 transition-colors">
-                                                    <td className="px-6 py-4 w-10">
-                                                        <input
-                                                            type="checkbox"
-                                                            className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 cursor-pointer"
-                                                            checked={selectedInvoiceIds.has(inv.id)}
-                                                            onChange={(e) => {
-                                                                const newSelected = new Set(selectedInvoiceIds);
-                                                                if (e.target.checked) {
-                                                                    newSelected.add(inv.id);
-                                                                } else {
-                                                                    newSelected.delete(inv.id);
-                                                                }
-                                                                setSelectedInvoiceIds(newSelected);
-                                                            }}
-                                                        />
-                                                    </td>
-                                                    <td className="px-6 py-4 text-xs font-black text-slate-800 dark:text-slate-100">{inv.invoiceNumber || (inv as any).invoice_number || '—'}</td>
-                                                    <td className="px-6 py-4">
-                                                        <div className="text-xs font-extrabold text-slate-800 dark:text-slate-200">{studentName}</div>
-                                                        <div className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mt-0.5">ADM: {admNum}</div>
-                                                    </td>
-                                                    <td className="px-6 py-4 text-xs font-bold text-slate-600 dark:text-slate-400">{gradeName}</td>
-                                                    <td className="px-6 py-4 text-right text-xs font-black text-slate-900 dark:text-white">KES {totalAmount.toLocaleString()}</td>
-                                                    <td className="px-6 py-4 text-right text-xs font-bold text-emerald-600">KES {paidAmount.toLocaleString()}</td>
-                                                    <td className="px-6 py-4 text-center">
-                                                        <span className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-widest border ${
-                                                            effectiveStatus === 'paid'
-                                                                ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-455 border-emerald-200 dark:border-emerald-500/20'
-                                                                : effectiveStatus === 'partial'
-                                                                ? 'bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-455 border-blue-200 dark:border-blue-500/20'
-                                                                : effectiveStatus === 'cancelled'
-                                                                ? 'bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-450 border-rose-200 dark:border-rose-500/20'
-                                                                : 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-450 border-amber-200 dark:border-amber-500/20'
-                                                        }`}>
-                                                            {effectiveStatus}
-                                                        </span>
-                                                    </td>
-                                                    <td className="px-6 py-4 text-xs text-slate-500 dark:text-slate-400 font-semibold whitespace-nowrap">
-                                                        <div className="flex items-center gap-1.5">
-                                                            <span>{inv.issueDate || ((inv as any).createdAt ? new Date((inv as any).createdAt).toISOString().split('T')[0] : '—')}</span>
-                                                            <button
-                                                                type="button"
-                                                                onClick={async (e) => {
-                                                                    e.stopPropagation();
-                                                                    const cur = inv.issueDate || ((inv as any).createdAt ? new Date((inv as any).createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]);
-                                                                    const newDate = prompt("Enter new Date Added / Issue Date (YYYY-MM-DD):", cur);
-                                                                    if (newDate && newDate.trim() !== '' && newDate.trim() !== cur) {
-                                                                        try {
-                                                                            const isoDate = new Date(newDate.trim()).toISOString();
-                                                                            await apiService.updateModuleRecord('invoices', inv.id, {
-                                                                                ...inv,
-                                                                                issueDate: newDate.trim(),
-                                                                                issue_date: newDate.trim(),
-                                                                                createdAt: isoDate,
-                                                                                created_at: isoDate,
-                                                                                updatedAt: new Date().toISOString(),
-                                                                                updated_at: new Date().toISOString()
-                                                                            });
-                                                                            if (props.onRefreshData) {
-                                                                                await props.onRefreshData();
-                                                                            }
-                                                                            alert("Invoice date updated successfully!");
-                                                                        } catch (err) {
-                                                                            console.error(err);
-                                                                            alert("Failed to update invoice date.");
-                                                                        }
-                                                                    }
-                                                                }}
-                                                                className="p-1 text-slate-400 hover:text-indigo-600 rounded hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                                                                title="Edit Date Added"
-                                                            >
-                                                                <PencilIcon className="w-3 h-3" />
-                                                            </button>
-                                                        </div>
-                                                    </td>
-                                                    <td className="px-6 py-4 text-center">
-                                                        <div className="flex justify-center items-center gap-1">
-                                                            <button
-                                                                onClick={() => {
-                                                                    const enrichedInv = {
-                                                                        ...inv,
-                                                                        studentId: student?.id || inv.studentId || (inv as any).student_id,
-                                                                        admissionNumber: (admNum && admNum !== '—') ? admNum : (inv.admissionNumber || (inv as any).admission_number || (inv as any).studentAdmissionNumber || (inv as any).admNo),
-                                                                        studentName: (studentName && studentName !== 'Unknown Student') ? studentName : ((inv as any).studentName || (inv as any).student_name || (inv as any).name),
-                                                                        className: (gradeName && gradeName !== '—') ? gradeName : ((inv as any).className || (inv as any).studentClass || (inv as any).class_name)
-                                                                    };
-                                                                    setEditingInvoice(enrichedInv);
-                                                                }}
-                                                                title="Edit Invoice"
-                                                                className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-indigo-600 rounded-lg transition-colors"
-                                                            >
-                                                                <PencilIcon className="w-4 h-4" />
-                                                            </button>
-                                                            <button
-                                                                onClick={() => setSelectedInvoiceForDetails(inv)}
-                                                                title="View Details"
-                                                                className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-indigo-600 rounded-lg transition-colors"
-                                                            >
-                                                                <EyeIcon className="w-4 h-4" />
-                                                            </button>
-                                                            <button
-                                                                onClick={async () => {
-                                                                    setIsPrintingInvoiceId(inv.id);
-                                                                    try {
-                                                                        const studentId = inv.studentId || (inv as any).student_id;
-                                                                        const student = studentId ? studentFinanceData.find(s => s.id === studentId) : null;
-                                                                        const invWithStudent = student ? {
-                                                                            ...inv,
-                                                                            student: {
-                                                                                name: student.name,
-                                                                                admissionNumber: student.admissionNumber || student.admission_number || '',
-                                                                                className: student.className || ''
-                                                                            }
-                                                                        } : inv;
-                                                                        const dataUri = await pdfService.generateInvoicePdfDataUri(
-                                                                            invWithStudent as any,
-                                                                            props.institution,
-                                                                            props.companyDetails!,
-                                                                            props.institution.logoUrl || null
-                                                                        );
-                                                                        const printWindow = window.open();
-                                                                        if (printWindow) {
-                                                                            printWindow.document.write(`<iframe src="${dataUri}" style="width:100%; height:100%; border:none;"></iframe>`);
-                                                                        }
-                                                                    } catch (err) {
-                                                                        console.error("Failed to print invoice PDF:", err);
-                                                                        alert("Failed to generate PDF for printing.");
-                                                                    } finally {
-                                                                        setIsPrintingInvoiceId(null);
-                                                                    }
-                                                                }}
-                                                                disabled={isPrintingInvoiceId === inv.id}
-                                                                title="Print PDF Invoice"
-                                                                className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-emerald-600 rounded-lg transition-colors flex items-center justify-center disabled:opacity-50"
-                                                            >
-                                                                {isPrintingInvoiceId === inv.id ? (
-                                                                    <div className="w-4 h-4 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
-                                                                ) : (
-                                                                    <PrinterIcon className="w-4 h-4" />
-                                                                )}
-                                                            </button>
-                                                            {inv.status !== 'cancelled' && (
-                                                                <button
-                                                                    onClick={async () => {
-                                                                        if (!confirm("Are you sure you want to cancel this invoice? This will remove its due outstanding balance from the student's ledger.")) return;
-                                                                        try {
-                                                                            await apiService.updateModuleRecord('invoices', inv.id, { status: 'cancelled' });
-                                                                            if (props.onRefreshData) {
-                                                                                await props.onRefreshData();
-                                                                            }
-                                                                            alert("Invoice cancelled successfully!");
-                                                                        } catch (err) {
-                                                                            console.error(err);
-                                                                            alert("Failed to cancel invoice.");
-                                                                        }
-                                                                    }}
-                                                                    title="Cancel Invoice"
-                                                                    className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-rose-600 rounded-lg transition-colors"
-                                                                >
-                                                                    <XCircleIcon className="w-4 h-4" />
-                                                                </button>
-                                                            )}
-                                                            <button
-                                                                onClick={async () => {
-                                                                    if (!window.confirm(`Are you sure you want to permanently delete invoice ${inv.invoiceNumber || (inv as any).invoice_number || ''}? This action cannot be undone.`)) return;
-                                                                    try {
-                                                                        await apiService.deleteModuleRecord('invoices', inv.id);
-                                                                        const newSelected = new Set(selectedInvoiceIds);
-                                                                        newSelected.delete(inv.id);
-                                                                        setSelectedInvoiceIds(newSelected);
-                                                                        if (props.onRefreshData) {
-                                                                            await props.onRefreshData();
-                                                                        }
-                                                                        alert("Invoice deleted successfully.");
-                                                                    } catch (err) {
-                                                                        console.error("Failed to delete invoice:", err);
-                                                                        alert("Failed to delete invoice.");
-                                                                    }
-                                                                }}
-                                                                title="Delete Invoice"
-                                                                className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-rose-600 rounded-lg transition-colors"
-                                                            >
-                                                                <TrashIcon className="w-4 h-4" />
-                                                            </button>
-                                                        </div>
-                                                    </td>
-                                                </tr>
-                                            );
-                                        })}
-                                        {filteredStudentInvoices.length === 0 && (
-                                            <tr>
-                                                <td colSpan={9} className="py-12 text-center text-xs text-slate-450 italic font-semibold">
-                                                    No student invoices matched the filter criteria.
-                                                </td>
-                                            </tr>
-                                        )}
-                                    </tbody>
-                                </table>
-                            </div>
-
-                            {/* Pagination Controls */}
-                            {totalInvoicePages > 1 && (
-                                <div className="flex justify-between items-center pt-4 border-t border-slate-100 dark:border-slate-800">
-                                    <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider">Page {invoiceCurrentPage} of {totalInvoicePages}</span>
-                                    <div className="flex gap-2">
-                                        <button
-                                            onClick={() => setInvoiceCurrentPage(prev => Math.max(1, prev - 1))}
-                                            disabled={invoiceCurrentPage === 1}
-                                            className="px-4 py-2 bg-slate-50 dark:bg-slate-800 hover:bg-indigo-50 hover:text-indigo-600 text-slate-600 dark:text-slate-350 dark:hover:text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all disabled:opacity-50"
-                                        >
-                                            Prev
-                                        </button>
-                                        <button
-                                            onClick={() => setInvoiceCurrentPage(prev => Math.min(totalInvoicePages, prev + 1))}
-                                            disabled={invoiceCurrentPage === totalInvoicePages}
-                                            className="px-4 py-2 bg-slate-50 dark:bg-slate-800 hover:bg-indigo-50 hover:text-indigo-600 text-slate-600 dark:text-slate-350 dark:hover:text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all disabled:opacity-50"
-                                        >
-                                            Next
-                                        </button>
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                )}
-                    </div>
+                    <React.Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400 animate-pulse">Loading Student Invoices...</div>}>
+                        <StudentInvoicesTabView
+                            academicYears={props.academicYears}
+                            companyDetails={props.companyDetails}
+                            courses={props.courses}
+                            currentUser={props.currentUser}
+                            feeStructures={props.feeStructures}
+                            institution={props.institution}
+                            onGenerateInvoices={props.onGenerateInvoices}
+                            onRefreshData={props.onRefreshData}
+                            semesters={props.semesters}
+                            students={props.students}
+                            userName={props.userName}
+                            invoicesMainTab={invoicesMainTab}
+                            setInvoicesMainTab={setInvoicesMainTab}
+                            invoiceClassFilter={invoiceClassFilter}
+                            setInvoiceClassFilter={setInvoiceClassFilter}
+                            invoiceStatusFilter={invoiceStatusFilter}
+                            setInvoiceStatusFilter={setInvoiceStatusFilter}
+                            invoiceYearFilter={invoiceYearFilter}
+                            setInvoiceYearFilter={setInvoiceYearFilter}
+                            defaultCalendarYearFilter={defaultCalendarYearFilter}
+                            availableBalanceYearOptions={availableBalanceYearOptions}
+                            selectedInvoiceYearMeta={selectedInvoiceYearMeta}
+                            searchInvoiceQuery={searchInvoiceQuery}
+                            setSearchInvoiceQuery={setSearchInvoiceQuery}
+                            invoiceCurrentPage={invoiceCurrentPage}
+                            setInvoiceCurrentPage={setInvoiceCurrentPage}
+                            totalInvoicePages={totalInvoicePages}
+                            filteredStudentInvoices={filteredStudentInvoices}
+                            paginatedStudentInvoices={paginatedStudentInvoices}
+                            yearScopedInvoices={yearScopedInvoices}
+                            invoicePaidAmountMap={invoicePaidAmountMap}
+                            mergedStudents={mergedStudents}
+                            mergedStudentsMap={mergedStudentsMap}
+                            studentFinanceData={studentFinanceData}
+                            cleanId={cleanId}
+                            isNameUnknown={isNameUnknown}
+                            isSyntheticAdm={isSyntheticAdm}
+                            parseMoneyAmount={parseMoneyAmount}
+                            getStudentAdmNumber={getStudentAdmNumber}
+                            studentClassGroup={studentClassGroup}
+                            setEditingInvoice={setEditingInvoice}
+                            setSelectedInvoiceForDetails={setSelectedInvoiceForDetails}
+                            setShowExcelInvoiceModal={setShowExcelInvoiceModal}
+                            rawUninvoicedStudents={rawUninvoicedStudents}
+                            filteredUninvoicedStudents={filteredUninvoicedStudents}
+                            groupedUninvoicedByClass={groupedUninvoicedByClass}
+                            availableUninvoicedStreams={availableUninvoicedStreams}
+                            selectedUninvoicedIds={selectedUninvoicedIds}
+                            setSelectedUninvoicedIds={setSelectedUninvoicedIds}
+                            uninvoicedAcademicYearId={uninvoicedAcademicYearId}
+                            setUninvoicedAcademicYearId={setUninvoicedAcademicYearId}
+                            uninvoicedSemesterId={uninvoicedSemesterId}
+                            setUninvoicedSemesterId={setUninvoicedSemesterId}
+                            uninvoicedBillingScope={uninvoicedBillingScope}
+                            setUninvoicedBillingScope={setUninvoicedBillingScope}
+                            uninvoicedClassFilter={uninvoicedClassFilter}
+                            setUninvoicedClassFilter={setUninvoicedClassFilter}
+                            uninvoicedStreamFilter={uninvoicedStreamFilter}
+                            setUninvoicedStreamFilter={setUninvoicedStreamFilter}
+                            uninvoicedSearchQuery={uninvoicedSearchQuery}
+                            setUninvoicedSearchQuery={setUninvoicedSearchQuery}
+                            uninvoicedIncludeTransport={uninvoicedIncludeTransport}
+                            setUninvoicedIncludeTransport={setUninvoicedIncludeTransport}
+                            uninvoicedSelectedAYName={uninvoicedSelectedAYName}
+                            uninvoicedSelectedSemName={uninvoicedSelectedSemName}
+                            isAutoInvoicing={isAutoInvoicing}
+                            autoInvoiceProgressText={autoInvoiceProgressText}
+                            handleAutoInvoiceStudents={handleAutoInvoiceStudents}
+                        />
+                    </React.Suspense>
                 )}
 
                 {/* Invoice Details Modal */}
@@ -15780,340 +14703,48 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                     />
                 )}
 
-                {activeTab === 'gok_capitation' && (() => {
-                    const trancheLabels: Record<string, string> = { term_1: 'Term 1 (50%)', term_2: 'Term 2 (30%)', term_3: 'Term 3 (20%)' };
-                    const trancheColors: Record<string, string> = { term_1: 'from-emerald-500 to-teal-600', term_2: 'from-blue-500 to-indigo-600', term_3: 'from-violet-500 to-purple-600' };
-                    return (
-                        <div className="space-y-6 animate-in fade-in duration-300">
-                            {/* Header Banner */}
-                            <div className="relative overflow-hidden bg-gradient-to-br from-emerald-600 via-teal-600 to-cyan-700 rounded-[2.5rem] p-8 text-white shadow-2xl shadow-emerald-500/30">
-                                <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_rgba(255,255,255,0.12),_transparent_60%)]" />
-                                <div className="absolute -right-12 -top-12 w-48 h-48 rounded-full bg-white/5 blur-xl" />
-                                <div className="relative flex items-start justify-between gap-6">
-                                    <div>
-                                        <div className="flex items-center gap-3 mb-3">
-                                            <div className="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur flex items-center justify-center">
-                                                <BuildingLibraryIcon className="w-5 h-5 text-white" />
-                                            </div>
-                                            <span className="text-[10px] font-black uppercase tracking-widest text-emerald-200">Government of Kenya</span>
-                                        </div>
-                                        <h2 className="text-2xl font-black tracking-tight mb-1">Free Primary Education</h2>
-                                        <p className="text-sm text-emerald-100">Capitation Grant Disbursement & Allocation Tracker</p>
-                                        <p className="text-[10px] text-emerald-200/70 mt-2 uppercase tracking-wider">Per MoE FPE Operational Manual — June 2020</p>
-                                    </div>
-                                    <div className="text-right shrink-0">
-                                        <p className="text-[10px] font-black text-emerald-200 uppercase tracking-widest">Full Year Capitation</p>
-                                        <p className="text-3xl font-black tabular-nums">KES {gokTotalFull.toLocaleString()}</p>
-                                        <p className="text-[10px] text-emerald-200 mt-1">{trancheLabels[gokTranche]} → <span className="text-white font-black">KES {gokTotalReceived.toLocaleString()}</span></p>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="grid grid-cols-1 xl:grid-cols-5 gap-6">
-                                {/* Left: Input Form */}
-                                <div className="xl:col-span-3 space-y-5">
-                                    {/* Enrolment & Rates */}
-                                    <div className="bg-white dark:bg-slate-900 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm p-6">
-                                        <h3 className="text-[11px] font-black text-slate-400 uppercase tracking-widest mb-5">Enrolment & Rate Configuration</h3>
-                                        <div className="grid grid-cols-2 gap-4">
-                                            <div>
-                                                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1.5">Learner Enrolment</label>
-                                                <input
-                                                    type="number" min="0"
-                                                    value={gokEnrolment}
-                                                    onChange={e => setGokEnrolment(e.target.value)}
-                                                    placeholder="e.g. 450"
-                                                    className="w-full px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
-                                                />
-                                            </div>
-                                            <div>
-                                                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1.5">Rate / Learner (KES)</label>
-                                                <input
-                                                    type="number" min="0"
-                                                    value={gokDisbursementRate}
-                                                    onChange={e => setGokDisbursementRate(e.target.value)}
-                                                    className="w-full px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
-                                                />
-                                                <p className="text-[9px] text-slate-400 mt-1">Primary: 1,420 | JSS: 15,000 | SNE: 6,720</p>
-                                            </div>
-                                            <div>
-                                                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1.5">SNE Learners (Optional)</label>
-                                                <input
-                                                    type="number" min="0"
-                                                    value={gokSneCount}
-                                                    onChange={e => setGokSneCount(e.target.value)}
-                                                    placeholder="0"
-                                                    className="w-full px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
-                                                />
-                                            </div>
-                                            <div>
-                                                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1.5">SNE Rate / Learner (KES)</label>
-                                                <input
-                                                    type="number" min="0"
-                                                    value={gokSneRate}
-                                                    onChange={e => setGokSneRate(e.target.value)}
-                                                    className="w-full px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
-                                                />
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    {/* Tranche & Receipt Details */}
-                                    <div className="bg-white dark:bg-slate-900 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm p-6">
-                                        <h3 className="text-[11px] font-black text-slate-400 uppercase tracking-widest mb-5">Disbursement Tranche</h3>
-                                        <div className="flex gap-3 mb-5">
-                                            {(['term_1', 'term_2', 'term_3'] as const).map(t => (
-                                                <button
-                                                    key={t}
-                                                    onClick={() => setGokTranche(t)}
-                                                    className={`flex-1 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all duration-200 ${
-                                                        gokTranche === t
-                                                        ? `bg-gradient-to-br ${trancheColors[t]} text-white shadow-lg scale-105`
-                                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-500 hover:bg-slate-200'
-                                                    }`}
-                                                >
-                                                    {trancheLabels[t]}
-                                                </button>
-                                            ))}
-                                        </div>
-
-                                        {/* Payment Mode Selector */}
-                                        <div className="mb-6 p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800/50">
-                                            <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-3">Payment Mode</label>
-                                            <div className="flex gap-2">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setGokPaymentMode('full')}
-                                                    className={`flex-1 py-2.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all ${
-                                                        gokPaymentMode === 'full'
-                                                        ? 'bg-slate-900 dark:bg-slate-700 text-white shadow-sm'
-                                                        : 'bg-white dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-700 hover:bg-slate-50'
-                                                    }`}
-                                                >
-                                                    Full Tranche
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setGokPaymentMode('installment')}
-                                                    className={`flex-1 py-2.5 rounded-lg text-xs font-black uppercase tracking-wider transition-all ${
-                                                        gokPaymentMode === 'installment'
-                                                        ? 'bg-emerald-600 text-white shadow-sm'
-                                                        : 'bg-white dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-700 hover:bg-slate-50'
-                                                    }`}
-                                                >
-                                                    Installment / Partial
-                                                </button>
-                                            </div>
-
-                                            {gokPaymentMode === 'installment' && (
-                                                <div className="mt-5 grid grid-cols-1 md:grid-cols-3 gap-4 animate-in slide-in-from-top-2 duration-200">
-                                                    <div>
-                                                        <label className="block text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Installment Label</label>
-                                                        <input
-                                                            type="text"
-                                                            value={gokInstallmentLabel}
-                                                            onChange={e => setGokInstallmentLabel(e.target.value)}
-                                                            placeholder="e.g. Installment 1"
-                                                            className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                                                        />
-                                                    </div>
-                                                    <div>
-                                                        <label className="block text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Amount (KES)</label>
-                                                        <input
-                                                            type="number" min="0"
-                                                            value={gokCustomAmount}
-                                                            onChange={e => handleCustomAmountChange(e.target.value)}
-                                                            placeholder="Amount received"
-                                                            className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                                                        />
-                                                    </div>
-                                                    <div>
-                                                        <label className="block text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Tranche % (of Annual)</label>
-                                                        <input
-                                                            type="number" min="0" max="100" step="0.01"
-                                                            value={gokCustomPct}
-                                                            onChange={e => handleCustomPctChange(e.target.value)}
-                                                            placeholder="e.g. 25"
-                                                            className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                                                        />
-                                                    </div>
-                                                </div>
-                                            )}
-                                        </div>
-
-                                        <div className="grid grid-cols-2 gap-4">
-                                            <div>
-                                                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1.5">MoE Reference / Ref No.</label>
-                                                <input
-                                                    type="text"
-                                                    value={gokReference}
-                                                    onChange={e => setGokReference(e.target.value)}
-                                                    placeholder="e.g. MOE/FPE/2024/T1/..."
-                                                    className="w-full px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
-                                                />
-                                            </div>
-                                            <div>
-                                                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1.5">Receiving Bank Account</label>
-                                                <select
-                                                    value={gokBankAccountId}
-                                                    onChange={e => setGokBankAccountId(e.target.value)}
-                                                    className="w-full px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
-                                                >
-                                                    <option value="">-- Select Account --</option>
-                                                    {bankAccounts.map((acc: any) => (
-                                                        <option key={acc.id} value={acc.id}>
-                                                            {acc.bankName} — {acc.accountName} ({acc.accountNumber})
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                            </div>
-                                        </div>
-                                        <div className="mt-4">
-                                            <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1.5">Notes</label>
-                                            <textarea
-                                                value={gokNotes}
-                                                onChange={e => setGokNotes(e.target.value)}
-                                                rows={2}
-                                                placeholder="Optional remarks..."
-                                                className="w-full px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white text-sm resize-none focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
-                                            />
-                                        </div>
-                                        <button
-                                            onClick={handlePostGokCapitation}
-                                            disabled={isSavingGokCap}
-                                            className="mt-5 w-full py-4 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-[11px] font-black uppercase tracking-widest rounded-xl shadow-lg shadow-emerald-500/30 transition-all active:scale-95 disabled:opacity-60 flex items-center justify-center gap-2"
-                                        >
-                                            {isSavingGokCap ? (
-                                                <><div className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />Processing"¦</>
-                                            ) : (
-                                                <><BuildingLibraryIcon className="w-4 h-4" />Post Capitation Disbursement</>
-                                            )}
-                                        </button>
-                                    </div>
-                                </div>
-
-                                {/* Right: Distribution Preview */}
-                                <div className="xl:col-span-2 space-y-5">
-                                    {/* Tranche Calculator */}
-                                    <div className="bg-white dark:bg-slate-900 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm p-6">
-                                        <h3 className="text-[11px] font-black text-slate-400 uppercase tracking-widest mb-5">Live Disbursement Calculator</h3>
-                                        <div className="space-y-3">
-                                            <div className="flex justify-between items-center py-3 border-b border-slate-100 dark:border-slate-800">
-                                                <span className="text-xs text-slate-500 font-semibold">Annual Entitlement</span>
-                                                <span className="text-sm font-black text-slate-900 dark:text-white tabular-nums">KES {gokTotalFull.toLocaleString()}</span>
-                                            </div>
-                                            <div className="flex justify-between items-center py-3 border-b border-slate-100 dark:border-slate-800">
-                                                <span className="text-xs text-slate-500 font-semibold">Tranche ({gokTranchePct}%)</span>
-                                                <span className={`text-sm font-black tabular-nums bg-gradient-to-r ${trancheColors[gokTranche]} bg-clip-text text-transparent`}>KES {gokTotalReceived.toLocaleString()}</span>
-                                            </div>
-                                            <div className="mt-4 p-4 rounded-2xl bg-gradient-to-br from-slate-50 to-emerald-50 dark:from-slate-800 dark:to-emerald-950/30 border border-emerald-100 dark:border-emerald-900/30">
-                                                <p className="text-[9px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-widest mb-3">MoE Budget Allocation</p>
-                                                <div className="space-y-2.5">
-                                                    {[
-                                                        { label: 'SIMBA (Instructional Materials)', pct: 50, amount: gokSimbaAmount, color: 'bg-emerald-500' },
-                                                        { label: 'GPA (General Purpose)', pct: 50, amount: gokGpaAmount, color: 'bg-teal-500' },
-                                                    ].map(item => (
-                                                        <div key={item.label}>
-                                                            <div className="flex justify-between text-[10px] mb-1">
-                                                                <span className="text-slate-600 dark:text-slate-400 font-semibold">{item.label}</span>
-                                                                <span className="font-black text-slate-800 dark:text-slate-200">KES {item.amount.toLocaleString()}</span>
-                                                            </div>
-                                                            <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
-                                                                <div className={`h-full ${item.color} rounded-full`} style={{ width: `${item.pct}%` }} />
-                                                            </div>
-                                                            <p className="text-[9px] text-slate-400 mt-0.5">{item.pct}% of tranche</p>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    {/* MoE Regulation Card */}
-                                    <div className="bg-gradient-to-br from-slate-800 to-slate-900 rounded-[2rem] p-6 text-white shadow-xl">
-                                        <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-4">MoE FPE Manual — June 2020</p>
-                                        <div className="space-y-3 text-[11px]">
-                                            <div className="flex gap-3 items-start">
-                                                <div className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-[9px] font-black shrink-0 mt-0.5">T1</div>
-                                                <span className="text-slate-300">Term 1 — <strong className="text-white">50%</strong> of annual allocation</span>
-                                            </div>
-                                            <div className="flex gap-3 items-start">
-                                                <div className="w-6 h-6 rounded-full bg-blue-500/20 text-blue-400 flex items-center justify-center text-[9px] font-black shrink-0 mt-0.5">T2</div>
-                                                <span className="text-slate-300">Term 2 — <strong className="text-white">30%</strong> of annual allocation</span>
-                                            </div>
-                                            <div className="flex gap-3 items-start">
-                                                <div className="w-6 h-6 rounded-full bg-violet-500/20 text-violet-400 flex items-center justify-center text-[9px] font-black shrink-0 mt-0.5">T3</div>
-                                                <span className="text-slate-300">Term 3 — <strong className="text-white">20%</strong> of annual allocation</span>
-                                            </div>
-                                            <div className="border-t border-slate-700 pt-3 mt-3">
-                                                <p className="text-slate-400 text-[10px]">Funds must be utilised within the financial year and are subject to audit by KNEC & MoE inspectors.</p>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {/* Capitation History */}
-                            <div className="bg-white dark:bg-slate-900 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm overflow-hidden">
-                                <div className="flex items-center justify-between p-6 border-b border-slate-100 dark:border-slate-800">
-                                    <div>
-                                        <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-tight">Capitation Ledger</h3>
-                                        <p className="text-[10px] text-slate-400 font-semibold mt-0.5">{gokCapLogs.length} disbursement(s) recorded</p>
-                                    </div>
-                                    <button onClick={fetchGokCapLogs} className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center hover:bg-emerald-50 dark:hover:bg-emerald-900/20 transition-colors">
-                                        <ArrowPathIcon className="w-4 h-4 text-slate-400" />
-                                    </button>
-                                </div>
-                                {isLoadingGokLogs ? (
-                                    <div className="flex items-center justify-center py-12">
-                                        <div className="w-6 h-6 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
-                                    </div>
-                                ) : gokCapLogs.length === 0 ? (
-                                    <div className="text-center py-16 text-slate-400">
-                                        <BuildingLibraryIcon className="w-12 h-12 mx-auto mb-3 opacity-20" />
-                                        <p className="text-sm font-semibold">No capitation records yet.</p>
-                                        <p className="text-xs mt-1">Post your first disbursement using the form above.</p>
-                                    </div>
-                                ) : (
-                                    <div className="overflow-x-auto">
-                                        <table className="w-full text-xs">
-                                            <thead>
-                                                <tr className="bg-slate-50 dark:bg-slate-800/50">
-                                                    {['Date', 'Tranche', 'Enrolment', 'Rate', 'Total Received', 'SIMBA', 'GPA', 'Reference', 'Notes / Remarks'].map(h => (
-                                                        <th key={h} className="px-4 py-3 text-left text-[9px] font-black text-slate-400 uppercase tracking-widest whitespace-nowrap">{h}</th>
-                                                    ))}
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                {gokCapLogs.sort((a, b) => new Date(b.createdAt || b.created_at || 0).getTime() - new Date(a.createdAt || a.created_at || 0).getTime()).map((log: any) => (
-                                                    <tr key={log.id} className="border-t border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors">
-                                                        <td className="px-4 py-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">{new Date(log.createdAt || log.created_at).toLocaleDateString('en-KE')}</td>
-                                                        <td className="px-4 py-3">
-                                                            <span className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase ${
-                                                                log.trancheName === 'term_1' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' :
-                                                                log.trancheName === 'term_2' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400' :
-                                                                'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-400'
-                                                            }`}>
-                                                                {log.trancheName?.replace('_', ' ')} ({log.tranchePercentage}%)
-                                                            </span>
-                                                        </td>
-                                                        <td className="px-4 py-3 text-slate-900 dark:text-white font-semibold">{Number(log.enrolmentCount).toLocaleString()}</td>
-                                                        <td className="px-4 py-3 text-slate-600 dark:text-slate-300">KES {Number(log.disbursementRate).toLocaleString()}</td>
-                                                        <td className="px-4 py-3 font-black text-emerald-700 dark:text-emerald-400 whitespace-nowrap">KES {Number(log.totalReceived).toLocaleString()}</td>
-                                                        <td className="px-4 py-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">KES {Number(log.simbaAmount).toLocaleString()}</td>
-                                                        <td className="px-4 py-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">KES {Number(log.gpaAmount).toLocaleString()}</td>
-                                                        <td className="px-4 py-3 text-slate-500 dark:text-slate-400">{log.referenceNumber || '—'}</td>
-                                                        <td className="px-4 py-3 text-slate-500 dark:text-slate-400 max-w-[200px] truncate" title={log.notes}>{log.notes || '—'}</td>
-                                                    </tr>
-                                                ))}
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                    );
-                })()}
+                {/* GoK Capitation (Lazy-Loaded) */}
+                {activeTab === 'gok_capitation' && (
+                    <React.Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400 animate-pulse">Loading GoK Capitation...</div>}>
+                        <GokCapitationView
+                            bankAccounts={bankAccounts}
+                            fetchGokCapLogs={fetchGokCapLogs}
+                            gokBankAccountId={gokBankAccountId}
+                            setGokBankAccountId={setGokBankAccountId}
+                            gokCapLogs={gokCapLogs}
+                            gokCustomAmount={gokCustomAmount}
+                            gokCustomPct={gokCustomPct}
+                            gokDisbursementRate={gokDisbursementRate}
+                            setGokDisbursementRate={setGokDisbursementRate}
+                            gokEnrolment={gokEnrolment}
+                            setGokEnrolment={setGokEnrolment}
+                            gokGpaAmount={gokGpaAmount}
+                            gokInstallmentLabel={gokInstallmentLabel}
+                            setGokInstallmentLabel={setGokInstallmentLabel}
+                            gokNotes={gokNotes}
+                            setGokNotes={setGokNotes}
+                            gokPaymentMode={gokPaymentMode}
+                            setGokPaymentMode={setGokPaymentMode}
+                            gokReference={gokReference}
+                            setGokReference={setGokReference}
+                            gokSimbaAmount={gokSimbaAmount}
+                            gokSneCount={gokSneCount}
+                            setGokSneCount={setGokSneCount}
+                            gokSneRate={gokSneRate}
+                            setGokSneRate={setGokSneRate}
+                            gokTotalFull={gokTotalFull}
+                            gokTotalReceived={gokTotalReceived}
+                            gokTranche={gokTranche}
+                            setGokTranche={setGokTranche}
+                            gokTranchePct={gokTranchePct}
+                            handleCustomAmountChange={handleCustomAmountChange}
+                            handleCustomPctChange={handleCustomPctChange}
+                            handlePostGokCapitation={handlePostGokCapitation}
+                            isLoadingGokLogs={isLoadingGokLogs}
+                            isSavingGokCap={isSavingGokCap}
+                        />
+                    </React.Suspense>
+                )}
 
                 {activeTab === 'billing' && !isDrivingSchool && (
                     <div className="space-y-6">
@@ -16599,327 +15230,46 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                     </div>
                 )}
 
+                {/* Inter-Fund Transfers (Lazy-Loaded) */}
                 {activeTab === 'transfers' && (
-                    <div className="space-y-8 animate-in fade-in duration-200">
-                        <div className="flex gap-4 border-b border-slate-100 dark:border-slate-800 pb-4">
-                            <button
-                                onClick={() => setTransfersSubTab('bank')}
-                                className={`px-5 py-3 rounded-2xl text-xs font-black uppercase tracking-wider transition-all ${
-                                    transfersSubTab === 'bank'
-                                        ? 'bg-slate-900 text-white dark:bg-indigo-650'
-                                        : 'bg-slate-50 dark:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                                }`}
-                            >
-                                💵 Inter-Bank Transfers
-                            </button>
-                            <button
-                                onClick={() => setTransfersSubTab('vote')}
-                                className={`px-5 py-3 rounded-2xl text-xs font-black uppercase tracking-wider transition-all ${
-                                    transfersSubTab === 'vote'
-                                        ? 'bg-slate-900 text-white dark:bg-indigo-650'
-                                        : 'bg-slate-50 dark:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                                }`}
-                            >
-                                📊 Inter-Vote Transfers
-                            </button>
-                        </div>
-
-                        {transfersSubTab === 'bank' ? (
-                            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                                <div className="lg:col-span-1 bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-150 dark:border-slate-800/60 shadow-sm space-y-6 text-left">
-                                    <div>
-                                        <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider">Transfer Funds</h3>
-                                        <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">Move funds between registered bank accounts</p>
-                                    </div>
-
-                                    <div className="space-y-4">
-                                        <div className="space-y-1">
-                                            <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Source Account *</label>
-                                            <select
-                                                value={bankTransferSourceId}
-                                                onChange={e => setBankTransferSourceId(e.target.value)}
-                                                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-900 dark:text-white text-xs cursor-pointer"
-                                            >
-                                                <option value="">-- Choose Source --</option>
-                                                {bankAccounts.map(ba => (
-                                                    <option key={ba.id} value={ba.id}>
-                                                        {ba.bankName} - {ba.accountNumber} ({ba.accountName})
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        </div>
-
-                                        <div className="space-y-1">
-                                            <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Destination Account *</label>
-                                            <select
-                                                value={bankTransferDestId}
-                                                onChange={e => setBankTransferDestId(e.target.value)}
-                                                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-955 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-900 dark:text-white text-xs cursor-pointer"
-                                            >
-                                                <option value="">-- Choose Destination --</option>
-                                                {bankAccounts.map(ba => (
-                                                    <option key={ba.id} value={ba.id}>
-                                                        {ba.bankName} - {ba.accountNumber} ({ba.accountName})
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        </div>
-
-                                        <div className="space-y-1">
-                                            <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Amount (KES) *</label>
-                                            <input
-                                                type="number"
-                                                placeholder="Enter amount"
-                                                value={bankTransferAmount || ''}
-                                                onChange={e => setBankTransferAmount(Number(e.target.value))}
-                                                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-900 dark:text-white text-xs"
-                                            />
-                                        </div>
-
-                                        <div className="space-y-1">
-                                            <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Transfer Date *</label>
-                                            <input
-                                                type="date"
-                                                value={bankTransferDate}
-                                                onChange={e => setBankTransferDate(e.target.value)}
-                                                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-955 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-900 dark:text-white text-xs"
-                                            />
-                                        </div>
-
-                                        <div className="space-y-1">
-                                            <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Ref Number / Slip Code</label>
-                                            <input
-                                                type="text"
-                                                placeholder="e.g. TXN-100234"
-                                                value={bankTransferRef}
-                                                onChange={e => setBankTransferRef(e.target.value)}
-                                                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-900 dark:text-white text-xs"
-                                            />
-                                        </div>
-
-                                        <div className="space-y-1">
-                                            <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Notes</label>
-                                            <textarea
-                                                placeholder="Add transfer notes..."
-                                                value={bankTransferNotes}
-                                                onChange={e => setBankTransferNotes(e.target.value)}
-                                                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-955 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-900 dark:text-white text-xs h-20 resize-none"
-                                            />
-                                        </div>
-
-                                        <button
-                                            onClick={handlePostBankTransfer}
-                                            disabled={isSavingBankTransfer || !bankTransferSourceId || !bankTransferDestId || bankTransferAmount <= 0}
-                                            className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-black text-[10px] uppercase tracking-widest disabled:opacity-50 transition-colors shadow-md mt-2"
-                                        >
-                                            {isSavingBankTransfer ? 'Processing...' : 'Complete Transfer'}
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <div className="lg:col-span-2 bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-150 dark:border-slate-800/60 shadow-sm space-y-6 text-left">
-                                    <div>
-                                        <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider">Transfer History</h3>
-                                        <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">Logs of past inter-bank transfers</p>
-                                    </div>
-
-                                    <div className="overflow-x-auto border border-slate-100 dark:border-slate-800 rounded-2xl">
-                                        <table className="w-full text-xs font-semibold text-left border-collapse">
-                                            <thead>
-                                                <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-100 dark:border-slate-800 text-[9px] font-black uppercase text-slate-400 tracking-wider">
-                                                    <th className="p-4">Date</th>
-                                                    <th className="p-4">Source Account</th>
-                                                    <th className="p-4">Destination Account</th>
-                                                    <th className="p-4">Reference</th>
-                                                    <th className="p-4 text-right">Amount</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                                                {isLoadingBankTransfers ? (
-                                                    <tr>
-                                                        <td colSpan={5} className="p-8 text-center text-slate-400 italic">Loading transfers...</td>
-                                                    </tr>
-                                                ) : bankTransfersList.length === 0 ? (
-                                                    <tr>
-                                                        <td colSpan={5} className="p-8 text-center text-slate-400 italic">No inter-bank transfers logged.</td>
-                                                    </tr>
-                                                ) : (
-                                                    bankTransfersList.map(bt => {
-                                                        const srcAcc = bankAccounts.find(ba => ba.id === bt.sourceBankAccountId);
-                                                        const destAcc = bankAccounts.find(ba => ba.id === bt.destinationBankAccountId);
-                                                        return (
-                                                            <tr key={bt.id} className="hover:bg-slate-55/40 dark:hover:bg-slate-950/20">
-                                                                <td className="p-4 font-bold text-slate-700 dark:text-slate-350">{bt.transferDate}</td>
-                                                                <td className="p-4">
-                                                                    <div className="font-bold text-slate-900 dark:text-white">{srcAcc?.bankName || 'Unknown'}</div>
-                                                                    <div className="text-[8px] font-black text-slate-400 tracking-wider">{srcAcc?.accountNumber}</div>
-                                                                </td>
-                                                                <td className="p-4">
-                                                                    <div className="font-bold text-slate-900 dark:text-white">{destAcc?.bankName || 'Unknown'}</div>
-                                                                    <div className="text-[8px] font-black text-slate-400 tracking-wider">{destAcc?.accountNumber}</div>
-                                                                </td>
-                                                                <td className="p-4 font-mono text-[10px] text-slate-500">{bt.referenceNumber || '—'}</td>
-                                                                <td className="p-4 text-right font-black text-indigo-650 dark:text-indigo-400">KES {Number(bt.amount).toLocaleString()}</td>
-                                                            </tr>
-                                                        );
-                                                    })
-                                                )}
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                </div>
-                            </div>
-                        ) : (
-                            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                                <div className="lg:col-span-1 bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-150 dark:border-slate-800/60 shadow-sm space-y-6 text-left">
-                                    <div>
-                                        <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider">Transfer Budget</h3>
-                                        <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">Move allocated budget between vote heads</p>
-                                    </div>
-
-                                    <div className="space-y-4">
-                                        <div className="space-y-1">
-                                            <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Source Vote Head *</label>
-                                            <select
-                                                value={voteTransferSourceId}
-                                                onChange={e => setVoteTransferSourceId(e.target.value)}
-                                                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-955 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-900 dark:text-white text-xs cursor-pointer"
-                                            >
-                                                <option value="">-- Choose Source --</option>
-                                                {(props.voteHeads || []).map(vh => {
-                                                    const budget = Number(vh.allocatedAmount || (vh as any).allocated_amount || 0);
-                                                    return (
-                                                        <option key={vh.id} value={vh.id}>
-                                                            {vh.name} (Available: KES {budget.toLocaleString()})
-                                                        </option>
-                                                    );
-                                                })}
-                                            </select>
-                                        </div>
-
-                                        <div className="space-y-1">
-                                            <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Destination Vote Head *</label>
-                                            <select
-                                                value={voteTransferDestId}
-                                                onChange={e => setVoteTransferDestId(e.target.value)}
-                                                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-900 dark:text-white text-xs cursor-pointer"
-                                            >
-                                                <option value="">-- Choose Destination --</option>
-                                                {(props.voteHeads || []).map(vh => {
-                                                    const budget = Number(vh.allocatedAmount || (vh as any).allocated_amount || 0);
-                                                    return (
-                                                        <option key={vh.id} value={vh.id}>
-                                                            {vh.name} (Current: KES {budget.toLocaleString()})
-                                                        </option>
-                                                    );
-                                                })}
-                                            </select>
-                                        </div>
-
-                                        <div className="space-y-1">
-                                            <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Amount (KES) *</label>
-                                            <input
-                                                type="number"
-                                                placeholder="Enter amount to transfer"
-                                                value={voteTransferAmount || ''}
-                                                onChange={e => setVoteTransferAmount(Number(e.target.value))}
-                                                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-900 dark:text-white text-xs"
-                                            />
-                                        </div>
-
-                                        <div className="space-y-1">
-                                            <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Transfer Date *</label>
-                                            <input
-                                                type="date"
-                                                value={voteTransferDate}
-                                                onChange={e => setVoteTransferDate(e.target.value)}
-                                                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-955 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-900 dark:text-white text-xs"
-                                            />
-                                        </div>
-
-                                        <div className="space-y-1">
-                                            <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Ref Number / Board Resolution Code</label>
-                                            <input
-                                                type="text"
-                                                placeholder="e.g. MIN-12/2026"
-                                                value={voteTransferRef}
-                                                onChange={e => setVoteTransferRef(e.target.value)}
-                                                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-955 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-900 dark:text-white text-xs"
-                                            />
-                                        </div>
-
-                                        <div className="space-y-1">
-                                            <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Notes</label>
-                                            <textarea
-                                                placeholder="Add budget transfer rationale..."
-                                                value={voteTransferNotes}
-                                                onChange={e => setVoteTransferNotes(e.target.value)}
-                                                className="w-full px-4 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-900 dark:text-white text-xs h-20 resize-none"
-                                            />
-                                        </div>
-
-                                        <button
-                                            onClick={handlePostVoteTransfer}
-                                            disabled={isSavingVoteTransfer || !voteTransferSourceId || !voteTransferDestId || voteTransferAmount <= 0}
-                                            className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-black text-[10px] uppercase tracking-widest disabled:opacity-50 transition-colors shadow-md mt-2"
-                                        >
-                                            {isSavingVoteTransfer ? 'Processing...' : 'Complete Budget Transfer'}
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <div className="lg:col-span-2 bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-150 dark:border-slate-800/60 shadow-sm space-y-6 text-left">
-                                    <div>
-                                        <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider">Transfer History</h3>
-                                        <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">Logs of past inter-votehead budget transfers</p>
-                                    </div>
-
-                                    <div className="overflow-x-auto border border-slate-100 dark:border-slate-800 rounded-2xl">
-                                        <table className="w-full text-xs font-semibold text-left border-collapse">
-                                            <thead>
-                                                <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-100 dark:border-slate-800 text-[9px] font-black uppercase text-slate-400 tracking-wider">
-                                                    <th className="p-4">Date</th>
-                                                    <th className="p-4">Source Vote Head</th>
-                                                    <th className="p-4">Destination Vote Head</th>
-                                                    <th className="p-4">Reference</th>
-                                                    <th className="p-4 text-right">Amount</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                                                {isLoadingVoteTransfers ? (
-                                                    <tr>
-                                                        <td colSpan={5} className="p-8 text-center text-slate-400 italic">Loading transfers...</td>
-                                                    </tr>
-                                                ) : voteTransfersList.length === 0 ? (
-                                                    <tr>
-                                                        <td colSpan={5} className="p-8 text-center text-slate-400 italic">No inter-vote transfers logged.</td>
-                                                    </tr>
-                                                ) : (
-                                                    voteTransfersList.map(vt => {
-                                                        const srcVH = (props.voteHeads || []).find(vh => vh.id === vt.sourceVoteHeadId);
-                                                        const destVH = (props.voteHeads || []).find(vh => vh.id === vt.destinationVoteHeadId);
-                                                        return (
-                                                            <tr key={vt.id} className="hover:bg-slate-55/40 dark:hover:bg-slate-950/20">
-                                                                <td className="p-4 font-bold text-slate-700 dark:text-slate-350">{vt.transferDate}</td>
-                                                                <td className="p-4 font-bold text-slate-900 dark:text-white">
-                                                                    {srcVH?.name || 'Unknown Vote Head'}
-                                                                </td>
-                                                                <td className="p-4 font-bold text-slate-900 dark:text-white">
-                                                                    {destVH?.name || 'Unknown Vote Head'}
-                                                                </td>
-                                                                <td className="p-4 font-mono text-[10px] text-slate-500">{vt.referenceNumber || '—'}</td>
-                                                                <td className="p-4 text-right font-black text-indigo-650 dark:text-indigo-400">KES {Number(vt.amount).toLocaleString()}</td>
-                                                            </tr>
-                                                        );
-                                                    })
-                                                )}
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                </div>
-                            </div>
-                        )}
-                    </div>
+                    <React.Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400 animate-pulse">Loading Transfers...</div>}>
+                        <InterFundTransfersView
+                            voteHeads={props.voteHeads}
+                            bankAccounts={bankAccounts}
+                            bankTransferAmount={bankTransferAmount}
+                            setBankTransferAmount={setBankTransferAmount}
+                            bankTransferDate={bankTransferDate}
+                            setBankTransferDate={setBankTransferDate}
+                            bankTransferDestId={bankTransferDestId}
+                            setBankTransferDestId={setBankTransferDestId}
+                            bankTransferNotes={bankTransferNotes}
+                            setBankTransferNotes={setBankTransferNotes}
+                            bankTransferRef={bankTransferRef}
+                            setBankTransferRef={setBankTransferRef}
+                            bankTransferSourceId={bankTransferSourceId}
+                            setBankTransferSourceId={setBankTransferSourceId}
+                            bankTransfersList={bankTransfersList}
+                            handlePostBankTransfer={handlePostBankTransfer}
+                            isLoadingBankTransfers={isLoadingBankTransfers}
+                            isSavingBankTransfer={isSavingBankTransfer}
+                            voteTransferAmount={voteTransferAmount}
+                            setVoteTransferAmount={setVoteTransferAmount}
+                            voteTransferDate={voteTransferDate}
+                            setVoteTransferDate={setVoteTransferDate}
+                            voteTransferDestId={voteTransferDestId}
+                            setVoteTransferDestId={setVoteTransferDestId}
+                            voteTransferNotes={voteTransferNotes}
+                            setVoteTransferNotes={setVoteTransferNotes}
+                            voteTransferRef={voteTransferRef}
+                            setVoteTransferRef={setVoteTransferRef}
+                            voteTransferSourceId={voteTransferSourceId}
+                            setVoteTransferSourceId={setVoteTransferSourceId}
+                            voteTransfersList={voteTransfersList}
+                            handlePostVoteTransfer={handlePostVoteTransfer}
+                            isLoadingVoteTransfers={isLoadingVoteTransfers}
+                            isSavingVoteTransfer={isSavingVoteTransfer}
+                        />
+                    </React.Suspense>
                 )}
 
                 {activeTab === 'requisitions' && (
@@ -17087,294 +15437,43 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                         </div>
 
                         {/* Subtab content: Opening Balance */}
+                        {/* Subtab content: Opening Balance (Lazy-Loaded) */}
                         {settingsSubTab === 'opening_balance' && (
-                            <div className="bg-white dark:bg-slate-900 p-6 md:p-8 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm space-y-6 text-left">
-                                {!canEditOpeningBalances && (
-                                    <div className="bg-amber-50 dark:bg-amber-950/30 p-4 rounded-2xl border border-amber-200 dark:border-amber-800/50 text-amber-800 dark:text-amber-300 text-xs font-bold flex items-center gap-2">
-                                        <ShieldCheckIcon className="w-5 h-5 text-amber-600 shrink-0" />
-                                        <span>Restricted Access: Opening balances are view-only. Editing or importing requires Reseller, Director, or Group Admin authorization.</span>
-                                    </div>
-                                )}
-
-                                {/* Top Header & Statistics Cards */}
-                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                                    <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-850/60 border border-slate-100 dark:border-slate-800">
-                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Total Students</p>
-                                        <p className="text-xl font-black text-slate-900 dark:text-white mt-1">{studentListForOpeningBalances.length.toLocaleString()}</p>
-                                        <p className="text-[10px] text-slate-500 font-semibold">{filteredOpeningBalanceStudents.length} matching filter</p>
-                                    </div>
-                                    <div className="p-4 rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/20 border border-indigo-100 dark:border-indigo-900/30">
-                                        <p className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">Net Opening Total</p>
-                                        <p className="text-xl font-black text-indigo-600 dark:text-indigo-400 mt-1">KSh {openingBalanceStats.totalSum.toLocaleString()}</p>
-                                        <p className="text-[10px] text-indigo-500/80 font-semibold">Ledger Starting Sum</p>
-                                    </div>
-                                    <div className="p-4 rounded-2xl bg-rose-50/60 dark:bg-rose-950/20 border border-rose-100 dark:border-rose-900/30">
-                                        <p className="text-[10px] font-black text-rose-500 uppercase tracking-widest">With Arrears (&gt;0)</p>
-                                        <p className="text-xl font-black text-rose-600 dark:text-rose-400 mt-1">{openingBalanceStats.withBal.toLocaleString()}</p>
-                                        <p className="text-[10px] text-rose-500/80 font-semibold">Students owing fees</p>
-                                    </div>
-                                    <div className="p-4 rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900/30">
-                                        <p className="text-[10px] font-black text-emerald-500 uppercase tracking-widest">Prepayments (&lt;0)</p>
-                                        <p className="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-1">{openingBalanceStats.prepayment.toLocaleString()}</p>
-                                        <p className="text-[10px] text-emerald-500/80 font-semibold">In Advance / Credit</p>
-                                    </div>
-                                </div>
-
-                                {/* Action Buttons & Save Header */}
-                                <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 pt-2 border-t border-slate-100 dark:border-slate-800/60">
-                                    <div>
-                                        <div className="flex items-center gap-2">
-                                            <h3 className="text-base font-black text-slate-900 dark:text-white uppercase tracking-tight">Student Opening Balances</h3>
-                                            {unsavedOpeningBalancesCount > 0 && (
-                                                <span className="px-2.5 py-0.5 bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-300 dark:border-amber-700/50 rounded-lg text-[10px] font-black uppercase tracking-wider animate-pulse flex items-center gap-1">
-                                                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                                                    {unsavedOpeningBalancesCount} Unsaved
-                                                </span>
-                                            )}
-                                        </div>
-                                        <p className="text-xs text-slate-500 font-medium">Type values directly or upload an Excel sheet. Edits are buffered instantly without freezing the browser.</p>
-                                    </div>
-                                    <div className="flex gap-2 flex-wrap items-center">
-                                        {canEditOpeningBalances && (
-                                            <>
-                                                <button 
-                                                    type="button"
-                                                    onClick={handleAutoReconcilePrepayments}
-                                                    className="px-4 py-2.5 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-amber-600 hover:text-white transition-all flex items-center gap-2 border border-amber-200 dark:border-amber-900/50 cursor-pointer shadow-xs active:scale-95"
-                                                    title="Scan and auto-clear duplicate prepayment opening balances that match existing receipts"
-                                                >
-                                                    <SparklesIcon className="w-4 h-4" />
-                                                    Reconcile
-                                                </button>
-                                                <button 
-                                                    type="button"
-                                                    onClick={handleAuditAndReallocateReceipts}
-                                                    className="px-4 py-2.5 bg-indigo-50 dark:bg-indigo-950/30 text-indigo-700 dark:text-indigo-300 rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-indigo-600 hover:text-white transition-all flex items-center gap-2 border border-indigo-200 dark:border-indigo-900/50 cursor-pointer shadow-xs active:scale-95"
-                                                    title="Audit and re-allocate misattributed receipts to their rightful student ledgers"
-                                                >
-                                                    <ShieldCheckIcon className="w-4 h-4" />
-                                                    Fix Misallocated
-                                                </button>
-                                                <button 
-                                                    onClick={() => {
-                                                        setImporterYear(openingBalanceYear);
-                                                        setShowImporter(true);
-                                                    }}
-                                                    className="px-4 py-2.5 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-450 rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-emerald-650 hover:text-white transition-all flex items-center gap-2 border border-emerald-100 dark:border-emerald-900/50 cursor-pointer"
-                                                >
-                                                    <ArrowUpTrayIcon className="w-4 h-4" />
-                                                    Import Excel ({openingBalanceYear})
-                                                </button>
-                                            </>
-                                        )}
-                                        <button 
-                                            onClick={() => handleSaveOpeningBalances()}
-                                            disabled={isSavingBalances || !canEditOpeningBalances}
-                                            className="px-6 py-2.5 bg-indigo-600 text-white rounded-2xl font-black text-xs uppercase tracking-widest shadow-md hover:bg-indigo-700 transition-all disabled:opacity-50 cursor-pointer flex items-center gap-2"
-                                        >
-                                            <CheckIcon className="w-4 h-4" />
-                                            {isSavingBalances ? 'Saving...' : `Save ${openingBalanceYear}`}
-                                        </button>
-                                    </div>
-                                </div>
-
-                                {/* Spacious, Dedicated Search & Filter Area */}
-                                <div className="space-y-3 p-4 rounded-3xl bg-slate-50/80 dark:bg-slate-950/50 border border-slate-100 dark:border-slate-800">
-                                    <div className="flex flex-col md:flex-row gap-3">
-                                        <div className="relative flex-1">
-                                            <SearchIcon className="absolute left-4 top-3.5 w-5 h-5 text-slate-400" />
-                                            <input
-                                                type="text"
-                                                placeholder="Search student by name, admission number, or registration code..."
-                                                value={openingBalanceSearchInput}
-                                                onChange={(e) => setOpeningBalanceSearchInput(e.target.value)}
-                                                className="w-full pl-12 pr-10 py-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm font-bold text-slate-900 dark:text-white shadow-xs placeholder:text-slate-400"
-                                            />
-                                            {openingBalanceSearchInput && (
-                                                <button
-                                                    onClick={() => setOpeningBalanceSearchInput('')}
-                                                    className="absolute right-3.5 top-3.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 rounded-full"
-                                                >
-                                                    <XIcon className="w-4 h-4" />
-                                                </button>
-                                            )}
-                                        </div>
-                                        <select
-                                            value={openingBalanceYear}
-                                            onChange={(e) => setOpeningBalanceYear(e.target.value)}
-                                            className="px-5 py-3 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 rounded-2xl outline-none font-black text-indigo-700 dark:text-indigo-300 text-sm shadow-xs cursor-pointer"
-                                            title="Select the academic/financial year for these opening balances"
-                                        >
-                                            {availableOpeningBalanceYears.map((yr) => (
-                                                <option key={yr} value={yr}>Year: {yr}</option>
-                                            ))}
-                                        </select>
-                                        <select
-                                            value={openingBalanceClassFilter}
-                                            onChange={(e) => setOpeningBalanceClassFilter(e.target.value)}
-                                            className="px-5 py-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl outline-none font-bold text-slate-700 dark:text-slate-200 text-sm shadow-xs cursor-pointer"
-                                        >
-                                            <option value="All">All Classes &amp; Grades</option>
-                                            {availableOpeningBalanceClasses.map((cls: any) => (
-                                                <option key={cls} value={cls}>{cls}</option>
-                                            ))}
-                                        </select>
-                                    </div>
-
-                                    {/* Quick Filter Status Badges */}
-                                    <div className="flex gap-2 flex-wrap items-center pt-1">
-                                        <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider mr-1">Status Filter:</span>
-                                        <button
-                                            type="button"
-                                            onClick={() => setOpeningBalanceStatusFilter('all')}
-                                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                                                openingBalanceStatusFilter === 'all'
-                                                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
-                                                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800 hover:bg-slate-100'
-                                            }`}
-                                        >
-                                            All ({studentListForOpeningBalances.length})
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setOpeningBalanceStatusFilter('has_balance')}
-                                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                                                openingBalanceStatusFilter === 'has_balance'
-                                                    ? 'bg-rose-600 text-white shadow-xs'
-                                                    : 'bg-white dark:bg-slate-900 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/40 hover:bg-rose-50'
-                                            }`}
-                                        >
-                                            Has Balance &gt; 0 ({openingBalanceStats.withBal})
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setOpeningBalanceStatusFilter('zero_balance')}
-                                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                                                openingBalanceStatusFilter === 'zero_balance'
-                                                    ? 'bg-slate-600 text-white shadow-xs'
-                                                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800 hover:bg-slate-100'
-                                            }`}
-                                        >
-                                            Zero Balance ({openingBalanceStats.zeroBal})
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setOpeningBalanceStatusFilter('prepayment')}
-                                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                                                openingBalanceStatusFilter === 'prepayment'
-                                                    ? 'bg-emerald-600 text-white shadow-xs'
-                                                    : 'bg-white dark:bg-slate-900 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900/40 hover:bg-emerald-50'
-                                            }`}
-                                        >
-                                            Prepayments &lt; 0 ({openingBalanceStats.prepayment})
-                                        </button>
-                                    </div>
-                                </div>
-
-                                {/* Table with Paginated & Lightweight Opening Balance Rows */}
-                                <div className="overflow-x-auto border border-slate-100 dark:border-slate-800/60 rounded-3xl">
-                                    <table className="w-full border-collapse">
-                                        <thead>
-                                            <tr className="bg-slate-50 dark:bg-slate-800/50 border-b border-slate-100 dark:border-slate-850">
-                                                <th className="px-6 py-4 text-left text-[9px] font-black text-slate-400 uppercase tracking-widest">Student</th>
-                                                <th className="px-6 py-4 text-left text-[9px] font-black text-slate-400 uppercase tracking-widest">Adm Number</th>
-                                                <th className="px-6 py-4 text-left text-[9px] font-black text-slate-400 uppercase tracking-widest">Class / Course</th>
-                                                <th className="px-6 py-4 text-right text-[9px] font-black text-slate-400 uppercase tracking-widest w-64">Opening Balance (KSh)</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-slate-50 dark:divide-slate-850">
-                                            {paginatedOpeningBalanceStudents.map(student => {
-                                                const currentBal = openingBalancesMap[student.id] !== undefined ? openingBalancesMap[student.id] : extractStudentOpeningBalance(student);
-                                                const adm = student.admissionNumber || student.admission_number || getStudentAdmNumber(student) || '—';
-                                                const cls = student.className || studentClassGroup(student) || '—';
-                                                return (
-                                                    <OpeningBalanceRow
-                                                        key={student.id}
-                                                        student={student}
-                                                        currentBalance={currentBal}
-                                                        admNumber={adm}
-                                                        studentClass={cls}
-                                                        canEdit={canEditOpeningBalances}
-                                                        onBalanceChange={handleOpeningBalanceChange}
-                                                    />
-                                                );
-                                            })}
-                                            {filteredOpeningBalanceStudents.length === 0 && (
-                                                <tr>
-                                                    <td colSpan={4} className="py-12 text-center text-xs text-slate-400">
-                                                        <p className="font-bold text-slate-500">No students match your search filter.</p>
-                                                        <p className="text-[11px] text-slate-400 mt-1">Try resetting the class filter or clearing the search box.</p>
-                                                    </td>
-                                                </tr>
-                                            )}
-                                        </tbody>
-                                    </table>
-                                </div>
-
-                                {/* Pagination Controls */}
-                                {filteredOpeningBalanceStudents.length > 0 && (
-                                    <div className="flex flex-col sm:flex-row justify-between items-center gap-4 pt-2">
-                                        <div className="flex items-center gap-3 text-xs text-slate-500 font-semibold">
-                                            <span>
-                                                Showing {openingBalancePerPage === 'All' ? 1 : Math.min((openingBalancePage - 1) * openingBalancePerPage + 1, filteredOpeningBalanceStudents.length)} to {openingBalancePerPage === 'All' ? filteredOpeningBalanceStudents.length : Math.min(openingBalancePage * openingBalancePerPage, filteredOpeningBalanceStudents.length)} of {filteredOpeningBalanceStudents.length} students
-                                            </span>
-                                            <div className="flex items-center gap-1.5 ml-2">
-                                                <span className="text-[11px] text-slate-400">Rows:</span>
-                                                <select
-                                                    value={openingBalancePerPage}
-                                                    onChange={(e) => {
-                                                        const val = e.target.value === 'All' ? 'All' : Number(e.target.value);
-                                                        setOpeningBalancePerPage(val);
-                                                        setOpeningBalancePage(1);
-                                                    }}
-                                                    className="px-2.5 py-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold outline-none cursor-pointer"
-                                                >
-                                                    <option value={25}>25</option>
-                                                    <option value={50}>50</option>
-                                                    <option value={100}>100</option>
-                                                    <option value="All">All</option>
-                                                </select>
-                                            </div>
-                                        </div>
-
-                                        {openingBalancePerPage !== 'All' && (
-                                            <div className="flex items-center gap-1.5">
-                                                <button
-                                                    onClick={() => setOpeningBalancePage(1)}
-                                                    disabled={openingBalancePage === 1}
-                                                    className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-xl text-xs font-bold disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed hover:bg-slate-200 transition-all"
-                                                >
-                                                    First
-                                                </button>
-                                                <button
-                                                    onClick={() => setOpeningBalancePage(p => Math.max(1, p - 1))}
-                                                    disabled={openingBalancePage === 1}
-                                                    className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-xl text-xs font-bold disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed hover:bg-slate-200 transition-all"
-                                                >
-                                                    Prev
-                                                </button>
-                                                <span className="px-3 py-1.5 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 rounded-xl text-xs font-black">
-                                                    Page {openingBalancePage} of {Math.max(1, Math.ceil(filteredOpeningBalanceStudents.length / openingBalancePerPage))}
-                                                </span>
-                                                <button
-                                                    onClick={() => setOpeningBalancePage(p => Math.min(Math.ceil(filteredOpeningBalanceStudents.length / (openingBalancePerPage as number)), p + 1))}
-                                                    disabled={openingBalancePage >= Math.ceil(filteredOpeningBalanceStudents.length / openingBalancePerPage)}
-                                                    className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-xl text-xs font-bold disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed hover:bg-slate-200 transition-all"
-                                                >
-                                                    Next
-                                                </button>
-                                                <button
-                                                    onClick={() => setOpeningBalancePage(Math.max(1, Math.ceil(filteredOpeningBalanceStudents.length / (openingBalancePerPage as number))))}
-                                                    disabled={openingBalancePage >= Math.ceil(filteredOpeningBalanceStudents.length / openingBalancePerPage)}
-                                                    className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-xl text-xs font-bold disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed hover:bg-slate-200 transition-all"
-                                                >
-                                                    Last
-                                                </button>
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
-                            </div>
+                            <React.Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400 animate-pulse">Loading Opening Balances...</div>}>
+                                <OpeningBalanceSettingsView
+                                    availableOpeningBalanceClasses={availableOpeningBalanceClasses}
+                                    availableOpeningBalanceYears={availableOpeningBalanceYears}
+                                    canEditOpeningBalances={canEditOpeningBalances}
+                                    extractStudentOpeningBalance={extractStudentOpeningBalance}
+                                    filteredOpeningBalanceStudents={filteredOpeningBalanceStudents}
+                                    getStudentAdmNumber={getStudentAdmNumber}
+                                    handleAuditAndReallocateReceipts={handleAuditAndReallocateReceipts}
+                                    handleAutoReconcilePrepayments={handleAutoReconcilePrepayments}
+                                    handleOpeningBalanceChange={handleOpeningBalanceChange}
+                                    handleSaveOpeningBalances={handleSaveOpeningBalances}
+                                    isSavingBalances={isSavingBalances}
+                                    openingBalanceClassFilter={openingBalanceClassFilter}
+                                    setOpeningBalanceClassFilter={setOpeningBalanceClassFilter}
+                                    openingBalancePage={openingBalancePage}
+                                    setOpeningBalancePage={setOpeningBalancePage}
+                                    openingBalancePerPage={openingBalancePerPage}
+                                    setOpeningBalancePerPage={setOpeningBalancePerPage}
+                                    openingBalanceSearchInput={openingBalanceSearchInput}
+                                    setOpeningBalanceSearchInput={setOpeningBalanceSearchInput}
+                                    openingBalanceStats={openingBalanceStats}
+                                    openingBalanceStatusFilter={openingBalanceStatusFilter}
+                                    setOpeningBalanceStatusFilter={setOpeningBalanceStatusFilter}
+                                    openingBalanceYear={openingBalanceYear}
+                                    setOpeningBalanceYear={setOpeningBalanceYear}
+                                    openingBalancesMap={openingBalancesMap}
+                                    paginatedOpeningBalanceStudents={paginatedOpeningBalanceStudents}
+                                    setImporterYear={setImporterYear}
+                                    setShowImporter={setShowImporter}
+                                    studentClassGroup={studentClassGroup}
+                                    studentListForOpeningBalances={studentListForOpeningBalances}
+                                    unsavedOpeningBalancesCount={unsavedOpeningBalancesCount}
+                                />
+                            </React.Suspense>
                         )}
 
                         {/* Subtab content: Grades & Streams */}
@@ -17411,329 +15510,38 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                         )}
 
                         {/* Subtab content: Financial Year */}
+                        {/* Subtab content: Financial Year (Lazy-Loaded) */}
                         {settingsSubTab === 'financial_year' && (
-                            <div className="space-y-6 text-left animate-in fade-in duration-300">
-                                {/* School Ownership Classification Card (Public vs Private) */}
-                                {isEduInstitution(props.institution) && (
-                                    <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-                                        <div className="space-y-1">
-                                            <div className="flex items-center gap-2">
-                                                <h3 className="text-base font-black text-slate-900 dark:text-white uppercase tracking-tight">School Ownership &amp; Funding Model</h3>
-                                                <span className={`px-2.5 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider ${
-                                                    isPrivateSchool
-                                                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
-                                                        : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'
-                                                }`}>
-                                                    {schoolOwnership} School
-                                                </span>
-                                            </div>
-                                            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                                                {isPrivateSchool
-                                                    ? 'Private School mode: GoK Capitation and NG-CDF Bursaries modules are hidden in Finance.'
-                                                    : 'Public School mode: GoK Capitation and NG-CDF Bursaries modules are enabled in Finance.'}
-                                            </p>
-                                        </div>
-                                        <div className="flex items-center gap-2 shrink-0">
-                                            {(['Public', 'Private'] as const).map(opt => (
-                                                <button
-                                                    key={opt}
-                                                    type="button"
-                                                    disabled={isSavingOwnership || schoolOwnership === opt}
-                                                    onClick={async () => {
-                                                        if (!props.institution?.id) return;
-                                                        setIsSavingOwnership(true);
-                                                        try {
-                                                            await apiService.updateInstitution(props.institution.id, {
-                                                                schoolOwnership: opt,
-                                                                school_ownership: opt,
-                                                                metadata: { ...((props.institution as any).metadata || {}), schoolOwnership: opt }
-                                                            } as any);
-                                                            (props.institution as any).schoolOwnership = opt;
-                                                            (props.institution as any).school_ownership = opt;
-                                                            setSchoolOwnership(opt);
-                                                            if (props.onLogAction) {
-                                                                await props.onLogAction(`Updated school ownership classification to ${opt} School`);
-                                                            }
-                                                            if (props.onRefreshData) {
-                                                                await props.onRefreshData();
-                                                            }
-                                                        } catch (err: any) {
-                                                            alert('Failed to update school ownership: ' + (err?.message || err));
-                                                        } finally {
-                                                            setIsSavingOwnership(false);
-                                                        }
-                                                    }}
-                                                    className={`px-5 py-2.5 rounded-2xl text-xs font-black uppercase tracking-widest transition-all cursor-pointer disabled:cursor-default ${
-                                                        schoolOwnership === opt
-                                                            ? (opt === 'Private'
-                                                                ? 'bg-amber-600 text-white shadow-md'
-                                                                : 'bg-emerald-600 text-white shadow-md')
-                                                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                                                    }`}
-                                                >
-                                                    {opt} School
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </div>
-                                )}
-                                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 text-left">
-                                {/* Configuration Form */}
-                                <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm space-y-6">
-                                    <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">Create Financial Year</h3>
-                                    <div className="space-y-4">
-                                        <div className="space-y-1">
-                                            <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Financial Year Name</label>
-                                            <input
-                                                type="text"
-                                                placeholder="e.g. FY 2027"
-                                                value={newFyName}
-                                                onChange={(e) => setNewFyName(e.target.value)}
-                                                className="w-full px-5 py-3.5 bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold text-slate-900 dark:text-white"
-                                            />
-                                        </div>
-                                        <div className="grid grid-cols-2 gap-4">
-                                            <div className="space-y-1">
-                                                <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">Start Date</label>
-                                                <input
-                                                    type="date"
-                                                    value={newFyStartDate}
-                                                    onChange={(e) => setNewFyStartDate(e.target.value)}
-                                                    className="w-full px-5 py-3.5 bg-slate-50 dark:bg-slate-955 border border-slate-100 dark:border-slate-800 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold text-slate-900 dark:text-white text-xs"
-                                                />
-                                            </div>
-                                            <div className="space-y-1">
-                                                <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-1">End Date</label>
-                                                <input
-                                                    type="date"
-                                                    value={newFyEndDate}
-                                                    onChange={(e) => setNewFyEndDate(e.target.value)}
-                                                    className="w-full px-5 py-3.5 bg-slate-50 dark:bg-slate-955 border border-slate-100 dark:border-slate-800 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 font-bold text-slate-900 dark:text-white text-xs"
-                                                />
-                                            </div>
-                                        </div>
-                                        <button
-                                            onClick={() => {
-                                                if (!newFyName.trim() || !newFyStartDate || !newFyEndDate) {
-                                                    return alert("Please enter name, start date, and end date!");
-                                                }
-                                                const newItem = { 
-                                                    id: `fy_${Date.now()}`, 
-                                                    name: newFyName.trim(), 
-                                                    startDate: newFyStartDate, 
-                                                    endDate: newFyEndDate, 
-                                                    status: 'Active' as const 
-                                                };
-                                                updateAndPersistFinancialYears([...financialYears, newItem]);
-                                                setNewFyName('');
-                                                setNewFyStartDate('');
-                                                setNewFyEndDate('');
-                                                alert(`Financial Year "${newItem.name}" created and activated!`);
-                                            }}
-                                            className="w-full py-3.5 bg-indigo-600 text-white rounded-2xl font-black text-xs uppercase tracking-widest shadow-md hover:bg-indigo-700 active:scale-95 transition-all text-center cursor-pointer"
-                                        >
-                                            Activate Financial Year
-                                        </button>
-                                    </div>
-                                </div>
-
-                                {/* Configured Financial Years Registry */}
-                                <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm space-y-6">
-                                    <div className="flex flex-wrap items-center justify-between gap-3">
-                                        <div className="flex items-center gap-2.5">
-                                            <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">Configured Financial Periods</h3>
-                                            <span className="text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                                                {financialYears.length} Periods
-                                            </span>
-                                        </div>
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setRollForwardDefaultMode('financial_year');
-                                                setRollForwardSourceFyId(undefined);
-                                                setIsYearEndRollForwardOpen(true);
-                                            }}
-                                            className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-[10px] font-black uppercase tracking-wider shadow-sm transition-all cursor-pointer"
-                                        >
-                                            🔄 Year-End Roll-Forward &amp; Close
-                                        </button>
-                                    </div>
-
-                                    {financialYears.length === 0 ? (
-                                        <div className="p-8 text-center bg-slate-50 dark:bg-slate-950 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800">
-                                            <p className="text-xs font-bold text-slate-400">No financial periods configured yet.</p>
-                                        </div>
-                                    ) : (
-                                        <div className="space-y-3">
-                                            {financialYears.map(fy => {
-                                                const isEditing = editingFyId === fy.id;
-
-                                                if (isEditing) {
-                                                    return (
-                                                        <div key={fy.id} className="p-5 bg-indigo-50/40 dark:bg-indigo-950/20 rounded-2xl border-2 border-indigo-500/40 space-y-4 animate-in fade-in duration-200">
-                                                            <div className="flex items-center justify-between">
-                                                                <span className="text-[10px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400">
-                                                                    Editing Financial Period
-                                                                </span>
-                                                                <button
-                                                                    onClick={() => setEditingFyId(null)}
-                                                                    className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
-                                                                >
-                                                                    <XIcon className="w-4 h-4" />
-                                                                </button>
-                                                            </div>
-
-                                                            <div className="space-y-3">
-                                                                <div>
-                                                                    <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1">Period Name</label>
-                                                                    <input
-                                                                        type="text"
-                                                                        value={editFyName}
-                                                                        onChange={(e) => setEditFyName(e.target.value)}
-                                                                        className="w-full px-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-black text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
-                                                                        placeholder="e.g. FY 2026/2027"
-                                                                    />
-                                                                </div>
-
-                                                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                                                    <div>
-                                                                        <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1">Start Date</label>
-                                                                        <input
-                                                                            type="date"
-                                                                            value={editFyStartDate}
-                                                                            onChange={(e) => setEditFyStartDate(e.target.value)}
-                                                                            className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
-                                                                        />
-                                                                    </div>
-                                                                    <div>
-                                                                        <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1">End Date</label>
-                                                                        <input
-                                                                            type="date"
-                                                                            value={editFyEndDate}
-                                                                            onChange={(e) => setEditFyEndDate(e.target.value)}
-                                                                            className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
-                                                                        />
-                                                                    </div>
-                                                                </div>
-
-                                                                <div>
-                                                                    <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest block mb-1">Status</label>
-                                                                    <select
-                                                                        value={editFyStatus}
-                                                                        onChange={(e) => setEditFyStatus(e.target.value as any)}
-                                                                        className="w-full px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-black text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
-                                                                    >
-                                                                        <option value="Active">Active</option>
-                                                                        <option value="Closed">Closed</option>
-                                                                        <option value="Draft">Draft</option>
-                                                                        <option value="Archived">Archived</option>
-                                                                    </select>
-                                                                </div>
-                                                            </div>
-
-                                                            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200/60 dark:border-slate-700/60">
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => setEditingFyId(null)}
-                                                                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all"
-                                                                >
-                                                                    Cancel
-                                                                </button>
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => handleSaveEditFy(fy.id)}
-                                                                    className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[10px] font-black uppercase tracking-wider shadow-md shadow-emerald-500/20 active:scale-95 transition-all flex items-center gap-1.5"
-                                                                >
-                                                                    <CheckIcon className="w-3.5 h-3.5" />
-                                                                    <span>Save Changes</span>
-                                                                </button>
-                                                            </div>
-                                                        </div>
-                                                    );
-                                                }
-
-                                                return (
-                                                    <div key={fy.id} className="flex flex-col sm:flex-row sm:items-center justify-between p-4 bg-slate-50 dark:bg-slate-950 rounded-2xl border border-slate-100 dark:border-slate-900 hover:border-slate-200 dark:hover:border-slate-800 transition-all gap-3">
-                                                        <div>
-                                                            <div className="flex items-center gap-2">
-                                                                <p className="text-sm font-black text-slate-900 dark:text-white">{fy.name}</p>
-                                                                <span className={`px-2.5 py-0.5 rounded-full text-[8px] font-black uppercase tracking-wider border ${
-                                                                    fy.status === 'Active'
-                                                                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800'
-                                                                    : fy.status === 'Draft'
-                                                                    ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800'
-                                                                    : fy.status === 'Archived'
-                                                                    ? 'bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-400 border-purple-200 dark:border-purple-800'
-                                                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700'
-                                                                }`}>
-                                                                    {fy.status}
-                                                                </span>
-                                                                {hasCustomFinancialYears && (fy.status === 'Closed' || fy.status === 'Archived') && (
-                                                                    <span className="px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-wider bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
-                                                                        🔒 Locked
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                            <p className="text-[9px] text-slate-500 font-bold uppercase tracking-widest mt-1">
-                                                                Cycle: {fy.startDate || '—'} to {fy.endDate || '—'}
-                                                            </p>
-                                                        </div>
-
-                                                        {/* Action Buttons: Roll & Close, Status Toggle, Edit, Delete */}
-                                                        <div className="flex items-center gap-1.5 self-end sm:self-auto">
-                                                            {fy.status === 'Active' && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => {
-                                                                        setRollForwardDefaultMode('financial_year');
-                                                                        setRollForwardSourceFyId(fy.id);
-                                                                        setIsYearEndRollForwardOpen(true);
-                                                                    }}
-                                                                    className="px-3 py-1.5 rounded-xl text-[9px] font-black uppercase tracking-wider bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 transition-all"
-                                                                    title="Carry forward closing balances to next year and close this period"
-                                                                >
-                                                                    Roll &amp; Close
-                                                                </button>
-                                                            )}
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => handleToggleFyStatus(fy.id)}
-                                                                className={`px-3 py-1.5 rounded-xl text-[9px] font-black uppercase tracking-wider border transition-all ${
-                                                                    fy.status === 'Active'
-                                                                    ? 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                                                                    : 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                                                                }`}
-                                                                title={fy.status === 'Active' ? 'Mark Period as Closed' : 'Activate this Period'}
-                                                            >
-                                                                {fy.status === 'Active' ? 'Close' : 'Activate'}
-                                                            </button>
-
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => handleStartEditFy(fy)}
-                                                                className="p-2 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900 text-indigo-600 dark:text-indigo-400 rounded-xl transition-all border border-indigo-100 dark:border-indigo-800"
-                                                                title="Edit Period Name & Cycle Dates"
-                                                            >
-                                                                <PencilIcon className="w-3.5 h-3.5" />
-                                                            </button>
-
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => handleDeleteFy(fy.id, fy.name)}
-                                                                className="p-2 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900 text-rose-600 dark:text-rose-400 rounded-xl transition-all border border-rose-100 dark:border-rose-800"
-                                                                title="Delete Financial Period"
-                                                            >
-                                                                <Trash2Icon className="w-3.5 h-3.5" />
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    )}
-                                </div>
-                                </div>
-                            </div>
+                            <React.Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400 animate-pulse">Loading Financial Years...</div>}>
+                                <FinancialYearSettingsView
+                                    institution={props.institution}
+                                    onLogAction={props.onLogAction}
+                                    onRefreshData={props.onRefreshData}
+                                    financialYears={financialYears}
+                                    hasCustomFinancialYears={hasCustomFinancialYears}
+                                    isPrivateSchool={isPrivateSchool}
+                                    schoolOwnership={schoolOwnership}
+                                    setSchoolOwnership={setSchoolOwnership}
+                                    editingFyId={editingFyId}
+                                    setEditingFyId={setEditingFyId}
+                                    editFyName={editFyName}
+                                    setEditFyName={setEditFyName}
+                                    editFyStartDate={editFyStartDate}
+                                    setEditFyStartDate={setEditFyStartDate}
+                                    editFyEndDate={editFyEndDate}
+                                    setEditFyEndDate={setEditFyEndDate}
+                                    editFyStatus={editFyStatus}
+                                    setEditFyStatus={setEditFyStatus}
+                                    handleDeleteFy={handleDeleteFy}
+                                    handleSaveEditFy={handleSaveEditFy}
+                                    handleStartEditFy={handleStartEditFy}
+                                    handleToggleFyStatus={handleToggleFyStatus}
+                                    updateAndPersistFinancialYears={updateAndPersistFinancialYears}
+                                    setIsYearEndRollForwardOpen={setIsYearEndRollForwardOpen}
+                                    setRollForwardDefaultMode={setRollForwardDefaultMode}
+                                    setRollForwardSourceFyId={setRollForwardSourceFyId}
+                                />
+                            </React.Suspense>
                         )}
 
                         {/* Subtab content: User Permissions */}
@@ -18092,1052 +15900,94 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                         )}
 
                         {/* Subtab content: Voteheads, Banks & Grants */}
+                        {/* Subtab content: Voteheads, Banks & Grants (Lazy-Loaded) */}
                         {settingsSubTab === 'accounts_grants' && (
-                            <div className="space-y-8 text-left w-full">
-                                {/* SECTION 1: Vote Heads Spreadsheet Grid */}
-                                <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm space-y-6 w-full">
-                                    <div className="border-b border-slate-100 dark:border-slate-800 pb-4 flex justify-between items-center">
-                                        <div>
-                                            <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">Vote Heads Spreadsheet</h3>
-                                            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">Manage priorities, allocation types (Fixed vs Percentage) and budgets in a spreadsheet grid</p>
-                                        </div>
-                                        <div className="flex items-center gap-2.5 flex-wrap">
-                                            <button
-                                                type="button"
-                                                onClick={handleDownloadVoteHeadTemplate}
-                                                className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-1.5"
-                                                title="Download Excel Template for Vote Heads"
-                                            >
-                                                <DownloadIcon className="w-3.5 h-3.5" />
-                                                Template
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => setShowVoteHeadImporter(true)}
-                                                className="px-3.5 py-2 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600 hover:text-white border border-emerald-200 dark:border-emerald-800/60 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all shadow-sm flex items-center gap-1.5"
-                                                title="Import Vote Heads from Excel / CSV"
-                                            >
-                                                <ArrowUpTrayIcon className="w-3.5 h-3.5" />
-                                                Import Excel
-                                            </button>
-                                            <button
-                                                onClick={handleAddGridRow}
-                                                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all shadow-md flex items-center gap-1.5"
-                                            >
-                                                <PlusIcon className="w-3.5 h-3.5" />
-                                                Add Vote Head
-                                            </button>
-                                            <button
-                                                onClick={handleSaveAllVoteHeads}
-                                                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all shadow-md flex items-center gap-1.5"
-                                            >
-                                                <CheckIcon className="w-3.5 h-3.5" />
-                                                Save All Changes
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    <div className="overflow-x-auto border border-slate-100 dark:border-slate-800 rounded-2xl">
-                                        <table className="w-full text-left border-collapse">
-                                            <thead>
-                                                <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-100 dark:border-slate-800">
-                                                    <th className="p-4 text-[10px] font-black uppercase text-slate-400 tracking-wider w-[40%]">Vote Head Name</th>
-                                                    <th className="p-4 text-[10px] font-black uppercase text-slate-400 tracking-wider text-center w-[15%]">Priority</th>
-                                                    <th className="p-4 text-[10px] font-black uppercase text-slate-400 tracking-wider text-center w-[20%]">Allocation Type</th>
-                                                    <th className="p-4 text-[10px] font-black uppercase text-slate-400 tracking-wider text-right w-[15%]">Value</th>
-                                                    <th className="p-4 text-[10px] font-black uppercase text-slate-400 tracking-wider text-center w-[10%]">Actions</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                                                {gridVoteHeads.map((row) => (
-                                                    <tr key={row.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-950/30">
-                                                        {/* Name Column */}
-                                                        <td className="p-3">
-                                                            <input
-                                                                type="text"
-                                                                value={row.name}
-                                                                onChange={e => {
-                                                                    const val = e.target.value;
-                                                                    setGridVoteHeads(prev => prev.map(item => item.id === row.id ? { ...item, name: val } : item));
-                                                                }}
-                                                                placeholder="Enter Vote Head Name"
-                                                                className="w-full px-3 py-2 bg-transparent hover:bg-slate-100 focus:bg-white dark:hover:bg-slate-800 dark:focus:bg-slate-900 border border-transparent focus:border-indigo-500 rounded-lg outline-none font-semibold text-xs text-slate-800 dark:text-white transition-all"
-                                                            />
-                                                        </td>
-                                                        {/* Priority Column */}
-                                                        <td className="p-3 text-center">
-                                                            <input
-                                                                type="number"
-                                                                value={row.priority}
-                                                                onChange={e => {
-                                                                    const val = Number(e.target.value);
-                                                                    setGridVoteHeads(prev => prev.map(item => item.id === row.id ? { ...item, priority: val } : item));
-                                                                }}
-                                                                className="w-20 px-2 py-2 bg-transparent hover:bg-slate-100 focus:bg-white dark:hover:bg-slate-800 dark:focus:bg-slate-900 border border-transparent focus:border-indigo-500 rounded-lg outline-none text-center font-bold text-xs text-slate-800 dark:text-white transition-all mx-auto"
-                                                            />
-                                                        </td>
-                                                        {/* Allocation Type Column */}
-                                                        <td className="p-3 text-center">
-                                                            <select
-                                                                value={row.isPercentage ? 'percentage' : 'fixed'}
-                                                                onChange={e => {
-                                                                    const val = e.target.value === 'percentage';
-                                                                    setGridVoteHeads(prev => prev.map(item => item.id === row.id ? { ...item, isPercentage: val } : item));
-                                                                }}
-                                                                className="px-3 py-2 bg-transparent hover:bg-slate-100 focus:bg-white dark:hover:bg-slate-800 dark:focus:bg-slate-900 border border-transparent focus:border-indigo-500 rounded-lg outline-none font-bold text-xs text-slate-700 dark:text-slate-300 transition-all mx-auto"
-                                                            >
-                                                                <option value="fixed">💵 Fixed Amount</option>
-                                                                <option value="percentage">📊 Percentage Share</option>
-                                                            </select>
-                                                        </td>
-                                                        {/* Value Column */}
-                                                        <td className="p-3 text-right">
-                                                            <div className="relative flex items-center justify-end">
-                                                                {!row.isPercentage && <span className="absolute left-3 text-[10px] font-black text-slate-400">KES</span>}
-                                                                <input
-                                                                    type="number"
-                                                                    value={row.isPercentage ? (row.percentage || '') : (row.allocatedAmount || '')}
-                                                                    onChange={e => {
-                                                                        const val = Number(e.target.value);
-                                                                        setGridVoteHeads(prev => prev.map(item => item.id === row.id ? (
-                                                                            item.isPercentage ? { ...item, percentage: val } : { ...item, allocatedAmount: val }
-                                                                        ) : item));
-                                                                    }}
-                                                                    placeholder="0.00"
-                                                                    className={`w-32 px-3 py-2 bg-transparent hover:bg-slate-100 focus:bg-white dark:hover:bg-slate-800 dark:focus:bg-slate-900 border border-transparent focus:border-indigo-500 rounded-lg outline-none text-right font-bold text-xs text-slate-800 dark:text-white transition-all ${row.isPercentage ? 'pr-6' : 'pl-9'}`}
-                                                                />
-                                                                {row.isPercentage && <span className="absolute right-3 text-xs font-black text-slate-400">%</span>}
-                                                            </div>
-                                                        </td>
-                                                        {/* Actions Column */}
-                                                        <td className="p-3 text-center">
-                                                            <div className="flex items-center justify-center gap-2">
-                                                                <button
-                                                                    onClick={() => handleSaveGridRow(row)}
-                                                                    className="p-1.5 bg-emerald-50 hover:bg-emerald-600 text-emerald-600 hover:text-white dark:bg-emerald-950/40 dark:hover:bg-emerald-600 dark:text-emerald-400 rounded-md transition-colors"
-                                                                    title="Save Vote Head"
-                                                                >
-                                                                    <CheckIcon className="w-3.5 h-3.5" />
-                                                                </button>
-                                                                <button
-                                                                    onClick={() => handleDeleteGridRow(row)}
-                                                                    className="p-1.5 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white dark:bg-rose-955 dark:hover:bg-rose-600 dark:text-rose-400 rounded-md transition-colors"
-                                                                    title="Delete"
-                                                                >
-                                                                    <TrashIcon className="w-3.5 h-3.5" />
-                                                                </button>
-                                                            </div>
-                                                        </td>
-                                                    </tr>
-                                                ))}
-                                                {gridVoteHeads.length === 0 && (
-                                                    <tr>
-                                                        <td colSpan={5} className="p-8 text-center text-xs text-slate-400 italic">No Vote Heads configured yet. Click "Add Vote Head" to begin.</td>
-                                                    </tr>
-                                                )}
-                                            </tbody>
-                                        </table>
-                                    </div>
-
-                                    {/* Percentage Shares Validation Indicator */}
-                                    {gridVoteHeads.some(v => v.isPercentage) && (
-                                        <div className="p-4 bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800/60 rounded-2xl flex justify-between items-center text-xs">
-                                            <span className="font-semibold text-slate-500 dark:text-slate-400">Total Percentage weight allocated:</span>
-                                            <span className={`font-black text-sm ${gridVoteHeads.filter(v => v.isPercentage).reduce((sum, v) => sum + (v.percentage || 0), 0) === 100 ? 'text-emerald-600' : 'text-amber-500'}`}>
-                                                {gridVoteHeads.filter(v => v.isPercentage).reduce((sum, v) => sum + (v.percentage || 0), 0)}%
-                                                {gridVoteHeads.filter(v => v.isPercentage).reduce((sum, v) => sum + (v.percentage || 0), 0) !== 100 && (
-                                                    <span className="text-[10px] font-semibold text-slate-400 ml-2">(Note: Standard split weighting usually sums to 100%)</span>
-                                                )}
-                                            </span>
-                                        </div>
-                                    )}
-                                </div>
-
-                                {/* SECTION 2: Bank Accounts & Subsidies/Grants side-by-side */}
-                                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start w-full">
-                                    {/* COLUMN 2: Bank Accounts Management */}
-                                    <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm space-y-6">
-                                        <div className="border-b border-slate-100 dark:border-slate-800 pb-4">
-                                            <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">Bank Accounts</h3>
-                                            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">Manage School Accounts</p>
-                                        </div>
-                                        
-                                        {/* Add / Edit Form */}
-                                        <div className="space-y-4 p-5 bg-slate-50 dark:bg-slate-950 rounded-3xl border border-slate-100 dark:border-slate-800/60">
-                                            <h4 className="text-xs font-black text-slate-800 dark:text-slate-200 uppercase tracking-wider">
-                                                {editingBankAccountId ? ' Edit Account' : '+ Register Account'}
-                                            </h4>
-                                            <div className="space-y-3">
-                                                <div className="space-y-1">
-                                                    <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Bank Name</label>
-                                                    <input 
-                                                        type="text" 
-                                                        placeholder="e.g. Equity Bank" 
-                                                        list="kenyan-banks"
-                                                        value={newBankName}
-                                                        onChange={e => setNewBankName(e.target.value)}
-                                                        className="w-full px-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-900 dark:text-white text-xs"
-                                                    />
-                                                    <datalist id="kenyan-banks">
-                                                        <option value="Equity Bank" />
-                                                        <option value="KCB Bank" />
-                                                        <option value="Co-operative Bank of Kenya" />
-                                                        <option value="NCBA Bank" />
-                                                        <option value="Absa Bank Kenya" />
-                                                        <option value="Standard Chartered Bank" />
-                                                        <option value="Diamond Trust Bank (DTB)" />
-                                                        <option value="I&M Bank" />
-                                                        <option value="Stanbic Bank" />
-                                                        <option value="Family Bank" />
-                                                        <option value="National Bank of Kenya" />
-                                                        <option value="Sidian Bank" />
-                                                        <option value="Credit Bank" />
-                                                        <option value="Consolidated Bank of Kenya" />
-                                                        <option value="M-Pesa (Safaricom)" />
-                                                        <option value="Airtel Money" />
-                                                    </datalist>
-                                                </div>
-                                                <div className="space-y-1">
-                                                    <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Account Holder Name</label>
-                                                    <input 
-                                                        type="text" 
-                                                        placeholder="e.g. Primary School Operations" 
-                                                        value={newAccountName}
-                                                        onChange={e => setNewAccountName(e.target.value)}
-                                                        className="w-full px-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-900 dark:text-white text-xs"
-                                                    />
-                                                </div>
-                                                <div className="grid grid-cols-2 gap-3">
-                                                    <div className="space-y-1">
-                                                        <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Account Number</label>
-                                                        <input 
-                                                            type="text" 
-                                                            placeholder="Account No." 
-                                                            value={newAccountNumber}
-                                                            onChange={e => setNewAccountNumber(e.target.value)}
-                                                            className="w-full px-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-900 dark:text-white text-xs"
-                                                        />
-                                                    </div>
-                                                    <div className="space-y-1">
-                                                        <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Branch Name</label>
-                                                        <input 
-                                                            type="text" 
-                                                            placeholder="Branch (e.g. Nairobi)" 
-                                                            value={newBranchName}
-                                                            onChange={e => setNewBranchName(e.target.value)}
-                                                            className="w-full px-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-900 dark:text-white text-xs"
-                                                        />
-                                                    </div>
-                                                </div>
-                                                <div className="grid grid-cols-2 gap-3">
-                                                    <div className="space-y-1">
-                                                        <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Link Integration</label>
-                                                        <select
-                                                            value={newIntegrationService}
-                                                            onChange={e => {
-                                                                const val = e.target.value;
-                                                                setNewIntegrationService(val);
-                                                                if (val === 'None') {
-                                                                    setNewIntegrationStatus('Not Configured');
-                                                                } else if (newIntegrationStatus === 'Not Configured') {
-                                                                    setNewIntegrationStatus('Connected');
-                                                                }
-                                                            }}
-                                                            className="w-full px-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-900 dark:text-white text-xs cursor-pointer"
-                                                        >
-                                                            <option value="None">None (Manual)</option>
-                                                            <option value="M-Pesa API">M-Pesa API</option>
-                                                            <option value="Equity API Feed">Equity API Feed</option>
-                                                            <option value="KCB Direct Feed">KCB Direct Feed</option>
-                                                            <option value="Co-op Webhook">Co-op Webhook</option>
-                                                        </select>
-                                                    </div>
-                                                    <div className="space-y-1">
-                                                        <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Integration Status</label>
-                                                        <select
-                                                            value={newIntegrationStatus}
-                                                            onChange={e => setNewIntegrationStatus(e.target.value)}
-                                                            disabled={newIntegrationService === 'None'}
-                                                            className="w-full px-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-900 dark:text-white text-xs cursor-pointer disabled:opacity-50"
-                                                        >
-                                                            {newIntegrationService === 'None' ? (
-                                                                <option value="Not Configured">Not Configured</option>
-                                                            ) : (
-                                                                <>
-                                                                    <option value="Connected">🟢 Connected</option>
-                                                                    <option value="Disconnected">🔴 Disconnected</option>
-                                                                </>
-                                                            )}
-                                                        </select>
-                                                    </div>
-                                                </div>
-                                                {/* Custom Payment Notification & Receipt SMS Configuration */}
-                                                <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800 space-y-3">
-                                                    <div className="flex items-center justify-between">
-                                                        <div>
-                                                            <label className="text-[10px] font-black uppercase text-slate-700 dark:text-slate-200 tracking-wider flex items-center gap-1.5">
-                                                                <span>📱 Custom Payment Notification</span>
-                                                            </label>
-                                                            <p className="text-[9px] text-slate-400">Send custom receipt notification SMS when funds are credited to this account</p>
-                                                        </div>
-                                                        <label className="relative inline-flex items-center cursor-pointer">
-                                                            <input 
-                                                                type="checkbox"
-                                                                checked={newEnableCustomNotification}
-                                                                onChange={e => setNewEnableCustomNotification(e.target.checked)}
-                                                                className="sr-only peer"
-                                                            />
-                                                            <div className="w-8 h-4 bg-slate-300 peer-focus:outline-none rounded-full peer dark:bg-slate-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all dark:border-slate-600 peer-checked:bg-indigo-600"></div>
-                                                        </label>
-                                                    </div>
-
-                                                    {newEnableCustomNotification && (
-                                                        <div className="space-y-3 animate-in fade-in duration-200">
-                                                            {/* Account Payment Instructions */}
-                                                            <div className="space-y-1">
-                                                                <div className="flex items-center justify-between">
-                                                                    <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">
-                                                                        Deposit Instructions & Paybill ({'{payment_instructions}'})
-                                                                    </label>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => setNewPaymentInstructions(DEFAULT_SAMPLE_PAYMENT_INSTRUCTIONS)}
-                                                                        className="text-[8px] font-extrabold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 underline"
-                                                                    >
-                                                                        Insert Sample Instructions
-                                                                    </button>
-                                                                </div>
-                                                                <textarea
-                                                                    rows={3}
-                                                                    placeholder="e.g. Fees should be paid by Bankers cheque or direct deposit to KCB A/C 1107881838 or Mpesa paybill 522533 Account no. 7789000#admno.For those paying via bank transfer please send the message/proof of pay to 0729328079(patrick)"
-                                                                    value={newPaymentInstructions}
-                                                                    onChange={e => setNewPaymentInstructions(e.target.value)}
-                                                                    className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-medium text-slate-800 dark:text-slate-200 text-xs leading-relaxed resize-none focus:border-indigo-500"
-                                                                />
-                                                            </div>
-
-                                                            {/* Custom SMS Template */}
-                                                            <div className="space-y-1">
-                                                                <div className="flex items-center justify-between">
-                                                                    <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">
-                                                                        Notification SMS Template
-                                                                    </label>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => setNewPaymentNotificationTemplate(DEFAULT_PAYMENT_NOTIFICATION_TEMPLATE)}
-                                                                        className="text-[8px] font-extrabold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 underline"
-                                                                    >
-                                                                        Reset to Sample Template
-                                                                    </button>
-                                                                </div>
-                                                                <textarea
-                                                                    rows={8}
-                                                                    placeholder={DEFAULT_PAYMENT_NOTIFICATION_TEMPLATE}
-                                                                    value={newPaymentNotificationTemplate}
-                                                                    onChange={e => setNewPaymentNotificationTemplate(e.target.value)}
-                                                                    className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-mono text-slate-800 dark:text-slate-200 text-[11px] leading-relaxed resize-none focus:border-indigo-500"
-                                                                />
-                                                                
-                                                                {/* Variable Token Chips */}
-                                                                <div className="pt-1">
-                                                                    <p className="text-[8px] font-bold text-slate-400 uppercase tracking-wider mb-1">Click to append variable tags:</p>
-                                                                    <div className="flex flex-wrap gap-1">
-                                                                        {[
-                                                                            '{student_name}', '{adm_no}', '{class_name}', '{term}', '{academic_year}',
-                                                                            '{charged}', '{adjusted}', '{paid}', '{balance}', '{timestamp}',
-                                                                            '{receipt_no}', '{receipt_url}', '{payment_instructions}', '{bank_name}', '{account_number}'
-                                                                        ].map(token => (
-                                                                            <button
-                                                                                key={token}
-                                                                                type="button"
-                                                                                onClick={() => setNewPaymentNotificationTemplate(prev => (prev ? `${prev} ${token}` : token))}
-                                                                                className="px-1.5 py-0.5 bg-slate-200 hover:bg-indigo-100 dark:bg-slate-800 dark:hover:bg-indigo-950/60 text-slate-700 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-300 rounded text-[9px] font-mono transition-colors"
-                                                                            >
-                                                                                {token}
-                                                                            </button>
-                                                                        ))}
-                                                                    </div>
-                                                                </div>
-                                                            </div>
-
-                                                            {/* Live SMS Preview */}
-                                                            <div className="p-3 bg-indigo-50/60 dark:bg-slate-900/90 border border-indigo-100 dark:border-indigo-950 rounded-2xl space-y-1.5">
-                                                                <div className="flex items-center justify-between">
-                                                                    <span className="text-[9px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300 flex items-center gap-1">
-                                                                        <span>💬 Live SMS Preview</span>
-                                                                    </span>
-                                                                    <span className="text-[8px] font-extrabold text-slate-400 bg-white dark:bg-slate-800 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700">
-                                                                        Kenyan Standard
-                                                                    </span>
-                                                                </div>
-                                                                <div className="p-2.5 bg-white dark:bg-slate-950 border border-indigo-100 dark:border-slate-800 rounded-xl">
-                                                                    <pre className="font-mono text-[10px] text-slate-700 dark:text-slate-200 whitespace-pre-wrap leading-relaxed select-text">
-                                                                        {previewCustomPaymentNotification(
-                                                                            newPaymentNotificationTemplate || DEFAULT_PAYMENT_NOTIFICATION_TEMPLATE,
-                                                                            newPaymentInstructions || DEFAULT_SAMPLE_PAYMENT_INSTRUCTIONS,
-                                                                            { bankName: newBankName || 'KCB Bank', accountNumber: newAccountNumber || '1107881838', accountName: newAccountName },
-                                                                            props.institution?.name || 'School'
-                                                                        )}
-                                                                    </pre>
-                                                                </div>
-                                                            </div>
-                                                        </div>
-                                                    )}
-                                                </div>
-
-                                                <div className="flex gap-2 pt-2">
-                                                    {editingBankAccountId ? (
-                                                        <>
-                                                            <button 
-                                                                onClick={() => {
-                                                                    setEditingBankAccountId(null);
-                                                                    setNewBankName('');
-                                                                    setNewAccountName('');
-                                                                    setNewAccountNumber('');
-                                                                    setNewBranchName('');
-                                                                    setNewCurrency('KES');
-                                                                    setNewIntegrationService('None');
-                                                                    setNewIntegrationStatus('Not Configured');
-                                                                    setNewPaymentNotificationTemplate('');
-                                                                    setNewPaymentInstructions('');
-                                                                    setNewEnableCustomNotification(true);
-                                                                }}
-                                                                className="flex-1 py-2.5 bg-slate-200 dark:bg-slate-800 rounded-xl text-[10px] font-black uppercase tracking-wider text-slate-700 dark:text-slate-300"
-                                                            >
-                                                                Cancel
-                                                            </button>
-                                                            <button 
-                                                                onClick={() => handleSaveBankAccount({ 
-                                                                    id: editingBankAccountId, 
-                                                                    bankName: newBankName, 
-                                                                    accountName: newAccountName, 
-                                                                    accountNumber: newAccountNumber, 
-                                                                    branchName: newBranchName, 
-                                                                    currency: newCurrency, 
-                                                                    integrationService: newIntegrationService, 
-                                                                    integrationStatus: newIntegrationStatus,
-                                                                    paymentNotificationTemplate: newPaymentNotificationTemplate,
-                                                                    paymentInstructions: newPaymentInstructions,
-                                                                    enableCustomNotification: newEnableCustomNotification
-                                                                })}
-                                                                className="flex-1 py-2.5 bg-indigo-650 text-white rounded-xl text-[10px] font-black uppercase tracking-wider"
-                                                            >
-                                                                Save
-                                                            </button>
-                                                        </>
-                                                    ) : (
-                                                        <button 
-                                                            onClick={() => handleSaveBankAccount({ 
-                                                                bankName: newBankName, 
-                                                                accountName: newAccountName, 
-                                                                accountNumber: newAccountNumber, 
-                                                                branchName: newBranchName, 
-                                                                currency: newCurrency, 
-                                                                integrationService: newIntegrationService, 
-                                                                integrationStatus: newIntegrationStatus,
-                                                                paymentNotificationTemplate: newPaymentNotificationTemplate,
-                                                                paymentInstructions: newPaymentInstructions,
-                                                                enableCustomNotification: newEnableCustomNotification
-                                                            })}
-                                                            className="w-full py-2.5 bg-slate-900 hover:bg-indigo-600 dark:bg-slate-800 dark:hover:bg-indigo-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-colors"
-                                                        >
-                                                            Register Account
-                                                        </button>
-                                                    )}
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        {/* List */}
-                                        <div className="space-y-3 max-h-[350px] overflow-y-auto pr-1 no-scrollbar">
-                                            {bankAccounts.map(ba => (
-                                                <div key={ba.id} className="p-4 bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800/60 rounded-2xl flex justify-between items-center">
-                                                    <div>
-                                                        <div className="flex items-center gap-2">
-                                                            <p className="text-xs font-bold text-slate-800 dark:text-white">{ba.bankName}</p>
-                                                            {ba.integrationService && ba.integrationService !== 'None' && (
-                                                                <span className={`px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-wider ${ba.integrationStatus === 'Connected' ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-450 border border-emerald-250 dark:border-emerald-800/65' : 'bg-rose-50 text-rose-600 dark:bg-rose-955 dark:text-rose-400 border border-rose-200 dark:border-rose-900'}`}>
-                                                                    {ba.integrationStatus === 'Connected' ? '🟢 Connected' : '🔴 Disconnected'}
-                                                                </span>
-                                                            )}
-                                                            {(ba.enableCustomNotification !== false && (ba.paymentNotificationTemplate || ba.payment_notification_template || ba.paymentInstructions || ba.payment_instructions)) ? (
-                                                                <span className="px-2 py-0.5 rounded-full text-[8px] font-extrabold uppercase tracking-wider bg-indigo-50 text-indigo-600 dark:bg-indigo-950/40 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60">
-                                                                    📱 Custom SMS
-                                                                </span>
-                                                            ) : null}
-                                                        </div>
-                                                        <p className="text-[10px] font-extrabold text-indigo-600 dark:text-indigo-400 tracking-wider mt-0.5">{ba.accountNumber}</p>
-                                                        <p className="text-[9px] text-slate-400 font-semibold">
-                                                            {ba.accountName} {ba.branchName && `(${ba.branchName} Branch)`}
-                                                            {ba.integrationService && ba.integrationService !== 'None' && (
-                                                                <span className="text-slate-450 dark:text-slate-500 font-bold ml-1.5">
-                                                                    — Linked: {ba.integrationService}
-                                                                </span>
-                                                            )}
-                                                        </p>
-                                                    </div>
-                                                    <div className="flex gap-2">
-                                                        <button 
-                                                            onClick={() => {
-                                                                setEditingBankAccountId(ba.id);
-                                                                setNewBankName(ba.bankName);
-                                                                setNewAccountName(ba.accountName);
-                                                                setNewAccountNumber(ba.accountNumber);
-                                                                setNewBranchName(ba.branchName || '');
-                                                                setNewCurrency(ba.currency || 'KES');
-                                                                setNewIntegrationService(ba.integrationService || 'None');
-                                                                setNewIntegrationStatus(ba.integrationStatus || 'Not Configured');
-                                                                setNewPaymentNotificationTemplate(ba.paymentNotificationTemplate || ba.payment_notification_template || '');
-                                                                setNewPaymentInstructions(ba.paymentInstructions || ba.payment_instructions || '');
-                                                                setNewEnableCustomNotification(ba.enableCustomNotification !== undefined ? ba.enableCustomNotification : (ba.enable_custom_notification !== false));
-                                                            }}
-                                                            className="p-1 bg-slate-100 hover:bg-indigo-55/60 dark:bg-slate-800 dark:hover:bg-indigo-500/20 text-slate-500 hover:text-indigo-600 rounded"
-                                                        >
-                                                            <PencilIcon className="w-3.5 h-3.5" />
-                                                        </button>
-                                                        <button 
-                                                            onClick={() => handleDeleteBankAccount(ba.id)}
-                                                            className="p-1 bg-slate-100 hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-500/20 text-slate-500 hover:text-rose-600 rounded"
-                                                        >
-                                                            <TrashIcon className="w-3.5 h-3.5" />
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                            ))}
-                                            {bankAccounts.length === 0 && (
-                                                <p className="text-[11px] text-slate-400 italic text-center py-6">No bank accounts registered.</p>
-                                            )}
-                                        </div>
-                                    </div>
-
-                                    {/* COLUMN 3: Subsidies & Grants Management */}
-                                    <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm space-y-6">
-                                        <div className="border-b border-slate-100 dark:border-slate-800 pb-4">
-                                            <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">Subsidies & Grants</h3>
-                                            <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">Record Constituency & Gov Grants</p>
-                                        </div>
-                                        
-                                        {/* Add / Edit Form */}
-                                        <div className="space-y-4 p-5 bg-slate-50 dark:bg-slate-950 rounded-3xl border border-slate-100 dark:border-slate-800/60">
-                                            <h4 className="text-xs font-black text-slate-800 dark:text-slate-200 uppercase tracking-wider">
-                                                {editingGrantId ? ' Edit Grant' : '+ Record Grant'}
-                                            </h4>
-                                            <div className="space-y-3">
-                                                <div className="space-y-1">
-                                                    <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Donor/Constituency Name</label>
-                                                    <input 
-                                                        type="text" 
-                                                        placeholder="e.g. Westlands Constituency NG-CDF" 
-                                                        value={newGrantConstituency}
-                                                        onChange={e => setNewGrantConstituency(e.target.value)}
-                                                        className="w-full px-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-900 dark:text-white text-xs"
-                                                    />
-                                                </div>
-                                                <div className="grid grid-cols-2 gap-3">
-                                                    <div className="space-y-1">
-                                                        <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Cheque/Ref Number</label>
-                                                        <input 
-                                                            type="text" 
-                                                            placeholder="Cheque No." 
-                                                            value={newGrantCheque}
-                                                            onChange={e => setNewGrantCheque(e.target.value)}
-                                                            className="w-full px-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-900 dark:text-white text-xs"
-                                                        />
-                                                    </div>
-                                                    <div className="space-y-1">
-                                                        <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Grant Amount (KES)</label>
-                                                        <input 
-                                                            type="number" 
-                                                            placeholder="0.00" 
-                                                            value={newGrantAmount}
-                                                            onChange={e => setNewGrantAmount(e.target.value)}
-                                                            className="w-full px-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-900 dark:text-white text-xs"
-                                                        />
-                                                    </div>
-                                                </div>
-                                                <div className="grid grid-cols-2 gap-3">
-                                                    <div className="space-y-1">
-                                                        <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Financial Year</label>
-                                                        <select
-                                                            value={newGrantFY}
-                                                            onChange={e => setNewGrantFY(e.target.value)}
-                                                            className="w-full px-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-900 dark:text-white text-xs"
-                                                        >
-                                                            <option value="2025/2026">2025/2026</option>
-                                                            <option value="2026/2027">2026/2027</option>
-                                                            <option value="2027/2028">2027/2028</option>
-                                                        </select>
-                                                    </div>
-                                                    <div className="space-y-1">
-                                                        <label className="text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Purpose</label>
-                                                        <input 
-                                                            type="text" 
-                                                            placeholder="e.g. Infrastructure Dev" 
-                                                            value={newGrantPurpose}
-                                                            onChange={e => setNewGrantPurpose(e.target.value)}
-                                                            className="w-full px-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-slate-900 dark:text-white text-xs"
-                                                        />
-                                                    </div>
-                                                </div>
-                                                <div className="flex gap-2 pt-2">
-                                                    {editingGrantId ? (
-                                                        <>
-                                                            <button 
-                                                                onClick={() => {
-                                                                    setEditingGrantId(null);
-                                                                    setNewGrantConstituency('');
-                                                                    setNewGrantCheque('');
-                                                                    setNewGrantAmount('');
-                                                                    setNewGrantFY('2025/2026');
-                                                                    setNewGrantPurpose('');
-                                                                    setNewGrantNotes('');
-                                                                }}
-                                                                className="flex-1 py-2.5 bg-slate-200 dark:bg-slate-800 rounded-xl text-[10px] font-black uppercase tracking-wider text-slate-700 dark:text-slate-300"
-                                                            >
-                                                                Cancel
-                                                            </button>
-                                                            <button 
-                                                                onClick={() => handleSaveSchoolGrant({ id: editingGrantId, constituencyName: newGrantConstituency, chequeNumber: newGrantCheque, amount: newGrantAmount, financialYear: newGrantFY, purpose: newGrantPurpose, notes: newGrantNotes })}
-                                                                className="flex-1 py-2.5 bg-indigo-650 text-white rounded-xl text-[10px] font-black uppercase tracking-wider"
-                                                            >
-                                                                Save
-                                                            </button>
-                                                        </>
-                                                    ) : (
-                                                        <button 
-                                                            onClick={() => handleSaveSchoolGrant({ constituencyName: newGrantConstituency, chequeNumber: newGrantCheque, amount: newGrantAmount, financialYear: newGrantFY, purpose: newGrantPurpose, notes: newGrantNotes })}
-                                                            className="w-full py-2.5 bg-slate-900 hover:bg-indigo-600 dark:bg-slate-800 dark:hover:bg-indigo-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-colors"
-                                                        >
-                                                            Record Grant
-                                                        </button>
-                                                    )}
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        {/* List */}
-                                        <div className="space-y-3 max-h-[350px] overflow-y-auto pr-1 no-scrollbar">
-                                            {schoolGrants.map(sg => (
-                                                <div key={sg.id} className="p-4 bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800/60 rounded-2xl flex justify-between items-center">
-                                                    <div>
-                                                        <div className="flex items-center gap-1.5">
-                                                            <p className="text-xs font-bold text-slate-800 dark:text-white">{sg.constituencyName}</p>
-                                                            <span className="text-[8px] font-black px-1.5 py-0.5 bg-slate-200 dark:bg-slate-800 text-slate-655 dark:text-slate-300 rounded uppercase">{sg.financialYear}</span>
-                                                        </div>
-                                                        <p className="text-[10px] font-extrabold text-emerald-600 tracking-wider mt-0.5">KES {sg.amount?.toLocaleString()}</p>
-                                                        <p className="text-[9px] text-slate-400 font-semibold truncate max-w-[180px]">Purpose: {sg.purpose || 'General Funding'} {sg.chequeNumber && `(Cheque #${sg.chequeNumber})`}</p>
-                                                    </div>
-                                                    <div className="flex gap-2">
-                                                        <button 
-                                                            onClick={() => {
-                                                                setEditingGrantId(sg.id);
-                                                                setNewGrantConstituency(sg.constituencyName);
-                                                                setNewGrantCheque(sg.chequeNumber);
-                                                                setNewGrantAmount(String(sg.amount));
-                                                                setNewGrantFY(sg.financialYear || '2025/2026');
-                                                                setNewGrantPurpose(sg.purpose || '');
-                                                                setNewGrantNotes(sg.notes || '');
-                                                            }}
-                                                            className="p-1 bg-slate-100 hover:bg-indigo-55/60 dark:bg-slate-800 dark:hover:bg-indigo-500/20 text-slate-500 hover:text-indigo-600 rounded"
-                                                        >
-                                                            <PencilIcon className="w-3.5 h-3.5" />
-                                                        </button>
-                                                        <button 
-                                                            onClick={() => handleDeleteSchoolGrant(sg.id)}
-                                                            className="p-1 bg-slate-100 hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-500/20 text-slate-500 hover:text-rose-600 rounded"
-                                                        >
-                                                            <TrashIcon className="w-3.5 h-3.5" />
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                            ))}
-                                            {schoolGrants.length === 0 && (
-                                                <p className="text-[11px] text-slate-400 italic text-center py-6">No subsidies or grants recorded.</p>
-                                            )}
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
+                            <React.Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400 animate-pulse">Loading Accounts & Grants...</div>}>
+                                <AccountsGrantsSettingsView
+                                    institution={props.institution}
+                                    bankAccounts={bankAccounts}
+                                    editingBankAccountId={editingBankAccountId}
+                                    setEditingBankAccountId={setEditingBankAccountId}
+                                    editingGrantId={editingGrantId}
+                                    setEditingGrantId={setEditingGrantId}
+                                    gridVoteHeads={gridVoteHeads}
+                                    setGridVoteHeads={setGridVoteHeads}
+                                    handleAddGridRow={handleAddGridRow}
+                                    handleDeleteBankAccount={handleDeleteBankAccount}
+                                    handleDeleteGridRow={handleDeleteGridRow}
+                                    handleDeleteSchoolGrant={handleDeleteSchoolGrant}
+                                    handleDownloadVoteHeadTemplate={handleDownloadVoteHeadTemplate}
+                                    handleSaveAllVoteHeads={handleSaveAllVoteHeads}
+                                    handleSaveBankAccount={handleSaveBankAccount}
+                                    handleSaveGridRow={handleSaveGridRow}
+                                    handleSaveSchoolGrant={handleSaveSchoolGrant}
+                                    newAccountName={newAccountName}
+                                    setNewAccountName={setNewAccountName}
+                                    newAccountNumber={newAccountNumber}
+                                    setNewAccountNumber={setNewAccountNumber}
+                                    newBankName={newBankName}
+                                    setNewBankName={setNewBankName}
+                                    newBranchName={newBranchName}
+                                    setNewBranchName={setNewBranchName}
+                                    newCurrency={newCurrency}
+                                    setNewCurrency={setNewCurrency}
+                                    newEnableCustomNotification={newEnableCustomNotification}
+                                    setNewEnableCustomNotification={setNewEnableCustomNotification}
+                                    newGrantAmount={newGrantAmount}
+                                    setNewGrantAmount={setNewGrantAmount}
+                                    newGrantCheque={newGrantCheque}
+                                    setNewGrantCheque={setNewGrantCheque}
+                                    newGrantConstituency={newGrantConstituency}
+                                    setNewGrantConstituency={setNewGrantConstituency}
+                                    newGrantFY={newGrantFY}
+                                    setNewGrantFY={setNewGrantFY}
+                                    newGrantNotes={newGrantNotes}
+                                    setNewGrantNotes={setNewGrantNotes}
+                                    newGrantPurpose={newGrantPurpose}
+                                    setNewGrantPurpose={setNewGrantPurpose}
+                                    newIntegrationService={newIntegrationService}
+                                    setNewIntegrationService={setNewIntegrationService}
+                                    newIntegrationStatus={newIntegrationStatus}
+                                    setNewIntegrationStatus={setNewIntegrationStatus}
+                                    newPaymentInstructions={newPaymentInstructions}
+                                    setNewPaymentInstructions={setNewPaymentInstructions}
+                                    newPaymentNotificationTemplate={newPaymentNotificationTemplate}
+                                    setNewPaymentNotificationTemplate={setNewPaymentNotificationTemplate}
+                                    schoolGrants={schoolGrants}
+                                    setShowVoteHeadImporter={setShowVoteHeadImporter}
+                                />
+                            </React.Suspense>
                         )}
 
+                        {/* Subtab content: Fee Structure Builder (Lazy-Loaded) */}
                         {settingsSubTab === 'fee_structure_builder' && (
-                            isDrivingSchool ? (
-                                <div className="bg-white dark:bg-slate-900 p-10 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-sm space-y-8 text-left w-full">
-                                    <div className="flex items-center justify-between">
-                                        <div>
-                                            <h3 className="text-xl font-black text-slate-900 dark:text-white uppercase tracking-tight mb-2">Driving School Fee Structures</h3>
-                                            <p className="text-xs font-medium text-slate-400">Configure pricing and standard fee vote breakdowns for license classes.</p>
-                                        </div>
-                                        <button 
-                                            onClick={() => {
-                                                setEditingDsFee({
-                                                    className: 'Class B',
-                                                    description: 'Standard License Course',
-                                                    items: [
-                                                        { name: 'Tuition Fee', amount: 15000, priority: 1 },
-                                                        { name: 'PDL', amount: 1500, priority: 2 },
-                                                        { name: 'Assessment', amount: 2000, priority: 3 }
-                                                    ],
-                                                    totalAmount: 18500
-                                                });
-                                                setShowDsFeeForm(true);
-                                            }}
-                                            className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-black text-[10px] uppercase tracking-widest flex items-center gap-2 transition-all shadow-md animate-pulse"
-                                        >
-                                            <PlusIcon className="w-4 h-4" />
-                                            Add Class Fee
-                                        </button>
-                                    </div>
-
-                                    {showDsFeeForm && (
-                                        <div className="p-8 bg-slate-50 dark:bg-slate-950 rounded-[2rem] border border-slate-200 dark:border-slate-800 space-y-6">
-                                            <div className="flex justify-between items-center">
-                                                <h4 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider">
-                                                    {editingDsFee?.id ? 'Edit Class Fee Structure' : 'Add New Class Fee Structure'}
-                                                </h4>
-                                                <button 
-                                                    onClick={() => {
-                                                        setShowDsFeeForm(false);
-                                                        setEditingDsFee(null);
-                                                    }}
-                                                    className="text-slate-400 hover:text-slate-600 transition-colors"
-                                                >
-                                                    <XIcon className="w-5 h-5" />
-                                                </button>
-                                            </div>
-
-                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                                <div className="space-y-2 text-left">
-                                                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">License Class / Category *</label>
-                                                    <input 
-                                                        type="text" 
-                                                        value={editingDsFee?.className || ''}
-                                                        onChange={e => setEditingDsFee((prev: any) => ({ ...prev, className: e.target.value }))}
-                                                        placeholder="e.g. Class B"
-                                                        className="w-full px-5 py-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl font-bold text-xs text-slate-900 dark:text-white"
-                                                    />
-                                                </div>
-                                                <div className="space-y-2 text-left">
-                                                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Description</label>
-                                                    <input 
-                                                        type="text" 
-                                                        value={editingDsFee?.description || ''}
-                                                        onChange={e => setEditingDsFee((prev: any) => ({ ...prev, description: e.target.value }))}
-                                                        placeholder="e.g. Standard Manual Car Course"
-                                                        className="w-full px-5 py-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl font-bold text-xs text-slate-900 dark:text-white"
-                                                    />
-                                                </div>
-                                            </div>
-
-                                            <div className="space-y-4">
-                                                <div className="flex justify-between items-center">
-                                                    <h5 className="text-[10px] font-black text-indigo-650 uppercase tracking-widest">Fee Vote Items (Breakdown)</h5>
-                                                    <button 
-                                                        onClick={() => {
-                                                            const currentItems = editingDsFee?.items || [];
-                                                            setEditingDsFee((prev: any) => ({
-                                                                ...prev,
-                                                                items: [...currentItems, { name: '', amount: 0, priority: currentItems.length + 1 }]
-                                                            }));
-                                                        }}
-                                                        className="text-[10px] font-black text-indigo-600 hover:text-indigo-750 uppercase tracking-widest flex items-center gap-1"
-                                                    >
-                                                        <PlusIcon className="w-3.5 h-3.5" /> Add Item
-                                                    </button>
-                                                </div>
-
-                                                <div className="space-y-3">
-                                                    {(editingDsFee?.items || []).map((item: any, idx: number) => (
-                                                        <div key={idx} className="flex gap-4 items-center bg-white dark:bg-slate-900 p-4 rounded-xl border dark:border-slate-800">
-                                                            <input 
-                                                                type="text" 
-                                                                value={item.name} 
-                                                                onChange={e => {
-                                                                    const updatedItems = [...(editingDsFee?.items || [])];
-                                                                    updatedItems[idx].name = e.target.value;
-                                                                    setEditingDsFee((prev: any) => ({ ...prev, items: updatedItems }));
-                                                                }}
-                                                                placeholder="Fee Item Name (e.g. Tuition Fee)"
-                                                                className="flex-1 px-4 py-2 border dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-white rounded-lg font-bold text-xs"
-                                                            />
-                                                            <input 
-                                                                type="number" 
-                                                                value={item.amount || ''} 
-                                                                onChange={e => {
-                                                                    const updatedItems = [...(editingDsFee?.items || [])];
-                                                                    updatedItems[idx].amount = Number(e.target.value);
-                                                                    setEditingDsFee((prev: any) => ({ ...prev, items: updatedItems }));
-                                                                }}
-                                                                placeholder="Amount KES"
-                                                                className="w-32 px-4 py-2 border dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-white rounded-lg text-right font-bold text-xs"
-                                                            />
-                                                            <button 
-                                                                onClick={() => {
-                                                                    const updatedItems = (editingDsFee?.items || []).filter((_: any, i: number) => i !== idx);
-                                                                    setEditingDsFee((prev: any) => ({ ...prev, items: updatedItems }));
-                                                                }}
-                                                                className="p-2 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-lg transition-colors"
-                                                            >
-                                                                <TrashIcon className="w-4 h-4" />
-                                                            </button>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            </div>
-
-                                            <div className="flex justify-between items-center pt-4 border-t">
-                                                <div className="font-bold text-sm text-slate-500">
-                                                    Total Structure Fee: <span className="font-black text-slate-900 dark:text-white text-lg">KES {
-                                                        (editingDsFee?.items || []).reduce((sum: number, it: any) => sum + (it.amount || 0), 0).toLocaleString()
-                                                    }</span>
-                                                </div>
-                                                <div className="flex gap-3">
-                                                    <button 
-                                                        onClick={() => {
-                                                            setShowDsFeeForm(false);
-                                                            setEditingDsFee(null);
-                                                        }}
-                                                        className="px-6 py-3 bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-355 rounded-xl text-xs font-black uppercase tracking-wider"
-                                                    >
-                                                        Cancel
-                                                    </button>
-                                                    <button 
-                                                        onClick={async () => {
-                                                            if (!editingDsFee?.className?.trim()) {
-                                                                alert('Please specify a Class Name.');
-                                                                return;
-                                                            }
-                                                            const total = (editingDsFee?.items || []).reduce((sum: number, it: any) => sum + (it.amount || 0), 0);
-                                                            const payload = {
-                                                                ...editingDsFee,
-                                                                totalAmount: total
-                                                            };
-                                                            await handleSaveDsFeeStructure(payload);
-                                                            setShowDsFeeForm(false);
-                                                            setEditingDsFee(null);
-                                                        }}
-                                                        className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black uppercase tracking-wider shadow-md"
-                                                    >
-                                                        Save Fee Structure
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    )}
-
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                        {dsFeeStructures.length === 0 ? (
-                                            <p className="col-span-2 text-center text-xs font-medium text-slate-400 py-8">No fee structures configured yet.</p>
-                                        ) : (
-                                            dsFeeStructures.map((fee: any) => {
-                                                let itemsArr: any[] = [];
-                                                if (typeof fee.items === 'string') {
-                                                    try { itemsArr = JSON.parse(fee.items); } catch(e){}
-                                                } else if (Array.isArray(fee.items)) {
-                                                    itemsArr = fee.items;
-                                                }
-                                                return (
-                                                    <div key={fee.id} className="p-8 bg-slate-50 dark:bg-slate-800/40 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 group relative text-left">
-                                                        <div className="absolute top-6 right-6 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                                                            <button 
-                                                                onClick={() => {
-                                                                    setEditingDsFee({
-                                                                        ...fee,
-                                                                        items: itemsArr
-                                                                    });
-                                                                    setShowDsFeeForm(true);
-                                                                }}
-                                                                className="p-2 bg-white dark:bg-slate-700 rounded-lg text-slate-400 hover:text-indigo-650 shadow-sm border border-slate-100 dark:border-slate-600"
-                                                            >
-                                                                <PencilIcon className="w-3.5 h-3.5" />
-                                                            </button>
-                                                            <button 
-                                                                onClick={() => handleDeleteDsFeeStructure(fee.id)}
-                                                                className="p-2 bg-white dark:bg-slate-700 rounded-lg text-slate-400 hover:text-rose-600 shadow-sm border border-slate-100 dark:border-slate-600"
-                                                            >
-                                                                <TrashIcon className="w-3.5 h-3.5" />
-                                                            </button>
-                                                        </div>
-                                                        <div className="flex items-center justify-between mb-4">
-                                                            <span className="px-3 py-1 bg-indigo-600 text-white rounded-lg text-[9px] font-black uppercase tracking-widest">{fee.className}</span>
-                                                            <p className="text-lg font-black text-slate-900 dark:text-white tracking-tight">KES {fee.totalAmount?.toLocaleString()}</p>
-                                                        </div>
-                                                        <h4 className="text-xs font-bold text-slate-700 dark:text-slate-350 mb-1">{fee.description || 'Standard Course'}</h4>
-                                                        <p className="text-[10px] font-medium text-slate-400 mb-3">{itemsArr.length} Fee items included</p>
-                                                        {itemsArr.length > 0 && (
-                                                            <div className="mt-4 space-y-2 border-t border-slate-100 dark:border-slate-700/50 pt-3">
-                                                                {itemsArr.map((item: any, i: number) => (
-                                                                    <div key={i} className="flex items-center justify-between text-[11px]">
-                                                                        <span className="text-slate-500 dark:text-slate-400 font-medium">{item.name}</span>
-                                                                        <span className="text-slate-700 dark:text-slate-300 font-bold">KES {item.amount?.toLocaleString()}</span>
-                                                                    </div>
-                                                                ))}
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                );
-                                            })
-                                        )}
-                                    </div>
-                                </div>
-                            ) : (
-                                <div className="bg-white dark:bg-slate-900 p-10 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-sm space-y-8 text-left w-full">
-                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-5">
-                                        <div>
-                                            <h3 className="text-xl font-black text-slate-900 dark:text-white uppercase tracking-tight">Cohort Fee Structure Builder</h3>
-                                            <p className="text-xs font-medium text-slate-400">Map specific courses and academic years to itemized votehead amounts across Term 1, Term 2, and Term 3 in a spreadsheet-like grid.</p>
-                                        </div>
-                                        <div className="flex items-center gap-2.5">
-                                            <button
-                                                type="button"
-                                                onClick={handleDownloadFeeStructureTemplate}
-                                                className="px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-1.5"
-                                                title="Download Fee Structure Excel Template"
-                                            >
-                                                <DownloadIcon className="w-3.5 h-3.5" />
-                                                Template
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    setFeeImportTargetCourseId(builderCourseId);
-                                                    setFeeImportTargetAYId(builderAYId);
-                                                    setShowFeeStructureImporter(true);
-                                                }}
-                                                className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all shadow-md flex items-center gap-1.5"
-                                                title="Import Fee Structure from Excel"
-                                            >
-                                                <ArrowUpTrayIcon className="w-3.5 h-3.5" />
-                                                Import Excel
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                        <div className="space-y-1">
-                                            <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Select Cohort Course</label>
-                                            <select 
-                                                value={builderCourseId}
-                                                onChange={e => setBuilderCourseId(e.target.value)}
-                                                className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl outline-none font-bold text-slate-700 dark:text-slate-350 text-sm"
-                                            >
-                                                <option value="">Choose Course</option>
-                                                {(props.courses || []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                                            </select>
-                                        </div>
-                                        <div className="space-y-1">
-                                            <label className="text-[10px] font-black uppercase text-slate-400 tracking-widest ml-1">Target Academic Year</label>
-                                            <select 
-                                                value={builderAYId}
-                                                onChange={e => setBuilderAYId(e.target.value)}
-                                                className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl outline-none font-bold text-slate-700 dark:text-slate-355 text-sm"
-                                            >
-                                                <option value="">Select Academic Year</option>
-                                                {(props.academicYears || []).map(ay => <option key={ay.id} value={ay.id}>{ay.name}</option>)}
-                                            </select>
-                                        </div>
-                                    </div>
-
-                                    {/* Spreadsheet Grid of configured voteheads for multi-term amount assignment */}
-                                    {builderCourseId && builderAYId && (
-                                        <div className="space-y-6 animate-in slide-in-from-bottom duration-300">
-                                            <h4 className="text-[10px] font-black uppercase text-slate-400 tracking-widest pb-2 border-b">Configure Multi-Term Amounts & Targets</h4>
-                                            
-                                            <div className="overflow-x-auto rounded-3xl border border-slate-200 dark:border-slate-850 bg-slate-50 dark:bg-slate-950">
-                                                <table className="w-full border-collapse text-left text-xs">
-                                                    <thead>
-                                                        <tr className="bg-slate-100 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 font-black uppercase tracking-widest text-[9px] text-slate-450">
-                                                            <th className="p-4">Votehead Name</th>
-                                                            {(props.semesters || []).map(sem => (
-                                                                <th key={sem.id} className="p-4 text-right">{sem.name}</th>
-                                                            ))}
-                                                            <th className="p-4 text-center w-48">Applicable To</th>
-                                                        </tr>
-                                                    </thead>
-                                                    <tbody>
-                                                        {(props.voteHeads || []).length === 0 ? (
-                                                            <tr>
-                                                                <td colSpan={(props.semesters || []).length + 2} className="p-8 text-center text-slate-400 italic">No configured voteheads found. Setup voteheads in settings to assign values.</td>
-                                                            </tr>
-                                                        ) : (
-                                                            (props.voteHeads || []).map(vh => (
-                                                                <tr key={vh.id} className="border-b border-slate-200 dark:border-slate-850 hover:bg-slate-100/50 dark:hover:bg-slate-900/40 transition-colors">
-                                                                    <td className="p-4 font-bold text-slate-800 dark:text-white">
-                                                                        <p className="font-extrabold text-sm">{vh.name}</p>
-                                                                        <p className="text-[9px] text-slate-400 font-bold uppercase tracking-wider">Priority Rank #{vh.priority}</p>
-                                                                    </td>
-                                                                    {(props.semesters || []).map(sem => (
-                                                                        <td key={sem.id} className="p-2 text-right">
-                                                                            <input
-                                                                                type="number"
-                                                                                placeholder="0"
-                                                                                value={spreadsheetAmounts[vh.id]?.[sem.id] || ''}
-                                                                                onChange={e => {
-                                                                                    const val = Number(e.target.value);
-                                                                                    setSpreadsheetAmounts(prev => ({
-                                                                                        ...prev,
-                                                                                        [vh.id]: {
-                                                                                            ...(prev[vh.id] || {}),
-                                                                                            [sem.id]: val
-                                                                                        }
-                                                                                    }));
-                                                                                }}
-                                                                                className="w-28 px-3 py-2 border border-slate-200 dark:border-slate-800 rounded-xl outline-none font-bold text-right text-xs bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:ring-1 focus:ring-indigo-500"
-                                                                            />
-                                                                        </td>
-                                                                    ))}
-                                                                    <td className="p-2 text-center">
-                                                                        <select
-                                                                            value={spreadsheetTargets[vh.id] || 'all'}
-                                                                            onChange={e => {
-                                                                                const val = e.target.value as any;
-                                                                                setSpreadsheetTargets(prev => ({
-                                                                                    ...prev,
-                                                                                    [vh.id]: val
-                                                                                }));
-                                                                            }}
-                                                                            className="px-3 py-2 border border-slate-200 dark:border-slate-800 rounded-xl font-bold text-xs bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 cursor-pointer outline-none w-full"
-                                                                        >
-                                                                            <option value="all">All Students</option>
-                                                                            <option value="boarder">Boarders Only</option>
-                                                                            <option value="day_scholar">Day Scholars Only</option>
-                                                                        </select>
-                                                                    </td>
-                                                                </tr>
-                                                            ))
-                                                        )}
-                                                    </tbody>
-                                                    <tfoot>
-                                                        <tr className="bg-slate-100 dark:bg-slate-900 font-extrabold border-t border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300">
-                                                            <td className="p-4 text-xs font-black">Term / Semester Totals</td>
-                                                            {(props.semesters || []).map(sem => (
-                                                                <td key={sem.id} className="p-4 text-right text-xs font-black text-slate-900 dark:text-white">
-                                                                    KES {getTermTotal(sem.id).toLocaleString()}
-                                                                </td>
-                                                            ))}
-                                                            <td className="p-4 text-center">
-                                                                <span className="text-[10px] font-black uppercase text-indigo-600 dark:text-indigo-400">Clearances</span>
-                                                            </td>
-                                                        </tr>
-                                                    </tfoot>
-                                                </table>
-                                            </div>
-
-                                            <div className="pt-6 border-t border-slate-100 dark:border-slate-850 flex justify-between items-center">
-                                                <div className="text-slate-500 font-extrabold text-sm">
-                                                    Yearly Cumulative Total: <span className="font-black text-indigo-650 text-xl ml-2">KES {getYearlyTotal().toLocaleString()}</span>
-                                                </div>
-                                                <button 
-                                                    onClick={handleSaveFeeStructure}
-                                                    className="px-8 py-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl font-black text-xs uppercase tracking-wider shadow-lg hover:scale-105 transition-all"
-                                                >
-                                                    Save Structure Cohort
-                                                </button>
-                                            </div>
-                                        </div>
-                                    )}
-                                </div>
-                            )
+                            <React.Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400 animate-pulse">Loading Fee Structure Builder...</div>}>
+                                <FeeStructureBuilderSettingsView
+                                    academicYears={props.academicYears}
+                                    courses={props.courses}
+                                    semesters={props.semesters}
+                                    voteHeads={props.voteHeads}
+                                    isDrivingSchool={isDrivingSchool}
+                                    builderAYId={builderAYId}
+                                    setBuilderAYId={setBuilderAYId}
+                                    builderCourseId={builderCourseId}
+                                    setBuilderCourseId={setBuilderCourseId}
+                                    dsFeeStructures={dsFeeStructures}
+                                    getTermTotal={getTermTotal}
+                                    getYearlyTotal={getYearlyTotal}
+                                    handleDeleteDsFeeStructure={handleDeleteDsFeeStructure}
+                                    handleDownloadFeeStructureTemplate={handleDownloadFeeStructureTemplate}
+                                    handleSaveDsFeeStructure={handleSaveDsFeeStructure}
+                                    handleSaveFeeStructure={handleSaveFeeStructure}
+                                    setFeeImportTargetAYId={setFeeImportTargetAYId}
+                                    setFeeImportTargetCourseId={setFeeImportTargetCourseId}
+                                    setShowFeeStructureImporter={setShowFeeStructureImporter}
+                                    spreadsheetAmounts={spreadsheetAmounts}
+                                    setSpreadsheetAmounts={setSpreadsheetAmounts}
+                                    spreadsheetTargets={spreadsheetTargets}
+                                    setSpreadsheetTargets={setSpreadsheetTargets}
+                                />
+                            </React.Suspense>
                         )}
                     </div>
                 )}
