@@ -49,6 +49,14 @@ import { TrialBalanceCoaView } from './TrialBalanceCoaView';
 import { YearEndRollForwardModal } from './YearEndRollForwardModal';
 import { checkSingleDateClosedFyGuard, FinancialYearPeriod } from '../../utils/financialYearLock';
 import { resolveCalendarOpeningBalance, resolveFinancialYearOpeningBalance } from '../../utils/openingBalanceUtils';
+import {
+    parseFeeBuilderAmount,
+    resolveDefaultCalendarAcademicYearId,
+    resolveBuilderSemesters,
+    resolveDefaultBuilderCourseId,
+    computeFeeBuilderTermTotal,
+    computeFeeBuilderYearlyTotal,
+} from '../../utils/feeStructureBuilderUtils.ts';
 import { CpaReportingDashboard } from './CpaReportingDashboard';
 import { BankFeedsManager } from './BankFeedsManager';
 import { ParentLedgerPortal } from './ParentLedgerPortal';
@@ -9937,9 +9945,32 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
     const [editVotePriority, setEditVotePriority] = useState(1);
     const [editVoteAllocatedAmount, setEditVoteAllocatedAmount] = useState(0);
 
-    // Fee Structure Builder States
-    const [builderCourseId, setBuilderCourseId] = useState('');
-    const [builderAYId, setBuilderAYId] = useState('');
+    // Fee Structure Builder States (default to current calendar year & populated cohort course)
+    const [builderAYId, setBuilderAYId] = useState(() =>
+        resolveDefaultCalendarAcademicYearId(props.academicYears, currentCalendarYearStr)
+    );
+    const [builderCourseId, setBuilderCourseId] = useState(() => {
+        const defaultAy = resolveDefaultCalendarAcademicYearId(props.academicYears, currentCalendarYearStr);
+        return resolveDefaultBuilderCourseId(props.courses, props.feeStructures, defaultAy);
+    });
+
+    // Auto-select current calendar year & cohort course when async props arrive
+    useEffect(() => {
+        if (!builderAYId && (props.academicYears || []).length > 0) {
+            setBuilderAYId(resolveDefaultCalendarAcademicYearId(props.academicYears, currentCalendarYearStr));
+        }
+    }, [builderAYId, props.academicYears, currentCalendarYearStr]);
+
+    useEffect(() => {
+        if (!builderCourseId && builderAYId && (props.courses || []).length > 0) {
+            setBuilderCourseId(resolveDefaultBuilderCourseId(props.courses, props.feeStructures, builderAYId));
+        }
+    }, [builderCourseId, builderAYId, props.courses, props.feeStructures]);
+
+    const activeBuilderSemesters = useMemo(
+        () => resolveBuilderSemesters(props.semesters || [], builderAYId),
+        [props.semesters, builderAYId]
+    );
 
     // Spreadsheet-like states
     const [spreadsheetAmounts, setSpreadsheetAmounts] = useState<Record<string, Record<string, number>>>({});
@@ -9950,17 +9981,18 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         if (builderCourseId && builderAYId && props.feeStructures) {
             const newAmounts: Record<string, Record<string, number>> = {};
             const newTargets: Record<string, 'all' | 'boarder' | 'day_scholar'> = {};
+            const semPool = activeBuilderSemesters.length > 0 ? activeBuilderSemesters : (props.semesters || []);
 
             // Initialize all voteheads with 0 for each semester/term
             (props.voteHeads || []).forEach(vh => {
                 newAmounts[vh.id] = {};
-                (props.semesters || []).forEach(sem => {
+                semPool.forEach(sem => {
                     newAmounts[vh.id][sem.id] = 0;
                 });
                 newTargets[vh.id] = 'all';
             });
 
-            // Populate with existing database records
+            // Populate with existing database records (coerced to finite numbers)
             props.feeStructures.forEach(fs => {
                 if (fs.courseId === builderCourseId && fs.academicYearId === builderAYId) {
                     if (fs.voteHeadId) {
@@ -9968,9 +10000,12 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                             newAmounts[fs.voteHeadId] = {};
                         }
                         // Match by term string or term/semester ID
-                        const matchedSem = (props.semesters || []).find(s => s.id === fs.term || s.name === fs.term);
+                        const matchedSem = semPool.find(s => s.id === fs.term || s.name === fs.term) ||
+                            (props.semesters || []).find(s => s.id === fs.term || s.name === fs.term);
                         if (matchedSem) {
-                            newAmounts[fs.voteHeadId][matchedSem.id] = fs.amount || (fs as any).allocatedAmount || 0;
+                            newAmounts[fs.voteHeadId][matchedSem.id] = parseFeeBuilderAmount(
+                                fs.amount ?? (fs as any).allocatedAmount ?? 0
+                            );
                         }
                         if (fs.applicableTo || fs.applicable_to) {
                             newTargets[fs.voteHeadId] = (fs.applicableTo || fs.applicable_to) as any;
@@ -9982,23 +10017,11 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
             setSpreadsheetAmounts(newAmounts);
             setSpreadsheetTargets(newTargets);
         }
-    }, [builderCourseId, builderAYId, props.feeStructures, props.voteHeads, props.semesters]);
+    }, [builderCourseId, builderAYId, props.feeStructures, props.voteHeads, props.semesters, activeBuilderSemesters]);
 
-    const getTermTotal = (semId: string) => {
-        let total = 0;
-        Object.keys(spreadsheetAmounts).forEach(vhId => {
-            total += spreadsheetAmounts[vhId]?.[semId] || 0;
-        });
-        return total;
-    };
+    const getTermTotal = (semId: string) => computeFeeBuilderTermTotal(spreadsheetAmounts, semId);
 
-    const getYearlyTotal = () => {
-        let total = 0;
-        (props.semesters || []).forEach(sem => {
-            total += getTermTotal(sem.id);
-        });
-        return total;
-    };
+    const getYearlyTotal = () => computeFeeBuilderYearlyTotal(spreadsheetAmounts, activeBuilderSemesters);
 
     useEffect(() => {
         const instId = props.institution.id;
@@ -10234,9 +10257,10 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                 const applicableTo = spreadsheetTargets[vhId] || 'all';
 
                 for (const semId of Object.keys(spreadsheetAmounts[vhId])) {
-                    const amount = spreadsheetAmounts[vhId][semId];
+                    const amount = parseFeeBuilderAmount(spreadsheetAmounts[vhId][semId]);
                     if (amount > 0) {
-                        const matchedSem = (props.semesters || []).find(s => s.id === semId);
+                        const matchedSem = activeBuilderSemesters.find(s => s.id === semId) ||
+                            (props.semesters || []).find(s => s.id === semId);
                         const semName = matchedSem ? matchedSem.name : semId;
                         
                         // Look up existing record to update
@@ -15965,7 +15989,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                 <FeeStructureBuilderSettingsView
                                     academicYears={props.academicYears}
                                     courses={props.courses}
-                                    semesters={props.semesters}
+                                    semesters={activeBuilderSemesters}
                                     voteHeads={props.voteHeads}
                                     isDrivingSchool={isDrivingSchool}
                                     builderAYId={builderAYId}

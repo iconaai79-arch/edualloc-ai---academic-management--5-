@@ -14,6 +14,8 @@ const tsTargets = [
     'src/utils/financeDateUtils.test.ts',
     'src/utils/voteheadAllocationUtils.ts',
     'src/utils/voteheadAllocationUtils.test.ts',
+    'src/utils/feeStructureBuilderUtils.ts',
+    'src/utils/feeStructureBuilderUtils.test.ts',
     'src/components/Finance/ReceiptsLedgerView.tsx',
     'src/components/Finance/CollectionReportsView.tsx',
     'src/components/Finance/OutstandingReportsView.tsx',

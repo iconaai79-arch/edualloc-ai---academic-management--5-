@@ -5,6 +5,7 @@ import { PencilIcon } from '../icons/PencilIcon';
 import { PlusIcon } from '../icons/PlusIcon';
 import { TrashIcon } from '../icons/TrashIcon';
 import { XIcon } from '../icons/XIcon';
+import { parseFeeBuilderAmount } from '../../utils/feeStructureBuilderUtils.ts';
 
 export interface FeeStructureBuilderSettingsViewProps {
     academicYears: any[];
@@ -371,9 +372,9 @@ export const FeeStructureBuilderSettingsView: React.FC<FeeStructureBuilderSettin
                                                     <input
                                                         type="number"
                                                         placeholder="0"
-                                                        value={spreadsheetAmounts[vh.id]?.[sem.id] || ''}
+                                                        value={parseFeeBuilderAmount(spreadsheetAmounts[vh.id]?.[sem.id]) || ''}
                                                         onChange={e => {
-                                                            const val = Number(e.target.value);
+                                                            const val = e.target.value === '' ? 0 : parseFeeBuilderAmount(e.target.value);
                                                             setSpreadsheetAmounts(prev => ({
                                                                 ...prev,
                                                                 [vh.id]: {
@@ -412,7 +413,7 @@ export const FeeStructureBuilderSettingsView: React.FC<FeeStructureBuilderSettin
                                     <td className="p-4 text-xs font-black">Term / Semester Totals</td>
                                     {(semesters || []).map(sem => (
                                         <td key={sem.id} className="p-4 text-right text-xs font-black text-slate-900 dark:text-white">
-                                            KES {getTermTotal(sem.id).toLocaleString()}
+                                            KES {getTermTotal(sem.id).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
                                         </td>
                                     ))}
                                     <td className="p-4 text-center">
@@ -425,7 +426,7 @@ export const FeeStructureBuilderSettingsView: React.FC<FeeStructureBuilderSettin
 
                     <div className="pt-6 border-t border-slate-100 dark:border-slate-850 flex justify-between items-center">
                         <div className="text-slate-500 font-extrabold text-sm">
-                            Yearly Cumulative Total: <span className="font-black text-indigo-650 text-xl ml-2">KES {getYearlyTotal().toLocaleString()}</span>
+                            Yearly Cumulative Total: <span className="font-black text-indigo-600 dark:text-indigo-400 text-xl ml-2">KES {getYearlyTotal().toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}</span>
                         </div>
                         <button 
                             onClick={handleSaveFeeStructure}
