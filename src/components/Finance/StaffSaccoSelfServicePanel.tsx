@@ -15,6 +15,15 @@ import { CheckCircleIcon } from '../icons/CheckCircleIcon';
 import { PrinterIcon } from '../icons/PrinterIcon';
 import { ShieldCheckIcon } from '../icons/ShieldCheckIcon';
 import { XIcon } from '../icons/XIcon';
+import {
+    parseSaccoNum,
+    computeSaccoLoanMath,
+    normalizeSaccoMember,
+    normalizeSaccoProduct,
+    normalizeSaccoLoan,
+    normalizeSaccoTransaction,
+    generateNextSaccoMemberNumber,
+} from '../../utils/eduSaccoUtils.ts';
 
 interface StaffSaccoSelfServicePanelProps {
     currentUser: User;
@@ -58,24 +67,7 @@ const DEFAULT_PRODUCTS = (instId: string): EduSaccoLoanProduct[] => [
     }
 ];
 
-const computeLoanMath = (
-    principal: number,
-    monthlyRatePct: number,
-    months: number,
-    interestType: 'reducing' | 'flat',
-    processingFeePct: number
-) => {
-    const p = Math.max(0, Number(principal) || 0);
-    const m = Math.max(1, Math.floor(Number(months) || 1));
-    const r = Math.max(0, Number(monthlyRatePct) || 0) / 100;
-    const processingFee = Math.round((p * Math.max(0, Number(processingFeePct) || 0)) / 100);
-    const totalInterest = interestType === 'flat'
-        ? Math.round(p * r * m)
-        : Math.round(p * r * ((m + 1) / 2));
-    const totalRepayable = p + totalInterest;
-    const monthlyInstallment = Math.ceil(totalRepayable / m);
-    return { processingFee, totalInterest, totalRepayable, monthlyInstallment };
-};
+const computeLoanMath = computeSaccoLoanMath;
 
 export const StaffSaccoSelfServicePanel: React.FC<StaffSaccoSelfServicePanelProps> = ({
     currentUser,
@@ -88,7 +80,10 @@ export const StaffSaccoSelfServicePanel: React.FC<StaffSaccoSelfServicePanelProp
     const [allMembers, setAllMembers] = useState<EduSaccoMember[]>(() => {
         try {
             const raw = localStorage.getItem(`eduai_sacco_members_${instId}`);
-            if (raw) return JSON.parse(raw);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed)) return parsed.map(r => normalizeSaccoMember(r, instId));
+            }
         } catch (_) {}
         return [];
     });
@@ -97,7 +92,7 @@ export const StaffSaccoSelfServicePanel: React.FC<StaffSaccoSelfServicePanelProp
             const raw = localStorage.getItem(`eduai_sacco_products_${instId}`);
             if (raw) {
                 const parsed = JSON.parse(raw);
-                if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+                if (Array.isArray(parsed) && parsed.length > 0) return parsed.map(r => normalizeSaccoProduct(r, instId));
             }
         } catch (_) {}
         return DEFAULT_PRODUCTS(instId);
@@ -105,14 +100,20 @@ export const StaffSaccoSelfServicePanel: React.FC<StaffSaccoSelfServicePanelProp
     const [allLoans, setAllLoans] = useState<EduSaccoLoan[]>(() => {
         try {
             const raw = localStorage.getItem(`eduai_sacco_loans_${instId}`);
-            if (raw) return JSON.parse(raw);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed)) return parsed.map(r => normalizeSaccoLoan(r, instId));
+            }
         } catch (_) {}
         return [];
     });
     const [allTxns, setAllTxns] = useState<EduSaccoTransaction[]>(() => {
         try {
             const raw = localStorage.getItem(`eduai_sacco_txns_${instId}`);
-            if (raw) return JSON.parse(raw);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed)) return parsed.map(r => normalizeSaccoTransaction(r, instId));
+            }
         } catch (_) {}
         return [];
     });
@@ -151,35 +152,49 @@ export const StaffSaccoSelfServicePanel: React.FC<StaffSaccoSelfServicePanelProp
         apiService.fetchModuleRecords<EduSaccoMember>('edu_sacco_members', instId)
             .then(recs => {
                 if (Array.isArray(recs)) {
-                    setAllMembers(recs);
-                    try { localStorage.setItem(`eduai_sacco_members_${instId}`, JSON.stringify(recs)); } catch (_) {}
+                    const normalized = recs.map(r => normalizeSaccoMember(r, instId));
+                    setAllMembers(normalized);
+                    try { localStorage.setItem(`eduai_sacco_members_${instId}`, JSON.stringify(normalized)); } catch (_) {}
                 }
             }).catch(() => {});
 
         apiService.fetchModuleRecords<EduSaccoLoanProduct>('edu_sacco_loan_products', instId)
             .then(recs => {
                 if (Array.isArray(recs) && recs.length > 0) {
-                    setProducts(recs);
-                    try { localStorage.setItem(`eduai_sacco_products_${instId}`, JSON.stringify(recs)); } catch (_) {}
+                    const normalized = recs.map(r => normalizeSaccoProduct(r, instId));
+                    setProducts(normalized);
+                    try { localStorage.setItem(`eduai_sacco_products_${instId}`, JSON.stringify(normalized)); } catch (_) {}
                 }
             }).catch(() => {});
 
         apiService.fetchModuleRecords<EduSaccoLoan>('edu_sacco_loans', instId)
             .then(recs => {
                 if (Array.isArray(recs)) {
-                    setAllLoans([...recs].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
-                    try { localStorage.setItem(`eduai_sacco_loans_${instId}`, JSON.stringify(recs)); } catch (_) {}
+                    const normalized = recs
+                        .map(r => normalizeSaccoLoan(r, instId))
+                        .sort((a, b) => (new Date(b.createdAt || 0).getTime() || 0) - (new Date(a.createdAt || 0).getTime() || 0));
+                    setAllLoans(normalized);
+                    try { localStorage.setItem(`eduai_sacco_loans_${instId}`, JSON.stringify(normalized)); } catch (_) {}
                 }
             }).catch(() => {});
 
         apiService.fetchModuleRecords<EduSaccoTransaction>('edu_sacco_txns', instId)
             .then(recs => {
                 if (Array.isArray(recs)) {
-                    setAllTxns([...recs].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
-                    try { localStorage.setItem(`eduai_sacco_txns_${instId}`, JSON.stringify(recs)); } catch (_) {}
+                    const normalized = recs
+                        .map(r => normalizeSaccoTransaction(r, instId))
+                        .sort((a, b) => (new Date(b.createdAt || 0).getTime() || 0) - (new Date(a.createdAt || 0).getTime() || 0));
+                    setAllTxns(normalized);
+                    try { localStorage.setItem(`eduai_sacco_txns_${instId}`, JSON.stringify(normalized)); } catch (_) {}
                 }
             }).catch(() => {});
     }, [instId]);
+
+    useEffect(() => {
+        if (products.length > 0 && (!selectedProductId || !products.some(p => p.id === selectedProductId))) {
+            setSelectedProductId(products[0].id);
+        }
+    }, [products, selectedProductId]);
 
     const showBanner = (type: 'success' | 'error', text: string) => {
         setBanner({ type, text });
@@ -269,9 +284,10 @@ export const StaffSaccoSelfServicePanel: React.FC<StaffSaccoSelfServicePanelProp
         const ref = receiptRef || `STK-${Date.now().toString().slice(-6)}`;
 
         if (stkPayContext.kind === 'savings') {
+            const amt = parseSaccoNum(stkPayContext.amount, 0);
             const updatedMember: EduSaccoMember = {
                 ...myMember,
-                savingsBalance: myMember.savingsBalance + stkPayContext.amount,
+                savingsBalance: parseSaccoNum(myMember.savingsBalance) + amt,
                 updatedAt: nowIso
             };
             const tx: EduSaccoTransaction = {
@@ -301,8 +317,9 @@ export const StaffSaccoSelfServicePanel: React.FC<StaffSaccoSelfServicePanelProp
             showBanner('success', `STK Push confirmed! KES ${stkPayContext.amount.toLocaleString()} added to your SACCO savings (Ref: ${ref}).`);
         } else if (stkPayContext.kind === 'loan_repayment' && stkPayContext.loan) {
             const targetLoan = stkPayContext.loan;
-            const nextPaid = targetLoan.amountPaid + stkPayContext.amount;
-            const nextBal = Math.max(0, targetLoan.totalRepayable - nextPaid);
+            const amt = parseSaccoNum(stkPayContext.amount, 0);
+            const nextPaid = parseSaccoNum(targetLoan.amountPaid) + amt;
+            const nextBal = Math.max(0, parseSaccoNum(targetLoan.totalRepayable) - nextPaid);
             const updatedLoan: EduSaccoLoan = {
                 ...targetLoan,
                 amountPaid: nextPaid,
@@ -345,7 +362,7 @@ export const StaffSaccoSelfServicePanel: React.FC<StaffSaccoSelfServicePanelProp
         setIsJoining(true);
         try {
             const nowIso = new Date().toISOString();
-            const memberNumber = `SAC-${String(allMembers.length + 1).padStart(4, '0')}`;
+            const memberNumber = generateNextSaccoMemberNumber(allMembers);
             const newMember: EduSaccoMember = {
                 id: `sacco_mem_${currentUser.id}`,
                 institutionId: instId,
@@ -454,7 +471,7 @@ export const StaffSaccoSelfServicePanel: React.FC<StaffSaccoSelfServicePanelProp
     const handleSelfDeposit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!myMember) return;
-        const amt = Number(topUpAmount);
+        const amt = parseSaccoNum(topUpAmount, 0);
         if (Number.isNaN(amt) || amt <= 0) {
             showBanner('error', 'Enter a valid deposit amount.');
             return;
@@ -470,7 +487,7 @@ export const StaffSaccoSelfServicePanel: React.FC<StaffSaccoSelfServicePanelProp
         const nowIso = new Date().toISOString();
         const updatedMember: EduSaccoMember = {
             ...myMember,
-            savingsBalance: myMember.savingsBalance + amt,
+            savingsBalance: parseSaccoNum(myMember.savingsBalance) + amt,
             updatedAt: nowIso
         };
         const tx: EduSaccoTransaction = {
@@ -517,7 +534,7 @@ export const StaffSaccoSelfServicePanel: React.FC<StaffSaccoSelfServicePanelProp
             <p><strong>Member:</strong> ${myMember.name} (${myMember.memberNumber}) • <strong>Monthly Check-Off:</strong> KES ${myMember.monthlyContribution.toLocaleString()}</p>
             <p><strong>Share Capital:</strong> KES ${myMember.shareCapital.toLocaleString()} • <strong>Savings:</strong> KES ${myMember.savingsBalance.toLocaleString()} • <strong>Active Loan Balance:</strong> KES ${activeLoanBalance.toLocaleString()}</p>
             <table><thead><tr><th>Date</th><th>Type</th><th>Mode / Ref</th><th>Notes</th><th>Amount (KES)</th></tr></thead><tbody>
-            ${myTxns.map(t => `<tr><td>${new Date(t.createdAt).toLocaleString()}</td><td>${t.type.replace('_', ' ').toUpperCase()}</td><td>${t.mode.toUpperCase()} / ${t.reference}</td><td>${t.notes || '-'}</td><td>KES ${t.amount.toLocaleString()}</td></tr>`).join('')}
+            ${myTxns.map(t => `<tr><td>${new Date(t.createdAt).toLocaleString()}</td><td>${String(t.type || 'transaction').replace('_', ' ').toUpperCase()}</td><td>${String(t.mode || 'internal').toUpperCase()} / ${t.reference}</td><td>${t.notes || '-'}</td><td>KES ${parseSaccoNum(t.amount).toLocaleString()}</td></tr>`).join('')}
             </tbody></table><script>window.print();</script></body></html>
         `);
         win.document.close();
@@ -740,7 +757,7 @@ export const StaffSaccoSelfServicePanel: React.FC<StaffSaccoSelfServicePanelProp
                                                 <span className={`px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase ${
                                                     l.status === 'active' ? 'bg-indigo-100 text-indigo-700' : l.status === 'cleared' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
                                                 }`}>
-                                                    {l.status.replace('_', ' ')}
+                                                    {String(l.status || 'pending_approval').replace('_', ' ')}
                                                 </span>
                                             </div>
                                             <div className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
@@ -792,8 +809,8 @@ export const StaffSaccoSelfServicePanel: React.FC<StaffSaccoSelfServicePanelProp
                                     ) : myTxns.map(t => (
                                         <tr key={t.id}>
                                             <td className="p-2.5 font-mono text-slate-500">{new Date(t.createdAt).toLocaleDateString()}</td>
-                                            <td className="p-2.5 uppercase font-black text-[10px]">{t.type.replace('_', ' ')}</td>
-                                            <td className="p-2.5 font-mono">{t.mode.toUpperCase()} • {t.reference}</td>
+                                            <td className="p-2.5 uppercase font-black text-[10px]">{String(t.type || 'transaction').replace('_', ' ')}</td>
+                                            <td className="p-2.5 font-mono">{String(t.mode || 'internal').toUpperCase()} • {t.reference}</td>
                                             <td className="p-2.5 font-black text-emerald-600">KES {t.amount.toLocaleString()}</td>
                                         </tr>
                                     ))}

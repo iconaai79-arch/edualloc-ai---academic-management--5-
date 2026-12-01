@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "node --max-old-space-size=4096 node_modules/vite/bin/vite.js build",
     "preview": "vite preview",
-    "test:finance": "node --test src/utils/openingBalanceUtils.test.ts src/utils/financeLedgerUtils.test.ts src/utils/financialYearLock.test.ts src/utils/financeDateUtils.test.ts src/utils/voteheadAllocationUtils.test.ts src/utils/feeStructureBuilderUtils.test.ts",
+    "test:finance": "node --test src/utils/openingBalanceUtils.test.ts src/utils/financeLedgerUtils.test.ts src/utils/financialYearLock.test.ts src/utils/financeDateUtils.test.ts src/utils/voteheadAllocationUtils.test.ts src/utils/feeStructureBuilderUtils.test.ts src/utils/eduSaccoUtils.test.ts",
     "typecheck:finance": "node --max-old-space-size=4096 scripts/typecheck_finance.cjs",
     "verify:finance": "npm run test:finance && npm run typecheck:finance",
     "seed:counties": "node database/seed_kenyan_admin_units.js",

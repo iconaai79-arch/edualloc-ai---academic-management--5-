@@ -10,12 +10,21 @@ import { PrinterIcon } from '../icons/PrinterIcon';
 import { XIcon } from '../icons/XIcon';
 import { PlusIcon } from '../icons/PlusIcon';
 import { ShieldCheckIcon } from '../icons/ShieldCheckIcon';
+import {
+    parseSaccoNum,
+    computeSaccoLoanMath,
+    normalizeSaccoMember,
+    normalizeSaccoProduct,
+    normalizeSaccoLoan,
+    normalizeSaccoTransaction,
+    generateNextSaccoMemberNumber,
+} from '../../utils/eduSaccoUtils.ts';
 
 export interface EduSaccoMember {
     id: string;
     institutionId: string;
     userId: string;
-    mem43berNumber: string;
+    memberNumber: string;
     name: string;
     role: string;
     phoneNumber: string;
@@ -180,29 +189,7 @@ const DEFAULT_LOAN_PRODUCTS = (instId: string): EduSaccoLoanProduct[] => [
     }
 ];
 
-const computeLoanMath = (
-    principal: number,
-    monthlyRatePct: number,
-    months: number,
-    interestType: 'reducing' | 'flat',
-    processingFeePct: number
-) => {
-    const p = Math.max(0, Number(principal) || 0);
-    const m = Math.max(1, Math.floor(Number(months) || 1));
-    const r = Math.max(0, Number(monthlyRatePct) || 0) / 100;
-    const processingFee = Math.round((p * Math.max(0, Number(processingFeePct) || 0)) / 100);
-
-    let totalInterest = 0;
-    if (interestType === 'flat') {
-        totalInterest = Math.round(p * r * m);
-    } else {
-        // Simple reducing-balance approximation: average principal = p * (m + 1) / (2 * m)
-        totalInterest = Math.round(p * r * ((m + 1) / 2));
-    }
-    const totalRepayable = p + totalInterest;
-    const monthlyInstallment = Math.ceil(totalRepayable / m);
-    return { processingFee, totalInterest, totalRepayable, monthlyInstallment };
-};
+const computeLoanMath = computeSaccoLoanMath;
 
 export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
     institution,
@@ -283,7 +270,10 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
     const [members, setMembers] = useState<EduSaccoMember[]>(() => {
         try {
             const raw = localStorage.getItem(`eduai_sacco_members_${instId}`);
-            if (raw) return JSON.parse(raw);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed)) return parsed.map(r => normalizeSaccoMember(r, instId));
+            }
         } catch (_) {}
         return [];
     });
@@ -292,7 +282,7 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
             const raw = localStorage.getItem(`eduai_sacco_products_${instId}`);
             if (raw) {
                 const parsed = JSON.parse(raw);
-                if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+                if (Array.isArray(parsed) && parsed.length > 0) return parsed.map(r => normalizeSaccoProduct(r, instId));
             }
         } catch (_) {}
         return DEFAULT_LOAN_PRODUCTS(instId);
@@ -300,14 +290,20 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
     const [loans, setLoans] = useState<EduSaccoLoan[]>(() => {
         try {
             const raw = localStorage.getItem(`eduai_sacco_loans_${instId}`);
-            if (raw) return JSON.parse(raw);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed)) return parsed.map(r => normalizeSaccoLoan(r, instId));
+            }
         } catch (_) {}
         return [];
     });
     const [transactions, setTransactions] = useState<EduSaccoTransaction[]>(() => {
         try {
             const raw = localStorage.getItem(`eduai_sacco_txns_${instId}`);
-            if (raw) return JSON.parse(raw);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed)) return parsed.map(r => normalizeSaccoTransaction(r, instId));
+            }
         } catch (_) {}
         return [];
     });
@@ -363,35 +359,49 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
         apiService.fetchModuleRecords<EduSaccoMember>('edu_sacco_members', instId)
             .then(recs => {
                 if (Array.isArray(recs)) {
-                    setMembers(recs);
-                    try { localStorage.setItem(`eduai_sacco_members_${instId}`, JSON.stringify(recs)); } catch (_) {}
+                    const normalized = recs.map(r => normalizeSaccoMember(r, instId));
+                    setMembers(normalized);
+                    try { localStorage.setItem(`eduai_sacco_members_${instId}`, JSON.stringify(normalized)); } catch (_) {}
                 }
             }).catch(() => {});
 
         apiService.fetchModuleRecords<EduSaccoLoanProduct>('edu_sacco_loan_products', instId)
             .then(recs => {
                 if (Array.isArray(recs) && recs.length > 0) {
-                    setProducts(recs);
-                    try { localStorage.setItem(`eduai_sacco_products_${instId}`, JSON.stringify(recs)); } catch (_) {}
+                    const normalized = recs.map(r => normalizeSaccoProduct(r, instId));
+                    setProducts(normalized);
+                    try { localStorage.setItem(`eduai_sacco_products_${instId}`, JSON.stringify(normalized)); } catch (_) {}
                 }
             }).catch(() => {});
 
         apiService.fetchModuleRecords<EduSaccoLoan>('edu_sacco_loans', instId)
             .then(recs => {
                 if (Array.isArray(recs)) {
-                    setLoans([...recs].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
-                    try { localStorage.setItem(`eduai_sacco_loans_${instId}`, JSON.stringify(recs)); } catch (_) {}
+                    const normalized = recs
+                        .map(r => normalizeSaccoLoan(r, instId))
+                        .sort((a, b) => (new Date(b.createdAt || 0).getTime() || 0) - (new Date(a.createdAt || 0).getTime() || 0));
+                    setLoans(normalized);
+                    try { localStorage.setItem(`eduai_sacco_loans_${instId}`, JSON.stringify(normalized)); } catch (_) {}
                 }
             }).catch(() => {});
 
         apiService.fetchModuleRecords<EduSaccoTransaction>('edu_sacco_txns', instId)
             .then(recs => {
                 if (Array.isArray(recs)) {
-                    setTransactions([...recs].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
-                    try { localStorage.setItem(`eduai_sacco_txns_${instId}`, JSON.stringify(recs)); } catch (_) {}
+                    const normalized = recs
+                        .map(r => normalizeSaccoTransaction(r, instId))
+                        .sort((a, b) => (new Date(b.createdAt || 0).getTime() || 0) - (new Date(a.createdAt || 0).getTime() || 0));
+                    setTransactions(normalized);
+                    try { localStorage.setItem(`eduai_sacco_txns_${instId}`, JSON.stringify(normalized)); } catch (_) {}
                 }
             }).catch(() => {});
     }, [instId]);
+
+    useEffect(() => {
+        if (products.length > 0 && (!loanProductId || !products.some(p => p.id === loanProductId))) {
+            setLoanProductId(products[0].id);
+        }
+    }, [products, loanProductId]);
 
     const showBanner = (type: 'success' | 'error', text: string) => {
         setStatusBanner({ type, text });
@@ -405,9 +415,11 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
     };
 
     const persistTx = async (tx: EduSaccoTransaction) => {
-        const next = [tx, ...transactions];
-        setTransactions(next);
-        try { localStorage.setItem(`eduai_sacco_txns_${instId}`, JSON.stringify(next)); } catch (_) {}
+        setTransactions(prev => {
+            const next = [tx, ...prev];
+            try { localStorage.setItem(`eduai_sacco_txns_${instId}`, JSON.stringify(next)); } catch (_) {}
+            return next;
+        });
         await apiService.saveModuleRecord('edu_sacco_txns', tx).catch(() => {});
     };
 
@@ -425,7 +437,7 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
             return;
         }
         const nowIso = new Date().toISOString();
-        const memberNumber = `SAC-${String(members.length + 1).padStart(4, '0')}`;
+        const memberNumber = generateNextSaccoMemberNumber(members);
         const newMember: EduSaccoMember = {
             id: `sacco_mem_${staff.id}`,
             institutionId: instId,
@@ -473,7 +485,7 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
     const handleRecordDeposit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!depositModalMember) return;
-        const amt = Number(depositAmount);
+        const amt = parseSaccoNum(depositAmount, 0);
         if (Number.isNaN(amt) || amt <= 0) {
             showBanner('error', 'Enter a valid deposit amount.');
             return;
@@ -481,8 +493,12 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
         const nowIso = new Date().toISOString();
         const updated: EduSaccoMember = {
             ...depositModalMember,
-            savingsBalance: depositType === 'savings_deposit' ? depositModalMember.savingsBalance + amt : depositModalMember.savingsBalance,
-            shareCapital: depositType === 'share_capital' ? depositModalMember.shareCapital + amt : depositModalMember.shareCapital,
+            savingsBalance: depositType === 'savings_deposit'
+                ? parseSaccoNum(depositModalMember.savingsBalance) + amt
+                : parseSaccoNum(depositModalMember.savingsBalance),
+            shareCapital: depositType === 'share_capital'
+                ? parseSaccoNum(depositModalMember.shareCapital) + amt
+                : parseSaccoNum(depositModalMember.shareCapital),
             updatedAt: nowIso
         };
         await persistMembers(members.map(m => (m.id === updated.id ? updated : m)), updated);
@@ -628,14 +644,14 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
     const handleRecordRepayment = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!repayLoan) return;
-        const amt = Number(repayAmount);
+        const amt = parseSaccoNum(repayAmount, 0);
         if (Number.isNaN(amt) || amt <= 0) {
             showBanner('error', 'Enter a valid repayment amount.');
             return;
         }
         const nowIso = new Date().toISOString();
-        const nextPaid = repayLoan.amountPaid + amt;
-        const nextBal = Math.max(0, repayLoan.totalRepayable - nextPaid);
+        const nextPaid = parseSaccoNum(repayLoan.amountPaid) + amt;
+        const nextBal = Math.max(0, parseSaccoNum(repayLoan.totalRepayable) - nextPaid);
         const updatedLoan: EduSaccoLoan = {
             ...repayLoan,
             amountPaid: nextPaid,
@@ -678,7 +694,8 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
             const m = nextMembers[i];
             if (m.status !== 'active') continue;
             if (m.monthlyContribution > 0) {
-                nextMembers[i] = { ...m, savingsBalance: m.savingsBalance + m.monthlyContribution, updatedAt: nowIso };
+                const monthlyContrib = parseSaccoNum(m.monthlyContribution);
+                nextMembers[i] = { ...m, savingsBalance: parseSaccoNum(m.savingsBalance) + monthlyContrib, updatedAt: nowIso };
                 await apiService.saveModuleRecord('edu_sacco_members', nextMembers[i]).catch(() => {});
                 const tx: EduSaccoTransaction = {
                     id: `sacco_tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -755,12 +772,12 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
         for (let i = 0; i < nextMembers.length; i++) {
             const m = nextMembers[i];
             if (m.status !== 'active') continue;
-            const shareDiv = Math.round((m.shareCapital * dividendRatePct) / 100);
-            const savingsRebate = Math.round((m.savingsBalance * rebateRatePct) / 100);
+            const shareDiv = Math.round((parseSaccoNum(m.shareCapital) * dividendRatePct) / 100);
+            const savingsRebate = Math.round((parseSaccoNum(m.savingsBalance) * rebateRatePct) / 100);
             const totalCredit = shareDiv + savingsRebate;
             if (totalCredit <= 0) continue;
             totalPosted += totalCredit;
-            nextMembers[i] = { ...m, savingsBalance: m.savingsBalance + totalCredit, updatedAt: nowIso };
+            nextMembers[i] = { ...m, savingsBalance: parseSaccoNum(m.savingsBalance) + totalCredit, updatedAt: nowIso };
             await apiService.saveModuleRecord('edu_sacco_members', nextMembers[i]).catch(() => {});
             const tx: EduSaccoTransaction = {
                 id: `sacco_tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -803,7 +820,7 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
             <p><strong>Member:</strong> ${member.name} (${member.memberNumber}) • <strong>Role:</strong> ${member.role}</p>
             <p><strong>Share Capital:</strong> KES ${member.shareCapital.toLocaleString()} • <strong>Savings Balance:</strong> KES ${member.savingsBalance.toLocaleString()} • <strong>Active Loan Balance:</strong> KES ${mLoans.reduce((s, l) => s + l.balanceRemaining, 0).toLocaleString()}</p>
             <table><thead><tr><th>Date</th><th>Type</th><th>Mode / Ref</th><th>Notes</th><th>Amount (KES)</th></tr></thead><tbody>
-            ${mTxns.map(t => `<tr><td>${new Date(t.createdAt).toLocaleString()}</td><td>${t.type.replace('_', ' ').toUpperCase()}</td><td>${t.mode.toUpperCase()} / ${t.reference}</td><td>${t.notes || '-'}</td><td>KES ${t.amount.toLocaleString()}</td></tr>`).join('')}
+            ${mTxns.map(t => `<tr><td>${new Date(t.createdAt).toLocaleString()}</td><td>${String(t.type || 'transaction').replace('_', ' ').toUpperCase()}</td><td>${String(t.mode || 'internal').toUpperCase()} / ${t.reference}</td><td>${t.notes || '-'}</td><td>KES ${parseSaccoNum(t.amount).toLocaleString()}</td></tr>`).join('')}
             </tbody></table><script>window.print();</script></body></html>
         `);
         win.document.close();
@@ -974,7 +991,7 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                                             <div className="font-black text-slate-900 dark:text-white">{m.name}</div>
                                             <div className="text-[10px] font-mono text-slate-500">{m.memberNumber} • {m.phoneNumber || 'No phone'}</div>
                                         </td>
-                                        <td className="p-3.5 uppercase text-[10px] font-bold text-slate-500">{m.role.replace('_', ' ')}</td>
+                                        <td className="p-3.5 uppercase text-[10px] font-bold text-slate-500">{String(m.role || 'staff').replace('_', ' ')}</td>
                                         <td className="p-3.5 font-bold text-indigo-600">KES {m.shareCapital.toLocaleString()}</td>
                                         <td className="p-3.5 font-black text-teal-600 text-sm">
                                             KES {m.savingsBalance.toLocaleString()}
@@ -1058,7 +1075,7 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                                             <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
                                                 l.status === 'active' ? 'bg-indigo-100 text-indigo-700' : l.status === 'cleared' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
                                             }`}>
-                                                {l.status.replace('_', ' ')}
+                                                {String(l.status || 'pending_approval').replace('_', ' ')}
                                             </span>
                                         </td>
                                         <td className="p-3 text-right">
@@ -1207,8 +1224,8 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                                     <tr key={t.id}>
                                         <td className="p-3 font-mono text-slate-500">{new Date(t.createdAt).toLocaleString()}</td>
                                         <td className="p-3 font-bold">{t.memberName}</td>
-                                        <td className="p-3 uppercase text-[10px] font-black">{t.type.replace('_', ' ')}</td>
-                                        <td className="p-3 font-mono">{t.mode.toUpperCase()} • {t.reference}</td>
+                                        <td className="p-3 uppercase text-[10px] font-black">{String(t.type || 'transaction').replace('_', ' ')}</td>
+                                        <td className="p-3 font-mono">{String(t.mode || 'internal').toUpperCase()} • {t.reference}</td>
                                         <td className="p-3 font-black text-emerald-600">KES {t.amount.toLocaleString()}</td>
                                         <td className="p-3 text-slate-500">{t.notes || '-'}</td>
                                     </tr>
@@ -1372,7 +1389,7 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                             <button type="button" onClick={() => setRepayLoan(null)} className="text-slate-400 hover:text-slate-600 cursor-pointer"><XIcon className="w-5 h-5" /></button>
                         </div>
                         <form onSubmit={handleRecordRepayment} className="p-5 space-y-4">
-                            <input type="number" min={1} max={repayLoan.balanceRemaining} required value={repayAmount} onChange={e => setRepayAmount(e.target.value)} placeholder="Repayment Amount (KES)" className="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-base font-black" />
+                            <input type="number" step="any" min={1} max={repayLoan.balanceRemaining} required value={repayAmount} onChange={e => setRepayAmount(e.target.value)} placeholder="Repayment Amount (KES)" className="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-base font-black" />
                             <div className="grid grid-cols-2 gap-3">
                                 <select value={repayMode} onChange={e => setRepayMode(e.target.value as any)} className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-xs font-bold">
                                     <option value="payroll_checkoff">Payroll Check-Off</option>

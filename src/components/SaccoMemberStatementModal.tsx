@@ -75,14 +75,6 @@ export const SaccoMemberStatementModal: React.FC<SaccoMemberStatementModalProps>
     const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
     const [searchMemberQuery, setSearchMemberQuery] = useState('');
 
-    if (!isOpen || !memberAccount) return null;
-
-    // Resolve Letterhead & Branding assets with institutional fallbacks
-    const letterheadImage = brandingLetterhead || currentInstitution.letterheadUrl || (currentInstitution as any).letterhead_url;
-    const logoImage = brandingLogo || currentInstitution.logoUrl || (currentInstitution as any).logo_url;
-    const stampImage = brandingStampUrl || currentInstitution.stampUrl || currentInstitution.sealUrl || (currentInstitution as any).stamp_url;
-    const signatureImage = currentInstitution.signatureUrl || (currentInstitution as any).signature_url;
-
     // Filter members for the quick-switcher search
     const filteredMembers = useMemo(() => {
         if (!searchMemberQuery) return allMembers;
@@ -118,10 +110,12 @@ export const SaccoMemberStatementModal: React.FC<SaccoMemberStatementModalProps>
 
     // Filter member transactions & remittances
     const memberTransactions = useMemo(() => {
+        if (!memberAccount?.id) return [];
         return transactions.filter(t => t.accountId === memberAccount.id);
-    }, [transactions, memberAccount.id]);
+    }, [transactions, memberAccount?.id]);
 
     const memberRemittances = useMemo(() => {
+        if (!memberAccount) return [];
         const plate = (memberAccount.vehiclePlate || '').trim().toLowerCase();
         const driver = (memberAccount.memberName || '').trim().toLowerCase();
         return remittanceRecords.filter(r => {
@@ -129,7 +123,7 @@ export const SaccoMemberStatementModal: React.FC<SaccoMemberStatementModalProps>
             const rDriver = (r.driverName || '').trim().toLowerCase();
             return (plate && rPlate === plate) || (driver && rDriver.includes(driver));
         });
-    }, [remittanceRecords, memberAccount.vehiclePlate, memberAccount.memberName]);
+    }, [remittanceRecords, memberAccount?.vehiclePlate, memberAccount?.memberName]);
 
     // Build unified chronological ledger entries
     interface LedgerRow {
@@ -155,12 +149,17 @@ export const SaccoMemberStatementModal: React.FC<SaccoMemberStatementModalProps>
             if (maxDate && txDate > maxDate) return;
 
             const isDeposit = t.transactionType === 'deposit' || t.transactionType === 'dividend';
-            const cat = t.savingsCategory;
+            const cat = String(t.savingsCategory || '');
+            const catKey = cat.toLowerCase();
+            const isSavingsCat = cat === 'Member Savings' || catKey === 'savings';
+            const isShareCat = cat === 'Share Capital' || catKey === 'share_capital';
+            const isSinkingCat = cat === 'Daily Sinking Fund' || catKey === 'sinking_fund';
+            const isWelfareCat = cat === 'Welfare & Emergency' || catKey === 'welfare';
 
             if (categoryFilter !== 'ALL') {
-                if (categoryFilter === 'savings' && cat !== 'savings' && cat !== 'share_capital') return;
-                if (categoryFilter === 'sinking' && cat !== 'sinking_fund') return;
-                if (categoryFilter === 'welfare' && cat !== 'welfare') return;
+                if (categoryFilter === 'savings' && !isSavingsCat && !isShareCat) return;
+                if (categoryFilter === 'sinking' && !isSinkingCat) return;
+                if (categoryFilter === 'welfare' && !isWelfareCat) return;
                 if (categoryFilter === 'remittance') return;
             }
 
@@ -168,11 +167,11 @@ export const SaccoMemberStatementModal: React.FC<SaccoMemberStatementModalProps>
                 id: t.id,
                 date: txDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
                 timestamp: txDate.getTime(),
-                category: cat === 'savings' ? 'Voluntary Savings' :
-                          cat === 'sinking_fund' ? 'Sinking Fund' :
-                          cat === 'share_capital' ? 'Share Capital' :
-                          cat === 'welfare' ? 'Welfare & Emergency' : 'General Sacco',
-                type: cat === 'sinking_fund' ? 'sinking' : cat === 'welfare' ? 'welfare' : 'savings',
+                category: isSavingsCat ? 'Voluntary Savings' :
+                          isSinkingCat ? 'Sinking Fund' :
+                          isShareCat ? 'Share Capital' :
+                          isWelfareCat ? 'Welfare & Emergency' : (cat || 'General Sacco'),
+                type: isSinkingCat ? 'sinking' : isWelfareCat ? 'welfare' : 'savings',
                 description: `${isDeposit ? 'Deposit' : 'Withdrawal'} via ${(t.reference || 'Sacco Check-Off')}`,
                 reference: t.reference || 'CHECK-OFF',
                 debit: isDeposit ? 0 : t.amount,
@@ -187,30 +186,36 @@ export const SaccoMemberStatementModal: React.FC<SaccoMemberStatementModalProps>
                 if (minDate && rDate < minDate) return;
                 if (maxDate && rDate > maxDate) return;
 
-                if (r.paidAmount > 0) {
+                const paidAmt = Number(r.amountPaid ?? (r as any).paidAmount ?? 0);
+                const targetAmt = Number(r.baseAmount ?? r.totalPayable ?? (r as any).targetAmount ?? 0);
+                const refCode = r.referenceNumber || (r as any).mpesaCode || (r.paymentMethod ? r.paymentMethod.toUpperCase() : 'CASH-STAGE');
+                const penAmt = Number(((r.latePenalty || 0) + (r.nextDayPenalty || 0)) || (r as any).penaltyAmount || 0);
+                const penReason = r.notes || (r as any).penaltyReason || 'Past remittance cutoff';
+
+                if (paidAmt > 0) {
                     rows.push({
                         id: `remit-${r.id}`,
                         date: rDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
                         timestamp: rDate.getTime(),
                         category: 'Daily Remittance',
                         type: 'remittance',
-                        description: `Daily Check-off remittance (${r.vehiclePlate}) - Target KES ${r.targetAmount.toLocaleString()}`,
-                        reference: r.mpesaCode || (r.paymentMethod ? r.paymentMethod.toUpperCase() : 'CASH-STAGE'),
+                        description: `Daily Check-off remittance (${r.vehiclePlate}) - Target KES ${targetAmt.toLocaleString()}`,
+                        reference: refCode,
                         debit: 0,
-                        credit: r.paidAmount
+                        credit: paidAmt
                     });
                 }
 
-                if (r.penaltyAmount > 0) {
+                if (penAmt > 0) {
                     rows.push({
                         id: `pen-${r.id}`,
                         date: rDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
                         timestamp: rDate.getTime() + 1000,
                         category: 'Remittance Penalty',
                         type: 'penalty',
-                        description: `Late check-off penalty fee (${r.penaltyReason || 'Past remittance cutoff'})`,
+                        description: `Late check-off penalty fee (${penReason})`,
                         reference: `PEN-${r.vehiclePlate}`,
-                        debit: r.penaltyAmount,
+                        debit: penAmt,
                         credit: 0
                     });
                 }
@@ -234,6 +239,15 @@ export const SaccoMemberStatementModal: React.FC<SaccoMemberStatementModalProps>
     // Financial totals
     const totalCredits = useMemo(() => statementLedger.reduce((sum, r) => sum + r.credit, 0), [statementLedger]);
     const totalDebits = useMemo(() => statementLedger.reduce((sum, r) => sum + r.debit, 0), [statementLedger]);
+
+    if (!isOpen || !memberAccount) return null;
+
+    // Resolve Letterhead & Branding assets with institutional fallbacks
+    const letterheadImage = brandingLetterhead || currentInstitution.letterheadUrl || (currentInstitution as any).letterhead_url;
+    const logoImage = brandingLogo || currentInstitution.logoUrl || (currentInstitution as any).logo_url;
+    const stampImage = brandingStampUrl || currentInstitution.stampUrl || (currentInstitution as any).sealUrl || (currentInstitution as any).stamp_url;
+    const signatureImage = (currentInstitution as any).signatureUrl || (currentInstitution as any).signature_url;
+
     const netLedgerMovement = totalCredits - totalDebits;
 
     const sinkingFundBalance = Number((memberAccount as any).sinkingFundBalance || 0);

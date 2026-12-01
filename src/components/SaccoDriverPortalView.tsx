@@ -221,22 +221,28 @@ export const SaccoDriverPortalView: React.FC<SaccoDriverPortalViewProps> = ({
     const handleConfirmStkPin = () => {
         setStkStatus('success');
         const refNo = `MP-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+        const todayIso = new Date().toISOString().split('T')[0];
         const newRecord: SaccoDailyRemittanceRecord = {
             id: `rem_${Date.now()}`,
-            date: new Date().toISOString().split('T')[0],
             accountId: activeDriver?.id || '',
+            memberId: activeDriver?.memberId || activeDriver?.id || '',
             memberName: activeDriver?.memberName || 'Driver',
-            vehicleRegNumber: activeDriver?.vehicleRegNumber || 'KDA 482Y',
-            role: 'Driver',
+            vehiclePlate: activeDriver?.vehicleRegNumber || 'KDA 482Y',
+            driverName: activeDriver?.memberName || 'Driver',
+            driverPhone: activeDriver?.phoneNumber,
             tierName: activeDriver?.remittanceTier || 'Silver',
-            targetAmount: totalPaymentAmount,
+            baseAmount: totalPaymentAmount,
+            scheduledDate: todayIso,
+            submittedAt: new Date().toISOString(),
+            latePenalty: 0,
+            nextDayPenalty: 0,
+            totalPayable: totalPaymentAmount,
             amountPaid: totalPaymentAmount,
             balance: 0,
-            status: 'cleared',
+            status: 'on_time',
             paymentMethod: 'mpesa',
-            mpesaRef: refNo,
-            recordedBy: 'Driver Self-Service M-Pesa',
-            timestamp: new Date().toISOString()
+            referenceNumber: refNo,
+            recordedBy: 'Driver Self-Service M-Pesa'
         };
 
         if (onRecordRemittance) {
@@ -272,15 +278,15 @@ export const SaccoDriverPortalView: React.FC<SaccoDriverPortalViewProps> = ({
 
         // 1. Remittance records
         remittanceRecords
-            .filter(r => r.vehicleRegNumber === activeDriver?.vehicleRegNumber || r.accountId === activeDriver?.id)
+            .filter(r => (r.vehiclePlate || (r as any).vehicleRegNumber) === activeDriver?.vehicleRegNumber || r.accountId === activeDriver?.id)
             .forEach(r => {
                 txs.push({
                     id: r.id,
-                    date: r.date || r.timestamp || new Date().toISOString().split('T')[0],
+                    date: r.scheduledDate || r.submittedAt || (r as any).date || (r as any).timestamp || new Date().toISOString().split('T')[0],
                     type: 'remittance',
                     description: `Daily Remittance Levy (${r.tierName || 'Standard'})`,
                     amount: r.amountPaid,
-                    ref: r.mpesaRef || `REM-${r.id.slice(-6)}`,
+                    ref: r.referenceNumber || (r as any).mpesaRef || `REM-${r.id.slice(-6)}`,
                     status: 'Verified'
                 });
             });
@@ -291,11 +297,11 @@ export const SaccoDriverPortalView: React.FC<SaccoDriverPortalViewProps> = ({
             .forEach(t => {
                 txs.push({
                     id: t.id,
-                    date: t.date,
+                    date: t.recordedAt || (t as any).date || new Date().toISOString().split('T')[0],
                     type: 'savings',
-                    description: `${t.type} (${t.category})`,
+                    description: `${t.transactionType || (t as any).type || 'deposit'} (${t.savingsCategory || (t as any).category || 'Member Savings'})`,
                     amount: t.amount,
-                    ref: t.referenceNumber || `SAV-${t.id.slice(-6)}`,
+                    ref: t.reference || (t as any).referenceNumber || `SAV-${t.id.slice(-6)}`,
                     status: 'Completed'
                 });
             });
@@ -1202,11 +1208,11 @@ export const SaccoDriverPortalView: React.FC<SaccoDriverPortalViewProps> = ({
                                 <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs space-y-1 font-mono">
                                     <div className="flex justify-between">
                                         <span className="text-slate-500">M-Pesa Ref:</span>
-                                        <span className="text-white font-bold">{paymentReceiptModal.mpesaRef}</span>
+                                        <span className="text-white font-bold">{paymentReceiptModal.mpesaRef || paymentReceiptModal.referenceNumber}</span>
                                     </div>
                                     <div className="flex justify-between">
                                         <span className="text-slate-500">Vehicle:</span>
-                                        <span className="text-emerald-400">{paymentReceiptModal.vehicleRegNumber}</span>
+                                        <span className="text-emerald-400">{paymentReceiptModal.vehicleRegNumber || paymentReceiptModal.vehiclePlate}</span>
                                     </div>
                                     <div className="flex justify-between">
                                         <span className="text-slate-500">Driver:</span>
