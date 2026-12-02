@@ -2099,3 +2099,76 @@ ALTER TABLE public."sacco_transactions" ADD COLUMN IF NOT EXISTS created_at TIME
 ALTER TABLE public."sacco_transactions" ADD COLUMN IF NOT EXISTS "createdAt" TEXT;
 ALTER TABLE public."sacco_transactions" ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
 ALTER TABLE public."sacco_transactions" ADD COLUMN IF NOT EXISTS "updatedAt" TEXT;
+
+-- Table: public."reseller_package_configs"
+CREATE TABLE IF NOT EXISTS public."reseller_package_configs" (
+    "id" TEXT PRIMARY KEY
+);
+ALTER TABLE public."reseller_package_configs" ADD COLUMN IF NOT EXISTS institution_id TEXT;
+ALTER TABLE public."reseller_package_configs" ADD COLUMN IF NOT EXISTS "institutionId" TEXT;
+ALTER TABLE public."reseller_package_configs" ADD COLUMN IF NOT EXISTS reseller_id TEXT;
+ALTER TABLE public."reseller_package_configs" ADD COLUMN IF NOT EXISTS "resellerId" TEXT;
+ALTER TABLE public."reseller_package_configs" ADD COLUMN IF NOT EXISTS collection_mode TEXT DEFAULT 'platform_ncba';
+ALTER TABLE public."reseller_package_configs" ADD COLUMN IF NOT EXISTS "collectionMode" TEXT DEFAULT 'platform_ncba';
+ALTER TABLE public."reseller_package_configs" ADD COLUMN IF NOT EXISTS kcb_config JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE public."reseller_package_configs" ADD COLUMN IF NOT EXISTS "kcbConfig" JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE public."reseller_package_configs" ADD COLUMN IF NOT EXISTS direct_payment_instructions JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE public."reseller_package_configs" ADD COLUMN IF NOT EXISTS "directPaymentInstructions" JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE public."reseller_package_configs" ADD COLUMN IF NOT EXISTS package_adjustments JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE public."reseller_package_configs" ADD COLUMN IF NOT EXISTS "packageAdjustments" JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE public."reseller_package_configs" ADD COLUMN IF NOT EXISTS institution_overrides JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE public."reseller_package_configs" ADD COLUMN IF NOT EXISTS "institutionOverrides" JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE public."reseller_package_configs" ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE public."reseller_package_configs" ADD COLUMN IF NOT EXISTS "createdAt" TEXT;
+ALTER TABLE public."reseller_package_configs" ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE public."reseller_package_configs" ADD COLUMN IF NOT EXISTS "updatedAt" TEXT;
+
+-- Table: public."reseller_subscription_orders"
+CREATE TABLE IF NOT EXISTS public."reseller_subscription_orders" (
+    "id" TEXT PRIMARY KEY
+);
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS institution_id TEXT;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "institutionId" TEXT;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS reseller_id TEXT;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "resellerId" TEXT;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS client_institution_id TEXT;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "clientInstitutionId" TEXT;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS client_institution_name TEXT;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "clientInstitutionName" TEXT;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS plan_id TEXT;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "planId" TEXT;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS plan_name TEXT;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "planName" TEXT;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS billing_cycle TEXT DEFAULT 'per_term';
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "billingCycle" TEXT DEFAULT 'per_term';
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS student_count INTEGER DEFAULT 0;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "studentCount" INTEGER DEFAULT 0;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS base_rate_per_student NUMERIC(12, 2) DEFAULT 0;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "baseRatePerStudent" NUMERIC(12, 2) DEFAULT 0;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS client_rate_per_student NUMERIC(12, 2) DEFAULT 0;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "clientRatePerStudent" NUMERIC(12, 2) DEFAULT 0;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS base_total_amount NUMERIC(15, 2) DEFAULT 0;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "baseTotalAmount" NUMERIC(15, 2) DEFAULT 0;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS client_total_amount NUMERIC(15, 2) DEFAULT 0;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "clientTotalAmount" NUMERIC(15, 2) DEFAULT 0;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS reseller_profit NUMERIC(15, 2) DEFAULT 0;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "resellerProfit" NUMERIC(15, 2) DEFAULT 0;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS sms_allocated INTEGER DEFAULT 0;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "smsAllocated" INTEGER DEFAULT 0;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS collection_mode TEXT DEFAULT 'platform_ncba';
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "collectionMode" TEXT DEFAULT 'platform_ncba';
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS client_payment_reference TEXT;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "clientPaymentReference" TEXT;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS client_payer_name TEXT;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "clientPayerName" TEXT;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS client_payer_phone TEXT;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "clientPayerPhone" TEXT;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS super_admin_payment_reference TEXT;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "superAdminPaymentReference" TEXT;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'pending_reseller_settlement';
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "createdAt" TEXT;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "completedAt" TEXT;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "updatedAt" TEXT;

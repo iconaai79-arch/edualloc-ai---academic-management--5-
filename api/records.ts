@@ -967,6 +967,110 @@ const ensureEssentialSchema = async (pool: any) => {
         CREATE INDEX IF NOT EXISTS idx_sacco_transactions_account ON public.sacco_transactions(account_id);
         CREATE INDEX IF NOT EXISTS idx_sacco_transactions_date ON public.sacco_transactions(transaction_date DESC);
 
+        CREATE TABLE IF NOT EXISTS public.reseller_package_configs (
+            id TEXT PRIMARY KEY DEFAULT ('reseller_pkg_cfg_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
+            institution_id TEXT,
+            "institutionId" TEXT,
+            reseller_id TEXT,
+            "resellerId" TEXT,
+            collection_mode TEXT DEFAULT 'platform_ncba',
+            "collectionMode" TEXT DEFAULT 'platform_ncba',
+            kcb_config JSONB DEFAULT '{}'::jsonb,
+            "kcbConfig" JSONB DEFAULT '{}'::jsonb,
+            direct_payment_instructions JSONB DEFAULT '{}'::jsonb,
+            "directPaymentInstructions" JSONB DEFAULT '{}'::jsonb,
+            package_adjustments JSONB DEFAULT '{}'::jsonb,
+            "packageAdjustments" JSONB DEFAULT '{}'::jsonb,
+            institution_overrides JSONB DEFAULT '{}'::jsonb,
+            "institutionOverrides" JSONB DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "createdAt" TEXT,
+            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_rpc_institution_id ON public.reseller_package_configs(institution_id);
+        CREATE INDEX IF NOT EXISTS idx_rpc_reseller_id ON public.reseller_package_configs(reseller_id);
+
+        CREATE TABLE IF NOT EXISTS public.reseller_subscription_orders (
+            id TEXT PRIMARY KEY DEFAULT ('reseller_ord_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
+            institution_id TEXT,
+            "institutionId" TEXT,
+            reseller_id TEXT,
+            "resellerId" TEXT,
+            client_institution_id TEXT,
+            "clientInstitutionId" TEXT,
+            client_institution_name TEXT,
+            "clientInstitutionName" TEXT,
+            plan_id TEXT,
+            "planId" TEXT,
+            plan_name TEXT,
+            "planName" TEXT,
+            billing_cycle TEXT DEFAULT 'per_term',
+            "billingCycle" TEXT DEFAULT 'per_term',
+            student_count INTEGER DEFAULT 0,
+            "studentCount" INTEGER DEFAULT 0,
+            base_rate_per_student NUMERIC(12, 2) DEFAULT 0,
+            "baseRatePerStudent" NUMERIC(12, 2) DEFAULT 0,
+            client_rate_per_student NUMERIC(12, 2) DEFAULT 0,
+            "clientRatePerStudent" NUMERIC(12, 2) DEFAULT 0,
+            base_total_amount NUMERIC(15, 2) DEFAULT 0,
+            "baseTotalAmount" NUMERIC(15, 2) DEFAULT 0,
+            client_total_amount NUMERIC(15, 2) DEFAULT 0,
+            "clientTotalAmount" NUMERIC(15, 2) DEFAULT 0,
+            reseller_profit NUMERIC(15, 2) DEFAULT 0,
+            "resellerProfit" NUMERIC(15, 2) DEFAULT 0,
+            sms_allocated INTEGER DEFAULT 0,
+            "smsAllocated" INTEGER DEFAULT 0,
+            collection_mode TEXT DEFAULT 'platform_ncba',
+            "collectionMode" TEXT DEFAULT 'platform_ncba',
+            client_payment_reference TEXT,
+            "clientPaymentReference" TEXT,
+            client_payer_name TEXT,
+            "clientPayerName" TEXT,
+            client_payer_phone TEXT,
+            "clientPayerPhone" TEXT,
+            super_admin_payment_reference TEXT,
+            "superAdminPaymentReference" TEXT,
+            status TEXT DEFAULT 'pending_reseller_settlement',
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "createdAt" TEXT,
+            completed_at TIMESTAMPTZ,
+            "completedAt" TEXT,
+            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_rso_institution_id ON public.reseller_subscription_orders(institution_id);
+        CREATE INDEX IF NOT EXISTS idx_rso_reseller_id ON public.reseller_subscription_orders(reseller_id);
+        CREATE INDEX IF NOT EXISTS idx_rso_client_inst_id ON public.reseller_subscription_orders(client_institution_id);
+        CREATE INDEX IF NOT EXISTS idx_rso_status ON public.reseller_subscription_orders(status);
+
+        CREATE TABLE IF NOT EXISTS public.reseller_sms_transactions (
+            id TEXT PRIMARY KEY DEFAULT ('reseller_sms_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
+            reseller_id TEXT,
+            "resellerId" TEXT,
+            reseller_name TEXT,
+            "resellerName" TEXT,
+            tenant_id TEXT,
+            "tenantId" TEXT,
+            tenant_name TEXT,
+            "tenantName" TEXT,
+            units NUMERIC DEFAULT 0,
+            rate_per_unit NUMERIC DEFAULT 0,
+            "ratePerUnit" NUMERIC DEFAULT 0,
+            wholesale_rate NUMERIC DEFAULT 0,
+            "wholesaleRate" NUMERIC DEFAULT 0,
+            total_amount NUMERIC DEFAULT 0,
+            "totalAmount" NUMERIC DEFAULT 0,
+            profit NUMERIC DEFAULT 0,
+            payment_method TEXT DEFAULT 'mpesa',
+            "paymentMethod" TEXT DEFAULT 'mpesa',
+            notes TEXT,
+            timestamp TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_rst_reseller_id ON public.reseller_sms_transactions(reseller_id);
+        CREATE INDEX IF NOT EXISTS idx_rst_tenant_id ON public.reseller_sms_transactions(tenant_id);
+
         DO $$
         BEGIN
             -- 0. Ensure county_id exists on core county-scoped tables (institutions, users, county_bursary_funds)
@@ -2601,7 +2705,7 @@ const fetchViaDirectPg = async (
     const errMsgStr = String(err?.message || '');
     const isMissingTableError = err?.code === '42P01' || (/relation ".*" does not exist/i.test(errMsgStr) && err?.code !== '42703');
     if (isMissingTableError) {
-      if (['system_settings', 'invoices', 'receipts', 'bank_feed_transactions', 'observation_notes', 'building_offices', 'building_floors', 'building_visitor_logs', 'building_visitor_assets', 'car_test_drives', 'ng_cdf_school_grants', 'edu_sacco_access_admins', 'edu_sacco_members', 'edu_sacco_loan_products', 'edu_sacco_loans', 'edu_sacco_txns', 'sacco_accounts', 'sacco_transactions', 'teacher_check_ins', 'teacher_checkins'].includes(table)) {
+      if (['system_settings', 'invoices', 'receipts', 'bank_feed_transactions', 'observation_notes', 'building_offices', 'building_floors', 'building_visitor_logs', 'building_visitor_assets', 'car_test_drives', 'ng_cdf_school_grants', 'edu_sacco_access_admins', 'edu_sacco_members', 'edu_sacco_loan_products', 'edu_sacco_loans', 'edu_sacco_txns', 'sacco_accounts', 'sacco_transactions', 'reseller_package_configs', 'reseller_subscription_orders', 'reseller_sms_transactions', 'teacher_check_ins', 'teacher_checkins'].includes(table)) {
         try {
           _schemaMigrationDone = false;
           _schemaMigrationPromise = null;
@@ -9815,6 +9919,75 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 currentPayload = Array.isArray(currentPayload) ? currentPayload.map(normSaccoTx) : normSaccoTx(currentPayload);
             }
 
+            // Normalize reseller_package_configs and reseller_subscription_orders: populate both snake_case and camelCase fields
+            if (moduleName === 'reseller_package_configs' || targetDbTable === 'reseller_package_configs') {
+                const normResellerCfg = (item: any) => {
+                    if (!item || typeof item !== 'object') return item;
+                    const r = { ...item };
+                    const instId = r.institution_id || r.institutionId || r.reseller_id || r.resellerId;
+                    if (instId) { r.institution_id = instId; r.institutionId = instId; r.reseller_id = instId; r.resellerId = instId; }
+                    const colMode = r.collection_mode || r.collectionMode;
+                    if (colMode) { r.collection_mode = colMode; r.collectionMode = colMode; }
+                    const kcbCfg = r.kcb_config ?? r.kcbConfig;
+                    if (kcbCfg !== undefined) { r.kcb_config = kcbCfg; r.kcbConfig = kcbCfg; }
+                    const dirInst = r.direct_payment_instructions ?? r.directPaymentInstructions;
+                    if (dirInst !== undefined) { r.direct_payment_instructions = dirInst; r.directPaymentInstructions = dirInst; }
+                    const pkgAdj = r.package_adjustments ?? r.packageAdjustments;
+                    if (pkgAdj !== undefined) { r.package_adjustments = pkgAdj; r.packageAdjustments = pkgAdj; }
+                    const instOvr = r.institution_overrides ?? r.institutionOverrides;
+                    if (instOvr !== undefined) { r.institution_overrides = instOvr; r.institutionOverrides = instOvr; }
+                    return r;
+                };
+                currentPayload = Array.isArray(currentPayload) ? currentPayload.map(normResellerCfg) : normResellerCfg(currentPayload);
+            }
+
+            if (moduleName === 'reseller_subscription_orders' || targetDbTable === 'reseller_subscription_orders') {
+                const normResellerOrder = (item: any) => {
+                    if (!item || typeof item !== 'object') return item;
+                    const o = { ...item };
+                    const instId = o.institution_id || o.institutionId || o.reseller_id || o.resellerId;
+                    if (instId) { o.institution_id = instId; o.institutionId = instId; o.reseller_id = instId; o.resellerId = instId; }
+                    const clientInstId = o.client_institution_id || o.clientInstitutionId;
+                    if (clientInstId) { o.client_institution_id = clientInstId; o.clientInstitutionId = clientInstId; }
+                    const clientInstName = o.client_institution_name || o.clientInstitutionName;
+                    if (clientInstName) { o.client_institution_name = clientInstName; o.clientInstitutionName = clientInstName; }
+                    const planId = o.plan_id || o.planId;
+                    if (planId) { o.plan_id = planId; o.planId = planId; }
+                    const planName = o.plan_name || o.planName;
+                    if (planName) { o.plan_name = planName; o.planName = planName; }
+                    const billingCycle = o.billing_cycle || o.billingCycle;
+                    if (billingCycle) { o.billing_cycle = billingCycle; o.billingCycle = billingCycle; }
+                    const studentCount = o.student_count ?? o.studentCount;
+                    if (studentCount !== undefined) { o.student_count = studentCount; o.studentCount = studentCount; }
+                    const baseRate = o.base_rate_per_student ?? o.baseRatePerStudent;
+                    if (baseRate !== undefined) { o.base_rate_per_student = baseRate; o.baseRatePerStudent = baseRate; }
+                    const clientRate = o.client_rate_per_student ?? o.clientRatePerStudent;
+                    if (clientRate !== undefined) { o.client_rate_per_student = clientRate; o.clientRatePerStudent = clientRate; }
+                    const baseTotal = o.base_total_amount ?? o.baseTotalAmount;
+                    if (baseTotal !== undefined) { o.base_total_amount = baseTotal; o.baseTotalAmount = baseTotal; }
+                    const clientTotal = o.client_total_amount ?? o.clientTotalAmount;
+                    if (clientTotal !== undefined) { o.client_total_amount = clientTotal; o.clientTotalAmount = clientTotal; }
+                    const profit = o.reseller_profit ?? o.resellerProfit;
+                    if (profit !== undefined) { o.reseller_profit = profit; o.resellerProfit = profit; }
+                    const smsAlloc = o.sms_allocated ?? o.smsAllocated;
+                    if (smsAlloc !== undefined) { o.sms_allocated = smsAlloc; o.smsAllocated = smsAlloc; }
+                    const colMode = o.collection_mode || o.collectionMode;
+                    if (colMode) { o.collection_mode = colMode; o.collectionMode = colMode; }
+                    const clientRef = o.client_payment_reference ?? o.clientPaymentReference;
+                    if (clientRef !== undefined) { o.client_payment_reference = clientRef; o.clientPaymentReference = clientRef; }
+                    const payerName = o.client_payer_name ?? o.clientPayerName;
+                    if (payerName !== undefined) { o.client_payer_name = payerName; o.clientPayerName = payerName; }
+                    const payerPhone = o.client_payer_phone ?? o.clientPayerPhone;
+                    if (payerPhone !== undefined) { o.client_payer_phone = payerPhone; o.clientPayerPhone = payerPhone; }
+                    const saRef = o.super_admin_payment_reference ?? o.superAdminPaymentReference;
+                    if (saRef !== undefined) { o.super_admin_payment_reference = saRef; o.superAdminPaymentReference = saRef; }
+                    const completedAt = o.completed_at ?? o.completedAt;
+                    if (completedAt !== undefined) { o.completed_at = completedAt; o.completedAt = completedAt; }
+                    return o;
+                };
+                currentPayload = Array.isArray(currentPayload) ? currentPayload.map(normResellerOrder) : normResellerOrder(currentPayload);
+            }
+
             // Normalize fee_structures: map camelCase → snake_case DB columns and strip un-cached timestamp columns
             if (moduleName === 'fee_structures' || targetDbTable === 'fee_structures') {
                 const normFeeStructure = (item: any) => {
@@ -10873,7 +11046,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                     const upsertQuery = `INSERT INTO public."${targetDbTable}" (${keys.map(k => `"${k}"`).join(', ')}) VALUES (${placeholders.join(', ')}) ${onConflictClause} RETURNING *;`;
                                     const upRes = await pool.query(upsertQuery, vals).catch(async (e: any) => {
                                         console.warn(`[Direct PG Upsert Warning on ${targetDbTable}]:`, e?.message);
-                                        if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins' || targetDbTable === 'sacco_accounts' || targetDbTable === 'sacco_transactions' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
+                                        if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins' || targetDbTable === 'sacco_accounts' || targetDbTable === 'sacco_transactions' || targetDbTable === 'reseller_package_configs' || targetDbTable === 'reseller_subscription_orders' || targetDbTable === 'reseller_sms_transactions' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
                                             try {
                                                 _schemaMigrationDone = false;
                                                 _schemaMigrationPromise = null;
@@ -13881,7 +14054,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                 const updateSql = `UPDATE public."${targetDbTable}" SET ${setClauses.join(', ')} WHERE "id" IN (${idPlaceholders.join(', ')}) RETURNING *;`;
                                 let patchRes = await pool.query(updateSql, vals).catch(async (e: any) => {
                                     console.warn(`[Direct PG Update Warning on ${targetDbTable}]:`, e?.message);
-                                    if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'finance_numbering_configs' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins' || targetDbTable === 'sacco_accounts' || targetDbTable === 'sacco_transactions' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
+                                    if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'finance_numbering_configs' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins' || targetDbTable === 'sacco_accounts' || targetDbTable === 'sacco_transactions' || targetDbTable === 'reseller_package_configs' || targetDbTable === 'reseller_subscription_orders' || targetDbTable === 'reseller_sms_transactions' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
                                         try {
                                             _schemaMigrationDone = false;
                                             _schemaMigrationPromise = null;
