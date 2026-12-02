@@ -138,10 +138,10 @@ const ModuleOnboardingWizard = safeLazy(() => import('./ModuleOnboardingWizard')
 
 const PrivacyPolicy = safeLazy(() => import('../pages/PrivacyPolicy'));
 const TermsOfService = safeLazy(() => import('../pages/TermsOfService'));
-const SpeechBuddyPortal = safeLazy(() => import('./SpeechBuddyPortal').then(m => ({ default: m?.SpeechBuddyPortal || m?.default || m })));
-const KidsCodingRoboticsStudio = safeLazy(() => import('./STEM/KidsCodingRoboticsStudio').then(m => ({ default: m?.KidsCodingRoboticsStudio || m?.default || m })));
-const IELTSPrepSuite = safeLazy(() => import('./IELTS/IELTSPrepSuite').then(m => ({ default: m?.IELTSPrepSuite || m?.default || m })));
-const PublicPocketMoneyPayPage = safeLazy(() => import('./public/PublicPocketMoneyPayPage').then(m => ({ default: m?.PublicPocketMoneyPayPage || m?.default || m })));
+const SpeechBuddyPortal = safeLazy(() => import('./SpeechBuddyPortal').then((m: any) => ({ default: m?.SpeechBuddyPortal || m?.default || m })));
+const KidsCodingRoboticsStudio = safeLazy(() => import('./STEM/KidsCodingRoboticsStudio').then((m: any) => ({ default: m?.KidsCodingRoboticsStudio || m?.default || m })));
+const IELTSPrepSuite = safeLazy(() => import('./IELTS/IELTSPrepSuite').then((m: any) => ({ default: m?.IELTSPrepSuite || m?.default || m })));
+const PublicPocketMoneyPayPage = safeLazy(() => import('./public/PublicPocketMoneyPayPage').then((m: any) => ({ default: m?.PublicPocketMoneyPayPage || m?.default || m })));
 const SpeechTherapyReportGenerator = safeLazy(() => import('./SpeechTherapyReportGenerator').then((m: any) => ({ default: m?.SpeechTherapyReportGenerator || m?.default || m })));
 const AIExamGenerator = safeLazy(() => import('./AIExamGenerator').then((m: any) => ({ default: m?.AIExamGenerator || m?.default || m })));
 const NTSADrivingSimulator = safeLazy(() => import('./NTSADrivingSimulator').then((m: any) => ({ default: m?.NTSADrivingSimulator || m?.default || m })));
@@ -157,7 +157,7 @@ const FarmerMilkQualityCreditEngine = safeLazy(() => import('./coop/FarmerMilkQu
 const FleetMaintenanceTracker = safeLazy(() => import('./Transport/FleetMaintenanceTracker').then((m: any) => ({ default: m?.FleetMaintenanceTracker || m?.default || m })));
 const CitizenGrievancePetitionDesk = safeLazy(() => import('./Political/CitizenGrievancePetitionDesk').then((m: any) => ({ default: m?.CitizenGrievancePetitionDesk || m?.default || m })));
 const BoardingHouseholdBalanceManager = safeLazy(() => import('./Finance/BoardingHouseholdBalanceManager').then(m => ({ default: m?.BoardingHouseholdBalanceManager || m?.default || m })));
-const PrivateSecurityCompanyView = safeLazy(() => import('./security/PrivateSecurityCompanyView').then(m => ({ default: m?.PrivateSecurityCompanyView || m?.default || m })));
+const PrivateSecurityCompanyView = safeLazy(() => import('./security/PrivateSecurityCompanyView').then((m: any) => ({ default: m?.PrivateSecurityCompanyView || m?.default || m })));
 
 // Lazy-loaded major portals
 const AdminView = safeLazy(() => import('./AdminView').then((m: any) => ({ default: m?.AdminView || m?.default || m })));

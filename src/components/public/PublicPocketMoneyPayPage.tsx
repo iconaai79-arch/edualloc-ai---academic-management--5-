@@ -469,3 +469,5 @@ export const PublicPocketMoneyPayPage: React.FC<PublicPocketMoneyPayPageProps> =
         </div>
     );
 };
+
+export default PublicPocketMoneyPayPage;
