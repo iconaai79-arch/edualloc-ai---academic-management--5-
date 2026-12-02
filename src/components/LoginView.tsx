@@ -1,6 +1,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Webcam from 'react-webcam';
+import { Eye, EyeOff } from 'lucide-react';
 import type { User, Institution, InstitutionRegistrationData, CountyRegistrationData, Course, AcademicLevel, StudentRegistrationData, CompanyDetails } from '../types';
 import { CalendarDaysIcon } from './icons/CalendarDaysIcon';
 import { StarIcon } from './icons/StarIcon';
@@ -69,6 +70,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
     const [resetToken, setResetToken] = useState<string | null>(null);
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
+    const [showPassword, setShowPassword] = useState(false);
+    const [showConfirmPassword, setShowConfirmPassword] = useState(false);
     const [error, setError] = useState('');
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [isResending, setIsResending] = useState(false);
@@ -585,7 +588,18 @@ export const LoginView: React.FC<LoginViewProps> = ({
                                             <label className={labelClasses} htmlFor="password">Password</label>
                                             <button type="button" onClick={() => setView('forgot_password')} className="text-[10px] uppercase font-bold text-blue-650 hover:text-blue-700 tracking-tighter transition-colors">Forgot?</button>
                                         </div>
-                                        <input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="******************" className={inputClasses} required />
+                                        <div className="relative">
+                                            <input id="password" type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="******************" className={`${inputClasses} pr-11`} required />
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowPassword(prev => !prev)}
+                                                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                                title={showPassword ? 'Hide password' : 'Show password'}
+                                                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors p-1"
+                                            >
+                                                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                            </button>
+                                        </div>
                                     </div>
                                     <button 
                                         className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-2xl transition-all shadow-lg active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2" 
@@ -826,11 +840,33 @@ export const LoginView: React.FC<LoginViewProps> = ({
                             <form onSubmit={handleResetPasswordSubmit} className="space-y-4">
                                 <div>
                                     <label className={labelClasses}>New Password</label>
-                                    <input type="password" value={password} onChange={e => setPassword(e.target.value)} className={inputClasses} placeholder="Min 6 characters" required autoFocus />
+                                    <div className="relative">
+                                        <input type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} className={`${inputClasses} pr-11`} placeholder="Min 6 characters" required autoFocus />
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowPassword(prev => !prev)}
+                                            aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                            title={showPassword ? 'Hide password' : 'Show password'}
+                                            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors p-1"
+                                        >
+                                            {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                        </button>
+                                    </div>
                                 </div>
                                 <div>
                                     <label className={labelClasses}>Confirm Password</label>
-                                    <input type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} className={inputClasses} placeholder="Repeat password" required />
+                                    <div className="relative">
+                                        <input type={showConfirmPassword ? 'text' : 'password'} value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} className={`${inputClasses} pr-11`} placeholder="Repeat password" required />
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowConfirmPassword(prev => !prev)}
+                                            aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                                            title={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                                            className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors p-1"
+                                        >
+                                            {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                        </button>
+                                    </div>
                                 </div>
                                 <button type="submit" disabled={isSubmitting} className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-2xl shadow-xl transition-all disabled:opacity-50">
                                     {isSubmitting ? 'Updating...' : 'Update Password'}
