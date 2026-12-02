@@ -2006,18 +2006,31 @@ ALTER TABLE public."hospitality_items" ADD COLUMN IF NOT EXISTS "updatedAt" TEXT
 CREATE TABLE IF NOT EXISTS public."teacher_checkins" (
     "id" TEXT PRIMARY KEY
 );
+ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS teacher_id TEXT;
 ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS "teacherId" TEXT;
+ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS institution_id TEXT;
 ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS "institutionId" TEXT;
+ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS check_in_date DATE DEFAULT CURRENT_DATE;
 ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS "checkInDate" TEXT;
+ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS morning_check_in_time TEXT;
 ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS "morningCheckInTime" TEXT;
+ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS morning_check_in_status TEXT DEFAULT 'Pending';
 ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS "morningCheckInStatus" TEXT;
+ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS morning_location TEXT;
 ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS "morningLocation" TEXT;
+ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS morning_notes TEXT;
 ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS "morningNotes" TEXT;
+ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS afternoon_check_in_time TEXT;
 ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS "afternoonCheckInTime" TEXT;
+ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS afternoon_check_in_status TEXT DEFAULT 'Pending';
 ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS "afternoonCheckInStatus" TEXT;
+ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS afternoon_location TEXT;
 ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS "afternoonLocation" TEXT;
+ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS afternoon_notes TEXT;
 ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS "afternoonNotes" TEXT;
+ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
 ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS "createdAt" TEXT;
+ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
 ALTER TABLE public."teacher_checkins" ADD COLUMN IF NOT EXISTS "updatedAt" TEXT;
 
 -- Table: public."reseller_sms_transactions"

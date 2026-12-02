@@ -1878,7 +1878,315 @@ const ensureEssentialSchema = async (pool: any) => {
             CREATE INDEX IF NOT EXISTS idx_bank_feed_transactions_inst_created ON public.bank_feed_transactions(institution_id, created_at DESC NULLS LAST);
             CREATE INDEX IF NOT EXISTS idx_bank_feed_transactions_ref ON public.bank_feed_transactions(transaction_reference);
             CREATE INDEX IF NOT EXISTS idx_bank_feed_transactions_status ON public.bank_feed_transactions(status);
+
+            -- 15. Ensure teacher_check_ins & heal legacy teacher_checkins dual columns
+            CREATE TABLE IF NOT EXISTS public.teacher_check_ins (
+                id TEXT PRIMARY KEY DEFAULT md5(random()::text || clock_timestamp()::text)::uuid::text,
+                teacher_id TEXT,
+                "teacherId" TEXT,
+                institution_id TEXT,
+                "institutionId" TEXT,
+                check_in_date DATE DEFAULT CURRENT_DATE,
+                "checkInDate" TEXT,
+                morning_check_in_time TEXT,
+                "morningCheckInTime" TEXT,
+                morning_check_in_status TEXT DEFAULT 'Pending',
+                "morningCheckInStatus" TEXT DEFAULT 'Pending',
+                morning_location TEXT,
+                "morningLocation" TEXT,
+                morning_notes TEXT,
+                "morningNotes" TEXT,
+                afternoon_check_in_time TEXT,
+                "afternoonCheckInTime" TEXT,
+                afternoon_check_in_status TEXT DEFAULT 'Pending',
+                "afternoonCheckInStatus" TEXT DEFAULT 'Pending',
+                afternoon_location TEXT,
+                "afternoonLocation" TEXT,
+                afternoon_notes TEXT,
+                "afternoonNotes" TEXT,
+                created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+                "createdAt" TEXT,
+                updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+                "updatedAt" TEXT
+            );
+
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS teacher_id TEXT;
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS "teacherId" TEXT;
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS institution_id TEXT;
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS "institutionId" TEXT;
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS check_in_date DATE DEFAULT CURRENT_DATE;
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS "checkInDate" TEXT;
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS morning_check_in_time TEXT;
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS "morningCheckInTime" TEXT;
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS morning_check_in_status TEXT DEFAULT 'Pending';
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS "morningCheckInStatus" TEXT DEFAULT 'Pending';
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS morning_location TEXT;
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS "morningLocation" TEXT;
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS morning_notes TEXT;
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS "morningNotes" TEXT;
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS afternoon_check_in_time TEXT;
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS "afternoonCheckInTime" TEXT;
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS afternoon_check_in_status TEXT DEFAULT 'Pending';
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS "afternoonCheckInStatus" TEXT DEFAULT 'Pending';
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS afternoon_location TEXT;
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS "afternoonLocation" TEXT;
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS afternoon_notes TEXT;
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS "afternoonNotes" TEXT;
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS "createdAt" TEXT;
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
+            ALTER TABLE public.teacher_check_ins ADD COLUMN IF NOT EXISTS "updatedAt" TEXT;
+
+            UPDATE public.teacher_check_ins SET teacher_id = "teacherId" WHERE (teacher_id IS NULL OR teacher_id = '') AND "teacherId" IS NOT NULL AND "teacherId" <> '';
+            UPDATE public.teacher_check_ins SET "teacherId" = teacher_id WHERE ("teacherId" IS NULL OR "teacherId" = '') AND teacher_id IS NOT NULL AND teacher_id <> '';
+            UPDATE public.teacher_check_ins SET institution_id = "institutionId" WHERE (institution_id IS NULL OR institution_id = '') AND "institutionId" IS NOT NULL AND "institutionId" <> '';
+            UPDATE public.teacher_check_ins SET "institutionId" = institution_id WHERE ("institutionId" IS NULL OR "institutionId" = '') AND institution_id IS NOT NULL AND institution_id <> '';
+            UPDATE public.teacher_check_ins SET check_in_date = substr("checkInDate", 1, 10)::DATE WHERE check_in_date IS NULL AND "checkInDate" IS NOT NULL AND "checkInDate" ~ '^\\d{4}-\\d{2}-\\d{2}';
+            UPDATE public.teacher_check_ins SET "checkInDate" = TO_CHAR(check_in_date::DATE, 'YYYY-MM-DD') WHERE ("checkInDate" IS NULL OR "checkInDate" = '') AND check_in_date IS NOT NULL;
+
+            IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'teacher_checkins') THEN
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS teacher_id TEXT;
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS "teacherId" TEXT;
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS institution_id TEXT;
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS "institutionId" TEXT;
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS check_in_date DATE DEFAULT CURRENT_DATE;
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS "checkInDate" TEXT;
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS morning_check_in_time TEXT;
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS "morningCheckInTime" TEXT;
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS morning_check_in_status TEXT DEFAULT 'Pending';
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS "morningCheckInStatus" TEXT DEFAULT 'Pending';
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS morning_location TEXT;
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS "morningLocation" TEXT;
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS morning_notes TEXT;
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS "morningNotes" TEXT;
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS afternoon_check_in_time TEXT;
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS "afternoonCheckInTime" TEXT;
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS afternoon_check_in_status TEXT DEFAULT 'Pending';
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS "afternoonCheckInStatus" TEXT DEFAULT 'Pending';
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS afternoon_location TEXT;
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS "afternoonLocation" TEXT;
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS afternoon_notes TEXT;
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS "afternoonNotes" TEXT;
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS "createdAt" TEXT;
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
+                ALTER TABLE public.teacher_checkins ADD COLUMN IF NOT EXISTS "updatedAt" TEXT;
+
+                EXECUTE 'UPDATE public.teacher_checkins SET teacher_id = "teacherId" WHERE (teacher_id IS NULL OR teacher_id = '''') AND "teacherId" IS NOT NULL AND "teacherId" <> ''''';
+                EXECUTE 'UPDATE public.teacher_checkins SET "teacherId" = teacher_id WHERE ("teacherId" IS NULL OR "teacherId" = '''') AND teacher_id IS NOT NULL AND teacher_id <> ''''';
+                EXECUTE 'UPDATE public.teacher_checkins SET institution_id = "institutionId" WHERE (institution_id IS NULL OR institution_id = '''') AND "institutionId" IS NOT NULL AND "institutionId" <> ''''';
+                EXECUTE 'UPDATE public.teacher_checkins SET "institutionId" = institution_id WHERE ("institutionId" IS NULL OR "institutionId" = '''') AND institution_id IS NOT NULL AND institution_id <> ''''';
+                EXECUTE 'UPDATE public.teacher_checkins SET check_in_date = substr("checkInDate"::TEXT, 1, 10)::DATE WHERE check_in_date IS NULL AND "checkInDate" IS NOT NULL AND "checkInDate"::TEXT ~ ''^\\d{4}-\\d{2}-\\d{2}''';
+                EXECUTE 'UPDATE public.teacher_checkins SET "checkInDate" = TO_CHAR(check_in_date::DATE, ''YYYY-MM-DD'') WHERE ("checkInDate" IS NULL OR "checkInDate"::TEXT = '''') AND check_in_date IS NOT NULL';
+
+                EXECUTE '
+                    INSERT INTO public.teacher_check_ins (
+                        id, teacher_id, "teacherId", institution_id, "institutionId",
+                        check_in_date, "checkInDate",
+                        morning_check_in_time, "morningCheckInTime",
+                        morning_check_in_status, "morningCheckInStatus",
+                        morning_location, "morningLocation",
+                        morning_notes, "morningNotes",
+                        afternoon_check_in_time, "afternoonCheckInTime",
+                        afternoon_check_in_status, "afternoonCheckInStatus",
+                        afternoon_location, "afternoonLocation",
+                        afternoon_notes, "afternoonNotes",
+                        created_at, updated_at
+                    )
+                    SELECT
+                        COALESCE(NULLIF(src.id::TEXT, ''''), md5(random()::text || clock_timestamp()::text)::uuid::text),
+                        src.teacher_id::TEXT, src.teacher_id::TEXT,
+                        src.institution_id::TEXT, src.institution_id::TEXT,
+                        COALESCE(src.check_in_date::DATE, CURRENT_DATE),
+                        TO_CHAR(COALESCE(src.check_in_date::DATE, CURRENT_DATE), ''YYYY-MM-DD''),
+                        src.morning_check_in_time::TEXT, src.morning_check_in_time::TEXT,
+                        COALESCE(NULLIF(src.morning_check_in_status::TEXT, ''''), ''Pending''),
+                        COALESCE(NULLIF(src.morning_check_in_status::TEXT, ''''), ''Pending''),
+                        src.morning_location::TEXT, src.morning_location::TEXT,
+                        src.morning_notes::TEXT, src.morning_notes::TEXT,
+                        src.afternoon_check_in_time::TEXT, src.afternoon_check_in_time::TEXT,
+                        COALESCE(NULLIF(src.afternoon_check_in_status::TEXT, ''''), ''Pending''),
+                        COALESCE(NULLIF(src.afternoon_check_in_status::TEXT, ''''), ''Pending''),
+                        src.afternoon_location::TEXT, src.afternoon_location::TEXT,
+                        src.afternoon_notes::TEXT, src.afternoon_notes::TEXT,
+                        COALESCE(src.created_at::TIMESTAMPTZ, CURRENT_TIMESTAMP),
+                        COALESCE(src.updated_at::TIMESTAMPTZ, CURRENT_TIMESTAMP)
+                    FROM public.teacher_checkins src
+                    WHERE src.teacher_id IS NOT NULL AND src.teacher_id::TEXT <> ''''
+                      AND NOT EXISTS (
+                          SELECT 1 FROM public.teacher_check_ins dst
+                          WHERE dst.teacher_id::TEXT = src.teacher_id::TEXT
+                            AND dst.check_in_date::DATE = COALESCE(src.check_in_date::DATE, CURRENT_DATE)
+                      )
+                      AND NOT EXISTS (
+                          SELECT 1 FROM public.teacher_check_ins dst2
+                          WHERE dst2.id::TEXT = src.id::TEXT
+                      )
+                ';
+            END IF;
+
+            DELETE FROM public.teacher_check_ins a
+            USING (
+                SELECT id,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY teacher_id, check_in_date
+                           ORDER BY updated_at DESC NULLS LAST, created_at DESC NULLS LAST, id DESC
+                       ) AS rn
+                FROM public.teacher_check_ins
+                WHERE teacher_id IS NOT NULL AND check_in_date IS NOT NULL
+            ) b
+            WHERE a.id = b.id AND b.rn > 1;
         END $$;
+
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_teacher_check_ins_teacher_date ON public.teacher_check_ins (teacher_id, check_in_date);
+        CREATE INDEX IF NOT EXISTS idx_teacher_check_ins_inst_date_auto ON public.teacher_check_ins (institution_id, check_in_date DESC);
+
+        DROP FUNCTION IF EXISTS public.process_teacher_checkin(TEXT, TEXT, VARCHAR, VARCHAR, TEXT);
+        DROP FUNCTION IF EXISTS public.process_teacher_checkin(UUID, UUID, VARCHAR, VARCHAR, TEXT);
+        DROP FUNCTION IF EXISTS public.process_teacher_checkin(TEXT, TEXT, VARCHAR, VARCHAR, TEXT, TEXT, TIMESTAMPTZ);
+        DROP FUNCTION IF EXISTS public.process_teacher_checkin(TEXT, TEXT, VARCHAR, VARCHAR, TEXT, TEXT, TIMESTAMP WITH TIME ZONE);
+
+        CREATE OR REPLACE FUNCTION public.process_teacher_checkin(
+            p_teacher_id TEXT,
+            p_institution_id TEXT,
+            p_checkin_type VARCHAR(20),
+            p_location VARCHAR(255) DEFAULT NULL,
+            p_notes TEXT DEFAULT NULL,
+            p_timetable_entry_id TEXT DEFAULT NULL,
+            p_timestamp TIMESTAMP WITH TIME ZONE DEFAULT NULL
+        ) RETURNS TEXT AS $fn_tci$
+        DECLARE
+            v_checkin_id TEXT;
+            v_current_time TIME := COALESCE(p_timestamp::time, CURRENT_TIME);
+            v_current_date DATE := COALESCE(p_timestamp::date, CURRENT_DATE);
+            v_date_str TEXT := TO_CHAR(COALESCE(p_timestamp::date, CURRENT_DATE), 'YYYY-MM-DD');
+            v_status TEXT;
+            v_new_id TEXT := md5(random()::text || clock_timestamp()::text || COALESCE(p_teacher_id, ''))::uuid::text;
+        BEGIN
+            v_status := CASE
+                WHEN p_checkin_type = 'Morning' THEN
+                    CASE WHEN v_current_time <= TIME '08:00:00' THEN 'On Time' ELSE 'Late' END
+                ELSE
+                    CASE WHEN v_current_time <= TIME '16:00:00' THEN 'On Time' ELSE 'Late' END
+            END;
+
+            SELECT id::TEXT INTO v_checkin_id
+            FROM public.teacher_check_ins
+            WHERE teacher_id = p_teacher_id
+              AND check_in_date = v_current_date
+            LIMIT 1;
+
+            IF FOUND THEN
+                UPDATE public.teacher_check_ins
+                SET
+                    institution_id = COALESCE(p_institution_id, institution_id),
+                    "institutionId" = COALESCE(p_institution_id, "institutionId"),
+                    morning_check_in_time = CASE WHEN p_checkin_type = 'Morning' THEN v_current_time ELSE morning_check_in_time END,
+                    "morningCheckInTime" = CASE WHEN p_checkin_type = 'Morning' THEN v_current_time::TEXT ELSE "morningCheckInTime" END,
+                    morning_check_in_status = CASE WHEN p_checkin_type = 'Morning' THEN v_status ELSE morning_check_in_status END,
+                    "morningCheckInStatus" = CASE WHEN p_checkin_type = 'Morning' THEN v_status ELSE "morningCheckInStatus" END,
+                    morning_location = CASE WHEN p_checkin_type = 'Morning' THEN p_location ELSE morning_location END,
+                    "morningLocation" = CASE WHEN p_checkin_type = 'Morning' THEN p_location ELSE "morningLocation" END,
+                    morning_notes = CASE WHEN p_checkin_type = 'Morning' THEN p_notes ELSE morning_notes END,
+                    "morningNotes" = CASE WHEN p_checkin_type = 'Morning' THEN p_notes ELSE "morningNotes" END,
+                    afternoon_check_in_time = CASE WHEN p_checkin_type = 'Afternoon' THEN v_current_time ELSE afternoon_check_in_time END,
+                    "afternoonCheckInTime" = CASE WHEN p_checkin_type = 'Afternoon' THEN v_current_time::TEXT ELSE "afternoonCheckInTime" END,
+                    afternoon_check_in_status = CASE WHEN p_checkin_type = 'Afternoon' THEN v_status ELSE afternoon_check_in_status END,
+                    "afternoonCheckInStatus" = CASE WHEN p_checkin_type = 'Afternoon' THEN v_status ELSE "afternoonCheckInStatus" END,
+                    afternoon_location = CASE WHEN p_checkin_type = 'Afternoon' THEN p_location ELSE afternoon_location END,
+                    "afternoonLocation" = CASE WHEN p_checkin_type = 'Afternoon' THEN p_location ELSE "afternoonLocation" END,
+                    afternoon_notes = CASE WHEN p_checkin_type = 'Afternoon' THEN p_notes ELSE afternoon_notes END,
+                    "afternoonNotes" = CASE WHEN p_checkin_type = 'Afternoon' THEN p_notes ELSE "afternoonNotes" END,
+                    updated_at = CURRENT_TIMESTAMP,
+                    "updatedAt" = CURRENT_TIMESTAMP::TEXT
+                WHERE id::TEXT = v_checkin_id;
+            ELSE
+                BEGIN
+                    INSERT INTO public.teacher_check_ins (
+                        id,
+                        teacher_id, "teacherId",
+                        institution_id, "institutionId",
+                        check_in_date, "checkInDate",
+                        morning_check_in_time, "morningCheckInTime",
+                        morning_check_in_status, "morningCheckInStatus",
+                        morning_location, "morningLocation",
+                        morning_notes, "morningNotes",
+                        afternoon_check_in_time, "afternoonCheckInTime",
+                        afternoon_check_in_status, "afternoonCheckInStatus",
+                        afternoon_location, "afternoonLocation",
+                        afternoon_notes, "afternoonNotes",
+                        created_at, "createdAt",
+                        updated_at, "updatedAt"
+                    ) VALUES (
+                        v_new_id,
+                        p_teacher_id, p_teacher_id,
+                        p_institution_id, p_institution_id,
+                        v_current_date, v_date_str,
+                        CASE WHEN p_checkin_type = 'Morning' THEN v_current_time ELSE NULL END,
+                        CASE WHEN p_checkin_type = 'Morning' THEN v_current_time::TEXT ELSE NULL END,
+                        CASE WHEN p_checkin_type = 'Morning' THEN v_status ELSE 'Pending' END,
+                        CASE WHEN p_checkin_type = 'Morning' THEN v_status ELSE 'Pending' END,
+                        CASE WHEN p_checkin_type = 'Morning' THEN p_location ELSE NULL END,
+                        CASE WHEN p_checkin_type = 'Morning' THEN p_location ELSE NULL END,
+                        CASE WHEN p_checkin_type = 'Morning' THEN p_notes ELSE NULL END,
+                        CASE WHEN p_checkin_type = 'Morning' THEN p_notes ELSE NULL END,
+                        CASE WHEN p_checkin_type = 'Afternoon' THEN v_current_time ELSE NULL END,
+                        CASE WHEN p_checkin_type = 'Afternoon' THEN v_current_time::TEXT ELSE NULL END,
+                        CASE WHEN p_checkin_type = 'Afternoon' THEN v_status ELSE 'Pending' END,
+                        CASE WHEN p_checkin_type = 'Afternoon' THEN v_status ELSE 'Pending' END,
+                        CASE WHEN p_checkin_type = 'Afternoon' THEN p_location ELSE NULL END,
+                        CASE WHEN p_checkin_type = 'Afternoon' THEN p_location ELSE NULL END,
+                        CASE WHEN p_checkin_type = 'Afternoon' THEN p_notes ELSE NULL END,
+                        CASE WHEN p_checkin_type = 'Afternoon' THEN p_notes ELSE NULL END,
+                        CURRENT_TIMESTAMP, CURRENT_TIMESTAMP::TEXT,
+                        CURRENT_TIMESTAMP, CURRENT_TIMESTAMP::TEXT
+                    )
+                    RETURNING id::TEXT INTO v_checkin_id;
+                EXCEPTION WHEN unique_violation THEN
+                    UPDATE public.teacher_check_ins
+                    SET
+                        institution_id = COALESCE(p_institution_id, institution_id),
+                        "institutionId" = COALESCE(p_institution_id, "institutionId"),
+                        morning_check_in_time = CASE WHEN p_checkin_type = 'Morning' THEN v_current_time ELSE morning_check_in_time END,
+                        "morningCheckInTime" = CASE WHEN p_checkin_type = 'Morning' THEN v_current_time::TEXT ELSE "morningCheckInTime" END,
+                        morning_check_in_status = CASE WHEN p_checkin_type = 'Morning' THEN v_status ELSE morning_check_in_status END,
+                        "morningCheckInStatus" = CASE WHEN p_checkin_type = 'Morning' THEN v_status ELSE "morningCheckInStatus" END,
+                        morning_location = CASE WHEN p_checkin_type = 'Morning' THEN p_location ELSE morning_location END,
+                        "morningLocation" = CASE WHEN p_checkin_type = 'Morning' THEN p_location ELSE "morningLocation" END,
+                        morning_notes = CASE WHEN p_checkin_type = 'Morning' THEN p_notes ELSE morning_notes END,
+                        "morningNotes" = CASE WHEN p_checkin_type = 'Morning' THEN p_notes ELSE "morningNotes" END,
+                        afternoon_check_in_time = CASE WHEN p_checkin_type = 'Afternoon' THEN v_current_time ELSE afternoon_check_in_time END,
+                        "afternoonCheckInTime" = CASE WHEN p_checkin_type = 'Afternoon' THEN v_current_time::TEXT ELSE "afternoonCheckInTime" END,
+                        afternoon_check_in_status = CASE WHEN p_checkin_type = 'Afternoon' THEN v_status ELSE afternoon_check_in_status END,
+                        "afternoonCheckInStatus" = CASE WHEN p_checkin_type = 'Afternoon' THEN v_status ELSE "afternoonCheckInStatus" END,
+                        afternoon_location = CASE WHEN p_checkin_type = 'Afternoon' THEN p_location ELSE afternoon_location END,
+                        "afternoonLocation" = CASE WHEN p_checkin_type = 'Afternoon' THEN p_location ELSE "afternoonLocation" END,
+                        afternoon_notes = CASE WHEN p_checkin_type = 'Afternoon' THEN p_notes ELSE afternoon_notes END,
+                        "afternoonNotes" = CASE WHEN p_checkin_type = 'Afternoon' THEN p_notes ELSE "afternoonNotes" END,
+                        updated_at = CURRENT_TIMESTAMP,
+                        "updatedAt" = CURRENT_TIMESTAMP::TEXT
+                    WHERE teacher_id = p_teacher_id
+                      AND check_in_date = v_current_date
+                    RETURNING id::TEXT INTO v_checkin_id;
+                END;
+            END IF;
+
+            BEGIN
+                UPDATE public.teacher_checkin_reminders
+                SET status = 'Acknowledged',
+                    acknowledged_at = CURRENT_TIMESTAMP
+                WHERE teacher_id = p_teacher_id
+                  AND reminder_date = v_current_date
+                  AND reminder_type = p_checkin_type;
+            EXCEPTION WHEN undefined_table OR undefined_column THEN
+                NULL;
+            END;
+
+            RETURN v_checkin_id;
+        END;
+        $fn_tci$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+        GRANT EXECUTE ON FUNCTION public.process_teacher_checkin(TEXT, TEXT, VARCHAR, VARCHAR, TEXT, TEXT, TIMESTAMP WITH TIME ZONE) TO anon, authenticated, service_role;
       `);
       _schemaMigrationDone = true;
     } catch (e: any) {
@@ -1982,7 +2290,7 @@ const fetchViaDirectPg = async (
     );
     const result = await Promise.race([queryPromise, queryTimeoutPromise]);
     _directPgConsecutiveFailures = 0;
-    if ((!result.rows || result.rows.length === 0) && (table === 'invoices' || table === 'receipts' || table === 'student_enrollments' || table === 'users' || table === 'courses' || table === 'biometric_enrollments' || table === 'school_remedial_sessions' || table === 'school_remedial_allocations' || table === 'school_remedial_rate_settings' || table === 'school_remedial_payouts' || table === 'school_remedial_duty_roster' || table === 'school_remedial_subjects') && (wherePart.includes('institution_id') || wherePart.includes('staff_id'))) {
+    if ((!result.rows || result.rows.length === 0) && (table === 'invoices' || table === 'receipts' || table === 'student_enrollments' || table === 'users' || table === 'courses' || table === 'biometric_enrollments' || table === 'teacher_check_ins' || table === 'teacher_checkins' || table === 'school_remedial_sessions' || table === 'school_remedial_allocations' || table === 'school_remedial_rate_settings' || table === 'school_remedial_payouts' || table === 'school_remedial_duty_roster' || table === 'school_remedial_subjects') && (wherePart.includes('institution_id') || wherePart.includes('staff_id') || wherePart.includes('teacher_id'))) {
       try {
         await client.query(`
           DO $$
@@ -1990,6 +2298,13 @@ const fetchViaDirectPg = async (
             IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = '${table}' AND column_name = 'institutionId') THEN
               EXECUTE 'UPDATE public.' || quote_ident('${table}') || ' SET institution_id = "institutionId" WHERE (institution_id IS NULL OR institution_id = '''') AND "institutionId" IS NOT NULL AND "institutionId" <> ''''';
               EXECUTE 'UPDATE public.' || quote_ident('${table}') || ' SET "institutionId" = institution_id WHERE ("institutionId" IS NULL OR "institutionId" = '''') AND institution_id IS NOT NULL AND institution_id <> ''''';
+            END IF;
+            IF '${table}' IN ('teacher_check_ins', 'teacher_checkins') THEN
+              IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = '${table}' AND column_name = 'teacherId')
+                 AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = '${table}' AND column_name = 'teacher_id') THEN
+                EXECUTE 'UPDATE public.' || quote_ident('${table}') || ' SET teacher_id = "teacherId" WHERE (teacher_id IS NULL OR teacher_id = '''') AND "teacherId" IS NOT NULL AND "teacherId" <> ''''';
+                EXECUTE 'UPDATE public.' || quote_ident('${table}') || ' SET "teacherId" = teacher_id WHERE ("teacherId" IS NULL OR "teacherId" = '''') AND teacher_id IS NOT NULL AND teacher_id <> ''''';
+              END IF;
             END IF;
             IF '${table}' = 'biometric_enrollments' THEN
               IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'biometric_enrollments' AND column_name = 'staffId') THEN
@@ -2241,7 +2556,7 @@ const fetchViaDirectPg = async (
     const errMsgStr = String(err?.message || '');
     const isMissingTableError = err?.code === '42P01' || (/relation ".*" does not exist/i.test(errMsgStr) && err?.code !== '42703');
     if (isMissingTableError) {
-      if (['system_settings', 'invoices', 'receipts', 'bank_feed_transactions', 'observation_notes', 'building_offices', 'building_floors', 'building_visitor_logs', 'building_visitor_assets', 'car_test_drives', 'ng_cdf_school_grants', 'edu_sacco_access_admins', 'edu_sacco_members', 'edu_sacco_loan_products', 'edu_sacco_loans', 'edu_sacco_txns'].includes(table)) {
+      if (['system_settings', 'invoices', 'receipts', 'bank_feed_transactions', 'observation_notes', 'building_offices', 'building_floors', 'building_visitor_logs', 'building_visitor_assets', 'car_test_drives', 'ng_cdf_school_grants', 'edu_sacco_access_admins', 'edu_sacco_members', 'edu_sacco_loan_products', 'edu_sacco_loans', 'edu_sacco_txns', 'teacher_check_ins', 'teacher_checkins'].includes(table)) {
         try {
           _schemaMigrationDone = false;
           _schemaMigrationPromise = null;
@@ -2257,8 +2572,8 @@ const fetchViaDirectPg = async (
     if (err?.code === '42703' || errMsgStr.includes('column') || errMsgStr.includes('does not exist')) {
       const errMsg = errMsgStr;
 
-      // 0. If invoices, receipts, courses, biometric_enrollments, or county_id is missing, trigger schema heal
-      if (table === 'invoices' || table === 'receipts' || table === 'biometric_enrollments' || table === 'courses' || errMsg.includes('county_id')) {
+      // 0. If invoices, receipts, courses, biometric_enrollments, teacher_check_ins, or county_id is missing, trigger schema heal
+      if (table === 'invoices' || table === 'receipts' || table === 'biometric_enrollments' || table === 'courses' || table === 'teacher_check_ins' || table === 'teacher_checkins' || errMsg.includes('teacher_id') || errMsg.includes('county_id')) {
         try {
           if (errMsg.includes('county_id')) {
             await pool.query(`ALTER TABLE public."${table}" ADD COLUMN IF NOT EXISTS county_id TEXT`).catch(() => {});
@@ -2271,9 +2586,17 @@ const fetchViaDirectPg = async (
         } catch (_) {}
       }
 
-      // 1. Auto-heal missing requested_at, created_at, updated_at, sender_id, staff_id, payment_date, institution_id, or branch_id column
-      if (errMsg.includes('requested_at') || errMsg.includes('requestedAt') || errMsg.includes('created_at') || errMsg.includes('updated_at') || errMsg.includes('sender_id') || errMsg.includes('senderId') || errMsg.includes('staff_id') || errMsg.includes('staffId') || errMsg.includes('device_pin') || errMsg.includes('devicePin') || errMsg.includes('payment_date') || errMsg.includes('institution_id') || errMsg.includes('branch_id')) {
+      // 1. Auto-heal missing requested_at, created_at, updated_at, sender_id, staff_id, teacher_id, payment_date, institution_id, or branch_id column
+      if (errMsg.includes('requested_at') || errMsg.includes('requestedAt') || errMsg.includes('created_at') || errMsg.includes('updated_at') || errMsg.includes('sender_id') || errMsg.includes('senderId') || errMsg.includes('staff_id') || errMsg.includes('staffId') || errMsg.includes('teacher_id') || errMsg.includes('teacherId') || errMsg.includes('device_pin') || errMsg.includes('devicePin') || errMsg.includes('payment_date') || errMsg.includes('institution_id') || errMsg.includes('branch_id')) {
         try {
+          if (errMsg.includes('teacher_id') || errMsg.includes('teacherId')) {
+            await pool.query(`ALTER TABLE public."${table}" ADD COLUMN IF NOT EXISTS teacher_id TEXT;`).catch(() => {});
+            await pool.query(`ALTER TABLE public."${table}" ADD COLUMN IF NOT EXISTS "teacherId" TEXT;`).catch(() => {});
+            await pool.query(`
+                UPDATE public."${table}" SET teacher_id = "teacherId" WHERE (teacher_id IS NULL OR teacher_id = '') AND "teacherId" IS NOT NULL AND "teacherId" <> '';
+                UPDATE public."${table}" SET "teacherId" = teacher_id WHERE ("teacherId" IS NULL OR "teacherId" = '') AND teacher_id IS NOT NULL AND teacher_id <> '';
+            `).catch(() => {});
+          }
           if (errMsg.includes('staff_id') || errMsg.includes('staffId')) {
             await pool.query(`ALTER TABLE public."${table}" ADD COLUMN IF NOT EXISTS staff_id TEXT;`).catch(() => {});
             await pool.query(`ALTER TABLE public."${table}" ADD COLUMN IF NOT EXISTS "staffId" TEXT;`).catch(() => {});
@@ -9378,6 +9701,38 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 currentPayload = Array.isArray(currentPayload) ? currentPayload.map(normBiometricEnrollment) : normBiometricEnrollment(currentPayload);
             }
 
+            // Normalize teacher_check_ins / teacher_checkins: ensure both camelCase and snake_case properties are populated
+            if (moduleName === 'teacher_check_ins' || moduleName === 'teacher_checkins' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins') {
+                const normTeacherCheckIn = (item: any) => {
+                    if (!item || typeof item !== 'object') return item;
+                    const t = { ...item };
+                    const instId = t.institution_id || t.institutionId;
+                    if (instId) { t.institution_id = instId; t.institutionId = instId; }
+                    const teacherId = t.teacher_id || t.teacherId;
+                    if (teacherId) { t.teacher_id = teacherId; t.teacherId = teacherId; }
+                    const checkInDate = t.check_in_date || t.checkInDate;
+                    if (checkInDate) { t.check_in_date = checkInDate; t.checkInDate = checkInDate; }
+                    const mTime = t.morning_check_in_time ?? t.morningCheckInTime;
+                    if (mTime !== undefined) { t.morning_check_in_time = mTime; t.morningCheckInTime = mTime; }
+                    const mStatus = t.morning_check_in_status ?? t.morningCheckInStatus;
+                    if (mStatus !== undefined) { t.morning_check_in_status = mStatus; t.morningCheckInStatus = mStatus; }
+                    const mLoc = t.morning_location ?? t.morningLocation;
+                    if (mLoc !== undefined) { t.morning_location = mLoc; t.morningLocation = mLoc; }
+                    const mNotes = t.morning_notes ?? t.morningNotes;
+                    if (mNotes !== undefined) { t.morning_notes = mNotes; t.morningNotes = mNotes; }
+                    const aTime = t.afternoon_check_in_time ?? t.afternoonCheckInTime;
+                    if (aTime !== undefined) { t.afternoon_check_in_time = aTime; t.afternoonCheckInTime = aTime; }
+                    const aStatus = t.afternoon_check_in_status ?? t.afternoonCheckInStatus;
+                    if (aStatus !== undefined) { t.afternoon_check_in_status = aStatus; t.afternoonCheckInStatus = aStatus; }
+                    const aLoc = t.afternoon_location ?? t.afternoonLocation;
+                    if (aLoc !== undefined) { t.afternoon_location = aLoc; t.afternoonLocation = aLoc; }
+                    const aNotes = t.afternoon_notes ?? t.afternoonNotes;
+                    if (aNotes !== undefined) { t.afternoon_notes = aNotes; t.afternoonNotes = aNotes; }
+                    return t;
+                };
+                currentPayload = Array.isArray(currentPayload) ? currentPayload.map(normTeacherCheckIn) : normTeacherCheckIn(currentPayload);
+            }
+
             // Normalize fee_structures: map camelCase → snake_case DB columns and strip un-cached timestamp columns
             if (moduleName === 'fee_structures' || targetDbTable === 'fee_structures') {
                 const normFeeStructure = (item: any) => {
@@ -10436,7 +10791,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                     const upsertQuery = `INSERT INTO public."${targetDbTable}" (${keys.map(k => `"${k}"`).join(', ')}) VALUES (${placeholders.join(', ')}) ${onConflictClause} RETURNING *;`;
                                     const upRes = await pool.query(upsertQuery, vals).catch(async (e: any) => {
                                         console.warn(`[Direct PG Upsert Warning on ${targetDbTable}]:`, e?.message);
-                                        if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
+                                        if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
                                             try {
                                                 _schemaMigrationDone = false;
                                                 _schemaMigrationPromise = null;
@@ -13444,7 +13799,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                 const updateSql = `UPDATE public."${targetDbTable}" SET ${setClauses.join(', ')} WHERE "id" IN (${idPlaceholders.join(', ')}) RETURNING *;`;
                                 let patchRes = await pool.query(updateSql, vals).catch(async (e: any) => {
                                     console.warn(`[Direct PG Update Warning on ${targetDbTable}]:`, e?.message);
-                                    if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'finance_numbering_configs' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
+                                    if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'finance_numbering_configs' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
                                         try {
                                             _schemaMigrationDone = false;
                                             _schemaMigrationPromise = null;
