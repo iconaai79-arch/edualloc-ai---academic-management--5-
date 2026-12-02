@@ -2172,3 +2172,45 @@ ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS compl
 ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "completedAt" TEXT;
 ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
 ALTER TABLE public."reseller_subscription_orders" ADD COLUMN IF NOT EXISTS "updatedAt" TEXT;
+
+-- Table: public."recurring_invoices"
+CREATE TABLE IF NOT EXISTS public."recurring_invoices" (
+    "id" TEXT PRIMARY KEY
+);
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS institution_id TEXT DEFAULT 'GLOBAL';
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS profile_name TEXT;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS client_id TEXT;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS client_name TEXT;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS client_email TEXT;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS client_phone TEXT;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS client_tax_pin TEXT;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS client_address TEXT;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS frequency TEXT DEFAULT 'monthly';
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS interval_count INTEGER DEFAULT 1;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS day_of_month TEXT;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS start_date TEXT;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS next_run_date TEXT;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS end_date TEXT;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS max_occurrences INTEGER;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS occurrences_generated INTEGER DEFAULT 0;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS payment_terms_days INTEGER DEFAULT 14;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS items JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS subtotal NUMERIC DEFAULT 0;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS tax_rate NUMERIC DEFAULT 0;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS tax_amount NUMERIC DEFAULT 0;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS discount_amount NUMERIC DEFAULT 0;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS total_amount NUMERIC DEFAULT 0;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS currency TEXT DEFAULT 'KES';
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS notes TEXT;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS terms TEXT;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'active';
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS auto_issue BOOLEAN DEFAULT true;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS auto_send_email BOOLEAN DEFAULT false;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS auto_send_sms BOOLEAN DEFAULT false;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS auto_send_whatsapp BOOLEAN DEFAULT false;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS last_run_date TEXT;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS last_invoice_id TEXT;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS last_invoice_number TEXT;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS metadata JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();
+ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();

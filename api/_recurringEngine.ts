@@ -105,11 +105,14 @@ export const expandRecurringTokensServer = (
 };
 
 let _recurringTableEnsured = false;
+let _recurringTablePromise: Promise<void> | null = null;
 
 export const ensureRecurringInvoicesTablePg = async (pool: any): Promise<void> => {
     if (_recurringTableEnsured || !pool) return;
-    _recurringTableEnsured = true;
-    await pool.query(`
+    if (_recurringTablePromise) return _recurringTablePromise;
+    _recurringTablePromise = (async () => {
+        try {
+            await pool.query(`
         CREATE TABLE IF NOT EXISTS public.recurring_invoices (
             id TEXT PRIMARY KEY,
             institution_id TEXT DEFAULT 'GLOBAL',
@@ -188,7 +191,15 @@ export const ensureRecurringInvoicesTablePg = async (pool: any): Promise<void> =
         ALTER TABLE public.recurring_invoices ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();
         ALTER TABLE public.recurring_invoices ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
         CREATE INDEX IF NOT EXISTS idx_recurring_invoices_due ON public.recurring_invoices (institution_id, status, next_run_date);
-    `).catch(() => { _recurringTableEnsured = false; });
+            `);
+            _recurringTableEnsured = true;
+        } catch (err: any) {
+            _recurringTableEnsured = false;
+            _recurringTablePromise = null;
+            console.warn('[Recurring Engine] Table ensure warning:', err?.message || err);
+        }
+    })();
+    return _recurringTablePromise;
 };
 
 const allocateNextDocNumberServer = async (

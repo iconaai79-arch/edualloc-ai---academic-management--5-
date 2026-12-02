@@ -1648,7 +1648,7 @@ const ensureEssentialSchema = async (pool: any) => {
             ALTER TABLE public.company_invoice_settings ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();
             ALTER TABLE public.company_invoice_settings ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
 
-            await ensureRecurringInvoicesTablePg(pool);
+            -- recurring_invoices table is ensured immediately after this DDL batch via ensureRecurringInvoicesTablePg(pool)
 
             -- 10. Migrate legacy Supabase storage URLs to Talksasa local /storage/eduai/ static path
             IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'system_settings') THEN
@@ -2337,8 +2337,10 @@ const ensureEssentialSchema = async (pool: any) => {
 
         GRANT EXECUTE ON FUNCTION public.process_teacher_checkin(TEXT, TEXT, VARCHAR, VARCHAR, TEXT, TEXT, TIMESTAMP WITH TIME ZONE) TO anon, authenticated, service_role;
       `);
+      await ensureRecurringInvoicesTablePg(pool);
       _schemaMigrationDone = true;
     } catch (e: any) {
+      _schemaMigrationPromise = null;
       console.warn('[Direct SQL Schema Auto-Sync Warning]:', e?.message || e);
     }
   })();
@@ -2705,11 +2707,14 @@ const fetchViaDirectPg = async (
     const errMsgStr = String(err?.message || '');
     const isMissingTableError = err?.code === '42P01' || (/relation ".*" does not exist/i.test(errMsgStr) && err?.code !== '42703');
     if (isMissingTableError) {
-      if (['system_settings', 'invoices', 'receipts', 'bank_feed_transactions', 'observation_notes', 'building_offices', 'building_floors', 'building_visitor_logs', 'building_visitor_assets', 'car_test_drives', 'ng_cdf_school_grants', 'edu_sacco_access_admins', 'edu_sacco_members', 'edu_sacco_loan_products', 'edu_sacco_loans', 'edu_sacco_txns', 'sacco_accounts', 'sacco_transactions', 'reseller_package_configs', 'reseller_subscription_orders', 'reseller_sms_transactions', 'teacher_check_ins', 'teacher_checkins'].includes(table)) {
+      if (['system_settings', 'invoices', 'receipts', 'bank_feed_transactions', 'observation_notes', 'building_offices', 'building_floors', 'building_visitor_logs', 'building_visitor_assets', 'car_test_drives', 'ng_cdf_school_grants', 'edu_sacco_access_admins', 'edu_sacco_members', 'edu_sacco_loan_products', 'edu_sacco_loans', 'edu_sacco_txns', 'sacco_accounts', 'sacco_transactions', 'reseller_package_configs', 'reseller_subscription_orders', 'reseller_sms_transactions', 'recurring_invoices', 'invoice_clients', 'company_invoice_settings', 'teacher_check_ins', 'teacher_checkins'].includes(table)) {
         try {
           _schemaMigrationDone = false;
           _schemaMigrationPromise = null;
           await ensureEssentialSchema(pool);
+          if (table === 'recurring_invoices') {
+            await ensureRecurringInvoicesTablePg(pool);
+          }
           const retryRes = await pool.query(sql, values);
           return retryRes.rows || [];
         } catch (_) {}
