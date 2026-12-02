@@ -922,6 +922,51 @@ const ensureEssentialSchema = async (pool: any) => {
         );
         CREATE INDEX IF NOT EXISTS idx_edu_sacco_txns_inst ON public.edu_sacco_txns(institution_id);
 
+        CREATE TABLE IF NOT EXISTS public.sacco_accounts (
+            id TEXT PRIMARY KEY DEFAULT ('sacco_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
+            institution_id TEXT,
+            "institutionId" TEXT,
+            farmer_id TEXT,
+            "farmerId" TEXT,
+            account_type TEXT DEFAULT 'savings',
+            "accountType" TEXT DEFAULT 'savings',
+            balance NUMERIC(15, 2) DEFAULT 0.00,
+            interest_rate NUMERIC(5, 2) DEFAULT 0.00,
+            "interestRate" NUMERIC(5, 2) DEFAULT 0.00,
+            status TEXT DEFAULT 'active',
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "createdAt" TEXT,
+            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_sacco_accounts_inst ON public.sacco_accounts(institution_id);
+        CREATE INDEX IF NOT EXISTS idx_sacco_accounts_farmer ON public.sacco_accounts(farmer_id);
+        CREATE INDEX IF NOT EXISTS idx_sacco_accounts_status ON public.sacco_accounts(status);
+
+        CREATE TABLE IF NOT EXISTS public.sacco_transactions (
+            id TEXT PRIMARY KEY DEFAULT ('sacco_tx_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
+            institution_id TEXT,
+            "institutionId" TEXT,
+            account_id TEXT,
+            "accountId" TEXT,
+            transaction_type TEXT DEFAULT 'deposit',
+            "transactionType" TEXT DEFAULT 'deposit',
+            amount NUMERIC(15, 2) DEFAULT 0.00,
+            is_automatic_deduction BOOLEAN DEFAULT FALSE,
+            "isAutomaticDeduction" BOOLEAN DEFAULT FALSE,
+            transaction_date TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "transactionDate" TEXT,
+            reference TEXT,
+            notes TEXT,
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "createdAt" TEXT,
+            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_sacco_transactions_inst ON public.sacco_transactions(institution_id);
+        CREATE INDEX IF NOT EXISTS idx_sacco_transactions_account ON public.sacco_transactions(account_id);
+        CREATE INDEX IF NOT EXISTS idx_sacco_transactions_date ON public.sacco_transactions(transaction_date DESC);
+
         DO $$
         BEGIN
             -- 0. Ensure county_id exists on core county-scoped tables (institutions, users, county_bursary_funds)
@@ -2556,7 +2601,7 @@ const fetchViaDirectPg = async (
     const errMsgStr = String(err?.message || '');
     const isMissingTableError = err?.code === '42P01' || (/relation ".*" does not exist/i.test(errMsgStr) && err?.code !== '42703');
     if (isMissingTableError) {
-      if (['system_settings', 'invoices', 'receipts', 'bank_feed_transactions', 'observation_notes', 'building_offices', 'building_floors', 'building_visitor_logs', 'building_visitor_assets', 'car_test_drives', 'ng_cdf_school_grants', 'edu_sacco_access_admins', 'edu_sacco_members', 'edu_sacco_loan_products', 'edu_sacco_loans', 'edu_sacco_txns', 'teacher_check_ins', 'teacher_checkins'].includes(table)) {
+      if (['system_settings', 'invoices', 'receipts', 'bank_feed_transactions', 'observation_notes', 'building_offices', 'building_floors', 'building_visitor_logs', 'building_visitor_assets', 'car_test_drives', 'ng_cdf_school_grants', 'edu_sacco_access_admins', 'edu_sacco_members', 'edu_sacco_loan_products', 'edu_sacco_loans', 'edu_sacco_txns', 'sacco_accounts', 'sacco_transactions', 'teacher_check_ins', 'teacher_checkins'].includes(table)) {
         try {
           _schemaMigrationDone = false;
           _schemaMigrationPromise = null;
@@ -9733,6 +9778,43 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 currentPayload = Array.isArray(currentPayload) ? currentPayload.map(normTeacherCheckIn) : normTeacherCheckIn(currentPayload);
             }
 
+            // Normalize sacco_accounts and sacco_transactions: populate both snake_case and camelCase fields
+            if (moduleName === 'sacco_accounts' || targetDbTable === 'sacco_accounts') {
+                const normSaccoAcc = (item: any) => {
+                    if (!item || typeof item !== 'object') return item;
+                    const a = { ...item };
+                    const instId = a.institution_id || a.institutionId;
+                    if (instId) { a.institution_id = instId; a.institutionId = instId; }
+                    const farmerId = a.farmer_id || a.farmerId;
+                    if (farmerId) { a.farmer_id = farmerId; a.farmerId = farmerId; }
+                    const accType = a.account_type || a.accountType;
+                    if (accType) { a.account_type = accType; a.accountType = accType; }
+                    const intRate = a.interest_rate ?? a.interestRate;
+                    if (intRate !== undefined) { a.interest_rate = intRate; a.interestRate = intRate; }
+                    return a;
+                };
+                currentPayload = Array.isArray(currentPayload) ? currentPayload.map(normSaccoAcc) : normSaccoAcc(currentPayload);
+            }
+
+            if (moduleName === 'sacco_transactions' || targetDbTable === 'sacco_transactions') {
+                const normSaccoTx = (item: any) => {
+                    if (!item || typeof item !== 'object') return item;
+                    const tx = { ...item };
+                    const instId = tx.institution_id || tx.institutionId;
+                    if (instId) { tx.institution_id = instId; tx.institutionId = instId; }
+                    const accountId = tx.account_id || tx.accountId;
+                    if (accountId) { tx.account_id = accountId; tx.accountId = accountId; }
+                    const txType = tx.transaction_type || tx.transactionType;
+                    if (txType) { tx.transaction_type = txType; tx.transactionType = txType; }
+                    const txDate = tx.transaction_date || tx.transactionDate;
+                    if (txDate) { tx.transaction_date = txDate; tx.transactionDate = txDate; }
+                    const autoDed = tx.is_automatic_deduction ?? tx.isAutomaticDeduction;
+                    if (autoDed !== undefined) { tx.is_automatic_deduction = Boolean(autoDed); tx.isAutomaticDeduction = Boolean(autoDed); }
+                    return tx;
+                };
+                currentPayload = Array.isArray(currentPayload) ? currentPayload.map(normSaccoTx) : normSaccoTx(currentPayload);
+            }
+
             // Normalize fee_structures: map camelCase → snake_case DB columns and strip un-cached timestamp columns
             if (moduleName === 'fee_structures' || targetDbTable === 'fee_structures') {
                 const normFeeStructure = (item: any) => {
@@ -10791,7 +10873,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                     const upsertQuery = `INSERT INTO public."${targetDbTable}" (${keys.map(k => `"${k}"`).join(', ')}) VALUES (${placeholders.join(', ')}) ${onConflictClause} RETURNING *;`;
                                     const upRes = await pool.query(upsertQuery, vals).catch(async (e: any) => {
                                         console.warn(`[Direct PG Upsert Warning on ${targetDbTable}]:`, e?.message);
-                                        if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
+                                        if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins' || targetDbTable === 'sacco_accounts' || targetDbTable === 'sacco_transactions' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
                                             try {
                                                 _schemaMigrationDone = false;
                                                 _schemaMigrationPromise = null;
@@ -13799,7 +13881,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                 const updateSql = `UPDATE public."${targetDbTable}" SET ${setClauses.join(', ')} WHERE "id" IN (${idPlaceholders.join(', ')}) RETURNING *;`;
                                 let patchRes = await pool.query(updateSql, vals).catch(async (e: any) => {
                                     console.warn(`[Direct PG Update Warning on ${targetDbTable}]:`, e?.message);
-                                    if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'finance_numbering_configs' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
+                                    if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'finance_numbering_configs' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins' || targetDbTable === 'sacco_accounts' || targetDbTable === 'sacco_transactions' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
                                         try {
                                             _schemaMigrationDone = false;
                                             _schemaMigrationPromise = null;

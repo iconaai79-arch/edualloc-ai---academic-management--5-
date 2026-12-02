@@ -2058,3 +2058,44 @@ ALTER TABLE public."reseller_sms_transactions" ADD COLUMN IF NOT EXISTS "payment
 ALTER TABLE public."reseller_sms_transactions" ADD COLUMN IF NOT EXISTS "notes" TEXT;
 ALTER TABLE public."reseller_sms_transactions" ADD COLUMN IF NOT EXISTS "timestamp" TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
 ALTER TABLE public."reseller_sms_transactions" ADD COLUMN IF NOT EXISTS "created_at" TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
+
+-- Table: public."sacco_accounts"
+CREATE TABLE IF NOT EXISTS public."sacco_accounts" (
+    "id" TEXT PRIMARY KEY
+);
+ALTER TABLE public."sacco_accounts" ADD COLUMN IF NOT EXISTS institution_id TEXT;
+ALTER TABLE public."sacco_accounts" ADD COLUMN IF NOT EXISTS "institutionId" TEXT;
+ALTER TABLE public."sacco_accounts" ADD COLUMN IF NOT EXISTS farmer_id TEXT;
+ALTER TABLE public."sacco_accounts" ADD COLUMN IF NOT EXISTS "farmerId" TEXT;
+ALTER TABLE public."sacco_accounts" ADD COLUMN IF NOT EXISTS account_type TEXT DEFAULT 'savings';
+ALTER TABLE public."sacco_accounts" ADD COLUMN IF NOT EXISTS "accountType" TEXT DEFAULT 'savings';
+ALTER TABLE public."sacco_accounts" ADD COLUMN IF NOT EXISTS balance NUMERIC(15, 2) DEFAULT 0.00;
+ALTER TABLE public."sacco_accounts" ADD COLUMN IF NOT EXISTS interest_rate NUMERIC(5, 2) DEFAULT 0.00;
+ALTER TABLE public."sacco_accounts" ADD COLUMN IF NOT EXISTS "interestRate" NUMERIC(5, 2) DEFAULT 0.00;
+ALTER TABLE public."sacco_accounts" ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'active';
+ALTER TABLE public."sacco_accounts" ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE public."sacco_accounts" ADD COLUMN IF NOT EXISTS "createdAt" TEXT;
+ALTER TABLE public."sacco_accounts" ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE public."sacco_accounts" ADD COLUMN IF NOT EXISTS "updatedAt" TEXT;
+
+-- Table: public."sacco_transactions"
+CREATE TABLE IF NOT EXISTS public."sacco_transactions" (
+    "id" TEXT PRIMARY KEY
+);
+ALTER TABLE public."sacco_transactions" ADD COLUMN IF NOT EXISTS institution_id TEXT;
+ALTER TABLE public."sacco_transactions" ADD COLUMN IF NOT EXISTS "institutionId" TEXT;
+ALTER TABLE public."sacco_transactions" ADD COLUMN IF NOT EXISTS account_id TEXT;
+ALTER TABLE public."sacco_transactions" ADD COLUMN IF NOT EXISTS "accountId" TEXT;
+ALTER TABLE public."sacco_transactions" ADD COLUMN IF NOT EXISTS transaction_type TEXT DEFAULT 'deposit';
+ALTER TABLE public."sacco_transactions" ADD COLUMN IF NOT EXISTS "transactionType" TEXT DEFAULT 'deposit';
+ALTER TABLE public."sacco_transactions" ADD COLUMN IF NOT EXISTS amount NUMERIC(15, 2) DEFAULT 0.00;
+ALTER TABLE public."sacco_transactions" ADD COLUMN IF NOT EXISTS is_automatic_deduction BOOLEAN DEFAULT FALSE;
+ALTER TABLE public."sacco_transactions" ADD COLUMN IF NOT EXISTS "isAutomaticDeduction" BOOLEAN DEFAULT FALSE;
+ALTER TABLE public."sacco_transactions" ADD COLUMN IF NOT EXISTS transaction_date TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE public."sacco_transactions" ADD COLUMN IF NOT EXISTS "transactionDate" TEXT;
+ALTER TABLE public."sacco_transactions" ADD COLUMN IF NOT EXISTS reference TEXT;
+ALTER TABLE public."sacco_transactions" ADD COLUMN IF NOT EXISTS notes TEXT;
+ALTER TABLE public."sacco_transactions" ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE public."sacco_transactions" ADD COLUMN IF NOT EXISTS "createdAt" TEXT;
+ALTER TABLE public."sacco_transactions" ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE public."sacco_transactions" ADD COLUMN IF NOT EXISTS "updatedAt" TEXT;
