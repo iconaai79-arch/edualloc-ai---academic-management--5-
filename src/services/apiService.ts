@@ -5444,7 +5444,7 @@ export const apiService = {
         } catch (_) {}
     },
 
-    async saveModuleRecord<T = any>(module: string, data: T): Promise<T | null> {
+    async saveModuleRecord<T = any>(module: string, data: T, options?: { strict?: boolean }): Promise<T | null> {
         invalidateModuleCache(module);
         if (module === 'invoices' && data && (data as any).studentId && ((data as any).status === 'pending' || !(data as any).status)) {
             const invData = data as any;
@@ -5536,9 +5536,11 @@ export const apiService = {
             payload.institution_id = 'GLOBAL';
         }
 
-        // Immediate write-through cache
-        ls.upsert(module, payload);
-        try { localDb.upsert(module, payload).catch(() => {}); } catch (_) {}
+        // Immediate write-through cache (deferred until server confirmation when strict persistence is requested)
+        if (!options?.strict) {
+            ls.upsert(module, payload);
+            try { localDb.upsert(module, payload).catch(() => {}); } catch (_) {}
+        }
 
         if (module === 'exam_units') {
             const instId = payload?.institution_id || payload?.institutionId || (data as any)?.institutionId || (data as any)?.institution_id || (ls.get('current_institution') as any)?.id || 'default_inst';
@@ -6051,6 +6053,9 @@ export const apiService = {
         const isBrowserOffline = typeof navigator !== 'undefined' && !navigator.onLine;
         const hasOrigin = typeof window !== 'undefined' && Boolean(window.location?.origin);
         if (isBrowserOffline && !_supabase) {
+            if (options?.strict) {
+                throw new Error('You appear to be offline. An active internet connection is required to create an account.');
+            }
             const localFallbackRec = { ...payload, _is_pending_sync: true, _offlineCreated: true, _localSavedAt: Date.now() };
             ls.upsert(module, localFallbackRec);
             try {
@@ -6086,6 +6091,11 @@ export const apiService = {
                 let response = await doSaveRequest(token, currentPayload);
 
                 if (response.status === 405 || response.status === 500 || response.status === 504 || response.status === 502 || response.status === 503) {
+                    if (options?.strict) {
+                        const errJson = await response.json().catch(() => null);
+                        const errMsg = errJson?.error || errJson?.message || `Server error (${response.status}) while saving ${module}.`;
+                        throw new Error(errMsg);
+                    }
                     console.log(`[apiService] Module '${module}' fallback saved locally (status ${response.status}).`);
                     const localFallbackRec = { ...payload, ...currentPayload, _is_pending_sync: true, _offlineCreated: true, _localSavedAt: Date.now() };
                     ls.upsert(module, localFallbackRec);
@@ -6152,7 +6162,17 @@ export const apiService = {
                         delete retryPayload[offendingCol];
                         return attemptSave(retryPayload, retries - 1);
                     }
-                    
+
+                    const isConflictOrClientErr =
+                        response.status === 400 || response.status === 409 || response.status === 422 ||
+                        errData.code === '23505' ||
+                        fullErrorMessage.includes('Registry Conflict') ||
+                        fullErrorMessage.toLowerCase().includes('already exists') ||
+                        fullErrorMessage.toLowerCase().includes('already registered');
+                    if (options?.strict || isConflictOrClientErr) {
+                        throw new Error(errData.error || errData.message || fullErrorMessage);
+                    }
+
                     console.warn(`[apiService] Save API returned status ${response.status} for [${module}] — falling back to local storage:`, errData);
                     const localFallbackRec = { ...payload, ...currentPayload, _is_pending_sync: true, _offlineCreated: true, _localSavedAt: Date.now() };
                     ls.upsert(module, localFallbackRec);
@@ -6187,6 +6207,9 @@ export const apiService = {
                             recordToStore = { ...payload, ...savedRes };
                         }
                         if (isOfflineFallback) {
+                            if (options?.strict) {
+                                throw new Error(savedRes.error || savedRes.message || `Failed to persist ${module} to the database.`);
+                            }
                             recordToStore._is_pending_sync = true;
                             recordToStore._offlineCreated = true;
                         } else {
@@ -6220,6 +6243,9 @@ export const apiService = {
             const savedData = await attemptSave(payload);
             return savedData ? toCamelCase(savedData) : toCamelCase(payload);
         } catch (e: any) {
+            if (options?.strict) {
+                throw e;
+            }
             const errStr = String(e?.message || e || '');
             if (errStr.includes('PGRST205') || errStr.includes('schema cache') || errStr.includes('500') || errStr.includes('Internal Server Error') || errStr.includes('Failed to save')) {
                 console.log(`[apiService] Module '${module}' stored locally / module state fallback (${errStr.slice(0, 100)}).`);
@@ -7342,7 +7368,7 @@ export const apiService = {
 
         return { success: true, newBalance: finalBalance };
     },
-    async saveInstitution(inst: Institution): Promise<void> { 
+    async saveInstitution(inst: Institution, options?: { strict?: boolean }): Promise<any> { 
         const { countyId, moduleStates, coopConfig, coopSettings, treeGradingNodes, tree_grading_nodes, classExamConfigs, class_exam_configs, classTeacherCommentsConfig, class_teacher_comments_config, classRankingConfigs, class_ranking_configs, othersExamSettings, others_exam_settings, imConfig, im_config, ...rest } = inst as any;
         const coop_settings = {
             ...(coopSettings || {}),
@@ -7373,29 +7399,31 @@ export const apiService = {
         };
 
         // Dedicated local storage write-through
-        try {
-            if (inst.id) {
-                localStorage.setItem(`eduai_visitor_settings_${inst.id}`, JSON.stringify(visitorPayload));
-            }
-            localStorage.setItem('eduai_visitor_settings', JSON.stringify(visitorPayload));
-        } catch (_) {}
+        if (!options?.strict) {
+            try {
+                if (inst.id) {
+                    localStorage.setItem(`eduai_visitor_settings_${inst.id}`, JSON.stringify(visitorPayload));
+                }
+                localStorage.setItem('eduai_visitor_settings', JSON.stringify(visitorPayload));
+            } catch (_) {}
 
-        // Immediately update localStorage for instant persistence across page refreshes
-        let currentLsInsts = ls.get('institutions') || [];
-        if (!Array.isArray(currentLsInsts)) currentLsInsts = [];
-        if (inst.id) {
-            const idx = currentLsInsts.findIndex((i: any) => i.id === inst.id);
-            const enriched = {
-                ...(idx >= 0 ? currentLsInsts[idx] : {}),
-                ...inst,
-                ...visitorPayload
-            };
-            if (idx >= 0) {
-                currentLsInsts[idx] = enriched;
-            } else {
-                currentLsInsts.push(enriched);
+            // Immediately update localStorage for instant persistence across page refreshes
+            let currentLsInsts = ls.get('institutions') || [];
+            if (!Array.isArray(currentLsInsts)) currentLsInsts = [];
+            if (inst.id) {
+                const idx = currentLsInsts.findIndex((i: any) => i.id === inst.id);
+                const enriched = {
+                    ...(idx >= 0 ? currentLsInsts[idx] : {}),
+                    ...inst,
+                    ...visitorPayload
+                };
+                if (idx >= 0) {
+                    currentLsInsts[idx] = enriched;
+                } else {
+                    currentLsInsts.push(enriched);
+                }
+                ls.set('institutions', currentLsInsts);
             }
-            ls.set('institutions', currentLsInsts);
         }
 
         // Save visitor settings backup to institution_module_states
@@ -7433,7 +7461,7 @@ export const apiService = {
         const rawOwnership = inst.schoolOwnership || (inst as any).school_ownership || (inst as any).data?.schoolOwnership || (inst as any).metadata?.schoolOwnership;
         const cleanOwnership = (rawOwnership === 'Public' || rawOwnership === 'Private') ? rawOwnership : undefined;
 
-        await apiService.saveModuleRecord('institutions', { 
+        return await apiService.saveModuleRecord('institutions', { 
             ...rest, 
             email: cleanEmail, 
             isOtpEnabled: isOtpOn,
@@ -7469,7 +7497,7 @@ export const apiService = {
             notifyHostOnVisitorArrival: notifyHostOnVisitorArrival,
             visitor_arrival_sms_template: visitorArrivalSmsTemplate,
             visitorArrivalSmsTemplate: visitorArrivalSmsTemplate
-        }); 
+        }, options); 
     },
     async fetchUsers(institutionId?: string, options?: { limit?: number; offset?: number; filter?: Record<string, any>; order?: string }): Promise<User[]> { 
         const session = apiService.getSession();
@@ -7492,10 +7520,10 @@ export const apiService = {
             console.warn('[apiService] clearLocalCache error:', e);
         }
     },
-    async saveUser(user: Partial<User>): Promise<void> { 
+    async saveUser(user: Partial<User>, options?: { strict?: boolean }): Promise<any> { 
 
         const { countyId, ...rest } = user;
-        await apiService.saveModuleRecord('users', { ...rest, county_id: countyId }); 
+        return await apiService.saveModuleRecord('users', { ...rest, county_id: countyId }, options); 
     },
     async checkEmailExists(email: string): Promise<boolean> {
         if (!email) return false;

@@ -185,6 +185,41 @@ const normalizeInvoiceKeysForWrite = (copy: any) => {
   }
 };
 
+const coercePgValue = (val: any, colName: string, colType: string): any => {
+  if (val === null || val === undefined) return null;
+  const ct = String(colType || '').toLowerCase();
+  if (ct === 'jsonb' || ct === 'json') {
+    if (typeof val === 'string') {
+      try {
+        JSON.parse(val);
+        return val;
+      } catch {
+        return JSON.stringify(colName === 'location' ? { address: val } : val);
+      }
+    }
+    return JSON.stringify(val);
+  }
+  if (ct === 'array') {
+    if (Array.isArray(val)) return val;
+    if (typeof val === 'string') {
+      try {
+        const parsed = JSON.parse(val);
+        if (Array.isArray(parsed)) return parsed;
+      } catch {}
+      return val.trim() ? [val] : [];
+    }
+    return [String(val)];
+  }
+  if (val === '' && (ct.includes('date') || ct.includes('time') || ct.includes('int') || ct.includes('numeric') || ct.includes('double') || ct.includes('real') || ct.includes('bool') || ct.includes('uuid'))) {
+    return null;
+  }
+  if (typeof val === 'object') {
+    if (val instanceof Date) return val.toISOString();
+    return JSON.stringify(val);
+  }
+  return val;
+};
+
 const buildFinanceInstVariants = (rawInstId: string): string[] => {
   const t = String(rawInstId || '').trim();
   if (!t) return [];
@@ -429,6 +464,24 @@ const ensureEssentialSchema = async (pool: any) => {
             ELSE NOW()
         END 
         WHERE requested_at IS NULL;
+
+        CREATE TABLE IF NOT EXISTS public.client_onboarding (
+            id TEXT PRIMARY KEY,
+            institution_id TEXT,
+            client_name TEXT,
+            contact_person TEXT,
+            phone TEXT,
+            email TEXT,
+            business_type TEXT,
+            county TEXT,
+            location_town TEXT,
+            inventory_description TEXT,
+            source TEXT,
+            status TEXT,
+            onboarded_at TIMESTAMPTZ,
+            metadata JSONB DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ DEFAULT NOW()
+        );
 
         -- Ensure commission_withdrawal_requests table and requested_at columns
         CREATE TABLE IF NOT EXISTS public.commission_withdrawal_requests (
@@ -4293,7 +4346,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           'commission_withdrawal_requests', 'pm_units', 'pm_leases', 'pm_inspections', 'pm_notices', 'pm_deposit_refunds', 'pm_utility_readings', 'branches',
           'pm_tenants', 'pm_landlords', 'pm_properties', 'pm_maintenance', 'pm_invoices', 'pm_payments', 'pm_meter_readings',
           'payroll_records', 'payroll_runs', 'his_expenditures',
-          'retail_marketplace_orders'
+          'retail_marketplace_orders', 'client_onboarding'
         ].includes(moduleName) || ['feedback_submissions', 'guest_feedback', 'guest_feedbacks'].includes(rawModuleName));
         const isPublicPatch = req.method === 'PATCH' && ([
           'institutions', 'users', 'vehicles', 'transport_onboarding', 'vehicle_logs',
@@ -7914,6 +7967,68 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     delete copy.users;
                     delete copy.updated_at;
                     delete copy.updatedAt;
+
+                    // Sync contact phone aliases
+                    const rawPhone = copy.phoneNumber ?? copy.phone_number ?? copy.phone;
+                    if (rawPhone !== undefined && rawPhone !== null && String(rawPhone).trim() !== '') {
+                        const cleanPhone = String(rawPhone).trim();
+                        if (!copy.phone_number) copy.phone_number = cleanPhone;
+                        if (!copy.phoneNumber) copy.phoneNumber = cleanPhone;
+                    }
+                    delete copy.phone;
+
+                    // Sync institution_code aliases
+                    const rawCode = copy.institutionCode ?? copy.institution_code ?? copy.code;
+                    if (rawCode !== undefined && rawCode !== null && String(rawCode).trim() !== '') {
+                        const cleanCode = String(rawCode).trim();
+                        if (!copy.institution_code) copy.institution_code = cleanCode;
+                        if (!copy.institutionCode) copy.institutionCode = cleanCode;
+                    }
+                    delete copy.code;
+
+                    // Sync type / subtype / marketplace / dates / county aliases
+                    if (copy.institutionType && !copy.institution_type) copy.institution_type = copy.institutionType;
+                    if (copy.institution_type && !copy.institutionType) copy.institutionType = copy.institution_type;
+                    if (copy.businessSubType && !copy.business_sub_type) copy.business_sub_type = copy.businessSubType;
+                    if (copy.business_sub_type && !copy.businessSubType) copy.businessSubType = copy.business_sub_type;
+                    if (copy.marketplaceEnabled !== undefined && copy.marketplace_enabled === undefined) copy.marketplace_enabled = Boolean(copy.marketplaceEnabled);
+                    if (copy.marketplace_enabled !== undefined && copy.marketplaceEnabled === undefined) copy.marketplaceEnabled = Boolean(copy.marketplace_enabled);
+                    if (copy.subscriptionEndsAt && !copy.subscription_ends_at) copy.subscription_ends_at = copy.subscriptionEndsAt;
+                    if (copy.subscription_ends_at && !copy.subscriptionEndsAt) copy.subscriptionEndsAt = copy.subscription_ends_at;
+                    if (copy.trialEndsAt && !copy.trial_ends_at) copy.trial_ends_at = copy.trialEndsAt;
+                    if (copy.trial_ends_at && !copy.trialEndsAt) copy.trialEndsAt = copy.trial_ends_at;
+                    if (copy.countyId && !copy.county_id) copy.county_id = copy.countyId;
+                    if (copy.county_id && !copy.countyId) copy.countyId = copy.county_id;
+
+                    // Preserve county name in region & metadata
+                    if (copy.county && typeof copy.county === 'string' && copy.county.trim()) {
+                        const trimmedCounty = copy.county.trim();
+                        if (!copy.region) copy.region = trimmedCounty;
+                        const existingMeta = (typeof copy.metadata === 'object' && copy.metadata !== null) ? copy.metadata : {};
+                        copy.metadata = { ...existingMeta, county: trimmedCounty };
+                    }
+                    delete copy.county;
+
+                    // Guard JSONB location column against plain strings (prevents Postgres 22P02 invalid input syntax for type json)
+                    if (typeof copy.location === 'string') {
+                        const trimmedLoc = copy.location.trim();
+                        if (trimmedLoc) {
+                            if (!copy.address) copy.address = trimmedLoc;
+                            const existingMeta = (typeof copy.metadata === 'object' && copy.metadata !== null) ? copy.metadata : {};
+                            copy.metadata = {
+                                ...existingMeta,
+                                location: trimmedLoc,
+                                address: copy.address || trimmedLoc
+                            };
+                        }
+                        delete copy.location;
+                    }
+
+                    // Normalize email so 'null'/'undefined'/'' never linger
+                    if (copy.email === '' || copy.email === 'null' || copy.email === 'undefined') {
+                        copy.email = null;
+                    }
+
                     if (copy.resellerId && !copy.reseller_id) copy.reseller_id = copy.resellerId;
                     if (copy.reseller_id && !copy.resellerId) copy.resellerId = copy.reseller_id;
                     if (copy.reseller_id === '' || copy.reseller_id === 'null' || copy.reseller_id === 'undefined') copy.reseller_id = null;
@@ -10896,18 +11011,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                 // Auto-provision stub row(s) to guarantee foreign key constraints in DB are satisfied.
                                 const stubName = (currentPayload as any)?.institution_name || (Array.isArray(currentPayload) ? currentPayload[0]?.institution_name : '') || 'Academic Institution';
                                 const stubs = [
-                                    { id: trimmedInst, name: stubName, status: 'active' }
+                                    { id: trimmedInst, name: stubName, email: `${trimmedInst}@placeholder.local`, status: 'active' }
                                 ];
                                 if (cleanInst !== trimmedInst) {
-                                    stubs.push({ id: cleanInst, name: stubName, status: 'active' });
+                                    stubs.push({ id: cleanInst, name: stubName, email: `${cleanInst}@placeholder.local`, status: 'active' });
                                 }
 
                                 if (pool) {
                                     try {
                                         for (const s of stubs) {
                                             await pool.query(
-                                                `INSERT INTO public.institutions (id, name, status) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING`,
-                                                [s.id, s.name, s.status]
+                                                `INSERT INTO public.institutions (id, name, email, status) VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO NOTHING`,
+                                                [s.id, s.name, s.email, s.status]
                                             );
                                         }
                                     } catch (_) {}
@@ -10957,15 +11072,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                 await ensureRecurringInvoicesTablePg(pool);
                             }
 
-                            // Discover actual columns in public."targetDbTable" so extra frontend keys NEVER cause silent 42703 failures
+                            // Discover actual columns and data types in public."targetDbTable" so extra frontend keys NEVER cause silent 42703/22P02 failures
                             let validDbCols: Set<string> | null = null;
+                            const colTypes = new Map<string, string>();
                             try {
                                 const colRes = await pool.query(
-                                    `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1`,
+                                    `SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1`,
                                     [targetDbTable]
                                 );
                                 if (colRes?.rows && colRes.rows.length > 0) {
                                     validDbCols = new Set(colRes.rows.map((r: any) => String(r.column_name)));
+                                    colRes.rows.forEach((r: any) => colTypes.set(String(r.column_name), String(r.data_type || '').toLowerCase()));
                                 }
                             } catch (_) {}
 
@@ -10973,6 +11090,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
                             const items = Array.isArray(currentPayload) ? currentPayload : [currentPayload];
                             const insertedRows: any[] = [];
+                            let directPgError: any = null;
                             for (const rawItem of items) {
                                 if (rawItem && typeof rawItem === 'object' && rawItem.id) {
                                     const item: any = { ...rawItem };
@@ -11004,9 +11122,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                     keys.forEach((k) => {
                                         if (k !== 'id') {
                                             updateSetClauses.push(`"${k}" = $${paramIdx}`);
-                                            let v = item[k];
-                                            if (v !== null && typeof v === 'object') v = JSON.stringify(v);
-                                            updateVals.push(v);
+                                            updateVals.push(coercePgValue(item[k], k, colTypes.get(k) || ''));
                                             paramIdx++;
                                         }
                                     });
@@ -11023,34 +11139,60 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                         }
                                     }
 
-                                    // Ensure fallback name if inserting brand new institution
-                                    if (targetDbTable === 'institutions' && !item.name) {
-                                        item.name = 'Academic Institution';
-                                        if (!keys.includes('name')) {
-                                            keys.push('name');
+                                    // Ensure fallback name & email if inserting brand new institution (both NOT NULL in master schema)
+                                    if (targetDbTable === 'institutions') {
+                                        if (!item.name) {
+                                            item.name = 'Academic Institution';
+                                            if (!keys.includes('name')) {
+                                                keys.push('name');
+                                            }
+                                        }
+                                        if (!item.email && (!validDbCols || validDbCols.size === 0 || validDbCols.has('email'))) {
+                                            item.email = `${item.id}@eduai.local`;
+                                            if (!keys.includes('email')) {
+                                                keys.push('email');
+                                            }
                                         }
                                     }
 
-                                    const vals: any[] = [];
-                                    const placeholders: string[] = [];
-                                    const updateClauses: string[] = [];
-                                    keys.forEach((k, idx) => {
-                                        placeholders.push(`$${idx + 1}`);
-                                        let v = item[k];
-                                        if (v !== null && typeof v === 'object') {
-                                            v = JSON.stringify(v);
-                                        }
-                                        vals.push(v);
-                                        if (k !== 'id') {
-                                            updateClauses.push(`"${k}" = EXCLUDED."${k}"`);
-                                        }
-                                    });
-                                    const onConflictClause = updateClauses.length > 0 
-                                        ? `ON CONFLICT ("id") DO UPDATE SET ${updateClauses.join(', ')}` 
-                                        : `ON CONFLICT ("id") DO NOTHING`;
-                                    const upsertQuery = `INSERT INTO public."${targetDbTable}" (${keys.map(k => `"${k}"`).join(', ')}) VALUES (${placeholders.join(', ')}) ${onConflictClause} RETURNING *;`;
+                                    const buildInsertArgs = () => {
+                                        const vals: any[] = [];
+                                        const placeholders: string[] = [];
+                                        const updateClauses: string[] = [];
+                                        keys.forEach((k, idx) => {
+                                            placeholders.push(`$${idx + 1}`);
+                                            vals.push(coercePgValue(item[k], k, colTypes.get(k) || ''));
+                                            if (k !== 'id') {
+                                                updateClauses.push(`"${k}" = EXCLUDED."${k}"`);
+                                            }
+                                        });
+                                        const onConflictClause = updateClauses.length > 0
+                                            ? `ON CONFLICT ("id") DO UPDATE SET ${updateClauses.join(', ')}`
+                                            : `ON CONFLICT ("id") DO NOTHING`;
+                                        const sql = `INSERT INTO public."${targetDbTable}" (${keys.map(k => `"${k}"`).join(', ')}) VALUES (${placeholders.join(', ')}) ${onConflictClause} RETURNING *;`;
+                                        return { sql, vals };
+                                    };
+
+                                    const { sql: upsertQuery, vals } = buildInsertArgs();
+                                    let finalPgErr: any = null;
                                     const upRes = await pool.query(upsertQuery, vals).catch(async (e: any) => {
+                                        finalPgErr = e;
                                         console.warn(`[Direct PG Upsert Warning on ${targetDbTable}]:`, e?.message);
+
+                                        if (targetDbTable === 'institutions' && e?.code === '23505' && String(e?.message || '').toLowerCase().includes('institution_code')) {
+                                            try {
+                                                const suffix = `_${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+                                                if (item.institution_code !== undefined) item.institution_code = `${item.institution_code}${suffix}`;
+                                                if (item.institutionCode !== undefined) item.institutionCode = `${item.institutionCode}${suffix}`;
+                                                const retryCodeArgs = buildInsertArgs();
+                                                finalPgErr = null;
+                                                return await pool.query(retryCodeArgs.sql, retryCodeArgs.vals);
+                                            } catch (codeRetryErr: any) {
+                                                finalPgErr = codeRetryErr;
+                                                console.warn(`[Direct PG institution_code retry failed on ${targetDbTable}]:`, codeRetryErr?.message);
+                                            }
+                                        }
+
                                         if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins' || targetDbTable === 'sacco_accounts' || targetDbTable === 'sacco_transactions' || targetDbTable === 'reseller_package_configs' || targetDbTable === 'reseller_subscription_orders' || targetDbTable === 'reseller_sms_transactions' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
                                             try {
                                                 _schemaMigrationDone = false;
@@ -11065,13 +11207,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                                     await pool.query(`ALTER TABLE public."${targetDbTable}" ADD COLUMN IF NOT EXISTS "${col}" TEXT;`).catch(() => {});
                                                 }
 
+                                                finalPgErr = null;
                                                 return await pool.query(upsertQuery, vals);
                                             } catch (retryErr: any) {
+                                                finalPgErr = retryErr;
                                                 console.warn(`[Direct PG Upsert Retry Warning on ${targetDbTable}]:`, retryErr?.message);
                                             }
                                         }
+
+                                        if (targetDbTable === 'institutions' || targetDbTable === 'users' || finalPgErr?.code === '23505') {
+                                            return null;
+                                        }
                                         return { rows: [item] };
                                     });
+                                    if (!upRes && finalPgErr && (targetDbTable === 'institutions' || targetDbTable === 'users' || finalPgErr?.code === '23505')) {
+                                        directPgError = finalPgErr;
+                                        break;
+                                    }
                                     if (upRes?.rows && upRes.rows.length > 0) {
                                         insertedRows.push(upRes.rows[0]);
                                     } else {
@@ -11079,16 +11231,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                     }
                                 }
                             }
-                            data = insertedRows;
-                            error = null;
+                            if (directPgError) {
+                                data = null;
+                                error = directPgError;
+                            } else {
+                                data = insertedRows;
+                                error = null;
+                            }
+                        } else {
+                            if (targetDbTable === 'institutions' || targetDbTable === 'users') {
+                                data = null;
+                                error = { message: 'Database connection pool unavailable', code: 'POOL_UNAVAILABLE' };
+                            } else {
+                                data = Array.isArray(currentPayload) ? currentPayload : [currentPayload];
+                                error = null;
+                            }
+                        }
+                    } catch (directUpErr: any) {
+                        console.warn('[Direct PG Upsert Error]:', directUpErr?.message || directUpErr);
+                        if (targetDbTable === 'institutions' || targetDbTable === 'users') {
+                            data = null;
+                            error = directUpErr;
                         } else {
                             data = Array.isArray(currentPayload) ? currentPayload : [currentPayload];
                             error = null;
                         }
-                    } catch (directUpErr: any) {
-                        console.warn('[Direct PG Upsert Error]:', directUpErr?.message || directUpErr);
-                        data = Array.isArray(currentPayload) ? currentPayload : [currentPayload];
-                        error = null;
                     }
                 } else {
                     const isBillingOrDsModule = ['invoices', 'receipts', 'ds_invoices', 'ds_payments', 'ds_students', 'ds_lessons', 'pm_invoices', 'pm_payments', 'activity_log', 'activity_logs', 'payroll_records', 'payroll_runs', 'his_expenditures', 'vote_heads', 'fee_structures', 'vehicles', 'vehicle_logs', 'transport_onboarding', 'transport_bills'].includes(moduleName);
@@ -11129,7 +11296,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 }
 
                 // Direct PG pool fallback if PostgREST query times out or fails with constraint error
-                if (error && (error.code === 'TIMEOUT' || error.message?.includes('timeout') || error.message?.includes('Database query timed out') || error.code === '23502' || String(error.message || '').includes('violates not-null constraint'))) {
+                if (supabase && error && (error.code === 'TIMEOUT' || error.message?.includes('timeout') || error.message?.includes('Database query timed out') || error.code === '23502' || String(error.message || '').includes('violates not-null constraint'))) {
                     try {
                         const pool = await getPgPool();
                         if (pool && currentPayload) {
@@ -12660,7 +12827,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                        message.includes('null value in column') ||
                                        message.includes('invalid input syntax for type uuid') ||
                                        message.includes('not found in the schema cache');
-                if (isTableMissing) {
+                if (isTableMissing && targetDbTable !== 'institutions' && targetDbTable !== 'users') {
                     if (['school_remedial_duty_roster', 'pm_deposit_refunds', 'pm_inspections', 'pm_utility_readings', 'users', 'ds_students', 'ds_invoices', 'ds_payments', 'ds_lessons', 'ds_leads', 'ds_instructors', 'ds_vehicles', 'ds_expenditures', 'invoices', 'receipts', 'activity_log', 'activity_logs', 'payroll_records', 'payroll_runs', 'his_expenditures', 'vote_heads', 'fee_structures', 'vehicles', 'vehicle_logs', 'transport_onboarding', 'transport_bills'].includes(moduleName)) {
                         const rawItems = Array.isArray(recordData) ? recordData : [recordData];
                         const instId = rawItems[0]?.institution_id || rawItems[0]?.institutionId || user?.institutionId;
@@ -14043,13 +14210,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                             if (rawKeys.length > 0 && idsArray.length > 0) {
                                 const vals: any[] = [];
                                 const setClauses = rawKeys.map((k, idx) => {
-                                    let v = patchPayload[k];
                                     const colType = patchColTypes.get(k) || '';
-                                    if (v === '' && (colType.includes('date') || colType.includes('time') || colType.includes('int') || colType.includes('numeric') || colType.includes('double') || colType.includes('real') || colType.includes('bool') || colType.includes('uuid'))) {
-                                        v = null;
-                                    }
-                                    if (v !== null && typeof v === 'object') v = JSON.stringify(v);
-                                    vals.push(v);
+                                    vals.push(coercePgValue(patchPayload[k], k, colType));
                                     return `"${k}" = $${idx + 1}`;
                                 });
                                 const idPlaceholders = idsArray.map((id, idx) => {
@@ -14730,7 +14892,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                            error.message?.includes('schema cache') || 
                                            error.message?.includes('invalid input syntax for type uuid') ||
                                            error.message?.includes('does not exist');
-                    if (isTableMissing) {
+                    if (isTableMissing && targetDbTable !== 'institutions' && targetDbTable !== 'users') {
                         return res.status(200).json([]);
                     }
                     console.error(`[API PATCH Error] ${moduleName}:`, error);

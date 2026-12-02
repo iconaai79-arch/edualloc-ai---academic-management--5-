@@ -91,41 +91,85 @@ export const MarketplaceClientOnboardingModal: React.FC<MarketplaceClientOnboard
             const nowIso = new Date().toISOString();
             const trialEndIso = new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString(); // 60 days complimentary marketplace onboarding
 
-            // 1. Provision new Institution record
+            const trimmedName = formData.name.trim();
+            const trimmedPhone = formData.phone.trim();
+            const trimmedEmail = formData.email.trim().toLowerCase();
+            const trimmedTown = formData.locationTown.trim();
+            const locationLabel = trimmedTown ? `${trimmedTown}, ${formData.county}` : formData.county;
+
+            const codePrefix = trimmedName.replace(/[^A-Za-z0-9]/g, '').slice(0, 6).toUpperCase() || 'MKT';
+            const instCode = `${codePrefix}-${Date.now().toString(36).slice(-4).toUpperCase()}`;
+            const rawSlug = trimmedName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'marketplace-account';
+            const instSlug = `${rawSlug}-${Date.now().toString(36).slice(-4)}`;
+
+            const instTypeMap: Record<string, string> = {
+                'Primary/Secondary School': 'Education',
+                'College/University': 'Education',
+                'Hospital': 'HIS',
+                'Real Estate': 'Property Management'
+            };
+            const mappedInstType = instTypeMap[formData.businessType] || formData.businessType;
+
+            const roleByBusinessType: Record<string, string> = {
+                'Primary/Secondary School': 'head_teacher',
+                'Hospital': 'his_admin',
+                'Real Estate': 'property_admin',
+                'SACCO': 'cooperative_manager'
+            };
+            const resolvedRole = roleByBusinessType[formData.businessType] || 'admin';
+
+            // 1. Provision new Institution record (omit plain-string `location` since DB column is JSONB)
             const newInstitution: any = {
                 id: instId,
-                name: formData.name.trim(),
-                code: formData.name.trim().replace(/[^A-Za-z0-9]/g, '').slice(0, 8).toUpperCase(),
-                institutionType: formData.businessType,
+                name: trimmedName,
+                institutionCode: instCode,
+                institutionType: mappedInstType,
+                category: formData.businessType,
+                businessSubType: formData.businessType,
+                slug: instSlug,
                 status: 'active',
-                phone: formData.phone.trim(),
-                email: formData.email.trim().toLowerCase(),
-                county: formData.county,
-                location: formData.locationTown.trim() ? `${formData.locationTown.trim()}, ${formData.county}` : formData.county,
+                phoneNumber: trimmedPhone,
+                email: trimmedEmail,
+                address: locationLabel,
+                region: formData.county,
                 marketplaceEnabled: true,
-                showMarketplace: true,
+                trialEndsAt: trialEndIso,
                 subscriptionEndsAt: trialEndIso,
-                createdAt: nowIso,
-                updatedAt: nowIso
+                useAllocationRequests: true,
+                metadata: {
+                    county: formData.county,
+                    locationTown: trimmedTown,
+                    inventoryDescription: formData.inventoryDescription.trim(),
+                    source: 'marketplace_direct_onboarding',
+                    showMarketplace: true
+                },
+                createdAt: nowIso
             };
 
-            await apiService.saveInstitution(newInstitution);
+            const savedInst = await apiService.saveInstitution(newInstitution, { strict: true });
+            if (!savedInst || savedInst._offlineCreated || savedInst._isPendingSync || savedInst._is_pending_sync) {
+                throw new Error('Could not save your business account to the server database. Please check your details and try again.');
+            }
 
             // 2. Provision Client Admin User
             const newAdminUser: any = {
                 id: adminId,
-                name: formData.contactPerson.trim() || formData.name.trim(),
-                email: formData.email.trim().toLowerCase(),
+                name: formData.contactPerson.trim() || trimmedName,
+                email: trimmedEmail,
                 password: rawPassword,
-                phone: formData.phone.trim(),
-                role: 'institution_admin',
+                phoneNumber: trimmedPhone,
+                role: resolvedRole,
+                roles: [resolvedRole],
+                staffId: 'ADMIN-01',
+                expertise: ['Administration'],
                 institutionId: instId,
-                status: 'active',
-                createdAt: nowIso,
-                updatedAt: nowIso
+                status: 'active'
             };
 
-            await apiService.saveUser(newAdminUser);
+            const savedUser = await apiService.saveUser(newAdminUser, { strict: true });
+            if (!savedUser || savedUser._offlineCreated || savedUser._isPendingSync || savedUser._is_pending_sync) {
+                throw new Error('Account record was created, but admin login credentials failed to save on the server. Please try another email address.');
+            }
 
             // 3. Provision Core Marketplace Modules (Retail, Inventory, Properties)
             const activeModules = ['retail', 'inventory', 'properties', 'logistics', 'comms'];
@@ -150,13 +194,13 @@ export const MarketplaceClientOnboardingModal: React.FC<MarketplaceClientOnboard
             await apiService.saveModuleRecord('client_onboarding', {
                 id: `onb_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
                 institutionId: instId,
-                clientName: formData.name.trim(),
+                clientName: trimmedName,
                 contactPerson: formData.contactPerson.trim(),
-                phone: formData.phone.trim(),
-                email: formData.email.trim().toLowerCase(),
+                phone: trimmedPhone,
+                email: trimmedEmail,
                 businessType: formData.businessType,
                 county: formData.county,
-                locationTown: formData.locationTown.trim(),
+                locationTown: trimmedTown,
                 inventoryDescription: formData.inventoryDescription.trim(),
                 source: 'marketplace_direct_onboarding',
                 status: 'onboarded',
@@ -166,10 +210,10 @@ export const MarketplaceClientOnboardingModal: React.FC<MarketplaceClientOnboard
             // 5. Also log a demo / onboarding lead entry
             await apiService.saveModuleRecord('demo_requests', {
                 id: `demo_${Date.now()}`,
-                name: formData.contactPerson.trim() || formData.name.trim(),
-                email: formData.email.trim().toLowerCase(),
-                institution: formData.name.trim(),
-                phone: formData.phone.trim(),
+                name: formData.contactPerson.trim() || trimmedName,
+                email: trimmedEmail,
+                institution: trimmedName,
+                phone: trimmedPhone,
                 message: `Direct Marketplace Client Onboarding: ${formData.businessType} in ${formData.county}. Sourcing/Selling: ${formData.inventoryDescription || 'General stock'}`,
                 status: 'onboarded',
                 requestedAt: nowIso
@@ -177,7 +221,7 @@ export const MarketplaceClientOnboardingModal: React.FC<MarketplaceClientOnboard
 
             // 6. Notify Super Admins
             await apiService.notifySuperAdmins(
-                `🎉 New Client Onboarded to Marketplace: ${formData.name.trim()} (${formData.businessType}) in ${formData.county} - Phone: ${formData.phone.trim()}`,
+                `🎉 New Client Onboarded to Marketplace: ${trimmedName} (${formData.businessType}) in ${formData.county} - Phone: ${trimmedPhone}`,
                 'system_alert'
             ).catch(() => { });
 
@@ -188,15 +232,15 @@ export const MarketplaceClientOnboardingModal: React.FC<MarketplaceClientOnboard
 
             setCreatedCredentials({
                 instId,
-                instName: formData.name.trim(),
-                email: formData.email.trim().toLowerCase(),
+                instName: trimmedName,
+                email: trimmedEmail,
                 password: rawPassword,
                 portalUrl: portalBaseUrl
             });
 
             setOnboardSuccess(true);
             if (onClientOnboarded) {
-                onClientOnboarded(newInstitution);
+                onClientOnboarded(savedInst || newInstitution);
             }
         } catch (err: any) {
             console.error('Marketplace client onboarding error:', err);
