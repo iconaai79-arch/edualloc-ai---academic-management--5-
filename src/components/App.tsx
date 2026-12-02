@@ -1798,7 +1798,7 @@ export const App: React.FC = () => {
                             `, { silent: true, timeoutMs: 25000 }).catch(() => {});
                         }
 
-                        const teacherCheckinSyncedKey = 'eduai_teacher_checkin_synced_v553';
+                        const teacherCheckinSyncedKey = 'eduai_teacher_checkin_synced_v554';
                         if (!localStorage.getItem(teacherCheckinSyncedKey)) {
                             localStorage.setItem(teacherCheckinSyncedKey, 'true');
                             apiService.runMigration(`

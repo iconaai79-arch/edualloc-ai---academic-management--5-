@@ -1294,7 +1294,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
                 // Pre-import schema resilience for critical tables (library_settings, ds_settings, etc.)
                 // Only run heavy dump-compatibility DDL blocks when actual SQL data import (INSERT/COPY) is present.
-                const hasDataImport = statementsToRun.some((st: string) => /\b(INSERT\s+INTO|COPY\s+)/i.test(st));
+                const hasDataImport = statementsToRun.some((st: string) => {
+                    const stripped = st.replace(/^\s*(?:--[^\n]*\n\s*|\/\*[\s\S]*?\*\/\s*)*/, '');
+                    return /^(?:INSERT\s+INTO|COPY)\b/i.test(stripped);
+                });
                 const touchesSettings = hasDataImport && statementsToRun.some((st: string) => /library_settings|ds_settings/i.test(st));
                 const touchesBranches = hasDataImport && statementsToRun.some((st: string) => /\bbranches\b/i.test(st));
                 if (touchesSettings) {
@@ -1745,6 +1748,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 const sanitizeSqlStatement = (statement: string): string => {
                     if (!statement || typeof statement !== 'string') return statement;
                     let s = statement;
+                    const strippedLeading = s.replace(/^\s*(?:--[^\n]*\n\s*|\/\*[\s\S]*?\*\/\s*)*/, '');
+                    const isRoutineOrBlock = /^(?:CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE|TRIGGER|VIEW)|DO\s+\$[a-zA-Z0-9_]*\$)/i.test(strippedLeading);
+                    if (isRoutineOrBlock) {
+                        return s;
+                    }
+                    const isTopLevelInsert = /^INSERT\s+INTO\b/i.test(strippedLeading);
                     s = s.replace(/(["'`])'+([a-zA-Z0-9_]+)\1/g, '$1$2$1');
                     s = s.replace(/"'([a-zA-Z0-9_]+)"/g, '"$1"');
                     s = s.replace(/'"([a-zA-Z0-9_]+)'/g, "'$1'");
@@ -1790,7 +1799,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     }
 
                     // Universal normalization of INSERT headers:
-                    const insertMatch = s.match(/(INSERT\s+INTO\s+(?:public\.)?["`]?([a-zA-Z0-9_]+)["`]?\s*\()([^)]+)(\)\s*VALUES[\s\S]*)$/i);
+                    const insertMatch = isTopLevelInsert
+                        ? s.match(/(INSERT\s+INTO\s+(?:public\.)?["`]?([a-zA-Z0-9_]+)["`]?\s*\()([^)]+)(\)\s*VALUES[\s\S]*)$/i)
+                        : null;
                     if (insertMatch && insertMatch.index !== undefined) {
                         const [fullMatch, prefix, _tableName, headerCols, rest] = insertMatch;
                         const rawCols = headerCols.split(',').map(c => c.trim());
@@ -1839,12 +1850,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
                     // Auto-normalize whole-number decimal strings in his_pharmacy_sale_items (e.g. '1.00' -> '1')
                     // to prevent PostgreSQL "invalid input syntax for type integer: '1.00'" on legacy schemas
-                    if (/his_pharmacy_sale_items/i.test(s) && /INSERT\s+INTO/i.test(s)) {
+                    if (isTopLevelInsert && /his_pharmacy_sale_items/i.test(s)) {
                         s = s.replace(/'(\d+)\.00'/g, "'$1'");
                     }
 
-                    // Auto-normalize and guarantee idempotent upsert on system_settings and any INSERT statement (prevents duplicate key errors)
-                    if (/INSERT\s+INTO/i.test(s) && !/ON\s+CONFLICT/i.test(s)) {
+                    // Auto-normalize and guarantee idempotent upsert on system_settings and top-level INSERT statements (prevents duplicate key errors)
+                    if (isTopLevelInsert && !/\bON\s+CONFLICT\b/i.test(s) && !/\bRETURNING\b/i.test(s)) {
                         if (/system_settings/i.test(s)) {
                             s = s.replace(/;?\s*$/, ' ON CONFLICT ("id") DO UPDATE SET "data" = COALESCE(EXCLUDED."data", public.system_settings."data"), "updated_at" = NOW();');
                         } else {
