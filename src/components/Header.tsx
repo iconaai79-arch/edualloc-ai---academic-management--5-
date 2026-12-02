@@ -4,7 +4,7 @@ import { NotificationBell } from './NotificationBell';
 import { InstallAppButton } from './InstallAppButton';
 import { OfflineSyncWidget } from './common/OfflineSyncWidget';
 import { getInitials } from '../utils/stringUtils';
-import { formatRoleDisplayName, isEduInstitution, isHISInstitution, isStrictTeacherUser, isTeacherRole } from '../utils/roleUtils';
+import { formatRoleDisplayName, isEduInstitution, isHISInstitution, isStrictTeacherUser, isTeacherRole, isCommunityInstitution } from '../utils/roleUtils';
 import { ChevronDownIcon } from './icons/ChevronDownIcon';
 import { ArrowRightOnRectangleIcon } from './icons/ArrowRightOnRectangleIcon';
 import { PencilIcon } from './icons/PencilIcon';
@@ -124,14 +124,14 @@ export const Header: React.FC<HeaderProps> = ({
             roles.unshift(currentUser.role);
         }
 
-        // STRICT ACCESS ENFORCEMENT: Teachers and HODs can strictly access Teacher Portal only
-        if (isStrictTeacherUser(currentUser) || isTeacherRole(currentUser.role)) {
+        // STRICT ACCESS ENFORCEMENT: Teachers and HODs can strictly access Teacher Portal only (unless inside a Chama/Community workspace)
+        if (!isCommunityInstitution(currentInstitution) && (isStrictTeacherUser(currentUser) || isTeacherRole(currentUser.role))) {
             roles = roles.filter(r => isTeacherRole(r));
             if (roles.length === 0) roles = [currentUser.role || 'teacher'];
         }
 
         return [...new Set(roles)];
-    }, [currentUser]);
+    }, [currentUser, currentInstitution]);
 
     if (!currentUser) return null;
 

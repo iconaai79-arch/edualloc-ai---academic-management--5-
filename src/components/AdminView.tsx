@@ -157,7 +157,7 @@ const CarShowroomReportsDashboard = lazy(() => import('./automotive/CarShowroomR
 const ExternalModuleView = lazy(() => import('./ExternalModuleView').then(m => ({ default: m.ExternalModuleView })));
 const FuelStationDashboard = lazy(() => import('./FuelStationDashboard').then(m => ({ default: m.FuelStationDashboard })));
 const CorporateInvoicingManager = lazy(() => import('./Invoicing/CorporateInvoicingManager').then(m => ({ default: m.CorporateInvoicingManager })));
-import { isSchoolInstitution, isHigherEdInstitution, isEduInstitution, isMillingInstitution, isInvoicingInstitution, isStrictTeacherUser, isTeacherRole, isDSInstitution } from '../utils/roleUtils';
+import { isSchoolInstitution, isHigherEdInstitution, isEduInstitution, isMillingInstitution, isInvoicingInstitution, isStrictTeacherUser, isTeacherRole, isDSInstitution, isCommunityInstitution, isChamaInstitution } from '../utils/roleUtils';
 
 export interface AdminViewProps {
     currentUser?: User;
@@ -967,11 +967,23 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
         return isInvoicingInstitution(props.currentInstitution);
     }, [props.currentInstitution]);
 
+    const isChama = useMemo(() => {
+        return isChamaInstitution(props.currentInstitution);
+    }, [props.currentInstitution]);
+
+    const isCommunity = useMemo(() => {
+        const role = props.activeRole || props.currentUser?.role;
+        return isCommunityInstitution(props.currentInstitution) ||
+               role === 'community_admin' ||
+               role === 'campaign_admin' ||
+               role === 'family_admin';
+    }, [props.currentInstitution, props.activeRole, props.currentUser?.role]);
+
     const isEdu = useMemo(() => {
-        // Driving Schools, Beauty Colleges, and Corporate Invoicing are independent – they must never enter the education console flow
-        if (isDS || isBC || isInvoicing) return false;
+        // Driving Schools, Beauty Colleges, Corporate Invoicing, and Community/Chama groups are independent – never enter the education console flow
+        if (isDS || isBC || isInvoicing || isCommunity) return false;
         return isEduInstitution(props.currentInstitution);
-    }, [props.currentInstitution, isDS, isBC, isInvoicing]);
+    }, [props.currentInstitution, isDS, isBC, isInvoicing, isCommunity]);
 
     const isLaw = useMemo(() => {
         const subType = props.currentInstitution?.businessSubType?.toLowerCase() || '';
@@ -999,20 +1011,6 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                cat === 'Transport SACCO & Savings' ||
                (type === 'Logistics' && (cat.includes('SACCO') || cat.includes('Savings') || subType.includes('SACCO') || subType.includes('Savings')));
     }, [props.currentInstitution, institutionType, businessSubType]);
-
-    const isCommunity = useMemo(() => {
-        const cat = props.currentInstitution?.category;
-        return institutionType === 'Community' || 
-               institutionType === 'Political Campaign' ||
-               (cat as string) === 'Community' || 
-               cat?.includes('NGO') || 
-               cat?.includes('Chama') || 
-               cat?.includes('Estate') || 
-               cat?.includes('Heritage') || 
-               cat?.includes('Family') ||
-               cat?.includes('Campaign') ||
-               cat?.includes('Political');
-    }, [props.currentInstitution, institutionType]);
 
     const isCampaign = useMemo(() => {
         return institutionType === 'Political Campaign' || props.currentInstitution?.category?.includes('Campaign') || props.currentInstitution?.category?.includes('Political');
@@ -1051,15 +1049,15 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
     }, [props.currentInstitution]);
 
     const isSchool = useMemo(() => {
-        if (isDS || isBC || isInvoicing) return false;
+        if (isDS || isBC || isInvoicing || isCommunity) return false;
         return isSchoolInstitution(props.currentInstitution);
-    }, [props.currentInstitution, isDS, isBC, isInvoicing]);
+    }, [props.currentInstitution, isDS, isBC, isInvoicing, isCommunity]);
 
     // Higher-ed institutions that can optionally host a Driving School module
     const isHigherEd = useMemo(() => {
-        if (isDS || isBC || isInvoicing) return false;
+        if (isDS || isBC || isInvoicing || isCommunity) return false;
         return isHigherEdInstitution(props.currentInstitution);
-    }, [props.currentInstitution, isDS, isBC, isInvoicing]);
+    }, [props.currentInstitution, isDS, isBC, isInvoicing, isCommunity]);
 
     const isDos = useMemo(() => {
         if (props.currentUser?.role === 'super_admin' && !props.activeRole) return false;
@@ -1088,8 +1086,8 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
     }, [props.currentInstitution]);
 
     const isCoop = useMemo(() => {
-        // Logistics and Transport SACCOs must never be misclassified as agricultural farmer cooperatives
-        if (isLogistics) return false;
+        // Logistics, Transport SACCOs, and Community/Chama savings groups must never be misclassified as agricultural farmer cooperatives
+        if (isLogistics || isCommunity) return false;
 
         const type = props.currentInstitution?.institutionType;
         const subType = props.currentInstitution?.businessSubType?.toLowerCase() || '';
@@ -1102,12 +1100,14 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
         const isCoopTab = ['farmers', 'collections', 'riders', 'payouts', 'finances', 'approvals'].includes(activeTab);
         
         return isCoopType || hasCoopKeyword || isCoopRole || isCoopTab;
-    }, [props.currentInstitution, props.activeRole, props.currentUser?.role, activeTab, isLogistics]);
+    }, [props.currentInstitution, props.activeRole, props.currentUser?.role, activeTab, isLogistics, isCommunity]);
 
     useEffect(() => {
         if (!hasSetDefaultTab && props.currentUser?.role) {
             const role = props.activeRole || props.currentUser.role;
-            if (isLogistics || role === 'transport_admin') {
+            if (isCommunity || isChama || institutionType === 'Political Campaign' || role === 'community_admin' || role === 'campaign_admin' || role === 'family_admin') {
+                setActiveTab('community');
+            } else if (isLogistics || role === 'transport_admin') {
                 setActiveTab('logistics');
             } else if (role === 'cooperative_manager' || role === 'coop_chairman' || role === 'coop_admin' || isCoop) {
                 setActiveTab('farmers');
@@ -1133,8 +1133,6 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                 setActiveTab('law');
             } else if (role === 'transport_assistant') {
                 setActiveTab('transport');
-            } else if (isCommunity || institutionType === 'Political Campaign' || role === 'community_admin' || role === 'family_admin') {
-                setActiveTab('community');
             } else if (isAlumni || role === 'alumni_admin') {
                 setActiveTab('alumni');
             } else if (isAutoMarket) {
@@ -1152,7 +1150,13 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
             }
             setHasSetDefaultTab(true);
         }
-    }, [props.currentUser?.role, props.activeRole, hasSetDefaultTab, props.currentInstitution, isChurch, isLogistics, isCoop]);
+    }, [props.currentUser?.role, props.activeRole, hasSetDefaultTab, props.currentInstitution, isChurch, isLogistics, isCoop, isCommunity, isChama]);
+
+    useEffect(() => {
+        if (hasSetDefaultTab && isCommunity && (activeTab === 'dashboard' || activeTab === 'timetable')) {
+            setActiveTab('community');
+        }
+    }, [isCommunity, hasSetDefaultTab, activeTab]);
 
     useEffect(() => {
         if (props.activeRole && hasSetDefaultTab) {
@@ -1280,6 +1284,7 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
         return [
             'admin', 'head_teacher', 'headteacher', 'principal', 'headmaster', 'headmistress',
             'super_admin', 'reseller', 'agrovet_admin', 'property_admin', 'carwash_admin',
+            'community_admin', 'campaign_admin', 'family_admin', 'patriarch', 'matriarch',
             'retail_agent', 'transport_admin', 'dos', 'director_of_studies', 'academics_officer',
             'deputy', 'deputy_headteacher', 'deputy_principal', 'deputy_head',
             'deputy_hoi_academics', 'deputy_hoi_boarding', 'deputy_hoi_administration', 'cao',
@@ -1413,6 +1418,16 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                 { id: 'users', label: 'Campaign Staff', icon: <UserGroupIcon className="w-5 h-5 mr-2" /> },
                 { id: 'comms', label: 'Broadcaster', icon: <ChatBubbleBottomCenterTextIcon className="w-5 h-5 mr-2" /> },
                 { id: 'reports', label: 'Analytics', icon: <ChartBarIcon className="w-5 h-5 mr-2" /> },
+                { id: 'settings', label: 'Config', icon: <Cog8ToothIcon className="w-5 h-5 mr-2" /> },
+            ];
+        }
+
+        if (isCommunity && !isCampaign) {
+            return [
+                { id: 'community', label: isChama ? 'Chama & Savings' : isHeritage ? 'Family Council' : 'Community Hub', icon: <UserGroupIcon className="w-5 h-5 mr-2" /> },
+                { id: 'users', label: isHeritage ? 'Family Members' : isChama ? 'Group Members' : 'Community Members', icon: <UserGroupIcon className="w-5 h-5 mr-2" /> },
+                { id: 'comms', label: isHeritage ? 'Announcements' : 'Community Updates', icon: <ChatBubbleBottomCenterTextIcon className="w-5 h-5 mr-2" /> },
+                { id: 'reports', label: isHeritage ? 'Records' : 'Analytics', icon: <ChartBarIcon className="w-5 h-5 mr-2" /> },
                 { id: 'settings', label: 'Config', icon: <Cog8ToothIcon className="w-5 h-5 mr-2" /> },
             ];
         }
@@ -1640,7 +1655,7 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                 if (isLaw) return false;
                 if (roleToUse === 'super_admin') return true;
                 if (institutionType === 'Broadcaster') return true;
-                return ['admin', 'head_teacher', 'deputy', 'dos', 'tto', 'retail_agent'].includes(roleToUse || '');
+                return ['admin', 'head_teacher', 'deputy', 'dos', 'tto', 'retail_agent', 'community_admin', 'campaign_admin', 'family_admin'].includes(roleToUse || '');
             }
 
             if (tab.id === 'external_module') {
@@ -1656,7 +1671,7 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
             if (tab.id === 'law') return (roleToUse === 'legal_admin' || institutionType === 'Law Firm') && !isLaw;
             if (tab.id === 'driving_school') return roleToUse === 'driving_instructor' || isDS || institutionType?.toLowerCase().includes('driving school');
             if (tab.id === 'beauty_college') return isBC || institutionType?.toLowerCase().includes('beauty college');
-            if (tab.id === 'community') return isCommunity || roleToUse === 'community_admin';
+            if (tab.id === 'community') return isCommunity || roleToUse === 'community_admin' || roleToUse === 'campaign_admin' || roleToUse === 'family_admin';
             if (tab.id === 'alumni') return (isAlumni || roleToUse === 'alumni_admin') && !isDS && !isBC;
             if (tab.id === 'hospitality') return isHospitality || roleToUse === 'hospitality_admin';
             if (tab.id === 'auto_marketplace') return isAutoMarket;
@@ -1830,7 +1845,7 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
         return props.currentInstitution?.moduleStates?.find(m => m.moduleId === moduleId || (m as any).module_id === moduleId);
     };
 
-    if (isStrictTeacherUser(props.currentUser) || isTeacherRole(props.activeRole) || isTeacherRole(props.currentUser?.role)) {
+    if (!isCommunity && !isDS && (isStrictTeacherUser(props.currentUser) || isTeacherRole(props.activeRole) || isTeacherRole(props.currentUser?.role))) {
         return (
             <div className="min-h-[60vh] flex items-center justify-center p-6">
                 <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-3xl p-8 max-w-md text-center shadow-xl">

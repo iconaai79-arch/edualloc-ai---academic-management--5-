@@ -5,7 +5,7 @@ import { sendEmailNotification, getInstitutionEmailConfig } from '../services/em
 import { ChurchDenominationProvider } from './church/ChurchDenominationProvider';
 import { apiService, safeLocalStorage, initSupabaseClient, setSessionUser, toCamelCase } from '../services/apiService';
 import { syncInventoryWithReceipt } from '../utils/inventorySync';
-import { getAdminRoleForInstitution, isEduInstitution, isSchoolInstitution, isHISInstitution, isInvoicingInstitution, isStrictTeacherUser, isTeacherRole, isSchoolAdminRole, isDSInstitution, isPMInstitution } from '../utils/roleUtils';
+import { getAdminRoleForInstitution, isEduInstitution, isSchoolInstitution, isHISInstitution, isInvoicingInstitution, isStrictTeacherUser, isTeacherRole, isSchoolAdminRole, isDSInstitution, isPMInstitution, isCommunityInstitution, isChamaInstitution } from '../utils/roleUtils';
 import { generateAlphanumericCode, slugify, formatPhoneNumber } from '../utils/stringUtils';
 import { generateUserId, generateId } from '../utils/idGenerator';
 import { detectTimetableConflicts } from '../utils/conflictUtils';
@@ -1155,6 +1155,8 @@ export const App: React.FC = () => {
                                    hasDsModuleState ||
                                    Boolean(parent && isDSInstitution(parent));
 
+                const isCommunityRole = ['community_admin', 'campaign_admin', 'family_admin'].includes(currentUser.role || '');
+
                 return mergeModules({
                     ...(parent || {}),
                     id: validUserInstId,
@@ -1162,10 +1164,11 @@ export const App: React.FC = () => {
                     institutionType: (currentUser.role === 'pharmacist' || currentUser.role === 'pharmacy_admin') ? 'Pharmacy' : 
                                      (currentUser.role?.includes('his') || currentUser.role === 'nurse' || (currentUser as any).role === 'doctor') ? 'HIS' : 
                                      (currentUser.role === 'reseller') ? 'Reseller' : 
+                                     isCommunityRole ? (currentUser.role === 'campaign_admin' ? 'Political Campaign' : 'Community') :
                                      isDSEntity ? 'Driving School' :
                                      (parent?.institutionType || 'Education'),
-                    category: isDSEntity ? 'Driving School' : (parent?.category || undefined),
-                    businessSubType: isDSEntity ? 'Driving School' : (parent?.businessSubType || undefined),
+                    category: isDSEntity ? 'Driving School' : isCommunityRole ? ((currentUser as any).category || (currentUser.role === 'campaign_admin' ? 'Political Campaign Management' : 'Chama/Savings Group')) : (parent?.category || undefined),
+                    businessSubType: isDSEntity ? 'Driving School' : isCommunityRole ? ((currentUser as any).businessSubType || (currentUser.role === 'campaign_admin' ? 'Political Campaign Management' : 'Chama/Savings Group')) : (parent?.businessSubType || undefined),
                     parentInstitutionId: branchMatch?.institution_id || (parent as any)?.id,
                     isBranch: Boolean(branchMatch),
                     smsBalance: pBal,
@@ -1226,8 +1229,8 @@ export const App: React.FC = () => {
 
         // STRICT ACCESS ENFORCEMENT:
         // A user whose assigned role is strictly a teacher or HOD (no administrative leadership role)
-        // must strictly access the Teacher Portal only (unless part of a commercial Driving School).
-        if (isStrictTeacherUser(currentUser) && !isDSInstitution(activeInstitution) && !isDSAccountUser) {
+        // must strictly access the Teacher Portal only (unless part of a commercial Driving School or Community/Chama group).
+        if (isStrictTeacherUser(currentUser) && !isDSInstitution(activeInstitution) && !isDSAccountUser && !isCommunityInstitution(activeInstitution)) {
             const roleCandidate = selectedRole || currentUser.role;
             if (isTeacherRole(roleCandidate)) {
                 return roleCandidate as Role;
@@ -1279,6 +1282,18 @@ export const App: React.FC = () => {
             }
         }
 
+        // Normalize school/teacher roles inside Chama & Community institutions so they land on the Chama/Community portal
+        if (isCommunityInstitution(activeInstitution) && currentUser.role !== 'super_admin') {
+            const schoolOrTeacherRoles = [
+                'head_teacher', 'headteacher', 'principal', 'headmaster', 'headmistress',
+                'deputy', 'deputy_headteacher', 'deputy_principal', 'deputy_head',
+                'dos', 'director_of_studies', 'teacher', 'lecturer', 'hod', 'practice_teacher'
+            ];
+            if (schoolOrTeacherRoles.includes(roleToUse as string)) {
+                return getAdminRoleForInstitution(activeInstitution);
+            }
+        }
+
         return roleToUse;
     }, [impersonatedRole, currentUser, institutions, selectedRole, activeInstitution, isDSAccountUser]);
 
@@ -1287,13 +1302,16 @@ export const App: React.FC = () => {
     }, [activeInstitution, activeRole]);
 
     const isAdminCatchAll = useMemo(() => {
-        // Pure teachers & HODs can NEVER access the Admin Portal
-        if (isStrictTeacherUser(currentUser)) return false;
-        if (isTeacherRole(activeRole)) return false;
-        if (currentUser?.role === 'hod' || activeRole === 'hod') return false;
+        // Pure teachers & HODs can NEVER access the Admin Portal (except inside Community/Chama workspaces where activeRole is normalized)
+        if (!isCommunityInstitution(activeInstitution)) {
+            if (isStrictTeacherUser(currentUser)) return false;
+            if (isTeacherRole(activeRole)) return false;
+            if (currentUser?.role === 'hod' || activeRole === 'hod') return false;
+        }
 
         return [
             'super_admin', 'group_admin', 'school_group_admin', 'school_admin', 'admin',
+            'community_admin', 'campaign_admin', 'family_admin', 'patriarch', 'matriarch',
             'head_teacher', 'headteacher', 'principal', 'headmaster', 'headmistress',
             'deputy', 'deputy_headteacher', 'deputy_principal', 'deputy_head',
             'dos', 'director_of_studies', 'academics_officer',
@@ -1306,7 +1324,7 @@ export const App: React.FC = () => {
             'finance_officer', 'accounts_clerk', 'procurement_officer', 'managing_director', 'hoi',
             'operation_manager', 'operations_manager', 'manager'
         ].includes(activeRole || '');
-    }, [currentUser, activeRole]);
+    }, [currentUser, activeRole, activeInstitution]);
 
     // True when the active workspace (or its parent, for branches) is a Driving School.
     // DS staff roles must always land in DrivingSchoolManager, never the generic school portals.
@@ -5476,6 +5494,7 @@ NOTIFY pgrst, 'reload schema';
                 // Primary Tenant/Institution Administrators
                 'admin', 'principal', 'headmaster', 'headmistress', 'head_teacher', 'managing_director', 'hoi',
                 'school_admin', 'group_admin', 'school_group_admin', 'dean', 'director',
+                'community_admin', 'campaign_admin', 'family_admin', 'patriarch', 'matriarch',
                 'cao', 'operations_manager', 'operation_manager',
                 'reseller', 'property_admin', 'cooperative_manager', 'coop_chairman', 'coop_admin',
                 'his_admin', 'pharmacy_admin', 'carwash_admin', 'agrovet_admin', 'church_admin', 'pastor',
@@ -5713,15 +5732,18 @@ NOTIFY pgrst, 'reload schema';
                 const isCountyTarget = !!targetCounty || initialRole === 'county_admin' || ((targetInst?.institutionType as string) === 'County');
                 
                 const isDS = isDSInstitution(targetInst);
+                const isCommunityTarget = isCommunityInstitution(targetInst);
                 const fallbackRole = (targetInst?.institutionType === 'Reseller' || registryEntry?.institutionType === 'Reseller') 
                     ? 'reseller' 
                     : isCountyTarget
                         ? 'county_admin'
                         : isPM 
                             ? 'property_admin' 
-                            : isDS
-                                ? 'admin'
-                                : (initialRole && initialRole !== 'super_admin') ? initialRole : 'admin';
+                            : isCommunityTarget
+                                ? getAdminRoleForInstitution(targetInst)
+                                : isDS
+                                    ? 'admin'
+                                    : (initialRole && initialRole !== 'super_admin') ? initialRole : 'admin';
 
                 const cleanName = targetCounty?.name || targetInst?.name || registryEntry?.name || 'Academic Institution';
                 const isActualBranch = (branches || []).some((b: any) => b.id === institutionId);
@@ -5761,6 +5783,12 @@ NOTIFY pgrst, 'reload schema';
                 const isCountyTarget = !!targetCounty || initialRole === 'county_admin' || ((targetInst?.institutionType as string) === 'County') || (admin.role === 'county_admin' || admin.role?.startsWith('county_'));
                 const isResellerInst = targetInst?.institutionType === 'Reseller' || targetInst?.category === 'Reseller' || (targetInst as any)?.businessSubType === 'Reseller';
                 const isDSTarget = isDSInstitution(targetInst);
+                const isCommunityTarget = isCommunityInstitution(targetInst);
+                const isSchoolOrTeacherRole = [
+                    'head_teacher', 'headteacher', 'principal', 'headmaster', 'headmistress',
+                    'deputy', 'deputy_headteacher', 'deputy_principal', 'deputy_head',
+                    'dos', 'director_of_studies', 'teacher', 'lecturer', 'hod', 'practice_teacher'
+                ].includes(admin.role as string);
 
                 const resolvedRole = (initialRole && initialRole !== 'super_admin')
                     ? initialRole
@@ -5770,9 +5798,11 @@ NOTIFY pgrst, 'reload schema';
                             ? 'county_admin'
                             : isPM
                                 ? 'property_admin'
-                                : isDSTarget && (admin.role === 'driving_instructor' || admin.role === 'director' || admin.role === 'admin')
-                                    ? admin.role
-                                    : admin.role === 'super_admin' ? 'admin' : admin.role;
+                                : isCommunityTarget && (admin.role === 'super_admin' || isSchoolOrTeacherRole)
+                                    ? getAdminRoleForInstitution(targetInst)
+                                    : isDSTarget && (admin.role === 'driving_instructor' || admin.role === 'director' || admin.role === 'admin')
+                                        ? admin.role
+                                        : admin.role === 'super_admin' ? 'admin' : admin.role;
 
                 const isBranchInst = (branches || []).some((b: any) => b.id === institutionId || b.id === `br_${institutionId}` || b.linked_institution_id === institutionId);
 
@@ -7181,6 +7211,7 @@ NOTIFY pgrst, 'reload schema';
                     'SACCO': ['cooperative', 'finance', 'hr_payroll'],
                     'Agrovet': ['cooperative', 'finance', 'school_store'],
                     'Church': ['church', 'finance', 'events'],
+                    'Community': ['community', 'finance', 'events'],
                     'Political Campaign': ['campaign', 'finance', 'events'],
                     'Logistics': ['transport', 'finance', 'hr_payroll'],
                     'Hospitality': ['finance', 'hr_payroll', 'events'],
@@ -9568,7 +9599,7 @@ NOTIFY pgrst, 'reload schema';
                                         onAccessAlumnaPortal={handleAccessAlumnaPortal}
                                     />
                                     </ModuleAccessGuard>
-                                ) : (!isDSInstitution(activeInstitution) && !isDSAccountUser && (isTeacherRole(activeRole) || activeRole === 'lecturer' || activeRole === 'teacher' || activeRole === 'hod' || isStrictTeacherUser(currentUser))) ? (
+                                ) : (!isDSInstitution(activeInstitution) && !isDSAccountUser && !isCommunityInstitution(activeInstitution) && (isTeacherRole(activeRole) || activeRole === 'lecturer' || activeRole === 'teacher' || activeRole === 'hod' || isStrictTeacherUser(currentUser))) ? (
                                     <LecturerView {...{
                                         ...lecturerProps,
                                         user: currentUser,
@@ -10927,7 +10958,8 @@ NOTIFY pgrst, 'reload schema';
                                 // Prioritize administrative roles over portal/client roles
                                 const rolePriority = [
                                     'super_admin', 'reseller', 'county_admin', 
-                                    'admin', 'head_teacher', 'managing_director', 'hoi', 'cao', 'operations_manager', 'operation_manager',
+                                    'admin', 'community_admin', 'campaign_admin', 'family_admin', 'patriarch', 'matriarch',
+                                    'head_teacher', 'managing_director', 'hoi', 'cao', 'operations_manager', 'operation_manager',
                                     'deputy', 'deputy_hoi_academics', 'deputy_hoi_boarding', 'deputy_hoi_administration', 'dos', 'hod', 'tto',
                                     'teacher', 'lecturer', 'academics_officer', 'finance', 'finance_officer', 'accounts_clerk', 'hr_officer',
                                     'boarding_master', 'boarding_mistress', 'librarian', 'security', 'info_desk', 'store',
@@ -10936,7 +10968,7 @@ NOTIFY pgrst, 'reload schema';
                                     'property_admin', 'landlord', 'cooperative_manager', 'coop_admin', 'coop_chairman', 
                                     'sacco_officer', 'agrovet_admin', 'his_admin', 'pharmacy_admin', 'carwash_admin', 
                                     'mechanic_admin', 'fuel_admin', 'legal_admin', 'church_admin', 'pastor', 'elder', 
-                                    'deacon', 'treasurer', 'secretary', 'driving_instructor', 'campaign_admin'
+                                    'deacon', 'treasurer', 'secretary', 'driving_instructor'
                                 ];
                                 const isDemoAccount = (candidate: any) => {
                                     if (!candidate) return false;

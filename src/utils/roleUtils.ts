@@ -1,4 +1,32 @@
-import { Institution, Role } from '../types';
+import type { Institution, Role } from '../types';
+
+/**
+ * Determines whether an institution represents a Chama / Savings Group / Self-Help Group.
+ */
+export function isChamaInstitution(institution: Partial<Institution> | null | undefined): boolean {
+    if (!institution) return false;
+    const type = String(institution.institutionType || (institution as any)?.institution_type || '').toLowerCase();
+    const cat = String(institution.category || (institution as any)?.category || '').toLowerCase();
+    const subType = String(institution.businessSubType || (institution as any)?.business_sub_type || '').toLowerCase();
+    const terms = ['chama', 'savings group', 'saving group', 'self help', 'table banking'];
+    return terms.some(t => type.includes(t) || cat.includes(t) || subType.includes(t));
+}
+
+/**
+ * Determines whether an institution belongs to the Community / Welfare / Chama / Campaign workspace.
+ */
+export function isCommunityInstitution(institution: Partial<Institution> | null | undefined): boolean {
+    if (!institution) return false;
+    if (isChamaInstitution(institution)) return true;
+    const type = String(institution.institutionType || (institution as any)?.institution_type || '').toLowerCase();
+    const cat = String(institution.category || (institution as any)?.category || '').toLowerCase();
+    const subType = String(institution.businessSubType || (institution as any)?.business_sub_type || '').toLowerCase();
+    if (type === 'community' || type === 'political campaign' || cat === 'community') {
+        return true;
+    }
+    const communityTerms = ['ngo', 'estate/neighborhood', 'heritage', 'family', 'campaign', 'political', 'welfare', 'resource center'];
+    return communityTerms.some(t => cat.includes(t) || subType.includes(t));
+}
 
 /**
  * Returns the appropriate admin role for a new institution based on its type and subtype.
@@ -9,7 +37,16 @@ export function getAdminRoleForInstitution(institution: Partial<Institution> | n
     if (isDSInstitution(institution)) return 'admin';
 
     const type = institution.institutionType || (institution as any)?.institution_type;
+    const catLower = String(institution.category || (institution as any)?.category || '').toLowerCase();
     const subType = (institution.businessSubType || (institution as any)?.business_sub_type)?.toLowerCase() || '';
+
+    // Chama & Community workspaces (check before generic Education)
+    if ((type as any) === 'Political Campaign' || catLower.includes('campaign') || catLower.includes('political') || subType.includes('campaign') || subType.includes('politics')) {
+        return 'campaign_admin';
+    }
+    if (isChamaInstitution(institution) || type === 'Community' || isCommunityInstitution(institution)) {
+        return 'community_admin';
+    }
 
     if (type === 'Education') {
         const cat = institution.category;
@@ -31,7 +68,6 @@ export function getAdminRoleForInstitution(institution: Partial<Institution> | n
     if (type === 'HIS' || isHISInstitution(institution)) return 'his_admin';
 
     if (type === 'Church') return 'church_admin';
-    if (type === 'Community' || (type as any) === 'Political Campaign' || subType.includes('campaign') || subType.includes('politics')) return 'campaign_admin';
 
     // Restaurant & Hospitality
     if (isRestaurantInstitution(institution)) return 'restaurant_admin' as any;
@@ -135,13 +171,20 @@ export function getRolesForInstitution(institution: Institution | null | undefin
         return ['church_admin', 'pastor', 'deacon', 'elder', 'treasurer', 'secretary', 'worker', 'member', 'visitor', 'security'];
     }
 
-    // Political Campaign & Family Heritage System
+    // Chama / Savings Group, Political Campaign & Family Heritage System
     const cat = institution.category || '';
+    const catLower = cat.toLowerCase();
+    if (isChamaInstitution(institution)) {
+        return ['community_admin', 'admin', 'treasurer', 'secretary', 'member', 'staff', 'visitor', 'security'];
+    }
     if (cat.includes('Heritage') || cat.includes('Family')) {
         return ['patriarch', 'matriarch', 'council_elder', 'branch_leader', 'member', 'youth_member', 'descendant', 'visitor', 'security'];
     }
-    if (type === 'Community' || (type as any) === 'Political Campaign' || subType.includes('campaign') || subType.includes('politics')) {
+    if ((type as any) === 'Political Campaign' || catLower.includes('campaign') || catLower.includes('political') || subType.includes('campaign') || subType.includes('politics')) {
         return ['campaign_admin', 'campaign_agent', 'staff', 'member', 'visitor', 'security'];
+    }
+    if (type === 'Community' || isCommunityInstitution(institution)) {
+        return ['community_admin', 'admin', 'treasurer', 'secretary', 'staff', 'member', 'visitor', 'security'];
     }
 
     // Car Showroom / Automotive Marketplace
@@ -169,6 +212,8 @@ export function isSchoolInstitution(institution: Partial<Institution> | null | u
     if (!institution) return false;
     // Driving schools are independent commercial academies, never K-12 schools
     if (isDSInstitution(institution)) return false;
+    // Chama / Community / Welfare organizations are never K-12 schools even if their name contains "Teachers" / "School"
+    if (isCommunityInstitution(institution)) return false;
     const name = (institution.name || (institution as any)?.institution_name || (institution as any)?.name || '').toLowerCase();
     const type = (institution.institutionType || (institution as any)?.institution_type || '').toLowerCase();
     const category = (institution.category || (institution as any)?.category || '').toLowerCase();
@@ -214,6 +259,7 @@ export function isSecondaryInstitution(institution: Partial<Institution> | null 
 export function isHigherEdInstitution(institution: Partial<Institution> | null | undefined): boolean {
     if (!institution) return false;
     if (isDSInstitution(institution)) return false;
+    if (isCommunityInstitution(institution)) return false;
     const type = (institution.institutionType || (institution as any)?.institution_type || '').toLowerCase();
     const category = (institution.category || (institution as any)?.category || '').toLowerCase();
     const name = (institution.name || (institution as any)?.name || '').toLowerCase();
@@ -337,6 +383,9 @@ export function isEduInstitution(institution: Partial<Institution> | null | unde
 
     // Driving School accounts are independent commercial businesses — never part of the educational school pipeline
     if (isDSInstitution(institution)) return false;
+
+    // Chama / Community / Welfare accounts must never be misclassified as educational schools
+    if (isCommunityInstitution(institution)) return false;
 
     const type = (institution.institutionType || (institution as any)?.institution_type || '').toLowerCase();
     const category = (institution.category || (institution as any)?.category || '').toLowerCase();
@@ -574,6 +623,26 @@ export function formatRoleDisplayName(role: Role | string, institution?: Institu
             case 'member': case 'staff': return 'Family Member';
             case 'youth_member': return 'Youth Council Member';
             case 'descendant': return 'Descendant';
+            default: break;
+        }
+    }
+
+    // Chama & Community Group context
+    if (isChamaInstitution(institution)) {
+        switch (role) {
+            case 'community_admin': case 'campaign_admin': case 'admin': return 'Chama / Group Admin';
+            case 'treasurer': return 'Group Treasurer';
+            case 'secretary': return 'Group Secretary';
+            case 'member': case 'staff': return 'Group Member';
+            default: break;
+        }
+    } else if (isCommunityInstitution(institution)) {
+        switch (role) {
+            case 'community_admin': case 'admin': return 'Community Admin';
+            case 'campaign_admin': return 'Campaign Director';
+            case 'treasurer': return 'Group Treasurer';
+            case 'secretary': return 'Group Secretary';
+            case 'member': return 'Community Member';
             default: break;
         }
     }

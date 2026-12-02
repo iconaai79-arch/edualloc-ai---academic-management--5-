@@ -68,14 +68,17 @@ const RELATIONSHIP_OPTIONS = [
 ];
 
 export const CommunityManager: React.FC<CommunityManagerProps> = ({ currentInstitution, users }) => {
-    const category = currentInstitution.category || 'NGO/Foundation';
+    const category = currentInstitution.category || currentInstitution.businessSubType || 'NGO/Foundation';
+    const subType = currentInstitution.businessSubType || '';
+    const isChamaGroup = [category, subType, currentInstitution.institutionType || '']
+        .some(v => /chama|saving|self help|table banking/i.test(String(v || '')));
     
-    const isHeritage = category.includes('Family') || category.includes('Heritage') || currentInstitution.institutionType === 'Community' && category.includes('Heritage');
+    const isHeritage = category.includes('Family') || category.includes('Heritage') || (currentInstitution.institutionType === 'Community' && category.includes('Heritage'));
     const isCampaign = category.includes('Political') || category.includes('Campaign') || currentInstitution.institutionType === 'Political Campaign';
 
     // Determine initial view based on category
     const getInitialTab = () => {
-        if (category.includes('Chama')) return 'savings';
+        if (isChamaGroup) return 'savings';
         if (category.includes('Estate')) return 'residences';
         if (category.includes('NGO')) return 'social';
         if (isHeritage) return 'heritage';
@@ -84,6 +87,10 @@ export const CommunityManager: React.FC<CommunityManagerProps> = ({ currentInsti
     };
 
     const [activeTab, setActiveTab] = useState(getInitialTab());
+
+    useEffect(() => {
+        setActiveTab(getInitialTab());
+    }, [currentInstitution.id, currentInstitution.category, currentInstitution.businessSubType]);
     const [searchTerm, setSearchTerm] = useState('');
     const [themeMode, setThemeMode] = useState<'futuristic' | 'classic'>('futuristic');
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
@@ -2681,7 +2688,7 @@ export const CommunityManager: React.FC<CommunityManagerProps> = ({ currentInsti
                     >
                         Overview
                     </button>
-                    {(category.includes('Chama') || category.includes('Savings')) && (
+                    {isChamaGroup && (
                         <button
                             onClick={() => setActiveTab('savings')}
                             className={`px-6 py-2.5 rounded-xl font-bold uppercase text-[10px] tracking-widest transition-all ${activeTab === 'savings' ? 'bg-white dark:bg-slate-800 text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
