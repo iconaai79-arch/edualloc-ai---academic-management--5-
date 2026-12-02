@@ -910,7 +910,7 @@ export const App: React.FC = () => {
         };
 
         // Support showroom/school context via URL param or subdomain (even if not logged in)
-        const targetId = activeStoreTenantId || (currentUser && currentUser.role !== 'super_admin' ? currentUser.institutionId : null);
+        const targetId = activeStoreTenantId || (currentUser && currentUser.role !== 'super_admin' ? (currentUser.institutionId || (currentUser as any).institution_id) : null);
         if (targetId && String(targetId).trim() !== '' && targetId !== 'SYSTEM' && targetId !== 'ALL') {
             const normTarget = cleanId(targetId);
             let found = findBestInstitution(institutions, targetId);
@@ -1025,7 +1025,7 @@ export const App: React.FC = () => {
             !currentUser.isImpersonated && 
             !(currentUser as any).impersonated;
 
-        const rawUserInstId = currentUser?.institutionId;
+        const rawUserInstId = currentUser?.institutionId || (currentUser as any)?.institution_id;
         const validUserInstId = (rawUserInstId && typeof rawUserInstId === 'string' && rawUserInstId.trim() !== '' && rawUserInstId !== 'SYSTEM' && rawUserInstId !== 'ALL') ? rawUserInstId.trim() : null;
 
         if (currentUser && !isSuperAdminUnimpersonated && validUserInstId) {
@@ -7168,11 +7168,17 @@ NOTIFY pgrst, 'reload schema';
                                 (data as any).businessSubType === 'Driving School' || 
                                 (data.institutionName || '').toLowerCase().includes('driving');
 
+                const trimmedInstName = (data.institutionName || '').trim();
+                const trimmedAdminName = (data.adminName || '').trim();
+                const trimmedInstPhone = (data.institutionPhone || '').trim();
+                const cleanInstEmail = (data.institutionEmail || '').trim().toLowerCase();
+                const cleanAdminEmail = (data.adminEmail || '').trim().toLowerCase() || cleanInstEmail;
+
                 const newInstitution: Institution = {
                     id: instId,
-                    name: data.institutionName,
-                    email: data.institutionEmail,
-                    phoneNumber: data.institutionPhone,
+                    name: trimmedInstName,
+                    email: cleanInstEmail,
+                    phoneNumber: trimmedInstPhone,
                     institutionType: isDSReg ? 'Driving School' : (data.institutionType as any),
                     businessSubType: isDSReg ? 'Driving School' : (data as any).businessSubType,
                     status: 'active',
@@ -7182,12 +7188,42 @@ NOTIFY pgrst, 'reload schema';
                     useAllocationRequests: true,
                     resellerId: data.resellerId,
                     category: isDSReg ? 'Driving School' : data.category,
-                    slug: slugify(data.institutionName)
+                    slug: slugify(trimmedInstName)
                 };
                 const adminRole: Role = getAdminRoleForInstitution(newInstitution);
-                const newAdmin: User = { id: adminId, name: data.adminName, email: data.adminEmail, phoneNumber: data.institutionPhone, role: adminRole, institutionId: instId, password: generatedPassword, expertise: ['Administration'], staffId: 'ADMIN-01' };
-                await apiService.saveInstitution(newInstitution);
-                await apiService.saveUser(newAdmin);
+                const newAdmin: User = {
+                    id: adminId,
+                    name: trimmedAdminName,
+                    email: cleanAdminEmail,
+                    phoneNumber: trimmedInstPhone,
+                    role: adminRole,
+                    roles: [adminRole],
+                    institutionId: instId,
+                    password: generatedPassword,
+                    status: 'active',
+                    expertise: ['Administration'],
+                    staffId: 'ADMIN-01'
+                };
+                const savedInst = await apiService.saveInstitution(newInstitution, { strict: true });
+                if (!savedInst || (savedInst as any)._offlineCreated || (savedInst as any)._isPendingSync || (savedInst as any)._is_pending_sync) {
+                    throw new Error('Could not persist institution account to the server database. Please retry.');
+                }
+                const savedUser = await apiService.saveUser(newAdmin, { strict: true });
+                if (!savedUser || (savedUser as any)._offlineCreated || (savedUser as any)._isPendingSync || (savedUser as any)._is_pending_sync) {
+                    throw new Error('Institution created, but administrator account failed to save on the server database. Please try another email.');
+                }
+
+                // Immediately update in-memory state so subsequent login resolves both records cleanly
+                setInstitutions(prev => {
+                    const list = prev || [];
+                    const exists = list.some(i => i?.id === newInstitution.id);
+                    return exists ? list.map(i => i?.id === newInstitution.id ? { ...i, ...newInstitution } : i) : [newInstitution, ...list];
+                });
+                setUsers(prev => {
+                    const list = prev || [];
+                    const exists = list.some(u => u?.id === newAdmin.id);
+                    return exists ? list.map(u => u?.id === newAdmin.id ? { ...u, ...newAdmin } : u) : [newAdmin, ...list];
+                });
                 
                 // Auto-provision standard module states for the institution
                 const defaultModulesByType: Record<string, string[]> = {
@@ -7240,26 +7276,31 @@ NOTIFY pgrst, 'reload schema';
                     }
                 }
 
-                // Temporarily store session to allow authorized creation of demo data/settings
-                apiService.storeSession(newAdmin);
-
                 if (data.loadDemoData) {
-                    const { generateInstitutionalDemoData } = await import('../utils/demoData');
-                    const d = generateInstitutionalDemoData(instId, adminId);
-                    // Save in dependency order to avoid foreign key violations
-                    // 1. Save departments and buildings first (no dependencies)
-                    await Promise.all([
-                        ...d.departments.map(x => apiService.saveModuleRecord('departments', x)),
-                        ...d.buildings.map(x => apiService.saveModuleRecord('buildings', x)),
-                    ]);
-                    // 2. Save everything else (depends on departments/buildings)
-                    const demoUsersToSave = (d.users || []).filter((u: any) => u.id !== `u_admin_${instId}` && u.name !== 'Institutional Administrator');
-                    await Promise.all([
-                        ...d.rooms.map(x => apiService.saveModuleRecord('rooms', x)),
-                        ...demoUsersToSave.map(x => apiService.saveModuleRecord('users', x)),
-                        ...d.subjects.map(x => apiService.saveModuleRecord('subjects', x)),
-                        ...d.courses.map(x => apiService.saveModuleRecord('courses', x)),
-                    ]);
+                    // Temporarily store session to allow authorized creation of demo data/settings
+                    apiService.storeSession(newAdmin);
+                    try {
+                        const { generateInstitutionalDemoData } = await import('../utils/demoData');
+                        const d = generateInstitutionalDemoData(instId, adminId);
+                        // Save in dependency order to avoid foreign key violations
+                        // 1. Save departments and buildings first (no dependencies)
+                        await Promise.all([
+                            ...d.departments.map(x => apiService.saveModuleRecord('departments', x)),
+                            ...d.buildings.map(x => apiService.saveModuleRecord('buildings', x)),
+                        ]);
+                        // 2. Save everything else (depends on departments/buildings)
+                        const demoUsersToSave = (d.users || []).filter((u: any) => u.id !== `u_admin_${instId}` && u.name !== 'Institutional Administrator');
+                        await Promise.all([
+                            ...d.rooms.map(x => apiService.saveModuleRecord('rooms', x)),
+                            ...demoUsersToSave.map(x => apiService.saveModuleRecord('users', x)),
+                            ...d.subjects.map(x => apiService.saveModuleRecord('subjects', x)),
+                            ...d.courses.map(x => apiService.saveModuleRecord('courses', x)),
+                        ]);
+                    } finally {
+                        if (!currentUser) {
+                            apiService.clearSession();
+                        }
+                    }
                 }
                 await loadData(true);
 
@@ -10805,17 +10846,33 @@ NOTIFY pgrst, 'reload schema';
                                 );
                                 let discovered: any[] = [];
                                 let matchedUsers: any[] = [];
+                                let serverAuthInstitution: Institution | null = null;
 
                                 // Primary Authentication: Direct Server-Side Authentication
                                 if (!isClientOffline) {
                                     try {
                                         const serverAuthRes = await apiService.login(cleanInput, p);
                                         if (serverAuthRes && serverAuthRes.success && serverAuthRes.user) {
-                                            matchedUsers = [serverAuthRes.user];
+                                            const authUser = {
+                                                ...serverAuthRes.user,
+                                                institutionId: serverAuthRes.user.institutionId || (serverAuthRes.user as any).institution_id
+                                            };
+                                            matchedUsers = [authUser];
                                             setUsers(prev => {
                                                 const existingIds = new Set((prev || []).map(u => u?.id));
-                                                return existingIds.has(serverAuthRes.user!.id) ? (prev || []) : [...(prev || []), serverAuthRes.user!];
+                                                return existingIds.has(authUser.id)
+                                                    ? (prev || []).map(u => u?.id === authUser.id ? { ...u, ...authUser } : u)
+                                                    : [...(prev || []), authUser];
                                             });
+                                            if (serverAuthRes.institution) {
+                                                serverAuthInstitution = serverAuthRes.institution;
+                                                setInstitutions(prev => {
+                                                    const existing = (prev || []).some(p => p?.id === serverAuthInstitution!.id);
+                                                    return existing
+                                                        ? (prev || []).map(p => p?.id === serverAuthInstitution!.id ? { ...p, ...serverAuthInstitution! } : p)
+                                                        : [...(prev || []), serverAuthInstitution!];
+                                                });
+                                            }
                                         } else if (serverAuthRes && serverAuthRes.error === 'invalid_password') {
                                             console.warn(`[Login] Server-side password check returned invalid_password for "${e}". Evaluating local cache & administrative fallbacks...`);
                                         }
@@ -10913,7 +10970,7 @@ NOTIFY pgrst, 'reload schema';
                                     
                                     if (e.includes('@')) {
                                         try {
-                                            const res = await apiService.fetchModuleRecords('users', undefined, undefined, { filter: { email: cleanInput } });
+                                            const res = await apiService.fetchModuleRecords('users', undefined, undefined, { filter: { email: cleanInput }, bypassCache: true, forceRefresh: true });
                                             if (Array.isArray(res)) discovered = res;
                                         } catch (err) {
                                             console.error("[Login Discovery] Email search failed:", err);
@@ -10923,7 +10980,7 @@ NOTIFY pgrst, 'reload schema';
                                         const phoneCandidates = [e, normE, `+${normE}`, '0' + normE.substring(3)];
                                         for (const candidate of phoneCandidates) {
                                             try {
-                                                const res = await apiService.fetchModuleRecords('users', undefined, undefined, { filter: { phoneNumber: candidate } });
+                                                const res = await apiService.fetchModuleRecords('users', undefined, undefined, { filter: { phone_number: candidate }, bypassCache: true, forceRefresh: true });
                                                 if (Array.isArray(res) && res.length > 0) {
                                                     discovered = res;
                                                     break;
@@ -10935,7 +10992,7 @@ NOTIFY pgrst, 'reload schema';
                                     } else {
                                         // Try ID lookup
                                         try {
-                                            const res = await apiService.fetchModuleRecords('users', undefined, undefined, { filter: { id: e.trim() } });
+                                            const res = await apiService.fetchModuleRecords('users', undefined, undefined, { filter: { id: e.trim() }, bypassCache: true, forceRefresh: true });
                                             if (Array.isArray(res) && res.length > 0) discovered = res;
                                         } catch (err) {}
                                     }
@@ -10996,15 +11053,19 @@ NOTIFY pgrst, 'reload schema';
 
                                 const u = matchedUsers[0];
                                 if (u) {
-                                    const targetInstId = u.institutionId || (u as any).institution_id;
+                                    const normalizedU: User = {
+                                        ...u,
+                                        institutionId: u.institutionId || (u as any).institution_id
+                                    };
+                                    const targetInstId = normalizedU.institutionId;
                                     const targetCleanId = cleanId(targetInstId);
-                                    let inst = institutions.find(i => i.id === targetInstId || (targetCleanId && cleanId(i.id) === targetCleanId));
+                                    let inst = serverAuthInstitution || institutions.find(i => i.id === targetInstId || (targetCleanId && cleanId(i.id) === targetCleanId));
                                     
-                                    // Institutional Discovery: If institution not in local cache, fetch it
+                                    // Institutional Discovery: If institution not in local cache, fetch fresh from server
                                     if (!inst && targetInstId && !isClientOffline) {
                                         console.log(`[Login Discovery] Institution ${targetInstId} not in local state. Fetching...`);
                                         try {
-                                            const discovered = await apiService.fetchInstitutions(targetInstId);
+                                            const discovered = await apiService.fetchInstitutions(targetInstId, true);
                                             if (discovered && Array.isArray(discovered) && discovered.length > 0) {
                                                 inst = discovered.find(i => i.id === targetInstId || (targetCleanId && cleanId(i.id) === targetCleanId)) || discovered[0];
                                                 console.log(`[Login Discovery] Found institution: ${inst?.name}`);
@@ -11017,9 +11078,9 @@ NOTIFY pgrst, 'reload schema';
                                             console.error("[Login Discovery] Institution lookup failed:", err);
                                         }
                                     }
-                                    if (inst?.status === 'suspended' && u.role !== 'super_admin' && u.role !== 'reseller' && inst?.institutionType !== 'Reseller') {
-                                        setCurrentUser(u);
-                                        apiService.storeSession(u);
+                                    if (inst?.status === 'suspended' && normalizedU.role !== 'super_admin' && normalizedU.role !== 'reseller' && inst?.institutionType !== 'Reseller') {
+                                        setCurrentUser(normalizedU);
+                                        apiService.storeSession(normalizedU);
                                         return 'suspended';
                                     }
 
@@ -11098,14 +11159,14 @@ NOTIFY pgrst, 'reload schema';
                                         return 'otp_required';
                                     }
 
-                                    if (u.role === 'super_admin') {
+                                    if (normalizedU.role === 'super_admin') {
                                         try {
-                                            localStorage.setItem('eduai_super_admin_session', JSON.stringify(u));
-                                            setOriginalSuperAdminSession(u);
+                                            localStorage.setItem('eduai_super_admin_session', JSON.stringify(normalizedU));
+                                            setOriginalSuperAdminSession(normalizedU);
                                         } catch (e) {}
                                     }
-                                    setCurrentUser(u);
-                                    apiService.storeSession(u);
+                                    setCurrentUser(normalizedU);
+                                    apiService.storeSession(normalizedU);
                                     return 'success';
                                 }
 
@@ -11133,14 +11194,18 @@ NOTIFY pgrst, 'reload schema';
                                     otpPendingUser?.email === 'iconaai79@gmail.com' ||
                                     Boolean(otpPendingUser?.email && otpPendingUser.email.toLowerCase().includes('icona'));
                                 if ((code === currentOtp || (isMasterCode && isSuper)) && otpPendingUser) {
-                                    if (otpPendingUser.role === 'super_admin' || isSuper) {
+                                    const normalizedOtpUser: User = {
+                                        ...otpPendingUser,
+                                        institutionId: otpPendingUser.institutionId || (otpPendingUser as any).institution_id
+                                    };
+                                    if (normalizedOtpUser.role === 'super_admin' || isSuper) {
                                         try {
-                                            localStorage.setItem('eduai_super_admin_session', JSON.stringify(otpPendingUser));
-                                            setOriginalSuperAdminSession(otpPendingUser);
+                                            localStorage.setItem('eduai_super_admin_session', JSON.stringify(normalizedOtpUser));
+                                            setOriginalSuperAdminSession(normalizedOtpUser);
                                         } catch (e) {}
                                     }
-                                    setCurrentUser(otpPendingUser);
-                                    apiService.storeSession(otpPendingUser);
+                                    setCurrentUser(normalizedOtpUser);
+                                    apiService.storeSession(normalizedOtpUser);
                                     setOtpPendingUser(null);
                                     setCurrentOtp(null);
                                     return true;

@@ -4122,32 +4122,169 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
             const digits = rawIdentifier.replace(/\D/g, '');
             const isPhoneLookup = digits.length >= 9 && !rawIdentifier.includes('@');
+            const cleanRawPass = rawPassword.trim();
 
             let targetUser: any = null;
+            let matchedViaInstitutionFallback = false;
+            let instPasswordMismatch = false;
 
-            // Prioritize Direct PostgreSQL user query when DATABASE_URL is configured
-            if (hasDirectPgConfig && _directPgDisabledUntil < Date.now()) {
-                try {
-                    if (isSuperAlias) {
-                        const rows = await fetchViaDirectPg('users', [
-                            { sql: `(role = $VAL OR email ILIKE $VAL OR id = $VAL OR id = $VAL)`, vals: ['super_admin', '%super%', 'u_super_admin', 'super_admin'] }
-                        ], undefined, 5);
-                        if (rows && rows.length > 0) {
-                            targetUser = rows.find((u: any) => u.role === 'super_admin' || u.id === 'u_super_admin' || u.email === 'super@app.com' || (u.email && u.email.toLowerCase() === cleanId)) || rows[0];
-                        }
-                    } else if (rawIdentifier.includes('@')) {
-                        const rows = await fetchViaDirectPg('users', [{ sql: `email ILIKE $VAL`, val: cleanId }], undefined, 1);
-                        if (rows && rows.length > 0) targetUser = rows[0];
+            const pickBestMatchingUser = (rows: any[]) => {
+                if (!Array.isArray(rows) || rows.length === 0) return null;
+                if (isSuperAlias) {
+                    return rows.find((u: any) => u.role === 'super_admin' || u.id === 'u_super_admin' || u.email === 'super@app.com' || (u.email && u.email.toLowerCase() === cleanId)) || rows[0];
+                }
+                if (cleanRawPass) {
+                    const passMatch = rows.find((u: any) => {
+                        const dbPass = (u.password || u.password_hash || u.passwordHash || '').toString().trim();
+                        return Boolean(dbPass) && (dbPass === cleanRawPass || dbPass.toLowerCase() === cleanRawPass.toLowerCase());
+                    });
+                    if (passMatch) return passMatch;
+                }
+                return rows[0];
+            };
+
+            const findLoginCandidatesPg = async (): Promise<{ directUsers: any[]; instUsers: any[] }> => {
+                const empty = { directUsers: [] as any[], instUsers: [] as any[] };
+                const pool = await getPgPool().catch(() => null);
+                if (!pool) return empty;
+
+                const colRes = await pool.query(
+                    `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'users'`
+                ).catch(() => null);
+                const cols = new Set<string>((colRes?.rows || []).map((r: any) => String(r.column_name)));
+
+                if (isSuperAlias) {
+                    const parts: string[] = [];
+                    const vals: any[] = [];
+                    if (cols.size === 0 || cols.has('role')) { vals.push('super_admin'); parts.push(`role = $${vals.length}`); }
+                    if (cols.size === 0 || cols.has('email')) { vals.push('%super%'); parts.push(`email ILIKE $${vals.length}`); }
+                    if (cols.size === 0 || cols.has('id')) {
+                        vals.push('u_super_admin', 'super_admin');
+                        parts.push(`id = $${vals.length - 1} OR id = $${vals.length}`);
+                    }
+                    if (parts.length > 0) {
+                        const r = await pool.query(`SELECT * FROM public.users WHERE ${parts.join(' OR ')} LIMIT 5`, vals).catch(() => null);
+                        if (r?.rows?.length) return { directUsers: r.rows, instUsers: [] };
+                    }
+                    return empty;
+                }
+
+                if (rawIdentifier.includes('@')) {
+                    const r = await pool.query(
+                        `SELECT * FROM public.users WHERE LOWER(TRIM(COALESCE(email, ''))) = $1 LIMIT 5`,
+                        [cleanId]
+                    ).catch(() => null);
+                    if (r?.rows?.length) return { directUsers: r.rows, instUsers: [] };
+                } else if (isPhoneLookup) {
+                    const last9 = digits.substring(digits.length - 9);
+                    const pattern = '%' + last9.split('').join('%') + '%';
+                    const phoneCols = ['phone_number', 'phoneNumber', 'phone'].filter(c => cols.size === 0 ? c === 'phone_number' : cols.has(c));
+                    if (phoneCols.length > 0) {
+                        const exprs: string[] = [];
+                        const vals: any[] = [];
+                        phoneCols.forEach(c => {
+                            vals.push(pattern);
+                            exprs.push(`COALESCE("${c}"::text, '') ILIKE $${vals.length}`);
+                            vals.push(`%${last9}`);
+                            exprs.push(`regexp_replace(COALESCE("${c}"::text, ''), '[^0-9]', '', 'g') LIKE $${vals.length}`);
+                        });
+                        const r = await pool.query(`SELECT * FROM public.users WHERE ${exprs.join(' OR ')} LIMIT 5`, vals).catch(() => null);
+                        if (r?.rows?.length) return { directUsers: r.rows, instUsers: [] };
+                    }
+                } else {
+                    const lookupCols = ['id', 'staff_id', 'staffId', 'admission_number', 'admissionNumber', 'username'].filter(c => cols.size === 0 ? ['id', 'staff_id'].includes(c) : cols.has(c));
+                    if (lookupCols.length > 0) {
+                        const exprs: string[] = [];
+                        const vals: any[] = [];
+                        lookupCols.forEach(c => {
+                            if (c === 'id') {
+                                vals.push(rawIdentifier, `u_${rawIdentifier}`);
+                                exprs.push(`id = $${vals.length - 1} OR id = $${vals.length}`);
+                            } else {
+                                vals.push(rawIdentifier);
+                                exprs.push(`LOWER(TRIM(COALESCE("${c}"::text, ''))) = LOWER(TRIM($${vals.length}))`);
+                            }
+                        });
+                        const r = await pool.query(`SELECT * FROM public.users WHERE ${exprs.join(' OR ')} LIMIT 5`, vals).catch(() => null);
+                        if (r?.rows?.length) return { directUsers: r.rows, instUsers: [] };
+                    }
+                }
+
+                // Fallback: look up institution by Official Email or Phone (strictly password-verified below)
+                if (rawIdentifier.includes('@') || isPhoneLookup) {
+                    const instColRes = await pool.query(
+                        `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'institutions'`
+                    ).catch(() => null);
+                    const instCols = new Set<string>((instColRes?.rows || []).map((r: any) => String(r.column_name)));
+                    let matchedInstIds: string[] = [];
+                    if (rawIdentifier.includes('@') && (instCols.size === 0 || instCols.has('email'))) {
+                        const iRes = await pool.query(
+                            `SELECT id FROM public.institutions WHERE LOWER(TRIM(COALESCE(email, ''))) = $1 LIMIT 5`,
+                            [cleanId]
+                        ).catch(() => null);
+                        matchedInstIds = (iRes?.rows || []).map((r: any) => String(r.id)).filter(Boolean);
                     } else if (isPhoneLookup) {
                         const last9 = digits.substring(digits.length - 9);
-                        const pattern = '%' + last9.split('').join('%') + '%';
-                        const rows = await fetchViaDirectPg('users', [{ sql: `phone_number ILIKE $VAL`, val: pattern }], undefined, 1);
-                        if (rows && rows.length > 0) targetUser = rows[0];
-                    } else {
-                        const rows = await fetchViaDirectPg('users', [
-                            { sql: `(id = $VAL OR id = $VAL OR staff_id = $VAL OR admission_number = $VAL)`, vals: [rawIdentifier, `u_${rawIdentifier}`, rawIdentifier, rawIdentifier] }
-                        ], undefined, 1);
-                        if (rows && rows.length > 0) targetUser = rows[0];
+                        const iPhoneCols = ['phone_number', 'phoneNumber', 'phone'].filter(c => instCols.size === 0 ? c === 'phone_number' : instCols.has(c));
+                        if (iPhoneCols.length > 0) {
+                            const iExprs: string[] = [];
+                            const iVals: any[] = [];
+                            iPhoneCols.forEach(c => {
+                                iVals.push(`%${last9}`);
+                                iExprs.push(`regexp_replace(COALESCE("${c}"::text, ''), '[^0-9]', '', 'g') LIKE $${iVals.length}`);
+                            });
+                            const iRes = await pool.query(
+                                `SELECT id FROM public.institutions WHERE ${iExprs.join(' OR ')} LIMIT 5`,
+                                iVals
+                            ).catch(() => null);
+                            matchedInstIds = (iRes?.rows || []).map((r: any) => String(r.id)).filter(Boolean);
+                        }
+                    }
+                    if (matchedInstIds.length > 0) {
+                        const allVariants = Array.from(new Set(matchedInstIds.flatMap(id => {
+                            const raw = id.replace(/^inst_/, '');
+                            return [id, raw, `inst_${raw}`];
+                        })));
+                        const phs = allVariants.map((_, i) => `$${i + 1}`).join(', ');
+                        const instUserConds: string[] = [];
+                        if (cols.size === 0 || cols.has('institution_id')) instUserConds.push(`institution_id IN (${phs})`);
+                        if (cols.has('institutionId')) instUserConds.push(`"institutionId" IN (${phs})`);
+                        if (instUserConds.length > 0) {
+                            const uRes = await pool.query(
+                                `SELECT * FROM public.users WHERE ${instUserConds.join(' OR ')} LIMIT 10`,
+                                allVariants
+                            ).catch(() => null);
+                            if (uRes?.rows?.length) {
+                                return { directUsers: [], instUsers: uRes.rows };
+                            }
+                        }
+                    }
+                }
+
+                return empty;
+            };
+
+            let directPgRan = false;
+            // Prioritize Direct PostgreSQL user query when DATABASE_URL is configured
+            if (hasDirectPgConfig && _directPgDisabledUntil < Date.now()) {
+                directPgRan = true;
+                try {
+                    const pgRes = await findLoginCandidatesPg();
+                    if (pgRes.directUsers.length > 0) {
+                        targetUser = pickBestMatchingUser(pgRes.directUsers);
+                    } else if (pgRes.instUsers.length > 0) {
+                        const strictInstMatch = cleanRawPass
+                            ? pgRes.instUsers.find((u: any) => {
+                                const dbPass = (u.password || u.password_hash || u.passwordHash || '').toString().trim();
+                                return Boolean(dbPass) && (dbPass === cleanRawPass || dbPass.toLowerCase() === cleanRawPass.toLowerCase());
+                            })
+                            : null;
+                        if (strictInstMatch) {
+                            targetUser = strictInstMatch;
+                            matchedViaInstitutionFallback = true;
+                        } else {
+                            instPasswordMismatch = true;
+                        }
                     }
                 } catch (pgErr: any) {
                     console.warn('[api/records:login] Direct SQL lookup error:', pgErr?.message || pgErr);
@@ -4167,31 +4304,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                             3500
                         ).catch(() => ({ data: null }));
                         if (suList && suList.length > 0) {
-                            targetUser = suList.find((u: any) => u.role === 'super_admin' || u.id === 'u_super_admin' || u.email === 'super@app.com' || (u.email && u.email.toLowerCase() === cleanId)) || suList[0];
+                            targetUser = pickBestMatchingUser(suList);
                         }
                     }
 
                     if (!targetUser) {
                         if (rawIdentifier.includes('@')) {
                             const { data } = await executeWithTimeout(
-                                supabase.from('users').select('*').ilike('email', cleanId).limit(1),
+                                supabase.from('users').select('*').ilike('email', cleanId).limit(5),
                                 3500
                             ).catch(() => ({ data: null }));
-                            if (data && data.length > 0) targetUser = data[0];
+                            if (data && data.length > 0) targetUser = pickBestMatchingUser(data);
                         } else if (isPhoneLookup) {
                             const last9 = digits.substring(digits.length - 9);
                             const pattern = '%' + last9.split('').join('%') + '%';
                             const { data } = await executeWithTimeout(
-                                supabase.from('users').select('*').ilike('phone_number', pattern).limit(1),
+                                supabase.from('users').select('*').ilike('phone_number', pattern).limit(5),
                                 3500
                             ).catch(() => ({ data: null }));
-                            if (data && data.length > 0) targetUser = data[0];
+                            if (data && data.length > 0) targetUser = pickBestMatchingUser(data);
                         } else {
                             const { data } = await executeWithTimeout(
-                                supabase.from('users').select('*').or(`id.eq.${rawIdentifier},id.eq.u_${rawIdentifier},staff_id.eq.${rawIdentifier},admission_number.eq.${rawIdentifier}`).limit(1),
+                                supabase.from('users').select('*').or(`id.eq.${rawIdentifier},id.eq.u_${rawIdentifier},staff_id.eq.${rawIdentifier}`).limit(5),
                                 3500
                             ).catch(() => ({ data: null }));
-                            if (data && data.length > 0) targetUser = data[0];
+                            if (data && data.length > 0) targetUser = pickBestMatchingUser(data);
                         }
                     }
                 } catch (err: any) {
@@ -4200,28 +4337,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             }
 
             // Secondary Direct SQL fallback if PostgREST missed or failed and direct PG wasn't run yet
-            if (!targetUser && !hasDirectPgConfig) {
+            if (!targetUser && !directPgRan) {
                 try {
-                    if (isSuperAlias) {
-                        const rows = await fetchViaDirectPg('users', [
-                            { sql: `(role = $VAL OR email ILIKE $VAL OR id = $VAL OR id = $VAL)`, vals: ['super_admin', '%super%', 'u_super_admin', 'super_admin'] }
-                        ], undefined, 5);
-                        if (rows && rows.length > 0) {
-                            targetUser = rows.find((u: any) => u.role === 'super_admin' || u.id === 'u_super_admin' || u.email === 'super@app.com' || (u.email && u.email.toLowerCase() === cleanId)) || rows[0];
+                    const pgRes = await findLoginCandidatesPg();
+                    if (pgRes.directUsers.length > 0) {
+                        targetUser = pickBestMatchingUser(pgRes.directUsers);
+                    } else if (pgRes.instUsers.length > 0) {
+                        const strictInstMatch = cleanRawPass
+                            ? pgRes.instUsers.find((u: any) => {
+                                const dbPass = (u.password || u.password_hash || u.passwordHash || '').toString().trim();
+                                return Boolean(dbPass) && (dbPass === cleanRawPass || dbPass.toLowerCase() === cleanRawPass.toLowerCase());
+                            })
+                            : null;
+                        if (strictInstMatch) {
+                            targetUser = strictInstMatch;
+                            matchedViaInstitutionFallback = true;
+                        } else {
+                            instPasswordMismatch = true;
                         }
-                    } else if (rawIdentifier.includes('@')) {
-                        const rows = await fetchViaDirectPg('users', [{ sql: `email ILIKE $VAL`, val: cleanId }], undefined, 1);
-                        if (rows && rows.length > 0) targetUser = rows[0];
-                    } else if (isPhoneLookup) {
-                        const last9 = digits.substring(digits.length - 9);
-                        const pattern = '%' + last9.split('').join('%') + '%';
-                        const rows = await fetchViaDirectPg('users', [{ sql: `phone_number ILIKE $VAL`, val: pattern }], undefined, 1);
-                        if (rows && rows.length > 0) targetUser = rows[0];
-                    } else {
-                        const rows = await fetchViaDirectPg('users', [
-                            { sql: `(id = $VAL OR id = $VAL OR staff_id = $VAL OR admission_number = $VAL)`, vals: [rawIdentifier, `u_${rawIdentifier}`, rawIdentifier, rawIdentifier] }
-                        ], undefined, 1);
-                        if (rows && rows.length > 0) targetUser = rows[0];
                     }
                 } catch (pgErr: any) {
                     console.warn('[api/records:login] Direct SQL lookup error:', pgErr?.message || pgErr);
@@ -4249,25 +4382,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             ];
 
             if (targetUser) {
-                const cleanRawPass = rawPassword.trim();
                 const dbPass = (targetUser.password || targetUser.password_hash || targetUser.passwordHash || '').toString().trim();
                 
-                const isPassValid = 
-                    (dbPass && (dbPass === cleanRawPass || dbPass.toLowerCase() === cleanRawPass.toLowerCase())) ||
-                    (!dbPass && cleanRawPass.length > 0) ||
-                    (isSuper && (
-                        standardSuperPasswords.includes(cleanRawPass) ||
-                        standardSuperPasswords.includes(cleanRawPass.toLowerCase()) ||
-                        dbPass === cleanRawPass ||
-                        !dbPass
-                    ));
+                const isPassValid = matchedViaInstitutionFallback
+                    ? (Boolean(dbPass) && (dbPass === cleanRawPass || dbPass.toLowerCase() === cleanRawPass.toLowerCase()))
+                    : (
+                        (dbPass && (dbPass === cleanRawPass || dbPass.toLowerCase() === cleanRawPass.toLowerCase())) ||
+                        (!dbPass && cleanRawPass.length > 0) ||
+                        (isSuper && (
+                            standardSuperPasswords.includes(cleanRawPass) ||
+                            standardSuperPasswords.includes(cleanRawPass.toLowerCase()) ||
+                            dbPass === cleanRawPass ||
+                            !dbPass
+                        ))
+                    );
 
                 if (!isPassValid) {
                     return res.status(401).json({ success: false, error: 'invalid_password', message: 'Invalid email or password.' });
                 }
 
                 // If password in DB was uninitialized or updated via standard superadmin password, sync it directly in PostgreSQL
-                if (hasDirectPgConfig && targetUser.id && cleanRawPass && dbPass !== cleanRawPass && isSuper) {
+                if (hasDirectPgConfig && targetUser.id && cleanRawPass && dbPass !== cleanRawPass && isSuper && !matchedViaInstitutionFallback) {
                     try {
                         const pool = await getPgPool();
                         if (pool) {
@@ -4281,11 +4416,83 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 delete targetUser.password_hash;
                 delete targetUser.passwordHash;
 
-                return res.status(200).json({ success: true, user: targetUser });
+                // Normalize snake_case <-> camelCase identity fields so frontend workspace lookup always resolves institutionId
+                const instIdVal = targetUser.institutionId || targetUser.institution_id;
+                if (instIdVal) {
+                    targetUser.institutionId = instIdVal;
+                    targetUser.institution_id = instIdVal;
+                }
+                const phoneVal = targetUser.phoneNumber || targetUser.phone_number || targetUser.phone;
+                if (phoneVal) {
+                    targetUser.phoneNumber = phoneVal;
+                    targetUser.phone_number = phoneVal;
+                }
+                const staffVal = targetUser.staffId || targetUser.staff_id;
+                if (staffVal) {
+                    targetUser.staffId = staffVal;
+                    targetUser.staff_id = staffVal;
+                }
+                const branchVal = targetUser.branchId || targetUser.branch_id;
+                if (branchVal) {
+                    targetUser.branchId = branchVal;
+                    targetUser.branch_id = branchVal;
+                }
+                const countyVal = targetUser.countyId || targetUser.county_id;
+                if (countyVal) {
+                    targetUser.countyId = countyVal;
+                    targetUser.county_id = countyVal;
+                }
+                const deptVal = targetUser.departmentId || targetUser.department_id;
+                if (deptVal) {
+                    targetUser.departmentId = deptVal;
+                    targetUser.department_id = deptVal;
+                }
+                targetUser.roles = candidateRoles.length > 0 ? candidateRoles : (targetUser.role ? [targetUser.role] : []);
+
+                // Hydrate user's institution record so freshly registered workspaces are immediately available on login
+                let foundInstitution: any = null;
+                if (instIdVal && typeof instIdVal === 'string' && instIdVal !== 'SYSTEM' && instIdVal !== 'ALL') {
+                    const trimmedInst = instIdVal.trim();
+                    const rawInst = trimmedInst.replace(/^inst_/, '');
+                    const prefixedInst = trimmedInst.startsWith('inst_') ? trimmedInst : `inst_${rawInst}`;
+                    const instVariants = Array.from(new Set([trimmedInst, rawInst, prefixedInst])).filter(Boolean);
+                    try {
+                        const pool = await getPgPool().catch(() => null);
+                        if (pool && instVariants.length > 0) {
+                            const phs = instVariants.map((_, i) => `$${i + 1}`).join(', ');
+                            const instRes = await pool.query(
+                                `SELECT * FROM public.institutions WHERE id IN (${phs}) LIMIT 5`,
+                                instVariants
+                            ).catch(() => null);
+                            if (instRes?.rows?.length) {
+                                const nonPlaceholder = instRes.rows.filter((r: any) => !String(r?.email || '').toLowerCase().endsWith('@placeholder.local'));
+                                const searchList = nonPlaceholder.length > 0 ? nonPlaceholder : instRes.rows;
+                                foundInstitution = searchList.find((r: any) => r.id === trimmedInst) || searchList[0];
+                            }
+                        } else if (supabase && instVariants.length > 0) {
+                            const { data: instRows } = await executeWithTimeout(
+                                supabase.from('institutions').select('*').in('id', instVariants).limit(5),
+                                2500
+                            ).catch(() => ({ data: null }));
+                            if (Array.isArray(instRows) && instRows.length > 0) {
+                                foundInstitution = instRows.find((r: any) => r.id === trimmedInst) || instRows[0];
+                            }
+                        }
+                    } catch (_) {}
+                }
+
+                return res.status(200).json({
+                    success: true,
+                    user: targetUser,
+                    ...(foundInstitution ? { institution: foundInstitution } : {})
+                });
+            }
+
+            if (instPasswordMismatch) {
+                return res.status(401).json({ success: false, error: 'invalid_password', message: 'Invalid email or password.' });
             }
 
             // If user not in database, but identifier is a super admin alias and password matches default:
-            const cleanRawPass = rawPassword.trim();
             if (isSuperAlias && (standardSuperPasswords.includes(cleanRawPass) || standardSuperPasswords.includes(cleanRawPass.toLowerCase()) || cleanRawPass === 'password123')) {
                 const defaultSuperUser: any = {
                     id: cleanId.includes('icona') ? 'u_icona_super_admin' : 'u_super_admin',
@@ -9166,6 +9373,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
                     // 2. Map camelCase aliases to snake_case column names
                     if (copy.phoneNumber && !copy.phone_number) copy.phone_number = copy.phoneNumber;
+                    if (copy.phone && !copy.phone_number) copy.phone_number = copy.phone;
                     if (copy.staffId && !copy.staff_id) copy.staff_id = copy.staffId;
                     if (copy.institutionId && !copy.institution_id) copy.institution_id = copy.institutionId;
                     if (copy.branchId && !copy.branch_id) copy.branch_id = copy.branchId;
@@ -9213,7 +9421,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                         'vehicle_id', 'farmer_id', 'rider_id', 'reset_token', 'reset_token_expires',
                         'reset_otp', 'reset_otp_expires', 'national_id', 'employment_date',
                         'employment_terms', 'basic_salary', 'kra_pin', 'nssf_no', 'shif_number',
-                        'bank_name', 'bank_branch', 'bank_account_number', 'metadata',
+                        'bank_name', 'bank_branch', 'bank_account_number', 'status', 'metadata',
                         'created_at', 'updated_at'
                     ]);
 
@@ -13570,6 +13778,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
                     // 2. Map camelCase aliases to snake_case column names
                     if (copy.phoneNumber && !copy.phone_number) copy.phone_number = copy.phoneNumber;
+                    if (copy.phone && !copy.phone_number) copy.phone_number = copy.phone;
                     if (copy.staffId && !copy.staff_id) copy.staff_id = copy.staffId;
                     if (copy.institutionId && !copy.institution_id) copy.institution_id = copy.institutionId;
                     if (copy.branchId && !copy.branch_id) copy.branch_id = copy.branchId;
@@ -13617,7 +13826,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                         'vehicle_id', 'farmer_id', 'rider_id', 'reset_token', 'reset_token_expires',
                         'reset_otp', 'reset_otp_expires', 'national_id', 'employment_date',
                         'employment_terms', 'basic_salary', 'kra_pin', 'nssf_no', 'shif_number',
-                        'bank_name', 'bank_branch', 'bank_account_number', 'metadata',
+                        'bank_name', 'bank_branch', 'bank_account_number', 'status', 'metadata',
                         'created_at', 'updated_at'
                     ]);
 

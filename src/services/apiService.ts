@@ -534,6 +534,40 @@ export const buildExamUnitsStatePayload = (instId: string, exams: any[]) => {
     };
 };
 
+export const normalizeSessionUser = (rawUser: any): User => {
+    if (!rawUser || typeof rawUser !== 'object') return rawUser;
+    const camel = toCamelCase(rawUser) || {};
+    const instId = camel.institutionId || rawUser.institutionId || rawUser.institution_id;
+    const phoneNum = camel.phoneNumber || rawUser.phoneNumber || rawUser.phone_number || rawUser.phone;
+    const staffId = camel.staffId || rawUser.staffId || rawUser.staff_id;
+    const branchId = camel.branchId || rawUser.branchId || rawUser.branch_id;
+    const countyId = camel.countyId || rawUser.countyId || rawUser.county_id;
+    const deptId = camel.departmentId || rawUser.departmentId || rawUser.department_id;
+    let parsedRoles: any[] = [];
+    const rawRoles = camel.roles ?? rawUser.roles;
+    if (Array.isArray(rawRoles)) {
+        parsedRoles = rawRoles;
+    } else if (typeof rawRoles === 'string') {
+        try {
+            const p = JSON.parse(rawRoles);
+            if (Array.isArray(p)) parsedRoles = p;
+        } catch (_) {}
+    }
+    if (parsedRoles.length === 0 && (camel.role || rawUser.role)) {
+        parsedRoles = [camel.role || rawUser.role];
+    }
+    return {
+        ...camel,
+        ...(instId ? { institutionId: instId } : {}),
+        ...(phoneNum ? { phoneNumber: phoneNum } : {}),
+        ...(staffId ? { staffId } : {}),
+        ...(branchId ? { branchId } : {}),
+        ...(countyId ? { countyId } : {}),
+        ...(deptId ? { departmentId: deptId } : {}),
+        roles: parsedRoles
+    } as User;
+};
+
 export const apiService = {
     ls,
     getSupabase() {
@@ -547,16 +581,17 @@ export const apiService = {
     },
     storeSession(user: User) {
         try {
-            localStorage.setItem('eduai_active_session', JSON.stringify(user));
+            const normalizedUser = normalizeSessionUser(user);
+            localStorage.setItem('eduai_active_session', JSON.stringify(normalizedUser));
             // If logging in as a tenant user (not super_admin), clear stale super admin and impersonation keys
             // to ensure backend queries are never elevated to global/bypass mode!
             // BUT: if this is an impersonated session, preserve super admin session and impersonation keys!
-            const isImpersonating = !!user?.isImpersonated || !!(user as any)?.impersonated || !!localStorage.getItem('eduai_super_admin_session') || !!sessionStorage.getItem('eduai_impersonated_by_admin');
-            if (user && user.role !== 'super_admin' && !isImpersonating) {
+            const isImpersonating = !!normalizedUser?.isImpersonated || !!(normalizedUser as any)?.impersonated || !!localStorage.getItem('eduai_super_admin_session') || !!sessionStorage.getItem('eduai_impersonated_by_admin');
+            if (normalizedUser && normalizedUser.role !== 'super_admin' && !isImpersonating) {
                 localStorage.removeItem('eduai_super_admin_session');
                 localStorage.removeItem('eduai_impersonated_user');
-            } else if (user && user.role === 'super_admin') {
-                localStorage.setItem('eduai_super_admin_session', JSON.stringify(user));
+            } else if (normalizedUser && normalizedUser.role === 'super_admin') {
+                localStorage.setItem('eduai_super_admin_session', JSON.stringify(normalizedUser));
             }
         } catch (e) {}
     },
@@ -584,14 +619,14 @@ export const apiService = {
                 if (stored) {
                     const parsed = JSON.parse(stored);
                     if (parsed && (parsed.id || parsed.user_id || parsed.userId || parsed.role)) {
-                        return parsed;
+                        return normalizeSessionUser(parsed);
                     }
                 }
             }
             return null;
         } catch (e) { return null; }
     },
-    async login(identifier: string, password: string): Promise<{ success: boolean; user?: User; error?: string; message?: string }> {
+    async login(identifier: string, password: string): Promise<{ success: boolean; user?: User; institution?: Institution; error?: string; message?: string }> {
         try {
             const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
             const timeoutId = controller ? setTimeout(() => controller.abort(), 9000) : null;
@@ -606,7 +641,11 @@ export const apiService = {
             if (res.ok) {
                 const data = await res.json();
                 if (data && data.success && data.user) {
-                    return data;
+                    return {
+                        ...data,
+                        user: normalizeSessionUser(data.user),
+                        ...(data.institution ? { institution: toCamelCase(data.institution) } : {})
+                    };
                 }
             } else if (res.status === 401) {
                 const data = await res.json().catch(() => ({}));
