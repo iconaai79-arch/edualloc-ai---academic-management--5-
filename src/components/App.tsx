@@ -8650,6 +8650,21 @@ NOTIFY pgrst, 'reload schema';
         );
     }
 
+    // ── EARLY ESCAPE: Public Transport Enrollment Portal (?view=transport-subscribe, /t/:shortCode, /bus/:shortCode) ──
+    const isPublicTransportEnroll =
+        new URLSearchParams(window.location.search).get('view') === 'transport-subscribe' ||
+        /^\/(?:t|bus)\/[A-Za-z0-9_-]+\/?$/i.test(window.location.pathname);
+    if (isPublicTransportEnroll) {
+        return (
+            <Suspense fallback={<div className="min-h-screen bg-slate-950 flex items-center justify-center"><div className="w-12 h-12 border-4 border-sky-500 border-t-transparent rounded-full animate-spin"></div></div>}>
+                <PublicTransportSubscriptionView
+                    companyDetails={companyDetails}
+                    institutions={institutions}
+                />
+            </Suspense>
+        );
+    }
+
     // â”€â”€ EARLY ESCAPE: Public SpeechBuddy AI standalone portal â€” skip auth & institution boot entirely â”€â”€
     if (window.location.search.includes('view=speechbuddy') || window.location.search.includes('view=speech-buddy') || window.location.pathname.startsWith('/speechbuddy')) {
         return (
