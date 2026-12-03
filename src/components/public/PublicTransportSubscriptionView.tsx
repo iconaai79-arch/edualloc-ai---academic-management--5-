@@ -3,10 +3,12 @@ import {
     Bus, User, Phone, MapPin, ArrowRight, ArrowLeft,
     CheckCircle, Clock, Banknote, Loader2,
     AlertTriangle, Info, Building2, Lock, ShieldCheck,
-    FileText, Download, Printer, Users, Edit3, Mail, Check
+    FileText, Download, Printer, Users, Edit3, Mail, Check,
+    Smartphone, KeyRound, ExternalLink
 } from 'lucide-react';
 import { apiService } from '../../services/apiService';
 import { generateStudentStatementPdfDataUri } from '../../services/pdfService';
+import { parseTransportShortPath } from '../../utils/transportPortalUtils';
 import type { CompanyDetails, Institution } from '../../types';
 import type {
     RouteFeeSetting, TripPreference, BillingCycle, BillStatus
@@ -125,9 +127,17 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
     institutions = [],
 }) => {
     const params = new URLSearchParams(window.location.search);
-    const instId = params.get('inst') || params.get('institutionId') || '';
+    const queryInstId = params.get('inst') || params.get('institutionId') || '';
+    const shortCodeFromPath = parseTransportShortPath(window.location.pathname) || params.get('code') || '';
 
-    const institution = institutions.find(i => i.id === instId);
+    const [resolvedInstId, setResolvedInstId] = useState<string>(queryInstId);
+    const [resolvedInstitution, setResolvedInstitution] = useState<Institution | null>(null);
+    const instId = resolvedInstId || queryInstId;
+
+    const institution = useMemo(
+        () => institutions.find(i => i.id === instId) || resolvedInstitution || undefined,
+        [institutions, instId, resolvedInstitution]
+    );
     const businessName = institution?.name || companyDetails?.companyName || 'EduAI School';
     const mpesaConfig = (institution as any)?.mpesaConfig || (companyDetails as any)?.mpesaConfig || { paybillNumber: '4086655', environment: 'sandbox' };
 
@@ -187,7 +197,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
     const [submitError, setSubmitError] = useState<string>('');
     const [submittedSubscriptions, setSubmittedSubscriptions] = useState<SubscriptionRequest[]>([]);
 
-    // Step 4: Statement state
+    // Step 4: Statement, Parent Portal Activation & PWA App Install state
     const [statements, setStatements] = useState<ChildStatementData[]>([]);
     const [familySummary, setFamilySummary] = useState<{ totalInvoiced: number; totalPaid: number; balance: number }>({
         totalInvoiced: 0, totalPaid: 0, balance: 0,
@@ -197,9 +207,54 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
     const [stmtPdfUri, setStmtPdfUri] = useState<string | null>(null);
     const [autoDownloaded, setAutoDownloaded] = useState<boolean>(false);
 
-    // Fetch per-school OTP policy on mount
+    // Parent Portal Activation state
+    const [portalPassword, setPortalPassword] = useState<string>('');
+    const [portalPasswordConfirm, setPortalPasswordConfirm] = useState<string>('');
+    const [activatingPortal, setActivatingPortal] = useState<boolean>(false);
+    const [activationError, setActivationError] = useState<string>('');
+    const [activationStatus, setActivationStatus] = useState<'idle' | 'activated' | 'existing'>('idle');
+    const [activatedCredentials, setActivatedCredentials] = useState<{ email?: string; phoneNumber?: string }>({});
+
+    // PWA Install Prompt state
+    const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<any>(null);
+    const [appInstalled, setAppInstalled] = useState<boolean>(() => {
+        try {
+            return (
+                window.matchMedia('(display-mode: standalone)').matches ||
+                Boolean((window.navigator as any).standalone)
+            );
+        } catch {
+            return false;
+        }
+    });
+    const isIosDevice = useMemo(() => {
+        try {
+            return /iphone|ipad|ipod/i.test(window.navigator.userAgent || '');
+        } catch {
+            return false;
+        }
+    }, []);
+
     useEffect(() => {
-        if (!instId) {
+        const handleBeforeInstall = (e: any) => {
+            e.preventDefault();
+            setDeferredInstallPrompt(e);
+        };
+        const handleAppInstalled = () => {
+            setDeferredInstallPrompt(null);
+            setAppInstalled(true);
+        };
+        window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+        window.addEventListener('appinstalled', handleAppInstalled);
+        return () => {
+            window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+            window.removeEventListener('appinstalled', handleAppInstalled);
+        };
+    }, []);
+
+    // Resolve school by ?inst=... OR branded short path (/t/<code> or /bus/<code>) & load OTP policy
+    useEffect(() => {
+        if (!queryInstId && !shortCodeFromPath) {
             setLoadingConfig(false);
             return;
         }
@@ -207,15 +262,20 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
         fetch('/api/system?action=transport_portal_config_get', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ institutionId: instId }),
+            body: JSON.stringify({
+                ...(queryInstId ? { institutionId: queryInstId } : {}),
+                ...(shortCodeFromPath ? { shortCode: shortCodeFromPath } : {}),
+            }),
         })
             .then(r => r.json())
             .then(data => {
+                if (data?.institutionId) setResolvedInstId(String(data.institutionId));
+                if (data?.institution) setResolvedInstitution(data.institution);
                 setPortalRequireOtp(Boolean(data?.requireOtp));
             })
             .catch(() => setPortalRequireOtp(false))
             .finally(() => setLoadingConfig(false));
-    }, [instId]);
+    }, [queryInstId, shortCodeFromPath]);
 
     // Load routes when entering Step 2
     useEffect(() => {
@@ -763,10 +823,10 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                 )}
             </div>
 
-            {!instId && (
+            {!instId && !loadingConfig && (
                 <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-red-800 text-xs flex gap-2">
                     <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                    <span>Invalid link — missing institution ID (`?inst=...`). Please request the link from your school.</span>
+                    <span>Invalid link — missing or unrecognized school code. Please request a valid link from your school.</span>
                 </div>
             )}
 
@@ -1348,6 +1408,78 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
         </div>
     );
 
+    const handleActivateParentPortal = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setActivationError('');
+        if (!sessionToken || verificationMethod === 'manual') {
+            setActivationError('Portal activation requires verified parent phone details.');
+            return;
+        }
+        if (portalPassword.trim().length < 4) {
+            setActivationError('Password or PIN must be at least 4 characters.');
+            return;
+        }
+        if (portalPassword.trim() !== portalPasswordConfirm.trim()) {
+            setActivationError('Passwords do not match.');
+            return;
+        }
+
+        setActivatingPortal(true);
+        try {
+            const resp = await fetch('/api/system?action=transport_portal_activate_parent', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    institutionId: instId,
+                    sessionToken,
+                    parentName: parentName.trim(),
+                    parentPhone: parentPhone.trim(),
+                    parentEmail: parentEmail.trim(),
+                    password: portalPassword.trim(),
+                }),
+            });
+            const data = await resp.json();
+            if (!resp.ok || !data?.success) {
+                throw new Error(data?.error || 'Could not activate Parent Portal.');
+            }
+
+            if (data.alreadyExists && data.requireSignIn) {
+                setActivationStatus('existing');
+                setActivatedCredentials({ email: data.email, phoneNumber: data.phoneNumber });
+                return;
+            }
+
+            if (data.parentUser) {
+                const sessionPayload = JSON.stringify(data.parentUser);
+                try {
+                    localStorage.setItem('eduai_active_session', sessionPayload);
+                    localStorage.setItem('eduai_user_session', sessionPayload);
+                } catch {}
+                setActivatedCredentials({
+                    email: data.parentUser.email,
+                    phoneNumber: data.parentUser.phoneNumber,
+                });
+                setActivationStatus('activated');
+            }
+        } catch (err: any) {
+            setActivationError(err?.message || 'Parent Portal activation failed.');
+        } finally {
+            setActivatingPortal(false);
+        }
+    };
+
+    const handleInstallParentApp = async () => {
+        if (!deferredInstallPrompt) return;
+        try {
+            deferredInstallPrompt.prompt();
+            const choice = await deferredInstallPrompt.userChoice;
+            if (choice?.outcome === 'accepted') {
+                setAppInstalled(true);
+                setDeferredInstallPrompt(null);
+            }
+        } catch {}
+    };
+
     const renderStep4 = () => {
         const currentStmt = statements[activeStmtIdx] || statements[0];
         return (
@@ -1475,6 +1607,151 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                         </div>
                     </div>
                 ) : null}
+
+                {/* Activate & Install Parent Portal App Card */}
+                <div className="border-2 border-indigo-100 bg-gradient-to-br from-indigo-50/70 via-white to-sky-50/70 rounded-2xl p-5 space-y-4 text-left">
+                    <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-3">
+                            <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-indigo-500/20">
+                                <Smartphone className="w-5 h-5" />
+                            </div>
+                            <div>
+                                <h3 className="text-sm font-black uppercase tracking-wide text-slate-900">
+                                    Activate &amp; Install Parent Portal App
+                                </h3>
+                                <p className="text-xs text-slate-500">
+                                    Track school bus status, fees, results &amp; statements anytime directly from your phone.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* 1. Parent Portal Activation */}
+                    {sessionToken && verificationMethod !== 'manual' ? (
+                        activationStatus === 'activated' ? (
+                            <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-2.5 text-xs">
+                                <p className="font-black text-emerald-800 flex items-center gap-1.5">
+                                    <CheckCircle className="w-4 h-4 text-emerald-600" />
+                                    Parent Portal Activated &amp; Signed In!
+                                </p>
+                                <p className="text-emerald-700">
+                                    Login phone: <strong>{activatedCredentials.phoneNumber || parentPhone}</strong>
+                                    {activatedCredentials.email && (
+                                        <> · Email: <strong>{activatedCredentials.email}</strong></>
+                                    )}
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={() => (window.location.href = '/')}
+                                    className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-black rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-1.5"
+                                >
+                                    <ExternalLink className="w-4 h-4" />
+                                    Open Parent Portal Now
+                                </button>
+                            </div>
+                        ) : activationStatus === 'existing' ? (
+                            <div className="p-4 rounded-xl bg-sky-50 border border-sky-200 space-y-2.5 text-xs">
+                                <p className="font-black text-sky-900">
+                                    Your Parent Portal Account Is Already Active!
+                                </p>
+                                <p className="text-sky-800">
+                                    Your children have been linked. Sign in using <strong>{activatedCredentials.phoneNumber || parentPhone}</strong> or <strong>{activatedCredentials.email}</strong>.
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={() => (window.location.href = '/')}
+                                    className="w-full py-2.5 bg-sky-600 hover:bg-sky-700 text-white font-black rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-1.5"
+                                >
+                                    <ExternalLink className="w-4 h-4" />
+                                    Sign In to Parent Portal
+                                </button>
+                            </div>
+                        ) : (
+                            <form onSubmit={handleActivateParentPortal} className="p-4 rounded-xl bg-white border border-slate-200 space-y-3">
+                                <div className="flex items-center justify-between text-xs">
+                                    <span className="font-black text-slate-700 flex items-center gap-1.5">
+                                        <KeyRound className="w-4 h-4 text-indigo-600" />
+                                        Set a Parent Portal Password / PIN
+                                    </span>
+                                    <span className="font-mono text-[11px] text-slate-500">{parentPhone}</span>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                    <input
+                                        type="password"
+                                        required
+                                        minLength={4}
+                                        value={portalPassword}
+                                        onChange={e => setPortalPassword(e.target.value)}
+                                        placeholder="Choose Password / PIN (min 4)"
+                                        className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800"
+                                    />
+                                    <input
+                                        type="password"
+                                        required
+                                        minLength={4}
+                                        value={portalPasswordConfirm}
+                                        onChange={e => setPortalPasswordConfirm(e.target.value)}
+                                        placeholder="Confirm Password / PIN"
+                                        className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800"
+                                    />
+                                </div>
+                                {activationError && (
+                                    <p className="text-[11px] font-bold text-rose-600">{activationError}</p>
+                                )}
+                                <button
+                                    type="submit"
+                                    disabled={activatingPortal}
+                                    className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white font-black rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-2"
+                                >
+                                    {activatingPortal ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
+                                    {activatingPortal ? 'Activating...' : 'Activate Parent Portal'}
+                                </button>
+                            </form>
+                        )
+                    ) : (
+                        <div className="p-3 rounded-xl bg-white border border-slate-200 text-xs text-slate-600 flex items-center justify-between gap-2">
+                            <span>Already have a school Parent Portal account?</span>
+                            <button
+                                type="button"
+                                onClick={() => (window.location.href = '/')}
+                                className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-black text-[11px] shrink-0"
+                            >
+                                Sign In
+                            </button>
+                        </div>
+                    )}
+
+                    {/* 2. Install PWA on Phone */}
+                    <div className="pt-2 border-t border-indigo-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        {appInstalled ? (
+                            <span className="inline-flex items-center gap-1.5 text-xs font-black text-emerald-700">
+                                <CheckCircle className="w-4 h-4 text-emerald-600" />
+                                Parent Portal App Installed on This Device
+                            </span>
+                        ) : deferredInstallPrompt ? (
+                            <>
+                                <span className="text-xs font-semibold text-slate-600">
+                                    Install the Parent App for 1-tap access from your Home Screen.
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={handleInstallParentApp}
+                                    className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-black rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 shrink-0"
+                                >
+                                    <Download className="w-4 h-4" />
+                                    Install Parent App
+                                </button>
+                            </>
+                        ) : (
+                            <p className="text-[11px] text-slate-500">
+                                <strong>Install on Phone:</strong>{' '}
+                                {isIosDevice
+                                    ? 'In Safari, tap the Share button (↑) and select "Add to Home Screen".'
+                                    : 'Open your browser menu (⋮) and tap "Install App" or "Add to Home Screen".'}
+                            </p>
+                        )}
+                    </div>
+                </div>
 
                 <button
                     type="button"

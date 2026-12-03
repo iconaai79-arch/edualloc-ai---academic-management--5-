@@ -10405,7 +10405,7 @@ NOTIFY pgrst, 'reload schema';
                                      setShowCommunityHub(false);
                                  }}
                              />
-                          ) : (new URLSearchParams(window.location.search).get('view') === 'transport-subscribe') ? (
+                          ) : (new URLSearchParams(window.location.search).get('view') === 'transport-subscribe' || /^\/(t|bus)\/[^/]+/i.test(window.location.pathname)) ? (
                               <Suspense fallback={<SystemPulseLoader message="Loading Transport Enrollment Portal..." />}>
                                   <PublicTransportSubscriptionView
                                       companyDetails={companyDetails}

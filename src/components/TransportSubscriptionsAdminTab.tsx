@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { apiService } from '../services/apiService';
+import { buildTransportShortCode } from '../utils/transportPortalUtils';
 import type { Institution, User as UserType } from '../types';
 import type { RouteFeeSetting, TripPreference, BillingCycle, BillStatus } from './TransportBillingManager';
 import type { SubscriptionRequest } from './public/PublicTransportSubscriptionView';
@@ -67,13 +68,19 @@ export const TransportSubscriptionsAdminTab: React.FC<TransportSubscriptionsAdmi
 
     // Share link feedback
     const [copiedShareLink, setCopiedShareLink] = useState<boolean>(false);
+    const [copiedSmsShortLink, setCopiedSmsShortLink] = useState<boolean>(false);
+    const [shorteningUrl, setShorteningUrl] = useState<boolean>(false);
 
-    // Per-school SMS OTP policy toggle (off by default to save SMS charges)
+    // Per-school SMS OTP policy toggle (off by default to save SMS charges) + branded short code
     const [requireOtp, setRequireOtp] = useState<boolean>(false);
+    const [shortCode, setShortCode] = useState<string>(() => buildTransportShortCode(institution));
+    const [shortCodePersisted, setShortCodePersisted] = useState<boolean>(false);
     const [savingOtpConfig, setSavingOtpConfig] = useState<boolean>(false);
 
     useEffect(() => {
         if (!institution?.id) return;
+        const defaultCode = buildTransportShortCode(institution);
+        setShortCode(defaultCode);
         apiService.fetchModuleRecords<any>('institution_module_states', institution.id)
             .then(rows => {
                 const cfgRow = (rows || []).find(
@@ -88,28 +95,38 @@ export const TransportSubscriptionsAdminTab: React.FC<TransportSubscriptionsAdmi
                         try { parsed = JSON.parse(parsed); } catch { parsed = {}; }
                     }
                     setRequireOtp(Boolean(parsed?.requireOtp ?? parsed?.require_otp ?? false));
+                    if (parsed?.shortCode || parsed?.short_code) {
+                        setShortCode(String(parsed.shortCode || parsed.short_code));
+                        setShortCodePersisted(true);
+                    }
                 }
             })
             .catch(() => {});
     }, [institution?.id]);
+
+    const savePortalConfigState = async (nextOtp: boolean, nextShortCode: string) => {
+        if (!institution?.id) return;
+        await apiService.saveModuleRecord(
+            'institution_module_states',
+            {
+                id: `ims_transport_portal_config_${institution.id}`,
+                institutionId: institution.id,
+                moduleId: 'transport_portal_config',
+                status: 'active',
+                data: { requireOtp: nextOtp, shortCode: nextShortCode },
+                updatedAt: new Date().toISOString(),
+            },
+            institution.id
+        );
+        setShortCodePersisted(true);
+    };
 
     const handleToggleOtp = async () => {
         if (!institution?.id || savingOtpConfig) return;
         const nextVal = !requireOtp;
         setSavingOtpConfig(true);
         try {
-            await apiService.saveModuleRecord(
-                'institution_module_states',
-                {
-                    id: `ims_transport_portal_config_${institution.id}`,
-                    institutionId: institution.id,
-                    moduleId: 'transport_portal_config',
-                    status: 'active',
-                    data: { requireOtp: nextVal },
-                    updatedAt: new Date().toISOString(),
-                },
-                institution.id
-            );
+            await savePortalConfigState(nextVal, shortCode);
             setRequireOtp(nextVal);
         } catch (err: any) {
             alert(`Could not save OTP preference: ${err?.message || 'Unknown error'}`);
@@ -453,14 +470,50 @@ export const TransportSubscriptionsAdminTab: React.FC<TransportSubscriptionsAdmi
         }
     };
 
-    // ── Copy Link ─────────────────────────────────────────────────────────────
-    const handleCopyShareLink = () => {
-        const link = `${window.location.origin}/?view=transport-subscribe&inst=${institution?.id || ''}`;
+    // ── Copy Links (Branded Short Route + Optional External Shortener) ────────
+    const handleCopyShareLink = async () => {
+        const code = shortCode || buildTransportShortCode(institution);
+        const link = `${window.location.origin}/t/${code}`;
+        if (!shortCodePersisted) {
+            savePortalConfigState(requireOtp, code).catch(() => {});
+        }
         navigator.clipboard.writeText(link).then(() => {
             setCopiedShareLink(true);
             setTimeout(() => setCopiedShareLink(false), 2500);
         }).catch(() => {
-            window.prompt('Copy public enrolment link for parents:', link);
+            window.prompt('Copy branded short transport link for parents:', link);
+        });
+    };
+
+    const handleCopySmsShortLink = async () => {
+        const code = shortCode || buildTransportShortCode(institution);
+        const brandedUrl = `${window.location.origin}/t/${code}`;
+        if (!shortCodePersisted) {
+            savePortalConfigState(requireOtp, code).catch(() => {});
+        }
+        setShorteningUrl(true);
+        let finalUrl = brandedUrl;
+        try {
+            const resp = await fetch('/api/integrations?action=shortenUrl', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'shortenUrl', url: brandedUrl }),
+            });
+            const data = await resp.json().catch(() => ({}));
+            const shortened = data?.shortUrl || data?.short_url || data?.url;
+            if (resp.ok && typeof shortened === 'string' && shortened.startsWith('http')) {
+                finalUrl = shortened;
+            }
+        } catch {}
+        finally {
+            setShorteningUrl(false);
+        }
+
+        navigator.clipboard.writeText(finalUrl).then(() => {
+            setCopiedSmsShortLink(true);
+            setTimeout(() => setCopiedSmsShortLink(false), 2500);
+        }).catch(() => {
+            window.prompt('Copy SMS short transport link:', finalUrl);
         });
     };
 
@@ -511,15 +564,30 @@ export const TransportSubscriptionsAdminTab: React.FC<TransportSubscriptionsAdmi
                         <button
                             type="button"
                             onClick={handleCopyShareLink}
-                            className={`flex items-center gap-2 px-5 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer shadow-lg active:scale-95 ${
+                            className={`flex items-center gap-2 px-4 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer shadow-lg active:scale-95 ${
                                 copiedShareLink 
                                     ? 'bg-emerald-500 text-white shadow-emerald-500/20' 
                                     : 'bg-sky-600 hover:bg-sky-500 text-white shadow-sky-600/20'
                             }`}
-                            title="Copy the public transport enrolment link to send to parents via WhatsApp or SMS"
+                            title={`Copy branded short link (/t/${shortCode}) for WhatsApp or SMS`}
                         >
                             {copiedShareLink ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
-                            <span>{copiedShareLink ? 'Link Copied!' : 'Share Enrol Link'}</span>
+                            <span>{copiedShareLink ? `Copied /t/${shortCode}` : `Share /t/${shortCode}`}</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={handleCopySmsShortLink}
+                            disabled={shorteningUrl}
+                            className={`flex items-center gap-2 px-4 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest border transition-all cursor-pointer active:scale-95 ${
+                                copiedSmsShortLink
+                                    ? 'bg-emerald-500 border-emerald-400 text-white'
+                                    : 'bg-white/10 hover:bg-white/20 border-white/20 text-white'
+                            }`}
+                            title="Generate an ultra-short SMS URL (is.gd / TinyURL) pointing to your transport link"
+                        >
+                            {shorteningUrl ? <RefreshCw className="w-4 h-4 animate-spin" /> : copiedSmsShortLink ? <Check className="w-4 h-4" /> : <ExternalLink className="w-4 h-4" />}
+                            <span>{copiedSmsShortLink ? 'Short URL Copied!' : 'SMS Short Link'}</span>
                         </button>
 
                         <button

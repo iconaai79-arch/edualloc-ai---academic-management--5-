@@ -6,6 +6,8 @@ import {
     studentMatchesParentPhone,
     extractSafeParentUpdatePayload,
     buildStudentStatementLedger,
+    buildTransportShortCode,
+    parseTransportShortPath,
 } from './transportPortalUtils.ts';
 
 test('normalizeKenyanPhoneLast9 normalizes 07xx, +2547xx, and rejects short inputs', () => {
@@ -88,4 +90,12 @@ test('buildStudentStatementLedger merges tuition invoices, transport invoices, r
     assert.strictEqual(summary.totalPaid, 10000);
     assert.strictEqual(summary.balance, 13500);
     assert.strictEqual(entries[entries.length - 1].balance, 13500);
+});
+
+test('buildTransportShortCode and parseTransportShortPath generate and parse branded short links', () => {
+    assert.equal(buildTransportShortCode({ id: 'inst_1', name: 'Kilimani Academy', code: 'KIL25' }), 'KIL25');
+    assert.equal(buildTransportShortCode({ id: 'inst_abc9f2a', name: 'The Kilimani Primary School' }), 'KILIMANI-9F2A');
+    assert.equal(parseTransportShortPath('/t/KILIMANI-9F2A'), 'KILIMANI-9F2A');
+    assert.equal(parseTransportShortPath('/bus/khs01/'), 'khs01');
+    assert.equal(parseTransportShortPath('/dashboard'), null);
 });

@@ -309,6 +309,40 @@ export const buildStudentStatementLedger = (
     };
 };
 
+/**
+ * Builds a deterministic, human-readable uppercase short code for a school's transport link
+ * (e.g., "KILIMANI-9F2A" or institution code), safe for `/t/<code>`.
+ */
+export const buildTransportShortCode = (
+    institution?: { id?: string; name?: string; code?: string } | null
+): string => {
+    const rawCode = String(institution?.code || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    if (rawCode.length >= 3 && rawCode.length <= 14) {
+        return rawCode;
+    }
+
+    const words = String(institution?.name || '')
+        .toUpperCase()
+        .replace(/[^A-Z0-9\s]/g, ' ')
+        .trim()
+        .split(/\s+/)
+        .filter(w => w && !['SCHOOL', 'ACADEMY', 'HIGH', 'PRIMARY', 'SECONDARY', 'THE', 'OF'].includes(w));
+    const prefix = (words[0] || String(institution?.name || 'SCH').replace(/[^A-Za-z0-9]/g, '').toUpperCase() || 'SCH').slice(0, 8);
+
+    const idAlnum = String(institution?.id || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    const suffix = idAlnum ? idAlnum.slice(-4) : '';
+    return suffix ? `${prefix}-${suffix}` : prefix;
+};
+
+/**
+ * Extracts a transport short code from `/t/<code>` or `/bus/<code>` URL paths.
+ */
+export const parseTransportShortPath = (pathname?: string): string | null => {
+    const cleanPath = String(pathname || '').trim();
+    const match = cleanPath.match(/^\/(?:t|bus)\/([A-Za-z0-9_-]{2,32})\/?$/i);
+    return match ? decodeURIComponent(match[1]) : null;
+};
+
 function parseMetadataObject(meta: any): Record<string, any> {
     if (!meta) return {};
     if (typeof meta === 'object' && !Array.isArray(meta)) return { ...meta };
