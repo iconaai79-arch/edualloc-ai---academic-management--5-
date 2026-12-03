@@ -120,19 +120,26 @@ test('handles 9-digit local phones (725272487), Excel .0 floats, multi-number fi
     assert.equal(studentMatchesParentPhone(stu, '+254711222333'), true);
 });
 
-test('mergeTransportRoutesAndFees combines busRoutes and fee settings without duplicates', () => {
+test('mergeTransportRoutesAndFees filters demo routes and prioritizes real Route Tariffs enriched with busRoutes', () => {
     const busRoutes = [
-        { id: 'r_1', name: 'Route A - Kilimani', startPoint: 'CBD', endPoint: 'Kilimani' },
-        { id: 'r_2', name: 'Route B - Westlands' },
+        { id: 'route_1', name: 'Route A - Main Corridor & Kilimani', startPoint: 'CBD', bus: 'Bus 01 (KDC 992P)' },
+        { id: 'route_2', name: 'Route B - Residential Suburbs & Karen' },
+        { id: 'r_real_1', name: 'Kitengela Express', startPoint: 'Yukos Stage', endPoint: 'School Gate' },
+        { id: 'r_unbilled', name: 'Syokimau Shuttle', startPoint: 'Katani' },
     ];
     const feeSettings = [
-        { routeId: 'r_1', routeName: 'Route A - Kilimani', termFee: 8500, monthlyFee: 3200, currency: 'KES' },
-        { routeId: 'r_3', routeName: 'Route C - Karen', termFee: 12000, monthlyFee: 4500, currency: 'KES' },
+        { routeId: 'r_real_1', routeName: 'Kitengela Express', termFee: 11500, monthlyFee: 4200, currency: 'KES' },
+        { routeId: 'r_real_2', routeName: 'Athi River Route', termFee: 13000, monthlyFee: 4800, currency: 'KES' },
     ];
     const merged = mergeTransportRoutesAndFees(busRoutes, feeSettings, 60);
-    assert.equal(merged.length, 3);
-    assert.strictEqual(merged[0].termFee, 8500);
-    assert.equal(merged[0].startPoint, 'CBD');
-    assert.strictEqual(merged[1].termFee, 0);
-    assert.strictEqual(merged[2].termFee, 12000);
+    assert.equal(merged.length, 2);
+    assert.equal(merged[0].routeName, 'Kitengela Express');
+    assert.strictEqual(merged[0].termFee, 11500);
+    assert.equal(merged[0].startPoint, 'Yukos Stage');
+    assert.equal(merged[1].routeName, 'Athi River Route');
+
+    const fallbackOnly = mergeTransportRoutesAndFees(busRoutes, [], 60);
+    assert.equal(fallbackOnly.length, 2);
+    assert.equal(fallbackOnly[0].routeName, 'Kitengela Express');
+    assert.equal(fallbackOnly[1].routeName, 'Syokimau Shuttle');
 });

@@ -396,13 +396,46 @@ export const parseTransportShortPath = (pathname?: string): string | null => {
     return match ? decodeURIComponent(match[1]) : null;
 };
 
+const DEMO_ROUTE_NAMES = new Set([
+    'route a - main corridor & kilimani',
+    'route b - residential suburbs & karen',
+    'route c - central shuttle & westlands',
+    'route a – kilimani & hurlingham',
+    'route b – langata & karen',
+    'route c – westlands & spring valley',
+    'route 1: nairobi cbd – westlands – school gate',
+    'route 2: kilimani – kileleshwa – lavington – school gate',
+    'route 3: ngong road – karen – langata – school gate',
+    'route 4: thika road – kasarani – roysambu – school gate',
+    'route 5: south b – south c – nairobi west – school gate',
+]);
+
+/**
+ * Returns true if a route record matches one of the hardcoded demo placeholders.
+ */
+export const isDemoTransportRoute = (route: any): boolean => {
+    if (!route || typeof route !== 'object') return false;
+    const name = String(route.routeName || route.route_name || route.name || '').trim().toLowerCase();
+    if (name && DEMO_ROUTE_NAMES.has(name)) return true;
+
+    const id = String(route.routeId || route.route_id || route.id || '').trim().toLowerCase();
+    const bus = String(route.bus || '').toLowerCase();
+    const driver = String(route.driver || '').toLowerCase();
+    if (/^route_[123]$/.test(id) && (bus.includes('kdc 992p') || bus.includes('kbb 120z') || bus.includes('kdm 441x') || driver.includes('douglas omwamba'))) {
+        return true;
+    }
+    return false;
+};
+
 /**
  * Merges configured busRoutes and routeFeeSetting records into unified route options with fees.
+ * Filters out demo placeholder routes on real institutions and prioritizes Route Tariffs when present.
  */
 export const mergeTransportRoutesAndFees = (
     busRoutes: any[] = [],
     feeSettings: any[] = [],
-    defaultOneWayPct = 60
+    defaultOneWayPct = 60,
+    options?: { isDemoInstitution?: boolean }
 ): Array<{
     routeId: string;
     routeName: string;
@@ -414,6 +447,20 @@ export const mergeTransportRoutesAndFees = (
     endPoint?: string;
     bus?: string;
 }> => {
+    const isDemoInst = Boolean(options?.isDemoInstitution);
+    const cleanBusRoutes = isDemoInst ? (busRoutes || []) : (busRoutes || []).filter(r => !isDemoTransportRoute(r));
+    const cleanFees = isDemoInst ? (feeSettings || []) : (feeSettings || []).filter(f => !isDemoTransportRoute(f));
+
+    const findMatchingBusRoute = (rawFee: any) => {
+        const fId = String(rawFee.routeId || rawFee.route_id || rawFee.id || '').trim().toLowerCase();
+        const fName = String(rawFee.routeName || rawFee.route_name || rawFee.name || '').trim().toLowerCase();
+        return cleanBusRoutes.find(br => {
+            const bId = String(br?.routeId || br?.route_id || br?.id || '').trim().toLowerCase();
+            const bName = String(br?.routeName || br?.route_name || br?.name || '').trim().toLowerCase();
+            return (fId && bId && fId === bId) || (fName && bName && fName === bName);
+        });
+    };
+
     const byKey = new Map<string, any>();
 
     const upsert = (raw: any, preferFeeOverwrite: boolean) => {
@@ -422,6 +469,7 @@ export const mergeTransportRoutesAndFees = (
         const routeName = String(raw.routeName || raw.route_name || raw.name || '').trim();
         if (!routeId && !routeName) return;
 
+        const matchedBus = preferFeeOverwrite ? findMatchingBusRoute(raw) : null;
         const normId = routeId.toLowerCase();
         const normName = routeName.toLowerCase();
         const existingKey = (normId && byKey.has(`id:${normId}`))
@@ -445,14 +493,18 @@ export const mergeTransportRoutesAndFees = (
             monthlyFee: preferFeeOverwrite ? (monthlyFee > 0 ? monthlyFee : (prev.monthlyFee || 0)) : (prev.monthlyFee || monthlyFee),
             oneWayPercentage: oneWayPct || prev.oneWayPercentage || defaultOneWayPct || 60,
             currency: String(raw.currency || prev.currency || 'KES'),
-            startPoint: raw.startPoint || raw.start_point || prev.startPoint || '',
-            endPoint: raw.endPoint || raw.end_point || prev.endPoint || '',
-            bus: raw.bus || prev.bus || '',
+            startPoint: raw.startPoint || raw.start_point || matchedBus?.startPoint || matchedBus?.start_point || prev.startPoint || '',
+            endPoint: raw.endPoint || raw.end_point || matchedBus?.endPoint || matchedBus?.end_point || prev.endPoint || '',
+            bus: raw.bus || matchedBus?.bus || prev.bus || '',
         });
     };
 
-    for (const r of busRoutes || []) upsert(r, false);
-    for (const f of feeSettings || []) upsert(f, true);
+    // Tariff-first: when Route Tariffs are configured, treat them as the authoritative route list
+    if (cleanFees.length > 0) {
+        for (const f of cleanFees) upsert(f, true);
+    } else {
+        for (const r of cleanBusRoutes) upsert(r, false);
+    }
 
     return Array.from(byKey.values());
 };

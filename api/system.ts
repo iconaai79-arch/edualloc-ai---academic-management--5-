@@ -802,18 +802,54 @@ const loadInstitutionTitle = async (pool: any, supabase: any, institutionId: str
     return 'EduAI School';
 };
 
+const DEMO_PORTAL_ROUTE_NAMES = new Set([
+    'route a - main corridor & kilimani',
+    'route b - residential suburbs & karen',
+    'route c - central shuttle & westlands',
+    'route a – kilimani & hurlingham',
+    'route b – langata & karen',
+    'route c – westlands & spring valley',
+    'route 1: nairobi cbd – westlands – school gate',
+    'route 2: kilimani – kileleshwa – lavington – school gate',
+    'route 3: ngong road – karen – langata – school gate',
+    'route 4: thika road – kasarani – roysambu – school gate',
+    'route 5: south b – south c – nairobi west – school gate',
+]);
+
+const isDemoTransportRoute = (route: any): boolean => {
+    if (!route || typeof route !== 'object') return false;
+    const name = String(route.routeName || route.route_name || route.name || '').trim().toLowerCase();
+    if (name && DEMO_PORTAL_ROUTE_NAMES.has(name)) return true;
+    const id = String(route.routeId || route.route_id || route.id || '').trim().toLowerCase();
+    const bus = String(route.bus || '').toLowerCase();
+    const driver = String(route.driver || '').toLowerCase();
+    return Boolean(
+        /^route_[123]$/.test(id) &&
+        (bus.includes('kdc 992p') || bus.includes('kbb 120z') || bus.includes('kdm 441x') || driver.includes('douglas omwamba'))
+    );
+};
+
 const loadInstitutionTransportRoutes = async (pool: any, supabase: any, institutionId: string) => {
     let hubData: any = null;
-    const hubId = `ims_transport_logistics_${institutionId}`;
+    const rawId = String(institutionId || '').trim();
+    const cleanId = rawId.replace(/^inst_/i, '');
+    const instVariants = Array.from(new Set([rawId, cleanId, `inst_${cleanId}`].filter(Boolean)));
+    const hubIdVariants = instVariants.map(id => `ims_transport_logistics_${id}`);
+    const isDemoInst = rawId.startsWith('demo_');
 
     if (pool) {
         try {
             const res = await pool.query(
-                `SELECT data FROM public.institution_module_states WHERE id = $1 OR (institution_id = $2 AND module_id = 'transport_logistics') LIMIT 1`,
-                [hubId, institutionId]
+                `SELECT * FROM public.institution_module_states
+                 WHERE id = ANY($1::text[])
+                    OR (institution_id = ANY($2::text[]) AND module_id = 'transport_logistics')
+                 ORDER BY updated_at DESC NULLS LAST
+                 LIMIT 1`,
+                [hubIdVariants, instVariants]
             );
-            if (res?.rows?.[0]?.data) {
-                hubData = parseMetaSafe(res.rows[0].data);
+            const row = res?.rows?.[0];
+            if (row) {
+                hubData = parseMetaSafe(row.data || row.state_data || row.stateData);
             }
         } catch {}
     }
@@ -822,7 +858,8 @@ const loadInstitutionTransportRoutes = async (pool: any, supabase: any, institut
             const { data } = await supabase
                 .from('institution_module_states')
                 .select('*')
-                .or(`id.eq.${hubId},and(institution_id.eq.${institutionId},module_id.eq.transport_logistics)`)
+                .or(`id.in.(${hubIdVariants.join(',')}),and(institution_id.in.(${instVariants.join(',')}),module_id.eq.transport_logistics)`)
+                .order('updated_at', { ascending: false })
                 .limit(1);
             const row = data?.[0];
             if (row) {
@@ -835,35 +872,51 @@ const loadInstitutionTransportRoutes = async (pool: any, supabase: any, institut
     let tableRoutes: any[] = [];
     if (pool) {
         try {
-            const r = await pool.query(`SELECT * FROM public.transport_route_fee_settings WHERE institution_id = $1 LIMIT 500`, [institutionId]);
+            const r = await pool.query(`SELECT * FROM public.transport_route_fee_settings WHERE institution_id = ANY($1::text[]) LIMIT 500`, [instVariants]);
             tableFees = r?.rows || [];
         } catch {}
         try {
-            const r2 = await pool.query(`SELECT * FROM public.transport_routes WHERE institution_id = $1 LIMIT 500`, [institutionId]);
+            const r2 = await pool.query(`SELECT * FROM public.transport_routes WHERE institution_id = ANY($1::text[]) LIMIT 500`, [instVariants]);
             tableRoutes = r2?.rows || [];
         } catch {}
     } else if (supabase) {
         try {
-            const { data } = await supabase.from('transport_route_fee_settings').select('*').eq('institution_id', institutionId).limit(500);
+            const { data } = await supabase.from('transport_route_fee_settings').select('*').in('institution_id', instVariants).limit(500);
             if (Array.isArray(data)) tableFees = data;
         } catch {}
         try {
-            const { data } = await supabase.from('transport_routes').select('*').eq('institution_id', institutionId).limit(500);
+            const { data } = await supabase.from('transport_routes').select('*').in('institution_id', instVariants).limit(500);
             if (Array.isArray(data)) tableRoutes = data;
         } catch {}
     }
 
-    const busRoutes = [
+    const rawBusRoutes = [
         ...(Array.isArray(hubData?.busRoutes) ? hubData.busRoutes : (Array.isArray(hubData?.bus_routes) ? hubData.bus_routes : [])),
         ...tableRoutes,
     ];
-    const hubFees =
+    const rawHubFees =
         (Array.isArray(hubData?.routeFeeSetting) ? hubData.routeFeeSetting : null) ||
         (Array.isArray(hubData?.route_fee_setting) ? hubData.route_fee_setting : null) ||
         (Array.isArray(hubData?.routeFeeSettings) ? hubData.routeFeeSettings : null) ||
         (Array.isArray(hubData?.route_fee_settings) ? hubData.route_fee_settings : null) ||
         [];
+
+    const cleanBusRoutes = isDemoInst ? rawBusRoutes : rawBusRoutes.filter(r => !isDemoTransportRoute(r));
+    const cleanFees = isDemoInst
+        ? [...rawHubFees, ...tableFees]
+        : [...rawHubFees, ...tableFees].filter(f => !isDemoTransportRoute(f));
+
     const defaultOneWayPct = portalNum(hubData?.defaultOneWayPercentage ?? hubData?.default_one_way_percentage) || 60;
+
+    const findMatchingBusRoute = (rawFee: any) => {
+        const fId = String(rawFee.routeId || rawFee.route_id || rawFee.id || '').trim().toLowerCase();
+        const fName = String(rawFee.routeName || rawFee.route_name || rawFee.name || '').trim().toLowerCase();
+        return cleanBusRoutes.find(br => {
+            const bId = String(br?.routeId || br?.route_id || br?.id || '').trim().toLowerCase();
+            const bName = String(br?.routeName || br?.route_name || br?.name || '').trim().toLowerCase();
+            return (fId && bId && fId === bId) || (fName && bName && fName === bName);
+        });
+    };
 
     const byKey = new Map<string, any>();
     const upsert = (raw: any, preferFeeOverwrite: boolean) => {
@@ -872,6 +925,7 @@ const loadInstitutionTransportRoutes = async (pool: any, supabase: any, institut
         const routeName = String(raw.routeName || raw.route_name || raw.name || '').trim();
         if (!routeId && !routeName) return;
 
+        const matchedBus = preferFeeOverwrite ? findMatchingBusRoute(raw) : null;
         const normId = routeId.toLowerCase();
         const normName = routeName.toLowerCase();
         const existingKey = (normId && byKey.has(`id:${normId}`))
@@ -891,15 +945,18 @@ const loadInstitutionTransportRoutes = async (pool: any, supabase: any, institut
             monthlyFee: preferFeeOverwrite ? (monthlyFee > 0 ? monthlyFee : (prev.monthlyFee || 0)) : (prev.monthlyFee || monthlyFee),
             oneWayPercentage,
             currency: String(raw.currency || prev.currency || 'KES'),
-            startPoint: raw.startPoint || raw.start_point || prev.startPoint || '',
-            endPoint: raw.endPoint || raw.end_point || prev.endPoint || '',
-            bus: raw.bus || prev.bus || '',
+            startPoint: raw.startPoint || raw.start_point || matchedBus?.startPoint || matchedBus?.start_point || prev.startPoint || '',
+            endPoint: raw.endPoint || raw.end_point || matchedBus?.endPoint || matchedBus?.end_point || prev.endPoint || '',
+            bus: raw.bus || matchedBus?.bus || prev.bus || '',
         });
     };
 
-    for (const r of busRoutes) upsert(r, false);
-    for (const f of hubFees) upsert(f, true);
-    for (const f of tableFees) upsert(f, true);
+    // Tariff-first: return the school's real configured Route Tariffs whenever present
+    if (cleanFees.length > 0) {
+        for (const f of cleanFees) upsert(f, true);
+    } else {
+        for (const r of cleanBusRoutes) upsert(r, false);
+    }
 
     return { routes: Array.from(byKey.values()), defaultOneWayPercentage: defaultOneWayPct };
 };
