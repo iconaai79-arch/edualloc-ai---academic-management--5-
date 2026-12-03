@@ -8754,21 +8754,30 @@ export const apiService = {
     async initiateMpesaPayment(amount: number, phoneNumber: string, metadata?: any, config?: MpesaConfig) {
         return apiService.initiatePayment('mpesa', amount, phoneNumber, metadata, config);
     },
-    async checkMpesaStatus(checkoutRequestId: string, config?: MpesaConfig, institutionId?: string) {
+    async checkMpesaStatus(checkoutRequestId: string, config?: MpesaConfig, institutionId?: string, provider?: 'kcb' | 'mpesa') {
         try {
             const token = await apiService.getAuthToken();
+            const payload = provider === 'kcb'
+                ? {
+                    action: 'queryPaymentStatus',
+                    provider: 'kcb',
+                    checkoutRequestId,
+                    config,
+                    institutionId
+                }
+                : {
+                    action: 'queryStkStatus',
+                    checkoutRequestId,
+                    config,
+                    institutionId
+                };
             const response = await fetch('/api/integrations', {
                 method: 'POST',
                 headers: { 
                     'Authorization': token ? `Bearer ${token}` : '',
                     'Content-Type': 'application/json' 
                 },
-                body: JSON.stringify({
-                    action: 'queryStkStatus',
-                    checkoutRequestId,
-                    config,
-                    institutionId
-                })
+                body: JSON.stringify(payload)
             });
             if (!response.ok) throw new Error('Network response was not ok');
             return response.json();
@@ -8777,9 +8786,9 @@ export const apiService = {
             return { status: 'pending' };
         }
     },
-    async checkMpesaStkStatus(checkoutRequestId: string, config?: any, institutionId?: string) {
+    async checkMpesaStkStatus(checkoutRequestId: string, config?: any, institutionId?: string, provider?: 'kcb' | 'mpesa') {
         const validConfig = config && (config.consumerKey || config.consumer_key) ? config : undefined;
-        return apiService.checkMpesaStatus(checkoutRequestId, validConfig, institutionId);
+        return apiService.checkMpesaStatus(checkoutRequestId, validConfig, institutionId, provider);
     },
     async initiateMpesaStkPush(params: {
         phoneNumber: string;
@@ -8789,18 +8798,83 @@ export const apiService = {
         transactionDesc?: string;
         description?: string;
         institutionId?: string;
+        payerName?: string;
+        preferKcb?: boolean;
         config?: any;
         metadata?: any;
     }) {
+        const formattedPhone = formatPhoneNumber(params.phoneNumber);
+        const ref = params.accountReference || params.reference;
+        const desc = params.transactionDesc || params.description;
+
+        if (params.preferKcb !== false) {
+            try {
+                const token = await apiService.getAuthToken();
+                const sysCfg = apiService.getActiveConfig();
+                const headers: Record<string, string> = {
+                    'Content-Type': 'application/json',
+                    'apikey': sysCfg.key || ''
+                };
+                if (token) headers['Authorization'] = `Bearer ${token}`;
+                else if (sysCfg.key) headers['Authorization'] = `Bearer ${sysCfg.key}`;
+
+                const kcbRes = await fetch('/api/payments/kcb-stk-push', {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({
+                        customerMobileNumber: formattedPhone,
+                        phoneNumber: formattedPhone,
+                        transactionAmount: params.amount,
+                        amount: params.amount,
+                        customerReference: ref,
+                        accountReference: ref,
+                        customerName: params.payerName || desc || 'Transport Parent',
+                        narration: desc || 'School Transport Fee',
+                        creditAccountIdentifier: params.institutionId,
+                        institutionId: params.institutionId,
+                        paymentType: 'Transport',
+                        metadata: {
+                            ...(params.metadata || {}),
+                            type: params.metadata?.type || 'transport_fee',
+                            institutionId: params.institutionId,
+                            accountReference: ref,
+                            description: desc,
+                            payerName: params.payerName || 'Parent',
+                            payerPhoneNumber: formattedPhone,
+                        }
+                    })
+                });
+                if (kcbRes.ok) {
+                    const kcbData: any = await kcbRes.json().catch(() => null);
+                    const checkoutId =
+                        kcbData?.CheckoutRequestID ||
+                        kcbData?.checkoutRequestId ||
+                        kcbData?.data?.CheckoutRequestID ||
+                        kcbData?.data?.checkoutRequestId;
+                    if (kcbData?.success && checkoutId && !String(checkoutId).startsWith('ws_CO_Mock_')) {
+                        return {
+                            ...kcbData,
+                            success: true,
+                            provider: 'kcb',
+                            ResponseCode: '0',
+                            CheckoutRequestID: checkoutId,
+                            checkoutRequestId: checkoutId,
+                        };
+                    }
+                    console.warn('[apiService] KCB STK Push declined or missing CheckoutRequestID, falling back to Daraja:', kcbData?.message || 'Unknown error');
+                }
+            } catch (kcbErr: any) {
+                console.warn('[apiService] KCB STK Push error, falling back to Safaricom Daraja:', kcbErr?.message || kcbErr);
+            }
+        }
+
         const validConfig = params.config && (params.config.consumerKey || params.config.consumer_key)
             ? params.config
             : undefined;
-        const ref = params.accountReference || params.reference;
-        const desc = params.transactionDesc || params.description;
         const result: any = await apiService.initiatePayment(
             'mpesa',
             params.amount,
-            params.phoneNumber,
+            formattedPhone,
             {
                 ...(params.metadata || {}),
                 institutionId: params.institutionId,
@@ -8819,6 +8893,7 @@ export const apiService = {
         if (resolvedCheckoutId && result && typeof result === 'object') {
             return {
                 ...result,
+                provider: result?.provider || 'mpesa',
                 CheckoutRequestID: resolvedCheckoutId,
                 checkoutRequestId: resolvedCheckoutId,
             };

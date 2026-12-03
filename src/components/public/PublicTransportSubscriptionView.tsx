@@ -209,6 +209,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
     const [mpesaPhone, setMpesaPhone] = useState<string>('');
     const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
     const [stkStatus, setStkStatus] = useState<'idle' | 'sent' | 'polling' | 'paid' | 'failed'>('idle');
+    const [stkProvider, setStkProvider] = useState<'kcb' | 'mpesa'>('kcb');
     const [stkMessage, setStkMessage] = useState<string>('');
     const [checkoutId, setCheckoutId] = useState<string>('');
     const [countdown, setCountdown] = useState<number>(60);
@@ -433,7 +434,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
         if (stkStatus !== 'polling' || !checkoutId) return;
         const interval = setInterval(async () => {
             try {
-                const result = await apiService.checkMpesaStkStatus(checkoutId, mpesaConfig, instId);
+                const result = await apiService.checkMpesaStkStatus(checkoutId, mpesaConfig, instId, stkProvider);
                 const resCode = result?.ResultCode ?? result?.data?.ResultCode;
                 if (result?.status === 'completed' || String(resCode) === '0') {
                     clearInterval(interval);
@@ -448,7 +449,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
             } catch {}
         }, 3000);
         return () => clearInterval(interval);
-    }, [stkStatus, checkoutId, mpesaConfig, instId]);
+    }, [stkStatus, checkoutId, mpesaConfig, instId, stkProvider]);
 
     // Step 4: Load Statement & Auto-Generate PDF
     const triggerPdfDownload = useCallback((uri: string, studentName: string) => {
@@ -841,10 +842,21 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                 accountReference: `TRANSPORT-${firstAdm}`,
                 transactionDesc: `School Transport (${enrolledAllocations.length} student${enrolledAllocations.length > 1 ? 's' : ''})`,
                 institutionId: instId,
+                payerName: parentName || 'Parent',
+                preferKcb: true,
                 config: mpesaConfig,
+                metadata: {
+                    type: 'transport_fee',
+                    studentIds: enrolledAllocations.map(a => a.child.id),
+                },
             });
             const reqCheckoutId = res?.CheckoutRequestID || res?.checkoutRequestId || res?.data?.CheckoutRequestID || res?.data?.checkoutRequestId;
             if (res?.success !== false && reqCheckoutId) {
+                const usedProvider: 'kcb' | 'mpesa' = res?.provider === 'mpesa' ? 'mpesa' : 'kcb';
+                setStkProvider(usedProvider);
+                setStkMessage(res?.message || (usedProvider === 'kcb'
+                    ? 'KCB M-Pesa STK Push sent to your phone. Enter your M-Pesa PIN...'
+                    : 'STK Push sent to your phone. Enter your M-Pesa PIN...'));
                 setCheckoutId(reqCheckoutId);
                 setStkStatus('polling');
                 await saveSubscriptions('mpesa_now', 'pending');
@@ -1421,7 +1433,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                                 <Banknote className="w-5 h-5 text-green-600" />
                                 <div>
                                     <p className="font-black text-sm text-slate-800">Pay Now via M-Pesa</p>
-                                    <p className="text-xs text-slate-500">Instant STK Push for {formatKES(grandTotalAmount)}</p>
+                                    <p className="text-xs text-slate-500">Instant KCB M-Pesa STK Push for {formatKES(grandTotalAmount)}</p>
                                 </div>
                             </div>
                             {payMethod === 'mpesa_now' && <CheckCircle className="w-5 h-5 text-green-600" />}
