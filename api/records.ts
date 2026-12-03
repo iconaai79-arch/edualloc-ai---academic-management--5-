@@ -1218,6 +1218,156 @@ const ensureEssentialSchema = async (pool: any) => {
         CREATE INDEX IF NOT EXISTS idx_rlpay_institution_id ON public.retail_layaway_payments(institution_id);
         CREATE INDEX IF NOT EXISTS idx_rlpay_plan_id ON public.retail_layaway_payments(plan_id);
 
+        CREATE TABLE IF NOT EXISTS public.transport_fee_invoices (
+            id TEXT PRIMARY KEY DEFAULT ('tinv_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
+            institution_id TEXT,
+            "institutionId" TEXT,
+            student_id TEXT,
+            "studentId" TEXT,
+            student_name TEXT,
+            "studentName" TEXT,
+            admission_number TEXT,
+            "admissionNumber" TEXT,
+            route_id TEXT,
+            "routeId" TEXT,
+            route_name TEXT,
+            "routeName" TEXT,
+            preference TEXT DEFAULT 'round_trip',
+            billing_cycle TEXT DEFAULT 'term',
+            "billingCycle" TEXT DEFAULT 'term',
+            period TEXT,
+            base_amount NUMERIC(15, 2) DEFAULT 0,
+            "baseAmount" NUMERIC(15, 2) DEFAULT 0,
+            discount_amount NUMERIC(15, 2) DEFAULT 0,
+            "discountAmount" NUMERIC(15, 2) DEFAULT 0,
+            final_amount NUMERIC(15, 2) DEFAULT 0,
+            "finalAmount" NUMERIC(15, 2) DEFAULT 0,
+            amount NUMERIC(15, 2) DEFAULT 0,
+            paid_amount NUMERIC(15, 2) DEFAULT 0,
+            "paidAmount" NUMERIC(15, 2) DEFAULT 0,
+            balance NUMERIC(15, 2) DEFAULT 0,
+            status TEXT DEFAULT 'pending',
+            issued_date TEXT,
+            "issuedDate" TEXT,
+            due_date TEXT,
+            "dueDate" TEXT,
+            paid_date TEXT,
+            "paidDate" TEXT,
+            payment_method TEXT,
+            "paymentMethod" TEXT,
+            transaction_code TEXT,
+            "transactionCode" TEXT,
+            receipt_number TEXT,
+            "receiptNumber" TEXT,
+            parent_phone TEXT,
+            "parentPhone" TEXT,
+            parent_name TEXT,
+            "parentName" TEXT,
+            notes TEXT,
+            is_opening_balance BOOLEAN DEFAULT FALSE,
+            "isOpeningBalance" BOOLEAN DEFAULT FALSE,
+            balance_type TEXT,
+            "balanceType" TEXT,
+            prepayment_amount NUMERIC(15, 2) DEFAULT 0,
+            "prepaymentAmount" NUMERIC(15, 2) DEFAULT 0,
+            metadata JSONB DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "createdAt" TEXT,
+            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_tfi_institution_id ON public.transport_fee_invoices(institution_id);
+        CREATE INDEX IF NOT EXISTS idx_tfi_student_id ON public.transport_fee_invoices(student_id);
+        CREATE INDEX IF NOT EXISTS idx_tfi_parent_phone ON public.transport_fee_invoices(parent_phone);
+
+        CREATE TABLE IF NOT EXISTS public.transport_subscription_requests (
+            id TEXT PRIMARY KEY DEFAULT ('SUB-' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
+            institution_id TEXT,
+            "institutionId" TEXT,
+            student_id TEXT,
+            "studentId" TEXT,
+            student_name TEXT,
+            "studentName" TEXT,
+            admission_number TEXT,
+            "admissionNumber" TEXT,
+            parent_name TEXT,
+            "parentName" TEXT,
+            parent_phone TEXT,
+            "parentPhone" TEXT,
+            parent_email TEXT,
+            "parentEmail" TEXT,
+            pickup_landmark TEXT,
+            "pickupLandmark" TEXT,
+            verification_method TEXT,
+            "verificationMethod" TEXT,
+            recommended_student_name TEXT,
+            "recommendedStudentName" TEXT,
+            name_recommendation_status TEXT,
+            "nameRecommendationStatus" TEXT,
+            route_id TEXT,
+            "routeId" TEXT,
+            route_name TEXT,
+            "routeName" TEXT,
+            trip_preference TEXT DEFAULT 'round_trip',
+            "tripPreference" TEXT DEFAULT 'round_trip',
+            billing_cycle TEXT DEFAULT 'term',
+            "billingCycle" TEXT DEFAULT 'term',
+            base_amount NUMERIC(15, 2) DEFAULT 0,
+            "baseAmount" NUMERIC(15, 2) DEFAULT 0,
+            final_amount NUMERIC(15, 2) DEFAULT 0,
+            "finalAmount" NUMERIC(15, 2) DEFAULT 0,
+            payment_method TEXT DEFAULT 'pay_later',
+            "paymentMethod" TEXT DEFAULT 'pay_later',
+            status TEXT DEFAULT 'pending',
+            approval_status TEXT DEFAULT 'pending',
+            "approvalStatus" TEXT DEFAULT 'pending',
+            rejection_reason TEXT,
+            "rejectionReason" TEXT,
+            approved_at TEXT,
+            "approvedAt" TEXT,
+            approved_by TEXT,
+            "approvedBy" TEXT,
+            submitted_at TEXT,
+            "submittedAt" TEXT,
+            period TEXT,
+            metadata JSONB DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "createdAt" TEXT,
+            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_tsr_institution_id ON public.transport_subscription_requests(institution_id);
+        CREATE INDEX IF NOT EXISTS idx_tsr_student_id ON public.transport_subscription_requests(student_id);
+        CREATE INDEX IF NOT EXISTS idx_tsr_parent_phone ON public.transport_subscription_requests(parent_phone);
+
+        CREATE TABLE IF NOT EXISTS public.transport_route_fee_settings (
+            id TEXT PRIMARY KEY DEFAULT ('trf_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
+            institution_id TEXT,
+            "institutionId" TEXT,
+            route_id TEXT,
+            "routeId" TEXT,
+            route_name TEXT,
+            "routeName" TEXT,
+            term_fee NUMERIC(15, 2) DEFAULT 0,
+            "termFee" NUMERIC(15, 2) DEFAULT 0,
+            monthly_fee NUMERIC(15, 2) DEFAULT 0,
+            "monthlyFee" NUMERIC(15, 2) DEFAULT 0,
+            one_way_percentage NUMERIC(8, 2) DEFAULT 60,
+            "oneWayPercentage" NUMERIC(8, 2) DEFAULT 60,
+            currency TEXT DEFAULT 'KES',
+            start_point TEXT,
+            "startPoint" TEXT,
+            end_point TEXT,
+            "endPoint" TEXT,
+            bus TEXT,
+            metadata JSONB DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "createdAt" TEXT,
+            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_trfs_institution_id ON public.transport_route_fee_settings(institution_id);
+
         DO $$
         BEGIN
             -- 0. Ensure county_id exists on core county-scoped tables (institutions, users, county_bursary_funds)
@@ -2854,7 +3004,7 @@ const fetchViaDirectPg = async (
     const errMsgStr = String(err?.message || '');
     const isMissingTableError = err?.code === '42P01' || (/relation ".*" does not exist/i.test(errMsgStr) && err?.code !== '42703');
     if (isMissingTableError) {
-      if (['system_settings', 'invoices', 'receipts', 'bank_feed_transactions', 'observation_notes', 'building_offices', 'building_floors', 'building_visitor_logs', 'building_visitor_assets', 'car_test_drives', 'ng_cdf_school_grants', 'edu_sacco_access_admins', 'edu_sacco_members', 'edu_sacco_loan_products', 'edu_sacco_loans', 'edu_sacco_txns', 'sacco_accounts', 'sacco_transactions', 'reseller_package_configs', 'reseller_subscription_orders', 'reseller_sms_transactions', 'retail_layaway_plans', 'retail_layaway_payments', 'recurring_invoices', 'invoice_clients', 'company_invoice_settings', 'teacher_check_ins', 'teacher_checkins'].includes(table)) {
+      if (['system_settings', 'invoices', 'receipts', 'bank_feed_transactions', 'observation_notes', 'building_offices', 'building_floors', 'building_visitor_logs', 'building_visitor_assets', 'car_test_drives', 'ng_cdf_school_grants', 'edu_sacco_access_admins', 'edu_sacco_members', 'edu_sacco_loan_products', 'edu_sacco_loans', 'edu_sacco_txns', 'sacco_accounts', 'sacco_transactions', 'reseller_package_configs', 'reseller_subscription_orders', 'reseller_sms_transactions', 'retail_layaway_plans', 'retail_layaway_payments', 'transport_fee_invoices', 'transport_subscription_requests', 'transport_route_fee_settings', 'recurring_invoices', 'invoice_clients', 'company_invoice_settings', 'teacher_check_ins', 'teacher_checkins'].includes(table)) {
         try {
           _schemaMigrationDone = false;
           _schemaMigrationPromise = null;
@@ -10414,6 +10564,93 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 currentPayload = Array.isArray(currentPayload) ? currentPayload.map(normLayawayPayment) : normLayawayPayment(currentPayload);
             }
 
+            if (moduleName === 'transport_fee_invoices' || targetDbTable === 'transport_fee_invoices') {
+                const normTransportInv = (item: any) => {
+                    if (!item || typeof item !== 'object') return item;
+                    const inv = { ...item };
+                    if (!inv.id) inv.id = `tinv_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+                    const pairs: Array<[string, string]> = [
+                        ['institution_id', 'institutionId'],
+                        ['student_id', 'studentId'],
+                        ['student_name', 'studentName'],
+                        ['admission_number', 'admissionNumber'],
+                        ['route_id', 'routeId'],
+                        ['route_name', 'routeName'],
+                        ['billing_cycle', 'billingCycle'],
+                        ['base_amount', 'baseAmount'],
+                        ['discount_amount', 'discountAmount'],
+                        ['final_amount', 'finalAmount'],
+                        ['paid_amount', 'paidAmount'],
+                        ['issued_date', 'issuedDate'],
+                        ['due_date', 'dueDate'],
+                        ['paid_date', 'paidDate'],
+                        ['payment_method', 'paymentMethod'],
+                        ['transaction_code', 'transactionCode'],
+                        ['receipt_number', 'receiptNumber'],
+                        ['parent_phone', 'parentPhone'],
+                        ['parent_name', 'parentName'],
+                        ['is_opening_balance', 'isOpeningBalance'],
+                        ['balance_type', 'balanceType'],
+                        ['prepayment_amount', 'prepaymentAmount'],
+                        ['created_at', 'createdAt'],
+                        ['updated_at', 'updatedAt']
+                    ];
+                    pairs.forEach(([sn, cm]) => {
+                        const val = inv[sn] !== undefined ? inv[sn] : inv[cm];
+                        if (val !== undefined) {
+                            inv[sn] = val;
+                            inv[cm] = val;
+                        }
+                    });
+                    return inv;
+                };
+                currentPayload = Array.isArray(currentPayload) ? currentPayload.map(normTransportInv) : normTransportInv(currentPayload);
+            }
+
+            if (moduleName === 'transport_subscription_requests' || targetDbTable === 'transport_subscription_requests') {
+                const normTransportSub = (item: any) => {
+                    if (!item || typeof item !== 'object') return item;
+                    const sub = { ...item };
+                    if (!sub.id) sub.id = `SUB-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
+                    const pairs: Array<[string, string]> = [
+                        ['institution_id', 'institutionId'],
+                        ['student_id', 'studentId'],
+                        ['student_name', 'studentName'],
+                        ['admission_number', 'admissionNumber'],
+                        ['parent_name', 'parentName'],
+                        ['parent_phone', 'parentPhone'],
+                        ['parent_email', 'parentEmail'],
+                        ['pickup_landmark', 'pickupLandmark'],
+                        ['verification_method', 'verificationMethod'],
+                        ['recommended_student_name', 'recommendedStudentName'],
+                        ['name_recommendation_status', 'nameRecommendationStatus'],
+                        ['route_id', 'routeId'],
+                        ['route_name', 'routeName'],
+                        ['trip_preference', 'tripPreference'],
+                        ['billing_cycle', 'billingCycle'],
+                        ['base_amount', 'baseAmount'],
+                        ['final_amount', 'finalAmount'],
+                        ['payment_method', 'paymentMethod'],
+                        ['approval_status', 'approvalStatus'],
+                        ['rejection_reason', 'rejectionReason'],
+                        ['approved_at', 'approvedAt'],
+                        ['approved_by', 'approvedBy'],
+                        ['submitted_at', 'submittedAt'],
+                        ['created_at', 'createdAt'],
+                        ['updated_at', 'updatedAt']
+                    ];
+                    pairs.forEach(([sn, cm]) => {
+                        const val = sub[sn] !== undefined ? sub[sn] : sub[cm];
+                        if (val !== undefined) {
+                            sub[sn] = val;
+                            sub[cm] = val;
+                        }
+                    });
+                    return sub;
+                };
+                currentPayload = Array.isArray(currentPayload) ? currentPayload.map(normTransportSub) : normTransportSub(currentPayload);
+            }
+
             // Normalize reseller_package_configs and reseller_subscription_orders: populate both snake_case and camelCase fields
             if (moduleName === 'reseller_package_configs' || targetDbTable === 'reseller_package_configs') {
                 const normResellerCfg = (item: any) => {
@@ -11568,7 +11805,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                             }
                                         }
 
-                                        if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins' || targetDbTable === 'sacco_accounts' || targetDbTable === 'sacco_transactions' || targetDbTable === 'reseller_package_configs' || targetDbTable === 'reseller_subscription_orders' || targetDbTable === 'reseller_sms_transactions' || targetDbTable === 'retail_layaway_plans' || targetDbTable === 'retail_layaway_payments' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
+                                        if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins' || targetDbTable === 'sacco_accounts' || targetDbTable === 'sacco_transactions' || targetDbTable === 'reseller_package_configs' || targetDbTable === 'reseller_subscription_orders' || targetDbTable === 'reseller_sms_transactions' || targetDbTable === 'retail_layaway_plans' || targetDbTable === 'retail_layaway_payments' || targetDbTable === 'transport_fee_invoices' || targetDbTable === 'transport_subscription_requests' || targetDbTable === 'transport_route_fee_settings' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
                                             try {
                                                 _schemaMigrationDone = false;
                                                 _schemaMigrationPromise = null;
@@ -14597,7 +14834,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                 const updateSql = `UPDATE public."${targetDbTable}" SET ${setClauses.join(', ')} WHERE "id" IN (${idPlaceholders.join(', ')}) RETURNING *;`;
                                 let patchRes = await pool.query(updateSql, vals).catch(async (e: any) => {
                                     console.warn(`[Direct PG Update Warning on ${targetDbTable}]:`, e?.message);
-                                    if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'finance_numbering_configs' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins' || targetDbTable === 'sacco_accounts' || targetDbTable === 'sacco_transactions' || targetDbTable === 'reseller_package_configs' || targetDbTable === 'reseller_subscription_orders' || targetDbTable === 'reseller_sms_transactions' || targetDbTable === 'retail_layaway_plans' || targetDbTable === 'retail_layaway_payments' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
+                                    if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'finance_numbering_configs' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins' || targetDbTable === 'sacco_accounts' || targetDbTable === 'sacco_transactions' || targetDbTable === 'reseller_package_configs' || targetDbTable === 'reseller_subscription_orders' || targetDbTable === 'reseller_sms_transactions' || targetDbTable === 'retail_layaway_plans' || targetDbTable === 'retail_layaway_payments' || targetDbTable === 'transport_fee_invoices' || targetDbTable === 'transport_subscription_requests' || targetDbTable === 'transport_route_fee_settings' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
                                         try {
                                             _schemaMigrationDone = false;
                                             _schemaMigrationPromise = null;

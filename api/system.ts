@@ -829,7 +829,158 @@ const isDemoTransportRoute = (route: any): boolean => {
     );
 };
 
+let _transportPortalTablesEnsured = false;
+const ensureTransportPortalTablesPg = async (pool: any) => {
+    if (!pool || _transportPortalTablesEnsured) return;
+    try {
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS public.transport_fee_invoices (
+                id TEXT PRIMARY KEY,
+                institution_id TEXT,
+                "institutionId" TEXT,
+                student_id TEXT,
+                "studentId" TEXT,
+                student_name TEXT,
+                "studentName" TEXT,
+                admission_number TEXT,
+                "admissionNumber" TEXT,
+                route_id TEXT,
+                "routeId" TEXT,
+                route_name TEXT,
+                "routeName" TEXT,
+                preference TEXT DEFAULT 'round_trip',
+                billing_cycle TEXT DEFAULT 'term',
+                "billingCycle" TEXT DEFAULT 'term',
+                period TEXT,
+                base_amount NUMERIC(15, 2) DEFAULT 0,
+                "baseAmount" NUMERIC(15, 2) DEFAULT 0,
+                discount_amount NUMERIC(15, 2) DEFAULT 0,
+                "discountAmount" NUMERIC(15, 2) DEFAULT 0,
+                final_amount NUMERIC(15, 2) DEFAULT 0,
+                "finalAmount" NUMERIC(15, 2) DEFAULT 0,
+                amount NUMERIC(15, 2) DEFAULT 0,
+                paid_amount NUMERIC(15, 2) DEFAULT 0,
+                "paidAmount" NUMERIC(15, 2) DEFAULT 0,
+                balance NUMERIC(15, 2) DEFAULT 0,
+                status TEXT DEFAULT 'pending',
+                issued_date TEXT,
+                "issuedDate" TEXT,
+                due_date TEXT,
+                "dueDate" TEXT,
+                paid_date TEXT,
+                "paidDate" TEXT,
+                payment_method TEXT,
+                "paymentMethod" TEXT,
+                transaction_code TEXT,
+                "transactionCode" TEXT,
+                receipt_number TEXT,
+                "receiptNumber" TEXT,
+                parent_phone TEXT,
+                "parentPhone" TEXT,
+                parent_name TEXT,
+                "parentName" TEXT,
+                notes TEXT,
+                is_opening_balance BOOLEAN DEFAULT FALSE,
+                "isOpeningBalance" BOOLEAN DEFAULT FALSE,
+                balance_type TEXT,
+                "balanceType" TEXT,
+                prepayment_amount NUMERIC(15, 2) DEFAULT 0,
+                "prepaymentAmount" NUMERIC(15, 2) DEFAULT 0,
+                metadata JSONB DEFAULT '{}'::jsonb,
+                created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+                "createdAt" TEXT,
+                updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+                "updatedAt" TEXT
+            );
+            CREATE TABLE IF NOT EXISTS public.transport_subscription_requests (
+                id TEXT PRIMARY KEY,
+                institution_id TEXT,
+                "institutionId" TEXT,
+                student_id TEXT,
+                "studentId" TEXT,
+                student_name TEXT,
+                "studentName" TEXT,
+                admission_number TEXT,
+                "admissionNumber" TEXT,
+                parent_name TEXT,
+                "parentName" TEXT,
+                parent_phone TEXT,
+                "parentPhone" TEXT,
+                parent_email TEXT,
+                "parentEmail" TEXT,
+                pickup_landmark TEXT,
+                "pickupLandmark" TEXT,
+                verification_method TEXT,
+                "verificationMethod" TEXT,
+                recommended_student_name TEXT,
+                "recommendedStudentName" TEXT,
+                name_recommendation_status TEXT,
+                "nameRecommendationStatus" TEXT,
+                route_id TEXT,
+                "routeId" TEXT,
+                route_name TEXT,
+                "routeName" TEXT,
+                trip_preference TEXT DEFAULT 'round_trip',
+                "tripPreference" TEXT DEFAULT 'round_trip',
+                billing_cycle TEXT DEFAULT 'term',
+                "billingCycle" TEXT DEFAULT 'term',
+                base_amount NUMERIC(15, 2) DEFAULT 0,
+                "baseAmount" NUMERIC(15, 2) DEFAULT 0,
+                final_amount NUMERIC(15, 2) DEFAULT 0,
+                "finalAmount" NUMERIC(15, 2) DEFAULT 0,
+                payment_method TEXT DEFAULT 'pay_later',
+                "paymentMethod" TEXT DEFAULT 'pay_later',
+                status TEXT DEFAULT 'pending',
+                approval_status TEXT DEFAULT 'pending',
+                "approvalStatus" TEXT DEFAULT 'pending',
+                rejection_reason TEXT,
+                "rejectionReason" TEXT,
+                approved_at TEXT,
+                "approvedAt" TEXT,
+                approved_by TEXT,
+                "approvedBy" TEXT,
+                submitted_at TEXT,
+                "submittedAt" TEXT,
+                period TEXT,
+                metadata JSONB DEFAULT '{}'::jsonb,
+                created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+                "createdAt" TEXT,
+                updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+                "updatedAt" TEXT
+            );
+            CREATE TABLE IF NOT EXISTS public.transport_route_fee_settings (
+                id TEXT PRIMARY KEY,
+                institution_id TEXT,
+                "institutionId" TEXT,
+                route_id TEXT,
+                "routeId" TEXT,
+                route_name TEXT,
+                "routeName" TEXT,
+                term_fee NUMERIC(15, 2) DEFAULT 0,
+                "termFee" NUMERIC(15, 2) DEFAULT 0,
+                monthly_fee NUMERIC(15, 2) DEFAULT 0,
+                "monthlyFee" NUMERIC(15, 2) DEFAULT 0,
+                one_way_percentage NUMERIC(8, 2) DEFAULT 60,
+                "oneWayPercentage" NUMERIC(8, 2) DEFAULT 60,
+                currency TEXT DEFAULT 'KES',
+                start_point TEXT,
+                "startPoint" TEXT,
+                end_point TEXT,
+                "endPoint" TEXT,
+                bus TEXT,
+                metadata JSONB DEFAULT '{}'::jsonb,
+                created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+                "createdAt" TEXT,
+                updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+                "updatedAt" TEXT
+            );
+        `);
+        _transportPortalTablesEnsured = true;
+    } catch {}
+};
+
 const loadInstitutionTransportRoutes = async (pool: any, supabase: any, institutionId: string) => {
+    if (pool) await ensureTransportPortalTablesPg(pool);
     let hubData: any = null;
     const rawId = String(institutionId || '').trim();
     const cleanId = rawId.replace(/^inst_/i, '');
@@ -876,8 +1027,11 @@ const loadInstitutionTransportRoutes = async (pool: any, supabase: any, institut
             tableFees = r?.rows || [];
         } catch {}
         try {
-            const r2 = await pool.query(`SELECT * FROM public.transport_routes WHERE institution_id = ANY($1::text[]) LIMIT 500`, [instVariants]);
-            tableRoutes = r2?.rows || [];
+            const regRes = await pool.query(`SELECT to_regclass('public.transport_routes') AS tbl`);
+            if (regRes?.rows?.[0]?.tbl) {
+                const r2 = await pool.query(`SELECT * FROM public.transport_routes WHERE institution_id = ANY($1::text[]) LIMIT 500`, [instVariants]);
+                tableRoutes = r2?.rows || [];
+            }
         } catch {}
     } else if (supabase) {
         try {
@@ -3355,6 +3509,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 }
 
                 const pool = await getPgPool().catch(() => null);
+                if (pool) await ensureTransportPortalTablesPg(pool);
                 let students: any[] = [];
                 let allInvoices: any[] = [];
                 let allReceipts: any[] = [];
