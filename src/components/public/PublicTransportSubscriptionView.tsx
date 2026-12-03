@@ -139,6 +139,18 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
         [institutions, instId, resolvedInstitution]
     );
     const businessName = institution?.name || companyDetails?.companyName || 'EduAI School';
+    const schoolLogoUrl = String(
+        (institution as any)?.logoUrl ||
+        (institution as any)?.logo_url ||
+        (institution as any)?.letterheadConfig?.logoUrl ||
+        companyDetails?.logoUrl ||
+        ''
+    ).trim();
+    const [logoLoadFailed, setLogoLoadFailed] = useState<boolean>(false);
+    useEffect(() => {
+        setLogoLoadFailed(false);
+    }, [schoolLogoUrl]);
+    const showSchoolLogo = Boolean(schoolLogoUrl && !logoLoadFailed);
     const mpesaConfig = (institution as any)?.mpesaConfig || (companyDetails as any)?.mpesaConfig || { paybillNumber: '4086655', environment: 'sandbox' };
 
     // Wizard navigation
@@ -804,9 +816,20 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
     const renderStep0 = () => (
         <div className="space-y-6">
             <div className="text-center space-y-2">
-                <div className="w-16 h-16 mx-auto rounded-2xl bg-sky-100 flex items-center justify-center">
-                    <Building2 className="w-8 h-8 text-sky-600" />
-                </div>
+                {showSchoolLogo ? (
+                    <div className="w-20 h-20 mx-auto rounded-2xl bg-white border border-slate-200 shadow-sm p-2 flex items-center justify-center overflow-hidden">
+                        <img
+                            src={schoolLogoUrl}
+                            alt={`${businessName} Logo`}
+                            onError={() => setLogoLoadFailed(true)}
+                            className="w-full h-full object-contain"
+                        />
+                    </div>
+                ) : (
+                    <div className="w-16 h-16 mx-auto rounded-2xl bg-sky-100 flex items-center justify-center">
+                        <Building2 className="w-8 h-8 text-sky-600" />
+                    </div>
+                )}
                 <h2 className="text-xl font-black uppercase tracking-widest text-slate-800">{businessName}</h2>
                 <p className="text-xs text-slate-500 font-medium">
                     Enter the parent phone number on file with the school to retrieve your linked children.
@@ -1538,15 +1561,27 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                         )}
 
                         <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white">
-                            <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center justify-between text-xs">
-                                <div>
-                                    <p className="font-black text-slate-800 flex items-center gap-1.5">
-                                        <FileText className="w-4 h-4 text-sky-600" />
-                                        {currentStmt.studentName}
-                                    </p>
-                                    <p className="text-[11px] text-slate-500">
-                                        Adm: {currentStmt.admissionNumber} · Balance: <strong>{formatKES(currentStmt.summary.balance)}</strong>
-                                    </p>
+                            <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center justify-between text-xs gap-3">
+                                <div className="flex items-center gap-3">
+                                    {showSchoolLogo && (
+                                        <div className="w-9 h-9 rounded-xl bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0 overflow-hidden">
+                                            <img
+                                                src={schoolLogoUrl}
+                                                alt={businessName}
+                                                onError={() => setLogoLoadFailed(true)}
+                                                className="w-full h-full object-contain"
+                                            />
+                                        </div>
+                                    )}
+                                    <div>
+                                        <p className="font-black text-slate-800 flex items-center gap-1.5">
+                                            <FileText className="w-4 h-4 text-sky-600" />
+                                            {currentStmt.studentName}
+                                        </p>
+                                        <p className="text-[11px] text-slate-500">
+                                            Adm: {currentStmt.admissionNumber} · Balance: <strong>{formatKES(currentStmt.summary.balance)}</strong>
+                                        </p>
+                                    </div>
                                 </div>
                                 {stmtPdfUri && (
                                     <span className="text-[10px] font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full flex items-center gap-1">
@@ -1770,9 +1805,20 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
         <div className="min-h-screen bg-gradient-to-br from-sky-50 via-slate-50 to-blue-50 flex flex-col items-center justify-start py-8 px-4">
             <div className="w-full max-w-2xl mb-6">
                 <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-sky-600 flex items-center justify-center">
-                        <Bus className="w-5 h-5 text-white" />
-                    </div>
+                    {showSchoolLogo ? (
+                        <div className="w-11 h-11 rounded-xl bg-white border border-slate-200 shadow-sm p-1 flex items-center justify-center shrink-0 overflow-hidden">
+                            <img
+                                src={schoolLogoUrl}
+                                alt={businessName}
+                                onError={() => setLogoLoadFailed(true)}
+                                className="w-full h-full object-contain"
+                            />
+                        </div>
+                    ) : (
+                        <div className="w-10 h-10 rounded-xl bg-sky-600 flex items-center justify-center shrink-0">
+                            <Bus className="w-5 h-5 text-white" />
+                        </div>
+                    )}
                     <div>
                         <p className="text-xs font-bold uppercase tracking-widest text-sky-600">EduAI Transport Portal</p>
                         <p className="text-sm font-black text-slate-800 uppercase tracking-wide">{businessName}</p>
