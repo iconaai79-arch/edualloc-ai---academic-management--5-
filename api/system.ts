@@ -1,5 +1,6 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
+import crypto from 'node:crypto';
 
 // Self-contained Supabase service client factory to avoid external lib crashes
 const getSupabase = (req?: VercelRequest) => {
@@ -531,6 +532,354 @@ const getEnvInfo = () => ({
     hasDatabaseUrl: !!process.env.DATABASE_URL || !!process.env.VITE_DATABASE_URL || !!process.env.POSTGRES_URL,
     nodeEnv: process.env.NODE_ENV
 });
+
+// ─── Public Transport Portal Helpers (Stateless HMAC Tokens & Lookup) ────────
+
+const PORTAL_TOKEN_SECRET =
+    process.env.PORTAL_TOKEN_SECRET ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.VITE_SUPABASE_SERVICE_ROLE_KEY ||
+    'eduai-transport-portal-secret';
+
+const signPortalToken = (payload: Record<string, any>, ttlMs: number): string => {
+    const bodyObj = { ...payload, exp: Date.now() + ttlMs };
+    const bodyB64 = Buffer.from(JSON.stringify(bodyObj), 'utf8').toString('base64url');
+    const sig = crypto.createHmac('sha256', PORTAL_TOKEN_SECRET).update(bodyB64).digest('base64url');
+    return `${bodyB64}.${sig}`;
+};
+
+const verifyPortalToken = (token?: string): Record<string, any> | null => {
+    if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+    const [bodyB64, sig] = token.split('.');
+    if (!bodyB64 || !sig) return null;
+    const expectedSig = crypto.createHmac('sha256', PORTAL_TOKEN_SECRET).update(bodyB64).digest('base64url');
+    const a = Buffer.from(sig, 'utf8');
+    const b = Buffer.from(expectedSig, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    try {
+        const parsed = JSON.parse(Buffer.from(bodyB64, 'base64url').toString('utf8'));
+        if (!parsed || typeof parsed !== 'object' || Number(parsed.exp || 0) <= Date.now()) {
+            return null;
+        }
+        return parsed;
+    } catch {
+        return null;
+    }
+};
+
+const normPhoneLast9 = (raw?: any): string => {
+    const digits = String(raw || '').replace(/\D/g, '');
+    return digits.length >= 9 ? digits.slice(-9) : '';
+};
+
+const maskPortalPhone = (phone: string): string => {
+    const clean = String(phone || '').trim();
+    const digits = clean.replace(/\D/g, '');
+    if (digits.length >= 9) {
+        return `${clean.startsWith('+') ? clean.slice(0, 5) : clean.slice(0, 4)}***${digits.slice(-3)}`;
+    }
+    return clean || '***';
+};
+
+const parseMetaSafe = (meta: any): Record<string, any> => {
+    if (!meta) return {};
+    if (typeof meta === 'object' && !Array.isArray(meta)) return { ...meta };
+    if (typeof meta === 'string') {
+        try {
+            const p = JSON.parse(meta);
+            if (p && typeof p === 'object' && !Array.isArray(p)) return p;
+        } catch {}
+    }
+    return {};
+};
+
+const portalNum = (v: any): number => {
+    if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+    const n = Number(String(v || '').replace(/[^0-9.-]/g, ''));
+    return Number.isFinite(n) ? n : 0;
+};
+
+const rowMatchesPhone9 = (row: any, phone9: string): boolean => {
+    if (!row || !phone9) return false;
+    const meta = parseMetaSafe(row.metadata);
+    const candidates = [
+        row.phone_number, row.phoneNumber,
+        row.parent_phone, row.parentPhone,
+        row.guardian_phone, row.guardianPhone,
+        row.parent_phone2, row.parentPhone2,
+        row.guardian_phone2, row.guardianPhone2,
+        row.secondary_phone, row.secondaryPhone,
+        meta.parentPhone, meta.parent_phone,
+        meta.guardianPhone, meta.guardian_phone,
+        meta.fatherPhone, meta.father_phone,
+        meta.motherPhone, meta.mother_phone,
+        meta.emergencyPhone, meta.emergency_phone,
+        meta.phone, meta.phoneNumber,
+    ];
+    return candidates.some(c => normPhoneLast9(c) === phone9);
+};
+
+const loadTransportPortalConfig = async (pool: any, supabase: any, institutionId: string): Promise<{ requireOtp: boolean }> => {
+    const stateId = `ims_transport_portal_config_${institutionId}`;
+    if (pool) {
+        try {
+            const res = await pool.query(
+                `SELECT data FROM public.institution_module_states WHERE id = $1 OR (institution_id = $2 AND module_id = 'transport_portal_config') LIMIT 1`,
+                [stateId, institutionId]
+            );
+            if (res?.rows?.[0]) {
+                const parsed = parseMetaSafe(res.rows[0].data);
+                return { requireOtp: Boolean(parsed.requireOtp ?? parsed.require_otp ?? false) };
+            }
+        } catch {}
+    }
+    if (supabase) {
+        try {
+            const { data } = await supabase
+                .from('institution_module_states')
+                .select('data')
+                .eq('institution_id', institutionId)
+                .eq('module_id', 'transport_portal_config')
+                .limit(1)
+                .maybeSingle();
+            if (data?.data) {
+                const parsed = parseMetaSafe(data.data);
+                return { requireOtp: Boolean(parsed.requireOtp ?? parsed.require_otp ?? false) };
+            }
+        } catch {}
+    }
+    return { requireOtp: false };
+};
+
+const loadInstitutionTitle = async (pool: any, supabase: any, institutionId: string): Promise<string> => {
+    if (pool) {
+        try {
+            const r = await pool.query('SELECT name FROM public.institutions WHERE id = $1 LIMIT 1', [institutionId]);
+            if (r?.rows?.[0]?.name) return String(r.rows[0].name);
+        } catch {}
+    }
+    if (supabase) {
+        try {
+            const { data } = await supabase.from('institutions').select('name').eq('id', institutionId).limit(1).maybeSingle();
+            if (data?.name) return String(data.name);
+        } catch {}
+    }
+    return 'EduAI School';
+};
+
+const findStudentsForParentPhone = async (pool: any, supabase: any, institutionId: string, phone9: string) => {
+    let studentRows: any[] = [];
+    let enrollmentRows: any[] = [];
+
+    if (pool) {
+        try {
+            const uRes = await pool.query(
+                `SELECT * FROM public.users WHERE institution_id = $1 AND LOWER(COALESCE(role, '')) = 'student' LIMIT 5000`,
+                [institutionId]
+            );
+            studentRows = uRes?.rows || [];
+        } catch {}
+        try {
+            const eRes = await pool.query(
+                `SELECT * FROM public.student_enrollments WHERE institution_id = $1 LIMIT 5000`,
+                [institutionId]
+            );
+            enrollmentRows = eRes?.rows || [];
+        } catch {}
+    }
+
+    if (studentRows.length === 0 && supabase) {
+        try {
+            const { data } = await supabase
+                .from('users')
+                .select('*')
+                .eq('institution_id', institutionId)
+                .eq('role', 'student')
+                .limit(5000);
+            if (Array.isArray(data)) studentRows = data;
+        } catch {}
+        try {
+            const { data } = await supabase
+                .from('student_enrollments')
+                .select('*')
+                .eq('institution_id', institutionId)
+                .limit(5000);
+            if (Array.isArray(data)) enrollmentRows = data;
+        } catch {}
+    }
+
+    const matchedEnrollmentStudentIds = new Set<string>();
+    const enrollmentByStudentId = new Map<string, any>();
+    for (const enr of enrollmentRows) {
+        const sid = String(enr.user_id || enr.userId || enr.student_id || enr.studentId || '');
+        if (sid) enrollmentByStudentId.set(sid, enr);
+        if (rowMatchesPhone9(enr, phone9) && sid) {
+            matchedEnrollmentStudentIds.add(sid);
+        }
+    }
+
+    const matchedStudents = studentRows
+        .filter(row => rowMatchesPhone9(row, phone9) || matchedEnrollmentStudentIds.has(String(row.id)))
+        .map(row => {
+            const meta = parseMetaSafe(row.metadata);
+            const enr = enrollmentByStudentId.get(String(row.id));
+            const enrMeta = parseMetaSafe(enr?.metadata);
+            const mergedMeta = { ...enrMeta, ...meta };
+            return {
+                id: String(row.id),
+                name: String(row.name || ''),
+                admissionNumber: String(
+                    row.admission_number || row.admissionNumber || enr?.admission_number || enr?.admissionNumber ||
+                    row.staff_id || row.staffId || mergedMeta.admissionNumber || ''
+                ),
+                className: String(
+                    row.class_name || row.className || row.student_class || row.studentClass ||
+                    mergedMeta.gradeLevel || enrMeta.gradeLevel || ''
+                ),
+                assignedRouteId: String(row.assigned_route_id || row.assignedRouteId || mergedMeta.assignedRouteId || ''),
+                assignedRouteName: String(mergedMeta.assignedRouteName || mergedMeta.routeName || ''),
+                parentName: String(row.parent_name || row.parentName || mergedMeta.parentName || ''),
+                parentPhone: String(
+                    row.parent_phone || row.parentPhone || row.guardian_phone || row.guardianPhone ||
+                    mergedMeta.parentPhone || enr?.parent_phone || enr?.parentPhone || row.phone_number || row.phoneNumber || ''
+                ),
+                secondaryPhone: String(
+                    row.secondary_phone || row.secondaryPhone || row.parent_phone2 || row.parentPhone2 || mergedMeta.secondaryPhone || ''
+                ),
+                parentEmail: String(mergedMeta.parentEmail || mergedMeta.guardianEmail || ''),
+                pickupLandmark: String(mergedMeta.pickupLandmark || ''),
+                pendingNameRecommendation: mergedMeta.pendingNameRecommendation || null,
+                openingBalance: portalNum(row.opening_balance ?? row.openingBalance ?? mergedMeta.openingBalance ?? 0),
+                createdAt: row.created_at || row.createdAt || new Date().toISOString(),
+            };
+        });
+
+    const firstWith = (getter: (c: any) => string) => {
+        for (const c of matchedStudents) {
+            const v = getter(c);
+            if (v && v.trim()) return v.trim();
+        }
+        return '';
+    };
+
+    const parentProfile = {
+        parentName: firstWith(c => c.parentName),
+        parentPhone: firstWith(c => c.parentPhone),
+        secondaryPhone: firstWith(c => c.secondaryPhone),
+        parentEmail: firstWith(c => c.parentEmail),
+        pickupLandmark: firstWith(c => c.pickupLandmark),
+    };
+
+    return { children: matchedStudents, parentProfile };
+};
+
+const sendPortalOtpSms = async (
+    req: VercelRequest,
+    institutionId: string,
+    recipient: string,
+    message: string
+): Promise<{ ok: boolean; error?: string }> => {
+    try {
+        const protoHeader = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim();
+        const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+        const baseUrl = hostHeader ? `${hostHeader.includes('localhost') || hostHeader.startsWith('127.') ? 'http' : protoHeader}://${hostHeader}` : 'http://localhost:3000';
+        const resp = await fetch(`${baseUrl}/api/integrations?action=sendSms`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                action: 'sendSms',
+                recipient,
+                message,
+                institutionId,
+                isSystemAlert: true,
+            }),
+        });
+        const data: any = await resp.json().catch(() => ({}));
+        if (!resp.ok || data?.success === false) {
+            return { ok: false, error: data?.error || data?.message || `SMS gateway status ${resp.status}` };
+        }
+        return { ok: true };
+    } catch (e: any) {
+        return { ok: false, error: e?.message || 'SMS gateway unreachable' };
+    }
+};
+
+const buildPortalStudentLedger = (
+    student: any,
+    invoices: any[] = [],
+    receipts: any[] = [],
+    transportInvoices: any[] = []
+) => {
+    const rawEvents: Array<{ date: string; description: string; debit: number; credit: number; sortKey: number }> = [];
+    const meta = parseMetaSafe(student?.metadata);
+    const openingBal = portalNum(student?.opening_balance ?? student?.openingBalance ?? meta.openingBalance ?? 0);
+    if (openingBal > 0) {
+        const opDate = String(student?.created_at || student?.createdAt || new Date().toISOString()).slice(0, 10);
+        rawEvents.push({ date: opDate, description: 'Opening Balance Brought Forward', debit: Math.round(openingBal * 100) / 100, credit: 0, sortKey: 0 });
+    }
+
+    const seenKeys = new Set<string>();
+    for (const inv of invoices || []) {
+        const st = String(inv?.status || '').toLowerCase();
+        const tp = String(inv?.type || inv?.invoiceType || '').toLowerCase();
+        if (st === 'cancelled' || st === 'void' || st === 'rejected' || tp === 'quote' || tp === 'quotation') continue;
+        const amt = Math.round(portalNum(inv.total_amount ?? inv.totalAmount ?? inv.amount) * 100) / 100;
+        if (amt <= 0) continue;
+        const date = String(inv.date || inv.issued_date || inv.issuedDate || inv.created_at || inv.createdAt || new Date().toISOString()).slice(0, 10);
+        const invNo = inv.invoice_number || inv.invoiceNumber || '';
+        const desc = inv.description || inv.title || (invNo ? `Fee Invoice (${invNo})` : 'School Fee Invoice');
+        if (inv.id) seenKeys.add(String(inv.id));
+        if (inv.transport_subscription_id || inv.transportSubscriptionId) {
+            seenKeys.add(String(inv.transport_subscription_id || inv.transportSubscriptionId));
+        }
+        seenKeys.add(`${desc.toLowerCase()}::${amt}`);
+        rawEvents.push({ date, description: desc, debit: amt, credit: 0, sortKey: new Date(date).getTime() || 1 });
+    }
+
+    for (const tInv of transportInvoices || []) {
+        const st = String(tInv?.status || '').toLowerCase();
+        if (st === 'cancelled' || st === 'void' || st === 'rejected') continue;
+        const amt = Math.round(portalNum(tInv.final_amount ?? tInv.finalAmount ?? tInv.amount ?? tInv.baseAmount) * 100) / 100;
+        if (amt <= 0) continue;
+        const desc = `Transport Fee: ${tInv.route_name || tInv.routeName || 'School Bus'} (${tInv.period || tInv.billing_cycle || tInv.billingCycle || 'Term'})`;
+        if ((tInv.id && seenKeys.has(String(tInv.id))) || seenKeys.has(`${desc.toLowerCase()}::${amt}`)) continue;
+        const date = String(tInv.issued_date || tInv.issuedDate || tInv.created_at || tInv.createdAt || new Date().toISOString()).slice(0, 10);
+        seenKeys.add(`${desc.toLowerCase()}::${amt}`);
+        rawEvents.push({ date, description: desc, debit: amt, credit: 0, sortKey: new Date(date).getTime() || 1 });
+    }
+
+    for (const rec of receipts || []) {
+        const st = String(rec?.status || '').toLowerCase();
+        if (st === 'cancelled' || st === 'void' || st === 'reversed') continue;
+        const amt = Math.round(portalNum(rec.amount ?? rec.amount_paid ?? rec.amountPaid) * 100) / 100;
+        if (amt <= 0) continue;
+        const date = String(rec.date || rec.paid_at || rec.paidAt || rec.created_at || rec.createdAt || new Date().toISOString()).slice(0, 10);
+        const method = rec.payment_method || rec.paymentMethod || 'Payment';
+        const ref = rec.reference || rec.mpesa_code || rec.mpesaCode || rec.receipt_number || rec.receiptNumber || '';
+        const desc = rec.description || `Receipt (${method}${ref ? ` - ${ref}` : ''})`;
+        rawEvents.push({ date, description: desc, debit: 0, credit: amt, sortKey: (new Date(date).getTime() || 1) + 0.5 });
+    }
+
+    rawEvents.sort((a, b) => a.sortKey - b.sortKey);
+    let running = 0;
+    let totalInvoiced = 0;
+    let totalPaid = 0;
+    const entries = rawEvents.map(ev => {
+        totalInvoiced = Math.round((totalInvoiced + ev.debit) * 100) / 100;
+        totalPaid = Math.round((totalPaid + ev.credit) * 100) / 100;
+        running = Math.round((running + ev.debit - ev.credit) * 100) / 100;
+        return { date: ev.date, description: ev.description, debit: ev.debit, credit: ev.credit, balance: running };
+    });
+
+    return {
+        entries,
+        summary: {
+            totalInvoiced,
+            totalPaid,
+            balance: Math.round((totalInvoiced - totalPaid) * 100) / 100,
+        },
+    };
+};
 
 // Unused getSupabaseClient removed in favor of createServiceClient
 
@@ -2374,6 +2723,352 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     data: accumulatedRows.length > 0 ? accumulatedRows : (lastResult?.rows || []),
                     command: lastResult?.command,
                     rowCount: lastResult?.rowCount
+                });
+            }
+
+            // ─── Public Transport Portal Endpoints ─────────────────────────────────────────
+            if (action === 'transport_portal_config_get') {
+                const { institutionId } = req.body || {};
+                if (!institutionId) return res.status(400).json({ error: 'institutionId is required' });
+                const pool = await getPgPool().catch(() => null);
+                const cfg = await loadTransportPortalConfig(pool, supabase, String(institutionId));
+                return res.status(200).json({ success: true, requireOtp: cfg.requireOtp });
+            }
+
+            if (action === 'transport_portal_verify_phone') {
+                const { institutionId, phone } = req.body || {};
+                if (!institutionId || !phone) {
+                    return res.status(400).json({ error: 'institutionId and phone are required' });
+                }
+                const instId = String(institutionId);
+                const phone9 = normPhoneLast9(phone);
+                if (!phone9) {
+                    return res.status(400).json({ error: 'Enter a valid 9+ digit phone number.' });
+                }
+
+                const pool = await getPgPool().catch(() => null);
+                const [cfg, lookup] = await Promise.all([
+                    loadTransportPortalConfig(pool, supabase, instId),
+                    findStudentsForParentPhone(pool, supabase, instId, phone9),
+                ]);
+
+                if (!lookup.children || lookup.children.length === 0) {
+                    return res.status(200).json({
+                        success: true,
+                        found: false,
+                        requireOtp: cfg.requireOtp,
+                        message: 'No student records matched that phone number. Check the number on file with the school or submit a manual request.',
+                    });
+                }
+
+                if (cfg.requireOtp) {
+                    const code = String(crypto.randomInt(100000, 999999));
+                    const otpHash = crypto.createHash('sha256').update(code).digest('hex');
+                    const otpToken = signPortalToken({ instId, phone9, otpHash, purpose: 'transport_otp' }, 5 * 60 * 1000);
+                    const schoolName = await loadInstitutionTitle(pool, supabase, instId);
+                    const smsResult = await sendPortalOtpSms(
+                        req,
+                        instId,
+                        String(phone).trim(),
+                        `Your ${schoolName} Transport verification code is ${code}. Valid for 5 minutes.`
+                    );
+                    if (!smsResult.ok) {
+                        return res.status(502).json({
+                            error: `Could not deliver SMS OTP (${smsResult.error || 'SMS gateway failed'}). Contact the school office to check SMS credits or switch to standard phone verification.`,
+                        });
+                    }
+                    return res.status(200).json({
+                        success: true,
+                        found: true,
+                        otpRequired: true,
+                        otpToken,
+                        maskedPhone: maskPortalPhone(String(phone)),
+                        childCount: lookup.children.length,
+                    });
+                }
+
+                const studentIds = lookup.children.map(c => c.id);
+                const sessionToken = signPortalToken(
+                    { instId, phone9, studentIds, verificationMethod: 'phone_match', purpose: 'transport_session' },
+                    30 * 60 * 1000
+                );
+                return res.status(200).json({
+                    success: true,
+                    found: true,
+                    otpRequired: false,
+                    verificationMethod: 'phone_match',
+                    sessionToken,
+                    children: lookup.children,
+                    parentProfile: lookup.parentProfile,
+                });
+            }
+
+            if (action === 'transport_portal_verify_otp') {
+                const { institutionId, phone, otpCode, otpToken } = req.body || {};
+                const instId = String(institutionId || '');
+                const phone9 = normPhoneLast9(phone);
+                const decoded = verifyPortalToken(otpToken);
+                if (!decoded || decoded.purpose !== 'transport_otp' || decoded.instId !== instId || decoded.phone9 !== phone9) {
+                    return res.status(401).json({ error: 'Verification session expired or invalid. Request a new OTP code.' });
+                }
+                const enteredHash = crypto.createHash('sha256').update(String(otpCode || '').trim()).digest('hex');
+                if (enteredHash !== decoded.otpHash) {
+                    return res.status(401).json({ error: 'Invalid verification code. Please check the SMS and try again.' });
+                }
+
+                const pool = await getPgPool().catch(() => null);
+                const lookup = await findStudentsForParentPhone(pool, supabase, instId, phone9);
+                const studentIds = lookup.children.map(c => c.id);
+                const sessionToken = signPortalToken(
+                    { instId, phone9, studentIds, verificationMethod: 'otp', purpose: 'transport_session' },
+                    30 * 60 * 1000
+                );
+                return res.status(200).json({
+                    success: true,
+                    verified: true,
+                    verificationMethod: 'otp',
+                    sessionToken,
+                    children: lookup.children,
+                    parentProfile: lookup.parentProfile,
+                });
+            }
+
+            if (action === 'transport_portal_update_profile') {
+                const {
+                    institutionId,
+                    sessionToken,
+                    parentName,
+                    parentPhone,
+                    secondaryPhone,
+                    parentEmail,
+                    pickupLandmark,
+                    studentRecommendations = [],
+                } = req.body || {};
+
+                const instId = String(institutionId || '');
+                const decoded = verifyPortalToken(sessionToken);
+                if (!decoded || decoded.purpose !== 'transport_session' || decoded.instId !== instId) {
+                    return res.status(401).json({ error: 'Verified parent session expired. Please verify your phone number again.' });
+                }
+
+                const allowedIds = new Set<string>(Array.isArray(decoded.studentIds) ? decoded.studentIds.map(String) : []);
+                if (allowedIds.size === 0) {
+                    return res.status(200).json({ success: true, updatedCount: 0, pendingRecommendations: [] });
+                }
+
+                const recMap = new Map<string, string>();
+                if (Array.isArray(studentRecommendations)) {
+                    for (const item of studentRecommendations) {
+                        if (item?.studentId && item?.recommendedName) {
+                            recMap.set(String(item.studentId), String(item.recommendedName).trim());
+                        }
+                    }
+                }
+
+                const pool = await getPgPool().catch(() => null);
+                let targetRows: any[] = [];
+                if (pool) {
+                    try {
+                        const r = await pool.query(
+                            `SELECT * FROM public.users WHERE institution_id = $1 AND id = ANY($2::text[])`,
+                            [instId, Array.from(allowedIds)]
+                        );
+                        targetRows = r?.rows || [];
+                    } catch {}
+                }
+                if (targetRows.length === 0 && supabase) {
+                    const { data } = await supabase
+                        .from('users')
+                        .select('*')
+                        .eq('institution_id', instId)
+                        .in('id', Array.from(allowedIds));
+                    if (Array.isArray(data)) targetRows = data;
+                }
+
+                let updatedCount = 0;
+                const pendingRecommendations: Array<{ studentId: string; currentName: string; recommendedName: string }> = [];
+                const cleanPName = String(parentName || '').trim() || undefined;
+                const cleanPPhone = String(parentPhone || '').trim() || undefined;
+                const cleanSecPhone = String(secondaryPhone || '').trim() || undefined;
+                const cleanEmail = String(parentEmail || '').trim() || undefined;
+                const cleanLandmark = String(pickupLandmark || '').trim() || undefined;
+
+                for (const row of targetRows) {
+                    // Strictly preserve official student.name; only guardian fields & metadata update here
+                    const existingMeta = parseMetaSafe(row.metadata);
+                    const recName = recMap.get(String(row.id)) || '';
+                    const studentOfficialName = String(row.name || '').trim();
+                    let nameRec = existingMeta.pendingNameRecommendation || null;
+                    if (recName && recName.toLowerCase() !== studentOfficialName.toLowerCase()) {
+                        nameRec = {
+                            currentName: studentOfficialName,
+                            recommendedName: recName,
+                            requestedAt: new Date().toISOString(),
+                            status: 'pending',
+                        };
+                        pendingRecommendations.push({
+                            studentId: String(row.id),
+                            currentName: studentOfficialName,
+                            recommendedName: recName,
+                        });
+                    }
+
+                    const nextMeta: Record<string, any> = {
+                        ...existingMeta,
+                        ...(cleanPName ? { parentName: cleanPName } : {}),
+                        ...(cleanPPhone ? { parentPhone: cleanPPhone, guardianPhone: cleanPPhone } : {}),
+                        ...(cleanSecPhone ? { secondaryPhone: cleanSecPhone, parentPhone2: cleanSecPhone } : {}),
+                        ...(cleanEmail ? { parentEmail: cleanEmail } : {}),
+                        ...(cleanLandmark ? { pickupLandmark: cleanLandmark } : {}),
+                        ...(nameRec ? { pendingNameRecommendation: nameRec } : {}),
+                        lastParentPortalUpdateAt: new Date().toISOString(),
+                    };
+
+                    if (pool) {
+                        try {
+                            const setCols: string[] = ['metadata = $1::jsonb'];
+                            const vals: any[] = [JSON.stringify(nextMeta)];
+                            const tryCol = (col: string, val?: string) => {
+                                if (val && Object.prototype.hasOwnProperty.call(row, col)) {
+                                    vals.push(val);
+                                    setCols.push(`"${col}" = $${vals.length}`);
+                                }
+                            };
+                            tryCol('parent_name', cleanPName);
+                            tryCol('parentName', cleanPName);
+                            tryCol('parent_phone', cleanPPhone);
+                            tryCol('parentPhone', cleanPPhone);
+                            tryCol('guardian_phone', cleanPPhone);
+                            tryCol('guardianPhone', cleanPPhone);
+                            tryCol('secondary_phone', cleanSecPhone);
+                            tryCol('secondaryPhone', cleanSecPhone);
+                            tryCol('parent_phone2', cleanSecPhone);
+                            tryCol('parentPhone2', cleanSecPhone);
+                            vals.push(row.id, instId);
+                            await pool.query(
+                                `UPDATE public.users SET ${setCols.join(', ')} WHERE id = $${vals.length - 1} AND institution_id = $${vals.length}`,
+                                vals
+                            );
+                            updatedCount++;
+                            continue;
+                        } catch {}
+                    }
+                    if (supabase) {
+                        const patch: Record<string, any> = { metadata: nextMeta };
+                        if (cleanPName && Object.prototype.hasOwnProperty.call(row, 'parent_name')) patch.parent_name = cleanPName;
+                        if (cleanPPhone && Object.prototype.hasOwnProperty.call(row, 'parent_phone')) patch.parent_phone = cleanPPhone;
+                        if (cleanPPhone && Object.prototype.hasOwnProperty.call(row, 'guardian_phone')) patch.guardian_phone = cleanPPhone;
+                        if (cleanSecPhone && Object.prototype.hasOwnProperty.call(row, 'secondary_phone')) patch.secondary_phone = cleanSecPhone;
+                        if (cleanSecPhone && Object.prototype.hasOwnProperty.call(row, 'parent_phone2')) patch.parent_phone2 = cleanSecPhone;
+                        await supabase.from('users').update(patch).eq('id', row.id).eq('institution_id', instId);
+                        updatedCount++;
+                    }
+                }
+
+                return res.status(200).json({ success: true, updatedCount, pendingRecommendations });
+            }
+
+            if (action === 'transport_portal_get_statement') {
+                const { institutionId, sessionToken, studentIds } = req.body || {};
+                const instId = String(institutionId || '');
+                const decoded = verifyPortalToken(sessionToken);
+                if (!decoded || decoded.purpose !== 'transport_session' || decoded.instId !== instId) {
+                    return res.status(401).json({ error: 'Verified session expired.' });
+                }
+
+                const allowedIds = new Set<string>(Array.isArray(decoded.studentIds) ? decoded.studentIds.map(String) : []);
+                const requested = Array.isArray(studentIds) && studentIds.length > 0
+                    ? studentIds.map(String).filter(id => allowedIds.has(id))
+                    : Array.from(allowedIds);
+
+                if (requested.length === 0) {
+                    return res.status(200).json({
+                        success: true,
+                        statements: [],
+                        familySummary: { totalInvoiced: 0, totalPaid: 0, balance: 0 },
+                    });
+                }
+
+                const pool = await getPgPool().catch(() => null);
+                let students: any[] = [];
+                let allInvoices: any[] = [];
+                let allReceipts: any[] = [];
+                let allTransportInvoices: any[] = [];
+
+                if (pool) {
+                    try {
+                        const [sRes, iRes, rRes, tRes] = await Promise.all([
+                            pool.query(`SELECT * FROM public.users WHERE institution_id = $1 AND id = ANY($2::text[])`, [instId, requested]).catch(() => ({ rows: [] })),
+                            pool.query(`SELECT * FROM public.invoices WHERE institution_id = $1 LIMIT 5000`, [instId]).catch(() => ({ rows: [] })),
+                            pool.query(`SELECT * FROM public.receipts WHERE institution_id = $1 LIMIT 5000`, [instId]).catch(() => ({ rows: [] })),
+                            pool.query(`SELECT * FROM public.transport_fee_invoices WHERE institution_id = $1 LIMIT 5000`, [instId]).catch(() => ({ rows: [] })),
+                        ]);
+                        students = sRes?.rows || [];
+                        allInvoices = iRes?.rows || [];
+                        allReceipts = rRes?.rows || [];
+                        allTransportInvoices = tRes?.rows || [];
+                    } catch {}
+                }
+
+                if (students.length === 0 && supabase) {
+                    const [sRes, iRes, rRes, tRes] = await Promise.all([
+                        supabase.from('users').select('*').eq('institution_id', instId).in('id', requested),
+                        supabase.from('invoices').select('*').eq('institution_id', instId).limit(5000),
+                        supabase.from('receipts').select('*').eq('institution_id', instId).limit(5000),
+                        supabase.from('transport_fee_invoices').select('*').eq('institution_id', instId).limit(5000),
+                    ]);
+                    students = sRes?.data || [];
+                    allInvoices = iRes?.data || [];
+                    allReceipts = rRes?.data || [];
+                    allTransportInvoices = tRes?.data || [];
+                }
+
+                let famInvoiced = 0;
+                let famPaid = 0;
+
+                const statements = students.map(stu => {
+                    const sid = String(stu.id);
+                    const adm = String(stu.admission_number || stu.admissionNumber || stu.staff_id || '').trim().toLowerCase();
+                    const sName = String(stu.name || '').trim().toLowerCase();
+
+                    const matchesStudent = (rec: any) => {
+                        const rid = String(rec.student_id || rec.studentId || rec.user_id || rec.userId || '');
+                        if (rid && rid === sid) return true;
+                        const rAdm = String(rec.admission_number || rec.admissionNumber || '').trim().toLowerCase();
+                        if (adm && rAdm && rAdm === adm) return true;
+                        const rName = String(rec.student_name || rec.studentName || '').trim().toLowerCase();
+                        return Boolean(!rid && !rAdm && sName && rName === sName);
+                    };
+
+                    const stuInvoices = allInvoices.filter(matchesStudent);
+                    const stuReceipts = allReceipts.filter(matchesStudent);
+                    const stuTransport = allTransportInvoices.filter(matchesStudent);
+                    const ledger = buildPortalStudentLedger(stu, stuInvoices, stuReceipts, stuTransport);
+
+                    famInvoiced = Math.round((famInvoiced + ledger.summary.totalInvoiced) * 100) / 100;
+                    famPaid = Math.round((famPaid + ledger.summary.totalPaid) * 100) / 100;
+
+                    const meta = parseMetaSafe(stu.metadata);
+                    return {
+                        studentId: sid,
+                        studentName: String(stu.name || ''),
+                        admissionNumber: String(stu.admission_number || stu.admissionNumber || stu.staff_id || ''),
+                        className: String(stu.class_name || stu.className || stu.student_class || meta.gradeLevel || ''),
+                        parentName: String(stu.parent_name || stu.parentName || meta.parentName || ''),
+                        parentPhone: String(stu.parent_phone || stu.parentPhone || meta.parentPhone || ''),
+                        entries: ledger.entries,
+                        summary: ledger.summary,
+                    };
+                });
+
+                return res.status(200).json({
+                    success: true,
+                    statements,
+                    familySummary: {
+                        totalInvoiced: famInvoiced,
+                        totalPaid: famPaid,
+                        balance: Math.round((famInvoiced - famPaid) * 100) / 100,
+                    },
                 });
             }
 

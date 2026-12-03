@@ -1,0 +1,324 @@
+export interface TransportPortalSafeUpdateInput {
+    parentName?: string;
+    parentPhone?: string;
+    secondaryPhone?: string;
+    parentEmail?: string;
+    pickupLandmark?: string;
+    recommendedStudentName?: string;
+}
+
+export interface TransportPortalNameRecommendation {
+    currentName: string;
+    recommendedName: string;
+    requestedAt: string;
+    status: 'pending' | 'approved' | 'dismissed';
+}
+
+export interface TransportStatementLedgerEntry {
+    date: string;
+    description: string;
+    debit: number;
+    credit: number;
+    balance: number;
+}
+
+export interface TransportStatementSummary {
+    totalInvoiced: number;
+    totalPaid: number;
+    balance: number;
+}
+
+const round2 = (n: number): number => Math.round((Number(n) || 0) * 100) / 100;
+
+const parseAmount = (val: any): number => {
+    if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+    if (val === null || val === undefined || val === '') return 0;
+    const cleaned = String(val).replace(/[^0-9.-]/g, '');
+    const n = Number(cleaned);
+    return Number.isFinite(n) ? n : 0;
+};
+
+/**
+ * Normalizes a Kenyan (or general) phone number to its trailing 9 digits.
+ * Returns empty string if fewer than 9 digits remain.
+ */
+export const normalizeKenyanPhoneLast9 = (raw?: string | null): string => {
+    const digits = String(raw || '').replace(/\D/g, '');
+    if (digits.length < 9) return '';
+    return digits.slice(-9);
+};
+
+/**
+ * Masks a phone number for safe display in OTP confirmation prompts (e.g. 0712***678).
+ */
+export const maskPhoneNumber = (phone: string): string => {
+    const clean = String(phone || '').trim();
+    if (!clean) return '***';
+    const digits = clean.replace(/\D/g, '');
+    if (digits.length < 7) return clean;
+    if (digits.length === 12 && digits.startsWith('254')) {
+        return `+254 ${digits.slice(3, 6)}***${digits.slice(-3)}`;
+    }
+    if (digits.length >= 9) {
+        const prefix = clean.startsWith('+') ? clean.slice(0, 5) : clean.slice(0, 4);
+        return `${prefix}***${digits.slice(-3)}`;
+    }
+    return `${clean.slice(0, 3)}***${clean.slice(-2)}`;
+};
+
+/**
+ * Returns true if a student row (snake_case or camelCase + metadata) matches the parent's last-9 phone digits.
+ */
+export const studentMatchesParentPhone = (student: any, phoneLast9: string): boolean => {
+    const target = normalizeKenyanPhoneLast9(phoneLast9);
+    if (!target || !student) return false;
+
+    const meta = parseMetadataObject(student.metadata);
+    const candidates = [
+        student.phoneNumber,
+        student.phone_number,
+        student.parentPhone,
+        student.parent_phone,
+        student.guardianPhone,
+        student.guardian_phone,
+        student.parentPhone2,
+        student.parent_phone2,
+        student.guardianPhone2,
+        student.guardian_phone2,
+        student.secondaryPhone,
+        student.secondary_phone,
+        meta.parentPhone,
+        meta.parent_phone,
+        meta.guardianPhone,
+        meta.guardian_phone,
+        meta.fatherPhone,
+        meta.father_phone,
+        meta.motherPhone,
+        meta.mother_phone,
+        meta.emergencyPhone,
+        meta.emergency_phone,
+        meta.phone,
+        meta.phoneNumber,
+    ];
+
+    return candidates.some(c => normalizeKenyanPhoneLast9(c) === target);
+};
+
+/**
+ * Extracts only safe guardian contact updates and pickup details, strictly preserving student.name
+ * and placing any student name correction into a pending admin recommendation.
+ */
+export const extractSafeParentUpdatePayload = (
+    student: any,
+    input: TransportPortalSafeUpdateInput
+): {
+    studentNameLocked: string;
+    parentFields: {
+        parentName?: string;
+        parentPhone?: string;
+        guardianPhone?: string;
+        secondaryPhone?: string;
+        parentPhone2?: string;
+    };
+    metadataPatch: Record<string, any>;
+    nameRecommendation: TransportPortalNameRecommendation | null;
+} => {
+    const s = student || {};
+    const existingMeta = parseMetadataObject(s.metadata);
+    const studentNameLocked = String(s.name || s.fullName || s.studentName || '').trim();
+
+    const parentName = input.parentName?.trim() || undefined;
+    const parentPhone = input.parentPhone?.trim() || undefined;
+    const secondaryPhone = input.secondaryPhone?.trim() || undefined;
+    const parentEmail = input.parentEmail?.trim() || undefined;
+    const pickupLandmark = input.pickupLandmark?.trim() || undefined;
+    const recName = input.recommendedStudentName?.trim() || '';
+
+    const parentFields: {
+        parentName?: string;
+        parentPhone?: string;
+        guardianPhone?: string;
+        secondaryPhone?: string;
+        parentPhone2?: string;
+    } = {};
+
+    if (parentName) parentFields.parentName = parentName;
+    if (parentPhone) {
+        parentFields.parentPhone = parentPhone;
+        parentFields.guardianPhone = parentPhone;
+    }
+    if (secondaryPhone) {
+        parentFields.secondaryPhone = secondaryPhone;
+        parentFields.parentPhone2 = secondaryPhone;
+    }
+
+    let nameRecommendation: TransportPortalNameRecommendation | null = null;
+    if (recName && recName.toLowerCase() !== studentNameLocked.toLowerCase()) {
+        nameRecommendation = {
+            currentName: studentNameLocked,
+            recommendedName: recName,
+            requestedAt: new Date().toISOString(),
+            status: 'pending',
+        };
+    }
+
+    const metadataPatch: Record<string, any> = {
+        ...existingMeta,
+        ...(parentName ? { parentName } : {}),
+        ...(parentPhone ? { parentPhone, guardianPhone: parentPhone } : {}),
+        ...(secondaryPhone ? { secondaryPhone, parentPhone2: secondaryPhone } : {}),
+        ...(parentEmail ? { parentEmail } : {}),
+        ...(pickupLandmark ? { pickupLandmark } : {}),
+        ...(nameRecommendation ? { pendingNameRecommendation: nameRecommendation } : {}),
+        lastParentPortalUpdateAt: new Date().toISOString(),
+    };
+
+    return {
+        studentNameLocked,
+        parentFields,
+        metadataPatch,
+        nameRecommendation,
+    };
+};
+
+/**
+ * Builds a chronological itemized financial statement ledger for a student combining opening balance,
+ * school fee invoices, transport invoices (without double-counting), and receipts.
+ */
+export const buildStudentStatementLedger = (
+    student: any,
+    invoices: any[] = [],
+    receipts: any[] = [],
+    transportInvoices: any[] = []
+): {
+    entries: TransportStatementLedgerEntry[];
+    summary: TransportStatementSummary;
+} => {
+    const s = student || {};
+    const meta = parseMetadataObject(s.metadata);
+    const rawEvents: Array<{ date: string; description: string; debit: number; credit: number; sortKey: number }> = [];
+
+    const openingBal = parseAmount(
+        s.openingBalance ?? s.opening_balance ?? meta.openingBalance ?? meta.opening_balance ?? 0
+    );
+    if (openingBal > 0) {
+        const opDate = String(s.createdAt || s.created_at || new Date().toISOString()).slice(0, 10);
+        rawEvents.push({
+            date: opDate,
+            description: 'Opening Balance Brought Forward',
+            debit: round2(openingBal),
+            credit: 0,
+            sortKey: 0,
+        });
+    }
+
+    const seenInvoiceKeys = new Set<string>();
+    const activeInvoices = (invoices || []).filter(inv => {
+        const st = String(inv?.status || '').toLowerCase();
+        const tp = String(inv?.type || inv?.invoiceType || '').toLowerCase();
+        return st !== 'cancelled' && st !== 'void' && st !== 'rejected' && tp !== 'quote' && tp !== 'quotation';
+    });
+
+    for (const inv of activeInvoices) {
+        const amt = round2(parseAmount(inv.totalAmount ?? inv.total_amount ?? inv.amount));
+        if (amt <= 0) continue;
+        const date = String(inv.date || inv.issuedDate || inv.createdAt || inv.created_at || new Date().toISOString()).slice(0, 10);
+        const invNo = inv.invoiceNumber || inv.invoice_number || '';
+        const desc = inv.description || inv.title || (invNo ? `Fee Invoice (${invNo})` : 'School Fee Invoice');
+        if (inv.id) seenInvoiceKeys.add(String(inv.id));
+        if (inv.transportSubscriptionId || inv.transport_subscription_id) {
+            seenInvoiceKeys.add(String(inv.transportSubscriptionId || inv.transport_subscription_id));
+        }
+        seenInvoiceKeys.add(`${desc.toLowerCase()}::${amt}`);
+        rawEvents.push({
+            date,
+            description: desc,
+            debit: amt,
+            credit: 0,
+            sortKey: new Date(date).getTime() || 1,
+        });
+    }
+
+    for (const tInv of transportInvoices || []) {
+        const st = String(tInv?.status || '').toLowerCase();
+        if (st === 'cancelled' || st === 'void' || st === 'rejected') continue;
+        const amt = round2(parseAmount(tInv.finalAmount ?? tInv.final_amount ?? tInv.amount ?? tInv.baseAmount));
+        if (amt <= 0) continue;
+        const desc = `Transport Fee: ${tInv.routeName || tInv.route_name || 'School Bus'} (${tInv.period || tInv.billingCycle || 'Term'})`;
+        if ((tInv.id && seenInvoiceKeys.has(String(tInv.id))) || seenInvoiceKeys.has(`${desc.toLowerCase()}::${amt}`)) {
+            continue;
+        }
+        const date = String(tInv.issuedDate || tInv.issued_date || tInv.createdAt || tInv.created_at || new Date().toISOString()).slice(0, 10);
+        seenInvoiceKeys.add(`${desc.toLowerCase()}::${amt}`);
+        rawEvents.push({
+            date,
+            description: desc,
+            debit: amt,
+            credit: 0,
+            sortKey: new Date(date).getTime() || 1,
+        });
+    }
+
+    const activeReceipts = (receipts || []).filter(rec => {
+        const st = String(rec?.status || '').toLowerCase();
+        return st !== 'cancelled' && st !== 'void' && st !== 'reversed';
+    });
+
+    for (const rec of activeReceipts) {
+        const amt = round2(parseAmount(rec.amount ?? rec.amountPaid ?? rec.amount_paid));
+        if (amt <= 0) continue;
+        const date = String(rec.date || rec.paidAt || rec.createdAt || rec.created_at || new Date().toISOString()).slice(0, 10);
+        const method = rec.paymentMethod || rec.payment_method || 'Payment';
+        const ref = rec.reference || rec.mpesaCode || rec.receiptNumber || rec.receipt_number || '';
+        const desc = rec.description || `Receipt (${method}${ref ? ` - ${ref}` : ''})`;
+        rawEvents.push({
+            date,
+            description: desc,
+            debit: 0,
+            credit: amt,
+            sortKey: (new Date(date).getTime() || 1) + 0.5,
+        });
+    }
+
+    rawEvents.sort((a, b) => a.sortKey - b.sortKey);
+
+    let running = 0;
+    let totalInvoiced = 0;
+    let totalPaid = 0;
+
+    const entries: TransportStatementLedgerEntry[] = rawEvents.map(ev => {
+        totalInvoiced = round2(totalInvoiced + ev.debit);
+        totalPaid = round2(totalPaid + ev.credit);
+        running = round2(running + ev.debit - ev.credit);
+        return {
+            date: ev.date,
+            description: ev.description,
+            debit: ev.debit,
+            credit: ev.credit,
+            balance: running,
+        };
+    });
+
+    return {
+        entries,
+        summary: {
+            totalInvoiced,
+            totalPaid,
+            balance: round2(totalInvoiced - totalPaid),
+        },
+    };
+};
+
+function parseMetadataObject(meta: any): Record<string, any> {
+    if (!meta) return {};
+    if (typeof meta === 'object' && !Array.isArray(meta)) return { ...meta };
+    if (typeof meta === 'string') {
+        try {
+            const parsed = JSON.parse(meta);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+        } catch {
+            return {};
+        }
+    }
+    return {};
+}

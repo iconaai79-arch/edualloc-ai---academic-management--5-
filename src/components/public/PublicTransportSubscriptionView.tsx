@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
     Bus, User, Phone, MapPin, ArrowRight, ArrowLeft,
-    CheckCircle, Clock, CreditCard, Banknote, Loader2,
-    AlertTriangle, Info, ChevronRight, Sparkles,
-    Calendar, RefreshCw, Share2, Building2, X
+    CheckCircle, Clock, Banknote, Loader2,
+    AlertTriangle, Info, Building2, Lock, ShieldCheck,
+    FileText, Download, Printer, Users, Edit3, Mail, Check
 } from 'lucide-react';
 import { apiService } from '../../services/apiService';
+import { generateStudentStatementPdfDataUri } from '../../services/pdfService';
 import type { CompanyDetails, Institution } from '../../types';
 import type {
     RouteFeeSetting, TripPreference, BillingCycle, BillStatus
@@ -16,9 +17,16 @@ import type {
 export interface SubscriptionRequest {
     id?: string;
     institutionId: string;
+    studentId?: string;
     studentName: string;
     admissionNumber: string;
+    parentName?: string;
     parentPhone: string;
+    parentEmail?: string;
+    pickupLandmark?: string;
+    verificationMethod?: 'otp' | 'phone_match' | 'manual';
+    recommendedStudentName?: string;
+    nameRecommendationStatus?: 'pending' | 'approved' | 'dismissed';
     routeId: string;
     routeName: string;
     tripPreference: TripPreference;
@@ -35,7 +43,37 @@ export interface SubscriptionRequest {
     period: string;
 }
 
-// ─── Props ───────────────────────────────────────────────────────────────────
+interface VerifiedChild {
+    id: string;
+    name: string;
+    admissionNumber: string;
+    className: string;
+    assignedRouteId?: string;
+    assignedRouteName?: string;
+    pendingNameRecommendation?: {
+        currentName: string;
+        recommendedName: string;
+        requestedAt: string;
+        status: string;
+    } | null;
+}
+
+interface ChildRouteChoice {
+    routeId: string;
+    tripPref: TripPreference;
+    billingCycle: BillingCycle;
+}
+
+interface ChildStatementData {
+    studentId: string;
+    studentName: string;
+    admissionNumber: string;
+    className: string;
+    parentName: string;
+    parentPhone: string;
+    entries: Array<{ date: string; description: string; debit: number; credit: number; balance: number }>;
+    summary: { totalInvoiced: number; totalPaid: number; balance: number };
+}
 
 interface PublicTransportSubscriptionViewProps {
     companyDetails?: CompanyDetails;
@@ -45,18 +83,16 @@ interface PublicTransportSubscriptionViewProps {
 // ─── Constants ───────────────────────────────────────────────────────────────
 
 const PREFERENCE_INFO: Record<TripPreference, { label: string; desc: string; multiplier: number; icon: string }> = {
-    round_trip:    { label: 'Round Trip',     desc: 'Morning pickup + Evening drop-off', multiplier: 1.0,  icon: '🔄' },
-    one_way_pickup:{ label: 'Morning Only',   desc: 'Morning pickup to school only',     multiplier: 0.6,  icon: '🌅' },
-    one_way_drop:  { label: 'Evening Only',   desc: 'Evening drop-off from school only', multiplier: 0.6,  icon: '🌆' },
-    none:          { label: 'None',           desc: 'No transport required',             multiplier: 0.0,  icon: '❌' },
+    round_trip:     { label: 'Round Trip',   desc: 'Morning pickup + Evening drop-off', multiplier: 1.0, icon: '🔄' },
+    one_way_pickup: { label: 'Morning Only', desc: 'Morning pickup to school only',     multiplier: 0.6, icon: '🌅' },
+    one_way_drop:   { label: 'Evening Only', desc: 'Evening drop-off from school only', multiplier: 0.6, icon: '🌆' },
+    none:           { label: 'None',         desc: 'No transport required',             multiplier: 0.0, icon: '❌' },
 };
 
-const STEPS = ['Institution', 'Student', 'Route', 'Preference', 'Summary', 'Payment', 'Done'];
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
+const STEPS = ['Verify', 'Children & Details', 'Routes', 'Review & Pay', 'Statement'];
 
 function formatKES(amount: number): string {
-    return `KES ${amount.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    return `KES ${(Number(amount) || 0).toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function getCurrentPeriod(cycle: BillingCycle): string {
@@ -69,21 +105,20 @@ function getCurrentPeriod(cycle: BillingCycle): string {
     return `Term ${term} · ${year}`;
 }
 
-// ─── Step components ──────────────────────────────────────────────────────────
-
 const StepDot: React.FC<{ label: string; active: boolean; done: boolean; index: number }> = ({ label, active, done, index }) => (
     <div className="flex flex-col items-center gap-1">
-        <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold transition-all duration-300
-            ${done ? 'bg-emerald-500 text-white' : active ? 'bg-sky-600 text-white ring-4 ring-sky-100' : 'bg-slate-200 text-slate-500'}`}>
+        <div
+            className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold transition-all duration-300 ${
+                done ? 'bg-emerald-500 text-white' : active ? 'bg-sky-600 text-white ring-4 ring-sky-100' : 'bg-slate-200 text-slate-500'
+            }`}
+        >
             {done ? <CheckCircle className="w-5 h-5" /> : index + 1}
         </div>
-        <span className={`text-[10px] font-semibold uppercase tracking-wide ${active ? 'text-sky-700' : done ? 'text-emerald-600' : 'text-slate-400'}`}>
+        <span className={`text-[10px] font-semibold uppercase tracking-wide whitespace-nowrap ${active ? 'text-sky-700' : done ? 'text-emerald-600' : 'text-slate-400'}`}>
             {label}
         </span>
     </div>
 );
-
-// ─── Main Component ───────────────────────────────────────────────────────────
 
 export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscriptionViewProps> = ({
     companyDetails,
@@ -92,26 +127,56 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
     const params = new URLSearchParams(window.location.search);
     const instId = params.get('inst') || params.get('institutionId') || '';
 
-    // Matched institution
     const institution = institutions.find(i => i.id === instId);
     const businessName = institution?.name || companyDetails?.companyName || 'EduAI School';
     const mpesaConfig = (institution as any)?.mpesaConfig || (companyDetails as any)?.mpesaConfig || { paybillNumber: '4086655', environment: 'sandbox' };
 
-    // Wizard state
+    // Wizard navigation
     const [step, setStep] = useState<number>(0);
+
+    // Step 0: Verification state
+    const [portalRequireOtp, setPortalRequireOtp] = useState<boolean>(false);
+    const [loadingConfig, setLoadingConfig] = useState<boolean>(true);
+    const [lookupPhone, setLookupPhone] = useState<string>('');
+    const [otpToken, setOtpToken] = useState<string>('');
+    const [otpCode, setOtpCode] = useState<string>('');
+    const [otpSentTo, setOtpSentTo] = useState<string>('');
+    const [isVerifying, setIsVerifying] = useState<boolean>(false);
+    const [verifyError, setVerifyError] = useState<string>('');
+    const [notFoundPrompt, setNotFoundPrompt] = useState<boolean>(false);
+
+    // Verified Session & Children
+    const [sessionToken, setSessionToken] = useState<string>('');
+    const [verificationMethod, setVerificationMethod] = useState<'otp' | 'phone_match' | 'manual'>('phone_match');
+    const [linkedChildren, setLinkedChildren] = useState<VerifiedChild[]>([]);
+    const [selectedChildIds, setSelectedChildIds] = useState<string[]>([]);
+    const [nameRecommendations, setNameRecommendations] = useState<Record<string, string>>({});
+    const [openRecInputId, setOpenRecInputId] = useState<string | null>(null);
+
+    // Manual fallback fields (when unlisted phone)
+    const [manualStudentName, setManualStudentName] = useState<string>('');
+    const [manualAdmissionNo, setManualAdmissionNo] = useState<string>('');
+
+    // Editable Parent / Guardian Contact Details
+    const [parentName, setParentName] = useState<string>('');
+    const [parentPhone, setParentPhone] = useState<string>('');
+    const [secondaryPhone, setSecondaryPhone] = useState<string>('');
+    const [parentEmail, setParentEmail] = useState<string>('');
+    const [pickupLandmark, setPickupLandmark] = useState<string>('');
+    const [isSavingProfile, setIsSavingProfile] = useState<boolean>(false);
+    const [profileError, setProfileError] = useState<string>('');
+
+    // Step 2: Routes & Per-Child Selection
     const [routes, setRoutes] = useState<RouteFeeSetting[]>([]);
     const [loadingRoutes, setLoadingRoutes] = useState<boolean>(false);
     const [routeError, setRouteError] = useState<string>('');
+    const [sameRouteForAll, setSameRouteForAll] = useState<boolean>(true);
+    const [sharedRouteId, setSharedRouteId] = useState<string>('');
+    const [sharedTripPref, setSharedTripPref] = useState<TripPreference>('round_trip');
+    const [sharedBillingCycle, setSharedBillingCycle] = useState<BillingCycle>('term');
+    const [perChildChoices, setPerChildChoices] = useState<Record<string, ChildRouteChoice>>({});
 
-    // Form fields
-    const [studentName, setStudentName] = useState<string>('');
-    const [admissionNo, setAdmissionNo] = useState<string>('');
-    const [parentPhone, setParentPhone] = useState<string>('');
-    const [selectedRoute, setSelectedRoute] = useState<RouteFeeSetting | null>(null);
-    const [tripPref, setTripPref] = useState<TripPreference>('round_trip');
-    const [billingCycle, setBillingCycle] = useState<BillingCycle>('term');
-
-    // Payment state
+    // Step 3: Payment state
     const [payMethod, setPayMethod] = useState<'mpesa_now' | 'pay_later' | null>(null);
     const [mpesaPhone, setMpesaPhone] = useState<string>('');
     const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -119,21 +184,40 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
     const [stkMessage, setStkMessage] = useState<string>('');
     const [checkoutId, setCheckoutId] = useState<string>('');
     const [countdown, setCountdown] = useState<number>(60);
-    const [payLaterDone, setPayLaterDone] = useState<boolean>(false);
     const [submitError, setSubmitError] = useState<string>('');
+    const [submittedSubscriptions, setSubmittedSubscriptions] = useState<SubscriptionRequest[]>([]);
 
-    // Computed fare
-    const baseAmount = useMemo(() => {
-        if (!selectedRoute) return 0;
-        return billingCycle === 'term' ? selectedRoute.termFee : selectedRoute.monthlyFee;
-    }, [selectedRoute, billingCycle]);
+    // Step 4: Statement state
+    const [statements, setStatements] = useState<ChildStatementData[]>([]);
+    const [familySummary, setFamilySummary] = useState<{ totalInvoiced: number; totalPaid: number; balance: number }>({
+        totalInvoiced: 0, totalPaid: 0, balance: 0,
+    });
+    const [loadingStatement, setLoadingStatement] = useState<boolean>(false);
+    const [activeStmtIdx, setActiveStmtIdx] = useState<number>(0);
+    const [stmtPdfUri, setStmtPdfUri] = useState<string | null>(null);
+    const [autoDownloaded, setAutoDownloaded] = useState<boolean>(false);
 
-    const multiplier = PREFERENCE_INFO[tripPref]?.multiplier ?? 1.0;
-    const oneWayPct = selectedRoute?.oneWayPercentage ?? 60;
-    const effectiveMultiplier = (tripPref === 'one_way_pickup' || tripPref === 'one_way_drop') ? (oneWayPct / 100) : multiplier;
-    const finalAmount = Math.round(baseAmount * effectiveMultiplier);
+    // Fetch per-school OTP policy on mount
+    useEffect(() => {
+        if (!instId) {
+            setLoadingConfig(false);
+            return;
+        }
+        setLoadingConfig(true);
+        fetch('/api/system?action=transport_portal_config_get', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ institutionId: instId }),
+        })
+            .then(r => r.json())
+            .then(data => {
+                setPortalRequireOtp(Boolean(data?.requireOtp));
+            })
+            .catch(() => setPortalRequireOtp(false))
+            .finally(() => setLoadingConfig(false));
+    }, [instId]);
 
-    // Load routes when reaching step 2
+    // Load routes when entering Step 2
     useEffect(() => {
         if (step === 2 && routes.length === 0 && instId) {
             setLoadingRoutes(true);
@@ -142,6 +226,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                 .then((data: RouteFeeSetting[]) => {
                     if (Array.isArray(data) && data.length > 0) {
                         setRoutes(data);
+                        if (!sharedRouteId) setSharedRouteId(data[0].routeId);
                     } else {
                         setRouteError('No routes configured yet. Contact the school administrator.');
                     }
@@ -149,17 +234,78 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                 .catch(() => setRouteError('Could not load routes. Please try again.'))
                 .finally(() => setLoadingRoutes(false));
         }
-    }, [step, instId]);
+    }, [step, instId, routes.length, sharedRouteId]);
 
-    // STK Push countdown
+    // Active enrolled students list (verified or single manual)
+    const activeStudents = useMemo<VerifiedChild[]>(() => {
+        if (verificationMethod === 'manual') {
+            return [
+                {
+                    id: 'manual_student',
+                    name: manualStudentName.trim() || 'Student',
+                    admissionNumber: manualAdmissionNo.trim() || 'PENDING',
+                    className: 'New Enrolment',
+                },
+            ];
+        }
+        return linkedChildren.filter(c => selectedChildIds.includes(c.id));
+    }, [verificationMethod, manualStudentName, manualAdmissionNo, linkedChildren, selectedChildIds]);
+
+    const computeFareForConfig = useCallback(
+        (routeId: string, tripPref: TripPreference, cycle: BillingCycle) => {
+            const route = routes.find(r => r.routeId === routeId);
+            if (!route || tripPref === 'none') return { route: null, baseAmount: 0, finalAmount: 0 };
+            const baseAmount = cycle === 'term' ? route.termFee : route.monthlyFee;
+            const oneWayPct = route.oneWayPercentage ?? 60;
+            const multiplier =
+                tripPref === 'one_way_pickup' || tripPref === 'one_way_drop'
+                    ? oneWayPct / 100
+                    : PREFERENCE_INFO[tripPref]?.multiplier ?? 1.0;
+            return {
+                route,
+                baseAmount: Math.round(baseAmount),
+                finalAmount: Math.round(baseAmount * multiplier),
+            };
+        },
+        [routes]
+    );
+
+    const enrolledAllocations = useMemo(() => {
+        return activeStudents.map(child => {
+            const custom = perChildChoices[child.id];
+            const routeId = !sameRouteForAll && custom?.routeId ? custom.routeId : sharedRouteId;
+            const tripPref = !sameRouteForAll && custom?.tripPref ? custom.tripPref : sharedTripPref;
+            const billingCycle = !sameRouteForAll && custom?.billingCycle ? custom.billingCycle : sharedBillingCycle;
+            const fare = computeFareForConfig(routeId, tripPref, billingCycle);
+            return {
+                child,
+                routeId,
+                routeName: fare.route?.routeName || '',
+                tripPref,
+                billingCycle,
+                baseAmount: fare.baseAmount,
+                finalAmount: fare.finalAmount,
+            };
+        });
+    }, [activeStudents, perChildChoices, sameRouteForAll, sharedRouteId, sharedTripPref, sharedBillingCycle, computeFareForConfig]);
+
+    const grandTotalAmount = useMemo(
+        () => enrolledAllocations.reduce((s, a) => s + a.finalAmount, 0),
+        [enrolledAllocations]
+    );
+
+    // STK Push timer & polling
     useEffect(() => {
         if (stkStatus !== 'sent' && stkStatus !== 'polling') return;
-        if (countdown <= 0) { setStkStatus('failed'); setStkMessage('Payment timed out. Try again.'); return; }
+        if (countdown <= 0) {
+            setStkStatus('failed');
+            setStkMessage('Payment timed out. Please retry or choose Skip & Pay Later.');
+            return;
+        }
         const t = setTimeout(() => setCountdown(c => c - 1), 1000);
         return () => clearTimeout(t);
     }, [stkStatus, countdown]);
 
-    // Poll STK status
     useEffect(() => {
         if (stkStatus !== 'polling' || !checkoutId) return;
         const interval = setInterval(async () => {
@@ -168,8 +314,8 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                 if (result?.status === 'completed' || result?.ResultCode === '0') {
                     clearInterval(interval);
                     setStkStatus('paid');
-                    setStkMessage('Payment confirmed! ✅');
-                    setStep(6);
+                    setStkMessage('Payment confirmed!');
+                    setStep(4);
                 } else if (result?.status === 'failed' || (result?.ResultCode && result.ResultCode !== '0')) {
                     clearInterval(interval);
                     setStkStatus('failed');
@@ -178,92 +324,373 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
             } catch {}
         }, 3000);
         return () => clearInterval(interval);
-    }, [stkStatus, checkoutId]);
+    }, [stkStatus, checkoutId, mpesaConfig]);
 
-    // ── Validation ─────────────────────────────────────────────────────────────
+    // Step 4: Load Statement & Auto-Generate PDF
+    const triggerPdfDownload = useCallback((uri: string, studentName: string) => {
+        try {
+            const link = document.createElement('a');
+            link.href = uri;
+            const safeName = (studentName || 'Parent').replace(/[^a-zA-Z0-9_-]+/g, '_');
+            link.download = `Parent_Statement_${safeName}_${new Date().toISOString().split('T')[0]}.pdf`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        } catch (err) {
+            console.warn('Auto-download skipped by browser:', err);
+        }
+    }, []);
 
-    const canProceed = useMemo(() => {
-        if (step === 0) return Boolean(instId && institution);
-        if (step === 1) return studentName.trim().length >= 2 && admissionNo.trim().length >= 2 && parentPhone.trim().length >= 9;
-        if (step === 2) return Boolean(selectedRoute);
-        if (step === 3) return tripPref !== 'none';
-        if (step === 4) return true;
-        if (step === 5) return Boolean(payMethod);
-        return false;
-    }, [step, instId, institution, studentName, admissionNo, parentPhone, selectedRoute, tripPref, payMethod]);
+    useEffect(() => {
+        if (step !== 4) return;
+        let cancelled = false;
+
+        const buildAndDownloadPdf = async (stmtList: ChildStatementData[]) => {
+            const first = stmtList[activeStmtIdx] || stmtList[0];
+            if (!first || !institution) return;
+            try {
+                const uri = await generateStudentStatementPdfDataUri(
+                    {
+                        id: first.studentId,
+                        name: first.studentName,
+                        admissionNumber: first.admissionNumber,
+                        className: first.className,
+                        parentName: first.parentName || parentName,
+                        parentPhone: first.parentPhone || parentPhone,
+                    },
+                    first.entries,
+                    first.summary,
+                    institution,
+                    companyDetails,
+                    institution.logoUrl || companyDetails?.logoUrl,
+                    'Self-Service Parent Portal'
+                );
+                if (!cancelled && uri) {
+                    setStmtPdfUri(uri);
+                    if (!autoDownloaded) {
+                        setAutoDownloaded(true);
+                        triggerPdfDownload(uri, first.studentName);
+                    }
+                }
+            } catch (e) {
+                console.warn('[TransportPortal] PDF generation failed:', e);
+            }
+        };
+
+        const loadStatements = async () => {
+            if (sessionToken && verificationMethod !== 'manual') {
+                setLoadingStatement(true);
+                try {
+                    const resp = await fetch('/api/system?action=transport_portal_get_statement', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            institutionId: instId,
+                            sessionToken,
+                            studentIds: selectedChildIds,
+                        }),
+                    });
+                    const data = await resp.json();
+                    if (!cancelled && data?.success && Array.isArray(data.statements) && data.statements.length > 0) {
+                        setStatements(data.statements);
+                        setFamilySummary(data.familySummary || { totalInvoiced: 0, totalPaid: 0, balance: 0 });
+                        await buildAndDownloadPdf(data.statements);
+                        setLoadingStatement(false);
+                        return;
+                    }
+                } catch (e) {
+                    console.warn('[TransportPortal] Statement fetch fallback:', e);
+                }
+                if (!cancelled) setLoadingStatement(false);
+            }
+
+            // Fallback statement constructed from submitted subscriptions (e.g. manual flow)
+            const localStmts: ChildStatementData[] = submittedSubscriptions.map((sub, idx) => {
+                const isPaid = sub.status === 'paid' || stkStatus === 'paid';
+                const entries = [
+                    {
+                        date: sub.submittedAt.slice(0, 10),
+                        description: `Transport Fee: ${sub.routeName} (${sub.period})`,
+                        debit: sub.finalAmount,
+                        credit: 0,
+                        balance: sub.finalAmount,
+                    },
+                    ...(isPaid
+                        ? [{
+                            date: sub.submittedAt.slice(0, 10),
+                            description: 'M-Pesa Payment Confirmed',
+                            debit: 0,
+                            credit: sub.finalAmount,
+                            balance: 0,
+                        }]
+                        : []),
+                ];
+                const paid = isPaid ? sub.finalAmount : 0;
+                return {
+                    studentId: sub.studentId || `manual_${idx}`,
+                    studentName: sub.studentName,
+                    admissionNumber: sub.admissionNumber,
+                    className: 'Transport Enrolment',
+                    parentName: sub.parentName || parentName,
+                    parentPhone: sub.parentPhone,
+                    entries,
+                    summary: { totalInvoiced: sub.finalAmount, totalPaid: paid, balance: Math.max(0, sub.finalAmount - paid) },
+                };
+            });
+            if (!cancelled) {
+                setStatements(localStmts);
+                const totInv = localStmts.reduce((s, st) => s + st.summary.totalInvoiced, 0);
+                const totPd = localStmts.reduce((s, st) => s + st.summary.totalPaid, 0);
+                setFamilySummary({ totalInvoiced: totInv, totalPaid: totPd, balance: Math.max(0, totInv - totPd) });
+                await buildAndDownloadPdf(localStmts);
+            }
+        };
+
+        loadStatements();
+        return () => { cancelled = true; };
+    }, [step, sessionToken, verificationMethod, instId, selectedChildIds, submittedSubscriptions, stkStatus, activeStmtIdx, institution, companyDetails, parentName, parentPhone, autoDownloaded, triggerPdfDownload]);
 
     // ── Handlers ───────────────────────────────────────────────────────────────
 
-    const saveSubscription = useCallback(async (method: 'mpesa_now' | 'pay_later', invoiceStatus: BillStatus) => {
-        const period = getCurrentPeriod(billingCycle);
-        const subId = `SUB-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
-        const payload: SubscriptionRequest = {
-            id: subId,
-            institutionId: instId,
-            studentName: studentName.trim(),
-            admissionNumber: admissionNo.trim(),
-            parentPhone: parentPhone.trim(),
-            routeId: selectedRoute!.routeId,
-            routeName: selectedRoute!.routeName,
-            tripPreference: tripPref,
-            billingCycle,
-            baseAmount,
-            finalAmount,
-            paymentMethod: method,
-            status: invoiceStatus,
-            approvalStatus: 'pending',
-            submittedAt: new Date().toISOString(),
-            period,
-        };
+    const applyVerifiedPayload = (data: any, fallbackPhone: string) => {
+        const kids: VerifiedChild[] = Array.isArray(data.children) ? data.children : [];
+        const prof = data.parentProfile || {};
+        setSessionToken(data.sessionToken || '');
+        setVerificationMethod(data.verificationMethod || 'phone_match');
+        setLinkedChildren(kids);
+        setSelectedChildIds(kids.map(k => k.id));
+        setParentName(prof.parentName || '');
+        setParentPhone(prof.parentPhone || fallbackPhone.trim());
+        setSecondaryPhone(prof.secondaryPhone || '');
+        setParentEmail(prof.parentEmail || '');
+        setPickupLandmark(prof.pickupLandmark || '');
+        setNotFoundPrompt(false);
+        setVerifyError('');
+        setStep(1);
+    };
 
-        try {
-            await apiService.saveModuleRecord('transport_subscription_requests', payload, instId);
-        } catch (e) {
-            console.warn('Subscription record save failed (non-fatal):', e);
+    const handlePhoneLookup = async (e?: React.FormEvent) => {
+        if (e) e.preventDefault();
+        if (!instId) {
+            setVerifyError('Missing institution link (?inst=...). Contact your school.');
+            return;
+        }
+        const cleanPhone = lookupPhone.trim();
+        if (cleanPhone.replace(/\D/g, '').length < 9) {
+            setVerifyError('Please enter a valid 9+ digit parent phone number.');
+            return;
         }
 
-        // Also save as transport invoice
+        setIsVerifying(true);
+        setVerifyError('');
+        setNotFoundPrompt(false);
+
         try {
-            const invoice = {
-                studentName: studentName.trim(),
-                admissionNumber: admissionNo.trim(),
-                routeId: selectedRoute!.routeId,
-                routeName: selectedRoute!.routeName,
-                preference: tripPref,
-                billingCycle,
-                period,
-                baseAmount,
-                discountAmount: 0,
-                finalAmount,
-                status: invoiceStatus,
-                issuedDate: new Date().toISOString().split('T')[0],
-                dueDate: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
-                parentPhone: parentPhone.trim(),
+            const resp = await fetch('/api/system?action=transport_portal_verify_phone', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ institutionId: instId, phone: cleanPhone }),
+            });
+            const data = await resp.json();
+            if (!resp.ok) {
+                throw new Error(data?.error || 'Verification failed.');
+            }
+            if (!data.found) {
+                setNotFoundPrompt(true);
+                setVerifyError(data.message || 'No student records matched that phone number.');
+                return;
+            }
+            if (data.otpRequired) {
+                setOtpToken(data.otpToken || '');
+                setOtpSentTo(data.maskedPhone || cleanPhone);
+                setOtpCode('');
+            } else {
+                applyVerifiedPayload(data, cleanPhone);
+            }
+        } catch (err: any) {
+            setVerifyError(err?.message || 'Unable to verify phone right now.');
+        } finally {
+            setIsVerifying(false);
+        }
+    };
+
+    const handleVerifyOtp = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (otpCode.trim().length < 4) {
+            setVerifyError('Enter the 6-digit SMS code sent to your phone.');
+            return;
+        }
+        setIsVerifying(true);
+        setVerifyError('');
+        try {
+            const resp = await fetch('/api/system?action=transport_portal_verify_otp', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    institutionId: instId,
+                    phone: lookupPhone.trim(),
+                    otpCode: otpCode.trim(),
+                    otpToken,
+                }),
+            });
+            const data = await resp.json();
+            if (!resp.ok || !data.verified) {
+                throw new Error(data?.error || 'Invalid OTP code.');
+            }
+            applyVerifiedPayload(data, lookupPhone.trim());
+        } catch (err: any) {
+            setVerifyError(err?.message || 'OTP verification failed.');
+        } finally {
+            setIsVerifying(false);
+        }
+    };
+
+    const handleStartManualFallback = () => {
+        setVerificationMethod('manual');
+        setSessionToken('');
+        setParentPhone(lookupPhone.trim());
+        setVerifyError('');
+        setNotFoundPrompt(false);
+        setStep(1);
+    };
+
+    const handleConfirmProfileAndNext = async () => {
+        setProfileError('');
+        if (verificationMethod === 'manual') {
+            if (manualStudentName.trim().length < 2 || manualAdmissionNo.trim().length < 2 || parentPhone.trim().length < 9) {
+                setProfileError('Enter student name, admission number, and parent phone number.');
+                return;
+            }
+            setStep(2);
+            return;
+        }
+
+        if (selectedChildIds.length === 0) {
+            setProfileError('Select at least one child to continue.');
+            return;
+        }
+        if (parentPhone.trim().replace(/\D/g, '').length < 9) {
+            setProfileError('Parent primary phone number must be valid.');
+            return;
+        }
+
+        setIsSavingProfile(true);
+        try {
+            const studentRecommendations = selectedChildIds
+                .filter(id => (nameRecommendations[id] || '').trim().length >= 2)
+                .map(id => ({ studentId: id, recommendedName: nameRecommendations[id].trim() }));
+
+            const resp = await fetch('/api/system?action=transport_portal_update_profile', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    institutionId: instId,
+                    sessionToken,
+                    parentName: parentName.trim(),
+                    parentPhone: parentPhone.trim(),
+                    secondaryPhone: secondaryPhone.trim(),
+                    parentEmail: parentEmail.trim(),
+                    pickupLandmark: pickupLandmark.trim(),
+                    studentRecommendations,
+                }),
+            });
+            const data = await resp.json();
+            if (!resp.ok) {
+                throw new Error(data?.error || 'Could not save updated parent details.');
+            }
+            setStep(2);
+        } catch (err: any) {
+            setProfileError(err?.message || 'Failed to update contact details.');
+        } finally {
+            setIsSavingProfile(false);
+        }
+    };
+
+    const saveSubscriptions = useCallback(async (method: 'mpesa_now' | 'pay_later', invoiceStatus: BillStatus) => {
+        const nowIso = new Date().toISOString();
+        const savedList: SubscriptionRequest[] = [];
+
+        for (const alloc of enrolledAllocations) {
+            const period = getCurrentPeriod(alloc.billingCycle);
+            const subId = `SUB-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
+            const recName = (nameRecommendations[alloc.child.id] || alloc.child.pendingNameRecommendation?.recommendedName || '').trim();
+            const hasRec = Boolean(recName && recName.toLowerCase() !== alloc.child.name.toLowerCase());
+
+            const payload: SubscriptionRequest = {
+                id: subId,
                 institutionId: instId,
+                studentId: alloc.child.id !== 'manual_student' ? alloc.child.id : undefined,
+                studentName: alloc.child.name,
+                admissionNumber: alloc.child.admissionNumber,
+                parentName: parentName.trim() || undefined,
+                parentPhone: parentPhone.trim(),
+                parentEmail: parentEmail.trim() || undefined,
+                pickupLandmark: pickupLandmark.trim() || undefined,
+                verificationMethod,
+                recommendedStudentName: hasRec ? recName : undefined,
+                nameRecommendationStatus: hasRec ? 'pending' : undefined,
+                routeId: alloc.routeId,
+                routeName: alloc.routeName,
+                tripPreference: alloc.tripPref,
+                billingCycle: alloc.billingCycle,
+                baseAmount: alloc.baseAmount,
+                finalAmount: alloc.finalAmount,
+                paymentMethod: method,
+                status: invoiceStatus,
+                approvalStatus: 'pending',
+                submittedAt: nowIso,
+                period,
             };
-            await apiService.saveModuleRecord('transport_fee_invoices', invoice, instId);
-        } catch (e) {
-            console.warn('Invoice record save failed (non-fatal):', e);
+
+            savedList.push(payload);
+
+            try {
+                await apiService.saveModuleRecord('transport_subscription_requests', payload, instId);
+            } catch (e) {
+                console.warn('Subscription save non-fatal:', e);
+            }
+
+            try {
+                await apiService.saveModuleRecord('transport_fee_invoices', {
+                    studentId: payload.studentId,
+                    studentName: payload.studentName,
+                    admissionNumber: payload.admissionNumber,
+                    routeId: payload.routeId,
+                    routeName: payload.routeName,
+                    preference: payload.tripPreference,
+                    billingCycle: payload.billingCycle,
+                    period,
+                    baseAmount: payload.baseAmount,
+                    discountAmount: 0,
+                    finalAmount: payload.finalAmount,
+                    status: invoiceStatus,
+                    issuedDate: nowIso.split('T')[0],
+                    dueDate: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
+                    parentPhone: payload.parentPhone,
+                    institutionId: instId,
+                }, instId);
+            } catch (e) {
+                console.warn('Transport invoice save non-fatal:', e);
+            }
         }
 
-        // Send SMS confirmation
+        setSubmittedSubscriptions(savedList);
+
         try {
+            const childNames = enrolledAllocations.map(a => a.child.name).join(', ');
             const smsText = method === 'pay_later'
-                ? `Dear Parent, ${studentName.trim()}'s transport subscription for ${selectedRoute!.routeName} (${PREFERENCE_INFO[tripPref].label}) has been received. Invoice of ${formatKES(finalAmount)} added to fee bill. Contact ${businessName} for payment. - EduAI`
-                : `Dear Parent, payment of ${formatKES(finalAmount)} for ${studentName.trim()}'s transport (${selectedRoute!.routeName}) confirmed. Have a safe term! - ${businessName}`;
-            await apiService.sendSms(parentPhone.trim(), smsText, instId);
-        } catch (e) {
-            console.warn('SMS send failed (non-fatal):', e);
-        }
-    }, [instId, studentName, admissionNo, parentPhone, selectedRoute, tripPref, billingCycle, baseAmount, finalAmount, businessName]);
+                ? `Dear ${parentName || 'Parent'}, transport enrolment for ${childNames} (${formatKES(grandTotalAmount)}) has been added to the school fee statement. - ${businessName}`
+                : `Dear ${parentName || 'Parent'}, transport payment request of ${formatKES(grandTotalAmount)} for ${childNames} initiated. Download your statement on the portal. - ${businessName}`;
+            await apiService.sendSms(parentPhone.trim(), smsText, undefined, 1, instId);
+        } catch {}
+    }, [enrolledAllocations, nameRecommendations, instId, parentName, parentPhone, parentEmail, pickupLandmark, verificationMethod, grandTotalAmount, businessName]);
 
     const handlePayLater = async () => {
         setIsSubmitting(true);
         setSubmitError('');
         try {
-            await saveSubscription('pay_later', 'pending');
-            setPayLaterDone(true);
-            setStep(6);
+            await saveSubscriptions('pay_later', 'pending');
+            setStep(4);
         } catch (e: any) {
             setSubmitError(e?.message || 'Submission failed. Please try again.');
         } finally {
@@ -273,183 +700,525 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
 
     const handleStkPush = async () => {
         const phone = (mpesaPhone || parentPhone).trim();
-        if (!phone) { setStkMessage('Enter your M-Pesa phone number.'); return; }
+        if (!phone) {
+            setStkMessage('Enter your M-Pesa phone number.');
+            return;
+        }
         setIsSubmitting(true);
         setStkStatus('sent');
         setStkMessage('STK Push sent to your phone. Enter your M-Pesa PIN...');
         setCountdown(60);
         setSubmitError('');
         try {
+            const firstAdm = enrolledAllocations[0]?.child.admissionNumber || 'TRANSPORT';
             const res = await apiService.initiateMpesaStkPush({
                 phoneNumber: phone,
-                amount: Math.max(1, finalAmount),
-                accountReference: `TRANSPORT-${admissionNo.trim()}`,
-                transactionDesc: `${selectedRoute!.routeName} Transport Fee`,
+                amount: Math.max(1, grandTotalAmount),
+                accountReference: `TRANSPORT-${firstAdm}`,
+                transactionDesc: `School Transport (${enrolledAllocations.length} student${enrolledAllocations.length > 1 ? 's' : ''})`,
                 institutionId: instId,
                 config: mpesaConfig,
             });
             if (res?.CheckoutRequestID || res?.checkoutRequestId) {
-                const cid = res.CheckoutRequestID || res.checkoutRequestId;
-                setCheckoutId(cid);
+                setCheckoutId(res.CheckoutRequestID || res.checkoutRequestId);
                 setStkStatus('polling');
-                await saveSubscription('mpesa_now', 'pending');
+                await saveSubscriptions('mpesa_now', 'pending');
             } else {
                 throw new Error(res?.CustomerMessage || res?.message || 'STK Push failed');
             }
         } catch (e: any) {
             setStkStatus('failed');
-            setStkMessage(e?.message || 'M-Pesa request failed. Try again.');
+            setStkMessage(e?.message || 'M-Pesa request failed.');
         } finally {
             setIsSubmitting(false);
         }
     };
 
-    // ── Render helpers ─────────────────────────────────────────────────────────
+    const canProceedRoutes = useMemo(() => {
+        if (enrolledAllocations.length === 0) return false;
+        return enrolledAllocations.every(a => Boolean(a.routeId && a.tripPref !== 'none' && a.finalAmount > 0));
+    }, [enrolledAllocations]);
+
+    // ── Render Steps ───────────────────────────────────────────────────────────
 
     const renderStep0 = () => (
-        <div className="text-center space-y-6">
-            <div className="w-20 h-20 mx-auto rounded-full bg-sky-100 flex items-center justify-center">
-                <Building2 className="w-10 h-10 text-sky-600" />
-            </div>
-            <div>
-                <h2 className="text-2xl font-black uppercase tracking-widest text-slate-800">{businessName}</h2>
-                <p className="text-slate-500 mt-1 text-sm">Transport Subscription Portal</p>
-            </div>
-            {!institution && instId && (
-                <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-amber-800 text-sm flex gap-2">
-                    <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" />
-                    <span>Institution not found for this link. Contact the school for a valid link.</span>
+        <div className="space-y-6">
+            <div className="text-center space-y-2">
+                <div className="w-16 h-16 mx-auto rounded-2xl bg-sky-100 flex items-center justify-center">
+                    <Building2 className="w-8 h-8 text-sky-600" />
                 </div>
-            )}
+                <h2 className="text-xl font-black uppercase tracking-widest text-slate-800">{businessName}</h2>
+                <p className="text-xs text-slate-500 font-medium">
+                    Enter the parent phone number on file with the school to retrieve your linked children.
+                </p>
+                {!loadingConfig && (
+                    <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${
+                        portalRequireOtp
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    }`}>
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        {portalRequireOtp ? 'SMS OTP Verification Required' : 'Direct Phone Lookup Active'}
+                    </span>
+                )}
+            </div>
+
             {!instId && (
-                <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-red-800 text-sm flex gap-2">
-                    <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" />
-                    <span>Invalid link — missing institution ID. Please use the link provided by your school.</span>
+                <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-red-800 text-xs flex gap-2">
+                    <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                    <span>Invalid link — missing institution ID (`?inst=...`). Please request the link from your school.</span>
                 </div>
             )}
-            {institution && (
-                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-emerald-800 text-sm flex gap-2">
-                    <CheckCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
-                    <span>You're enrolling for transport services at <strong>{businessName}</strong>. Click <strong>Next</strong> to continue.</span>
-                </div>
+
+            {!otpToken ? (
+                <form onSubmit={handlePhoneLookup} className="space-y-4">
+                    <div>
+                        <label className="block text-xs font-bold uppercase tracking-widest text-slate-600 mb-1.5">
+                            Parent / Guardian Phone Number *
+                        </label>
+                        <div className="relative">
+                            <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                            <input
+                                type="tel"
+                                required
+                                value={lookupPhone}
+                                onChange={e => setLookupPhone(e.target.value)}
+                                placeholder="e.g. 0712345678 or +254712345678"
+                                className="w-full pl-10 pr-4 py-3 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500 text-slate-800 font-semibold"
+                            />
+                        </div>
+                    </div>
+
+                    {verifyError && (
+                        <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-amber-900 text-xs space-y-2">
+                            <div className="flex items-start gap-2">
+                                <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5 text-amber-600" />
+                                <span>{verifyError}</span>
+                            </div>
+                            {notFoundPrompt && (
+                                <button
+                                    type="button"
+                                    onClick={handleStartManualFallback}
+                                    className="w-full py-2 px-3 bg-white border border-amber-300 text-amber-900 rounded-lg font-bold hover:bg-amber-100 transition-all text-xs"
+                                >
+                                    Number Not Listed? Continue with Manual Request →
+                                </button>
+                            )}
+                        </div>
+                    )}
+
+                    <button
+                        type="submit"
+                        disabled={!instId || isVerifying || loadingConfig}
+                        className="w-full py-3.5 bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 text-white font-black rounded-xl text-sm uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-lg shadow-sky-600/20"
+                    >
+                        {isVerifying ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowRight className="w-4 h-4" />}
+                        {portalRequireOtp ? 'Send SMS Verification Code' : 'Verify Phone & Find Children'}
+                    </button>
+                </form>
+            ) : (
+                <form onSubmit={handleVerifyOtp} className="space-y-4">
+                    <div className="bg-sky-50 border border-sky-200 rounded-xl p-3.5 text-sky-900 text-xs flex items-center gap-2">
+                        <Info className="w-4 h-4 flex-shrink-0 text-sky-600" />
+                        <span>Enter the 6-digit SMS code sent to <strong>{otpSentTo}</strong>.</span>
+                    </div>
+
+                    <div>
+                        <label className="block text-xs font-bold uppercase tracking-widest text-slate-600 mb-1.5">
+                            Verification Code (OTP) *
+                        </label>
+                        <input
+                            type="text"
+                            maxLength={6}
+                            value={otpCode}
+                            onChange={e => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                            placeholder="123456"
+                            className="w-full py-3 px-4 border border-slate-200 rounded-xl text-center text-2xl font-black tracking-[0.4em] text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                        />
+                    </div>
+
+                    {verifyError && (
+                        <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-rose-800 text-xs flex items-center gap-2">
+                            <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+                            <span>{verifyError}</span>
+                        </div>
+                    )}
+
+                    <div className="flex gap-2">
+                        <button
+                            type="button"
+                            onClick={() => { setOtpToken(''); setOtpCode(''); setVerifyError(''); }}
+                            className="px-4 py-3 border border-slate-200 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-50"
+                        >
+                            Change Phone
+                        </button>
+                        <button
+                            type="submit"
+                            disabled={isVerifying || otpCode.length < 4}
+                            className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-black rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-2"
+                        >
+                            {isVerifying ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
+                            Verify Code
+                        </button>
+                    </div>
+                </form>
             )}
         </div>
     );
 
     const renderStep1 = () => (
-        <div className="space-y-5">
+        <div className="space-y-6">
             <div>
-                <h2 className="text-xl font-black uppercase tracking-widest text-slate-800 mb-1">Student Details</h2>
-                <p className="text-slate-500 text-sm">Enter the student's information to link this subscription.</p>
+                <h2 className="text-lg font-black uppercase tracking-widest text-slate-800">
+                    {verificationMethod === 'manual' ? 'Manual Student Enrolment' : 'Confirm Students & Update Your Details'}
+                </h2>
+                <p className="text-xs text-slate-500 mt-1">
+                    {verificationMethod === 'manual'
+                        ? 'Provide the student and parent contact information below.'
+                        : 'Select the children enrolling for school transport and update your contact details if needed.'}
+                </p>
             </div>
-            <div className="space-y-4">
-                <div>
-                    <label className="block text-xs font-bold uppercase tracking-widest text-slate-600 mb-1">Student Full Name *</label>
-                    <div className="relative">
-                        <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+
+            {verificationMethod === 'manual' ? (
+                <div className="space-y-3 p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                    <div>
+                        <label className="block text-xs font-bold text-slate-600 mb-1">Student Full Name *</label>
                         <input
                             type="text"
-                            value={studentName}
-                            onChange={e => setStudentName(e.target.value)}
+                            value={manualStudentName}
+                            onChange={e => setManualStudentName(e.target.value)}
                             placeholder="e.g. John Kamau Mwangi"
-                            className="w-full pl-10 pr-4 py-3 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-400 text-slate-800 placeholder:text-slate-400"
+                            className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm text-slate-800 bg-white"
                         />
                     </div>
-                </div>
-                <div>
-                    <label className="block text-xs font-bold uppercase tracking-widest text-slate-600 mb-1">Admission Number *</label>
-                    <div className="relative">
-                        <Info className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                    <div>
+                        <label className="block text-xs font-bold text-slate-600 mb-1">Admission Number *</label>
                         <input
                             type="text"
-                            value={admissionNo}
-                            onChange={e => setAdmissionNo(e.target.value)}
-                            placeholder="e.g. ADM/2024/001"
-                            className="w-full pl-10 pr-4 py-3 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-400 text-slate-800 placeholder:text-slate-400"
+                            value={manualAdmissionNo}
+                            onChange={e => setManualAdmissionNo(e.target.value)}
+                            placeholder="e.g. ADM/2025/001"
+                            className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm text-slate-800 bg-white"
                         />
                     </div>
                 </div>
-                <div>
-                    <label className="block text-xs font-bold uppercase tracking-widest text-slate-600 mb-1">Parent / Guardian Phone *</label>
-                    <div className="relative">
-                        <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+            ) : (
+                <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                        <span className="text-xs font-black uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
+                            <Users className="w-4 h-4 text-sky-600" />
+                            Associated Students ({linkedChildren.length})
+                        </span>
+                        <span className="text-[11px] font-bold text-emerald-700 flex items-center gap-1">
+                            <Lock className="w-3 h-3" /> Official names protected by school admin
+                        </span>
+                    </div>
+
+                    {linkedChildren.map(child => {
+                        const checked = selectedChildIds.includes(child.id);
+                        const recOpen = openRecInputId === child.id;
+                        const recVal = nameRecommendations[child.id] || '';
+                        return (
+                            <div
+                                key={child.id}
+                                className={`p-4 rounded-2xl border-2 transition-all ${
+                                    checked ? 'border-sky-500 bg-sky-50/50' : 'border-slate-200 bg-white'
+                                }`}
+                            >
+                                <div className="flex items-start justify-between gap-3">
+                                    <label className="flex items-start gap-3 cursor-pointer flex-1">
+                                        <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            onChange={() =>
+                                                setSelectedChildIds(prev =>
+                                                    prev.includes(child.id) ? prev.filter(id => id !== child.id) : [...prev, child.id]
+                                                )
+                                            }
+                                            className="mt-1 w-4 h-4 rounded text-sky-600"
+                                        />
+                                        <div>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <p className="font-black text-sm text-slate-900">{child.name}</p>
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">
+                                                    <Lock className="w-2.5 h-2.5" /> Read-Only
+                                                </span>
+                                            </div>
+                                            <p className="text-xs text-slate-500 mt-0.5">
+                                                Adm: <strong className="font-mono text-slate-700">{child.admissionNumber || '—'}</strong>
+                                                {child.className && <span> · {child.className}</span>}
+                                                {child.assignedRouteName && (
+                                                    <span className="ml-2 text-sky-700 font-semibold">· Current: {child.assignedRouteName}</span>
+                                                )}
+                                            </p>
+                                        </div>
+                                    </label>
+                                    <button
+                                        type="button"
+                                        onClick={() => setOpenRecInputId(recOpen ? null : child.id)}
+                                        className="text-[11px] font-bold text-amber-700 hover:underline flex items-center gap-1 shrink-0"
+                                    >
+                                        <Edit3 className="w-3 h-3" />
+                                        {recOpen ? 'Close' : 'Suggest Name Fix'}
+                                    </button>
+                                </div>
+
+                                {(recOpen || recVal || child.pendingNameRecommendation) && (
+                                    <div className="mt-3 pt-3 border-t border-slate-200/80 space-y-1.5">
+                                        <label className="block text-[11px] font-bold text-amber-800">
+                                            Recommend Student Name Correction for Administration Review
+                                        </label>
+                                        <input
+                                            type="text"
+                                            value={recVal}
+                                            onChange={e =>
+                                                setNameRecommendations(prev => ({ ...prev, [child.id]: e.target.value }))
+                                            }
+                                            placeholder={child.pendingNameRecommendation?.recommendedName || `Current: ${child.name}`}
+                                            className="w-full px-3 py-2 rounded-xl border border-amber-300 bg-white text-xs font-semibold text-slate-800"
+                                        />
+                                        <p className="text-[10px] text-slate-500">
+                                            Note: Parents cannot directly rename students. Submitting this sends a correction request to school administration.
+                                        </p>
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
+
+            {/* Parent / Guardian Editable Details */}
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                    <User className="w-4 h-4 text-sky-600" />
+                    Parent / Guardian Details (Editable)
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Parent / Guardian Name</label>
+                        <input
+                            type="text"
+                            value={parentName}
+                            onChange={e => setParentName(e.target.value)}
+                            placeholder="e.g. Mary Wanjiku Kamau"
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+                        />
+                    </div>
+                    <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Primary Phone *</label>
                         <input
                             type="tel"
                             value={parentPhone}
                             onChange={e => setParentPhone(e.target.value)}
-                            placeholder="e.g. 0712345678"
-                            className="w-full pl-10 pr-4 py-3 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-400 text-slate-800 placeholder:text-slate-400"
+                            placeholder="0712345678"
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
                         />
                     </div>
-                    <p className="text-xs text-slate-400 mt-1">An SMS confirmation will be sent to this number.</p>
+                    <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Alternate Phone</label>
+                        <input
+                            type="tel"
+                            value={secondaryPhone}
+                            onChange={e => setSecondaryPhone(e.target.value)}
+                            placeholder="Optional backup phone"
+                            className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+                        />
+                    </div>
+                    <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">Email (Optional)</label>
+                        <div className="relative">
+                            <Mail className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                            <input
+                                type="email"
+                                value={parentEmail}
+                                onChange={e => setParentEmail(e.target.value)}
+                                placeholder="parent@email.com"
+                                className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+                            />
+                        </div>
+                    </div>
+                </div>
+                <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Pickup Stage / Home Estate Landmark</label>
+                    <div className="relative">
+                        <MapPin className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                            type="text"
+                            value={pickupLandmark}
+                            onChange={e => setPickupLandmark(e.target.value)}
+                            placeholder="e.g. Naivas Stage, Gate 2, Ruaka"
+                            className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+                        />
+                    </div>
                 </div>
             </div>
+
+            {profileError && (
+                <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-rose-800 text-xs flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+                    <span>{profileError}</span>
+                </div>
+            )}
         </div>
     );
 
     const renderStep2 = () => (
         <div className="space-y-5">
-            <div>
-                <h2 className="text-xl font-black uppercase tracking-widest text-slate-800 mb-1">Select Route</h2>
-                <p className="text-slate-500 text-sm">Choose the transport route closest to your location.</p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h2 className="text-lg font-black uppercase tracking-widest text-slate-800">Select Transport Routes</h2>
+                    <p className="text-xs text-slate-500">Choose bus routes, billing cycle, and trip preferences.</p>
+                </div>
+                {activeStudents.length > 1 && (
+                    <button
+                        type="button"
+                        onClick={() => setSameRouteForAll(prev => !prev)}
+                        className="px-3 py-1.5 rounded-xl border border-sky-200 bg-sky-50 text-sky-700 text-[11px] font-black"
+                    >
+                        {sameRouteForAll ? 'Customize Per Child' : 'Use Same Route for All'}
+                    </button>
+                )}
             </div>
+
             {loadingRoutes && (
-                <div className="flex items-center justify-center py-8 gap-3 text-sky-600">
-                    <Loader2 className="w-6 h-6 animate-spin" />
-                    <span className="text-sm font-semibold">Loading available routes...</span>
+                <div className="flex items-center justify-center py-8 gap-2 text-sky-600">
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    <span className="text-xs font-bold">Loading school routes...</span>
                 </div>
             )}
+
             {routeError && (
-                <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-amber-800 text-sm flex gap-2">
-                    <AlertTriangle className="w-5 h-5 flex-shrink-0" />
+                <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-amber-800 text-xs flex gap-2">
+                    <AlertTriangle className="w-4 h-4 flex-shrink-0" />
                     <span>{routeError}</span>
                 </div>
             )}
-            <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
-                {routes.map(route => (
-                    <button
-                        key={route.routeId}
-                        onClick={() => setSelectedRoute(route)}
-                        className={`w-full text-left rounded-xl border-2 p-4 transition-all duration-200
-                            ${selectedRoute?.routeId === route.routeId
-                                ? 'border-sky-500 bg-sky-50 shadow-md'
-                                : 'border-slate-200 bg-white hover:border-sky-200'}`}
-                    >
-                        <div className="flex items-start justify-between gap-3">
-                            <div className="flex items-start gap-3">
-                                <MapPin className={`w-5 h-5 mt-0.5 flex-shrink-0 ${selectedRoute?.routeId === route.routeId ? 'text-sky-600' : 'text-slate-400'}`} />
-                                <div>
-                                    <p className={`font-bold text-sm ${selectedRoute?.routeId === route.routeId ? 'text-sky-800' : 'text-slate-700'}`}>
-                                        {route.routeName}
-                                    </p>
-                                    <p className="text-xs text-slate-500 mt-0.5">
-                                        Term fee: <strong>{formatKES(route.termFee)}</strong> &nbsp;·&nbsp; Monthly: <strong>{formatKES(route.monthlyFee)}</strong>
-                                    </p>
+
+            {routes.length > 0 && sameRouteForAll && (
+                <div className="space-y-4">
+                    <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                        {routes.map(route => (
+                            <button
+                                key={route.routeId}
+                                type="button"
+                                onClick={() => setSharedRouteId(route.routeId)}
+                                className={`w-full text-left rounded-xl border-2 p-3.5 transition-all ${
+                                    sharedRouteId === route.routeId
+                                        ? 'border-sky-500 bg-sky-50 shadow-sm'
+                                        : 'border-slate-200 bg-white hover:border-sky-200'
+                                }`}
+                            >
+                                <div className="flex items-center justify-between gap-3">
+                                    <div>
+                                        <p className="font-bold text-sm text-slate-800">{route.routeName}</p>
+                                        <p className="text-xs text-slate-500">
+                                            Term: <strong>{formatKES(route.termFee)}</strong> · Monthly: <strong>{formatKES(route.monthlyFee)}</strong>
+                                        </p>
+                                    </div>
+                                    {sharedRouteId === route.routeId && <CheckCircle className="w-5 h-5 text-sky-600 shrink-0" />}
                                 </div>
-                            </div>
-                            {selectedRoute?.routeId === route.routeId && (
-                                <CheckCircle className="w-5 h-5 text-sky-500 flex-shrink-0" />
-                            )}
-                        </div>
-                    </button>
-                ))}
-            </div>
-            {/* Billing Cycle toggle */}
-            {selectedRoute && (
-                <div className="pt-2">
-                    <label className="block text-xs font-bold uppercase tracking-widest text-slate-600 mb-2">Billing Cycle</label>
-                    <div className="flex gap-3">
+                            </button>
+                        ))}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
                         {(['term', 'monthly'] as BillingCycle[]).map(cycle => (
                             <button
                                 key={cycle}
-                                onClick={() => setBillingCycle(cycle)}
-                                className={`flex-1 py-2.5 rounded-lg border-2 font-bold text-sm transition-all
-                                    ${billingCycle === cycle ? 'border-sky-500 bg-sky-600 text-white' : 'border-slate-200 text-slate-600 hover:border-sky-200'}`}
+                                type="button"
+                                onClick={() => setSharedBillingCycle(cycle)}
+                                className={`py-2.5 rounded-xl border-2 font-bold text-xs ${
+                                    sharedBillingCycle === cycle
+                                        ? 'border-sky-500 bg-sky-600 text-white'
+                                        : 'border-slate-200 text-slate-600'
+                                }`}
                             >
                                 {cycle === 'term' ? 'Per Term' : 'Monthly'}
                             </button>
                         ))}
                     </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                        {(Object.entries(PREFERENCE_INFO) as [TripPreference, typeof PREFERENCE_INFO[TripPreference]][])
+                            .filter(([k]) => k !== 'none')
+                            .map(([k, info]) => (
+                                <button
+                                    key={k}
+                                    type="button"
+                                    onClick={() => setSharedTripPref(k)}
+                                    className={`p-2.5 rounded-xl border-2 text-center transition-all ${
+                                        sharedTripPref === k
+                                            ? 'border-sky-500 bg-sky-50 text-sky-900'
+                                            : 'border-slate-200 text-slate-600'
+                                    }`}
+                                >
+                                    <div className="text-lg">{info.icon}</div>
+                                    <div className="text-[11px] font-black">{info.label}</div>
+                                </button>
+                            ))}
+                    </div>
+                </div>
+            )}
+
+            {routes.length > 0 && !sameRouteForAll && (
+                <div className="space-y-4">
+                    {activeStudents.map(child => {
+                        const cfg = perChildChoices[child.id] || {
+                            routeId: sharedRouteId || routes[0]?.routeId || '',
+                            tripPref: sharedTripPref,
+                            billingCycle: sharedBillingCycle,
+                        };
+                        const setCfg = (patch: Partial<ChildRouteChoice>) =>
+                            setPerChildChoices(prev => ({ ...prev, [child.id]: { ...cfg, ...patch } }));
+                        return (
+                            <div key={child.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                                <p className="font-black text-xs text-slate-800">{child.name} ({child.admissionNumber})</p>
+                                <select
+                                    value={cfg.routeId}
+                                    onChange={e => setCfg({ routeId: e.target.value })}
+                                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
+                                >
+                                    {routes.map(r => (
+                                        <option key={r.routeId} value={r.routeId}>
+                                            {r.routeName} — {formatKES(cfg.billingCycle === 'term' ? r.termFee : r.monthlyFee)}
+                                        </option>
+                                    ))}
+                                </select>
+                                <div className="grid grid-cols-2 gap-2">
+                                    <select
+                                        value={cfg.billingCycle}
+                                        onChange={e => setCfg({ billingCycle: e.target.value as BillingCycle })}
+                                        className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
+                                    >
+                                        <option value="term">Per Term</option>
+                                        <option value="monthly">Monthly</option>
+                                    </select>
+                                    <select
+                                        value={cfg.tripPref}
+                                        onChange={e => setCfg({ tripPref: e.target.value as TripPreference })}
+                                        className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
+                                    >
+                                        <option value="round_trip">Round Trip</option>
+                                        <option value="one_way_pickup">Morning Only</option>
+                                        <option value="one_way_drop">Evening Only</option>
+                                    </select>
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
+
+            {canProceedRoutes && (
+                <div className="p-4 rounded-2xl bg-sky-900 text-white flex items-center justify-between">
+                    <div>
+                        <p className="text-[10px] font-black uppercase tracking-widest text-sky-300">
+                            Combined Total ({enrolledAllocations.length} student{enrolledAllocations.length > 1 ? 's' : ''})
+                        </p>
+                        <p className="text-xl font-black">{formatKES(grandTotalAmount)}</p>
+                    </div>
+                    <Bus className="w-7 h-7 text-sky-300" />
                 </div>
             )}
         </div>
@@ -458,282 +1227,290 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
     const renderStep3 = () => (
         <div className="space-y-5">
             <div>
-                <h2 className="text-xl font-black uppercase tracking-widest text-slate-800 mb-1">Trip Preference</h2>
-                <p className="text-slate-500 text-sm">How will the student use the school bus?</p>
+                <h2 className="text-lg font-black uppercase tracking-widest text-slate-800">Summary &amp; Payment</h2>
+                <p className="text-xs text-slate-500">Review selections and settle now via M-Pesa or add to fee statement.</p>
             </div>
-            <div className="space-y-3">
-                {(Object.entries(PREFERENCE_INFO) as [TripPreference, typeof PREFERENCE_INFO[TripPreference]][])
-                    .filter(([key]) => key !== 'none')
-                    .map(([key, info]) => {
-                        const cost = key === 'round_trip'
-                            ? baseAmount
-                            : Math.round(baseAmount * (selectedRoute?.oneWayPercentage ?? 60) / 100);
-                        return (
-                            <button
-                                key={key}
-                                onClick={() => setTripPref(key)}
-                                className={`w-full text-left rounded-xl border-2 p-4 transition-all duration-200
-                                    ${tripPref === key
-                                        ? 'border-sky-500 bg-sky-50 shadow-md'
-                                        : 'border-slate-200 bg-white hover:border-sky-200'}`}
-                            >
-                                <div className="flex items-center justify-between gap-3">
-                                    <div className="flex items-center gap-3">
-                                        <span className="text-2xl">{info.icon}</span>
-                                        <div>
-                                            <p className={`font-bold text-sm ${tripPref === key ? 'text-sky-800' : 'text-slate-700'}`}>
-                                                {info.label}
-                                            </p>
-                                            <p className="text-xs text-slate-500">{info.desc}</p>
-                                        </div>
-                                    </div>
-                                    <div className="text-right">
-                                        <p className={`font-black text-base ${tripPref === key ? 'text-sky-700' : 'text-slate-600'}`}>
-                                            {formatKES(cost)}
-                                        </p>
-                                        <p className="text-xs text-slate-400">{billingCycle === 'term' ? '/term' : '/month'}</p>
-                                    </div>
-                                </div>
-                            </button>
-                        );
-                    })}
-            </div>
-        </div>
-    );
 
-    const renderStep4 = () => (
-        <div className="space-y-5">
-            <div>
-                <h2 className="text-xl font-black uppercase tracking-widest text-slate-800 mb-1">Summary</h2>
-                <p className="text-slate-500 text-sm">Review your subscription before proceeding to payment.</p>
-            </div>
-            <div className="bg-gradient-to-br from-sky-50 to-slate-50 border border-sky-200 rounded-2xl p-5 space-y-3">
-                {[
-                    ['Student', studentName],
-                    ['Admission No.', admissionNo],
-                    ['Parent Phone', parentPhone],
-                    ['Route', selectedRoute?.routeName ?? '—'],
-                    ['Trip Preference', PREFERENCE_INFO[tripPref].label],
-                    ['Billing Cycle', billingCycle === 'term' ? 'Per Term' : 'Monthly'],
-                    ['Period', getCurrentPeriod(billingCycle)],
-                ].map(([label, value]) => (
-                    <div key={label} className="flex justify-between text-sm">
-                        <span className="text-slate-500 font-semibold">{label}</span>
-                        <span className="text-slate-800 font-bold text-right max-w-[55%]">{value}</span>
+            <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2.5 text-xs">
+                {enrolledAllocations.map(a => (
+                    <div key={a.child.id} className="flex items-center justify-between py-1.5 border-b border-slate-200 last:border-0">
+                        <div>
+                            <p className="font-black text-slate-800">{a.child.name}</p>
+                            <p className="text-slate-500">
+                                {a.routeName} · {PREFERENCE_INFO[a.tripPref].label} ({a.billingCycle})
+                            </p>
+                            {nameRecommendations[a.child.id] && (
+                                <p className="text-[10px] text-amber-700 font-bold">
+                                    Name correction note submitted for admin: &ldquo;{nameRecommendations[a.child.id]}&rdquo;
+                                </p>
+                            )}
+                        </div>
+                        <span className="font-black text-slate-900">{formatKES(a.finalAmount)}</span>
                     </div>
                 ))}
-                <div className="border-t border-sky-200 pt-3 mt-3 flex justify-between">
-                    <span className="text-slate-700 font-black uppercase tracking-wide">Total Amount</span>
-                    <span className="text-sky-700 font-black text-lg">{formatKES(finalAmount)}</span>
+                {pickupLandmark && (
+                    <p className="text-[11px] text-slate-600 pt-1">
+                        <strong>Pickup Landmark:</strong> {pickupLandmark}
+                    </p>
+                )}
+                <div className="pt-2 border-t border-slate-300 flex justify-between text-sm font-black text-sky-700">
+                    <span>Total Transport Fee</span>
+                    <span>{formatKES(grandTotalAmount)}</span>
                 </div>
             </div>
-            <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 text-blue-800 text-xs flex gap-2">
-                <Info className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                <span>You can pay now via M-Pesa or skip and have the invoice added to the school fee bill.</span>
+
+            <div className="space-y-3">
+                <button
+                    type="button"
+                    onClick={() => setPayMethod('mpesa_now')}
+                    className={`w-full text-left rounded-xl border-2 p-4 transition-all ${
+                        payMethod === 'mpesa_now' ? 'border-green-500 bg-green-50' : 'border-slate-200 bg-white'
+                    }`}
+                >
+                    <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                            <Banknote className="w-5 h-5 text-green-600" />
+                            <div>
+                                <p className="font-black text-sm text-slate-800">Pay Now via M-Pesa</p>
+                                <p className="text-xs text-slate-500">Instant STK Push for {formatKES(grandTotalAmount)}</p>
+                            </div>
+                        </div>
+                        {payMethod === 'mpesa_now' && <CheckCircle className="w-5 h-5 text-green-600" />}
+                    </div>
+
+                    {payMethod === 'mpesa_now' && (
+                        <div className="mt-4 space-y-3" onClick={e => e.stopPropagation()}>
+                            <input
+                                type="tel"
+                                value={mpesaPhone || parentPhone}
+                                onChange={e => setMpesaPhone(e.target.value)}
+                                placeholder="M-Pesa Phone e.g. 0712345678"
+                                className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl bg-white text-sm font-semibold text-slate-800"
+                            />
+                            {(stkStatus === 'sent' || stkStatus === 'polling') && (
+                                <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-center gap-2 text-xs text-amber-800 font-semibold">
+                                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                                    <span>{stkMessage} ({countdown}s)</span>
+                                </div>
+                            )}
+                            {stkStatus === 'failed' && (
+                                <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-xs text-rose-700 font-semibold">
+                                    {stkMessage}
+                                </div>
+                            )}
+                            <button
+                                type="button"
+                                onClick={handleStkPush}
+                                disabled={isSubmitting || stkStatus === 'sent' || stkStatus === 'polling'}
+                                className="w-full py-3 bg-green-600 hover:bg-green-700 disabled:bg-green-300 text-white font-black rounded-xl text-xs uppercase tracking-wider"
+                            >
+                                {isSubmitting ? 'Sending STK Push...' : stkStatus === 'polling' ? 'Waiting for Payment...' : 'Send M-Pesa STK Push'}
+                            </button>
+                        </div>
+                    )}
+                </button>
+
+                <button
+                    type="button"
+                    onClick={() => setPayMethod('pay_later')}
+                    className={`w-full text-left rounded-xl border-2 p-4 transition-all ${
+                        payMethod === 'pay_later' ? 'border-blue-500 bg-blue-50' : 'border-slate-200 bg-white'
+                    }`}
+                >
+                    <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                            <Clock className="w-5 h-5 text-blue-600" />
+                            <div>
+                                <p className="font-black text-sm text-slate-800">Add to Fee Statement (Pay Later)</p>
+                                <p className="text-xs text-slate-500">Register now and preview/download updated Parent Statement immediately.</p>
+                            </div>
+                        </div>
+                        {payMethod === 'pay_later' && <CheckCircle className="w-5 h-5 text-blue-600" />}
+                    </div>
+
+                    {payMethod === 'pay_later' && (
+                        <div className="mt-4 space-y-2" onClick={e => e.stopPropagation()}>
+                            {submitError && (
+                                <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-xs text-rose-700">{submitError}</div>
+                            )}
+                            <button
+                                type="button"
+                                onClick={handlePayLater}
+                                disabled={isSubmitting}
+                                className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white font-black rounded-xl text-xs uppercase tracking-wider"
+                            >
+                                {isSubmitting ? 'Confirming...' : 'Confirm Enrolment & Generate Statement'}
+                            </button>
+                        </div>
+                    )}
+                </button>
             </div>
         </div>
     );
 
-    const renderStep5 = () => (
-        <div className="space-y-5">
-            <div>
-                <h2 className="text-xl font-black uppercase tracking-widest text-slate-800 mb-1">Payment</h2>
-                <p className="text-slate-500 text-sm">Choose how you'd like to settle the transport fee.</p>
-            </div>
-
-            {/* Amount badge */}
-            <div className="bg-sky-600 text-white rounded-xl p-3 text-center">
-                <p className="text-xs font-semibold uppercase tracking-widest opacity-80">Amount Due</p>
-                <p className="text-3xl font-black mt-1">{formatKES(finalAmount)}</p>
-                <p className="text-xs opacity-70 mt-0.5">{PREFERENCE_INFO[tripPref].label} · {billingCycle === 'term' ? 'Per Term' : 'Monthly'}</p>
-            </div>
-
-            {/* Pay Now card */}
-            <button
-                onClick={() => setPayMethod('mpesa_now')}
-                className={`w-full text-left rounded-xl border-2 p-4 transition-all duration-200
-                    ${payMethod === 'mpesa_now' ? 'border-green-500 bg-green-50 shadow-md' : 'border-slate-200 bg-white hover:border-green-200'}`}
-            >
-                <div className="flex items-start gap-3">
-                    <div className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 ${payMethod === 'mpesa_now' ? 'bg-green-600' : 'bg-green-100'}`}>
-                        <Banknote className={`w-5 h-5 ${payMethod === 'mpesa_now' ? 'text-white' : 'text-green-600'}`} />
+    const renderStep4 = () => {
+        const currentStmt = statements[activeStmtIdx] || statements[0];
+        return (
+            <div className="space-y-5">
+                <div className="text-center space-y-2">
+                    <div className="w-14 h-14 mx-auto rounded-full bg-emerald-100 flex items-center justify-center">
+                        <CheckCircle className="w-8 h-8 text-emerald-600" />
                     </div>
-                    <div className="flex-1">
-                        <div className="flex items-center justify-between">
-                            <p className={`font-black text-sm uppercase tracking-wide ${payMethod === 'mpesa_now' ? 'text-green-800' : 'text-slate-700'}`}>
-                                Pay Now via M-Pesa
-                            </p>
-                            {payMethod === 'mpesa_now' && <CheckCircle className="w-5 h-5 text-green-500" />}
-                        </div>
-                        <p className="text-xs text-slate-500 mt-0.5">STK Push will be sent to your M-Pesa number. Instant confirmation.</p>
+                    <h2 className="text-xl font-black uppercase tracking-widest text-emerald-700">
+                        Transport Confirmed!
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                        Your transport subscription is saved and your Parent Statement is ready below.
+                    </p>
+                </div>
+
+                {/* Family Statement Summary */}
+                <div className="grid grid-cols-3 gap-2 text-center bg-slate-900 text-white p-4 rounded-2xl">
+                    <div>
+                        <p className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Total Invoiced</p>
+                        <p className="text-sm font-black mt-0.5">{formatKES(familySummary.totalInvoiced)}</p>
+                    </div>
+                    <div>
+                        <p className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Total Paid</p>
+                        <p className="text-sm font-black text-emerald-400 mt-0.5">{formatKES(familySummary.totalPaid)}</p>
+                    </div>
+                    <div>
+                        <p className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Net Balance</p>
+                        <p className="text-sm font-black text-amber-300 mt-0.5">{formatKES(familySummary.balance)}</p>
                     </div>
                 </div>
 
-                {payMethod === 'mpesa_now' && (
-                    <div className="mt-4 space-y-3" onClick={e => e.stopPropagation()}>
-                        <div>
-                            <label className="block text-xs font-bold uppercase tracking-widest text-slate-600 mb-1">M-Pesa Phone Number</label>
-                            <div className="relative">
-                                <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                                <input
-                                    type="tel"
-                                    value={mpesaPhone || parentPhone}
-                                    onChange={e => setMpesaPhone(e.target.value)}
-                                    placeholder="e.g. 0712345678"
-                                    className="w-full pl-10 pr-4 py-3 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-green-400 text-slate-800"
-                                />
-                            </div>
-                        </div>
-
-                        {/* STK Status feedback */}
-                        {stkStatus === 'sent' || stkStatus === 'polling' ? (
-                            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-center gap-3">
-                                <Loader2 className="w-5 h-5 text-amber-600 animate-spin flex-shrink-0" />
-                                <div>
-                                    <p className="text-amber-800 font-semibold text-sm">{stkMessage}</p>
-                                    <p className="text-amber-600 text-xs mt-0.5">Waiting for confirmation... {countdown}s</p>
-                                </div>
-                            </div>
-                        ) : stkStatus === 'failed' ? (
-                            <div className="bg-red-50 border border-red-200 rounded-xl p-3 flex items-center gap-2">
-                                <AlertTriangle className="w-5 h-5 text-red-500 flex-shrink-0" />
-                                <p className="text-red-700 text-sm">{stkMessage}</p>
-                            </div>
-                        ) : null}
-
-                        <button
-                            onClick={handleStkPush}
-                            disabled={isSubmitting || stkStatus === 'sent' || stkStatus === 'polling'}
-                            className="w-full py-3 bg-green-600 hover:bg-green-700 disabled:bg-green-300 text-white font-black rounded-xl transition-all flex items-center justify-center gap-2"
-                        >
-                            {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Banknote className="w-4 h-4" />}
-                            {isSubmitting ? 'Sending STK Push...' : stkStatus === 'polling' ? 'Waiting for Payment...' : 'Send M-Pesa STK Push'}
-                        </button>
+                {loadingStatement ? (
+                    <div className="py-10 flex items-center justify-center gap-2 text-sky-600 text-xs font-bold">
+                        <Loader2 className="w-5 h-5 animate-spin" /> Generating updated Parent Statement...
                     </div>
-                )}
-            </button>
-
-            {/* Pay Later card */}
-            <button
-                onClick={() => setPayMethod('pay_later')}
-                className={`w-full text-left rounded-xl border-2 p-4 transition-all duration-200
-                    ${payMethod === 'pay_later' ? 'border-blue-500 bg-blue-50 shadow-md' : 'border-slate-200 bg-white hover:border-blue-200'}`}
-            >
-                <div className="flex items-start gap-3">
-                    <div className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 ${payMethod === 'pay_later' ? 'bg-blue-600' : 'bg-blue-100'}`}>
-                        <Clock className={`w-5 h-5 ${payMethod === 'pay_later' ? 'text-white' : 'text-blue-600'}`} />
-                    </div>
-                    <div className="flex-1">
-                        <div className="flex items-center justify-between">
-                            <p className={`font-black text-sm uppercase tracking-wide ${payMethod === 'pay_later' ? 'text-blue-800' : 'text-slate-700'}`}>
-                                Skip & Pay Later
-                            </p>
-                            {payMethod === 'pay_later' && <CheckCircle className="w-5 h-5 text-blue-500" />}
-                        </div>
-                        <p className="text-xs text-slate-500 mt-0.5">Invoice of <strong>{formatKES(finalAmount)}</strong> will be added to the school fee bill. Pay at the bursar.</p>
-                    </div>
-                </div>
-
-                {payMethod === 'pay_later' && (
-                    <div className="mt-4 space-y-2" onClick={e => e.stopPropagation()}>
-                        <div className="bg-blue-100 rounded-lg p-3 text-blue-800 text-xs">
-                            <p className="font-bold">📋 What happens next:</p>
-                            <ul className="mt-1 space-y-1 list-disc list-inside">
-                                <li>Your subscription is registered immediately</li>
-                                <li>Invoice appears on the school fee statement</li>
-                                <li>Pay at the bursar office or via school portal</li>
-                                <li>SMS confirmation sent to {parentPhone}</li>
-                            </ul>
-                        </div>
-                        {submitError && (
-                            <div className="bg-red-50 border border-red-200 rounded-xl p-3 flex items-center gap-2">
-                                <AlertTriangle className="w-5 h-5 text-red-500 flex-shrink-0" />
-                                <p className="text-red-700 text-sm">{submitError}</p>
+                ) : currentStmt ? (
+                    <div className="space-y-3">
+                        {statements.length > 1 && (
+                            <div className="flex flex-wrap gap-2">
+                                {statements.map((st, idx) => (
+                                    <button
+                                        key={st.studentId}
+                                        type="button"
+                                        onClick={() => { setActiveStmtIdx(idx); setAutoDownloaded(false); }}
+                                        className={`px-3 py-1.5 rounded-xl text-xs font-black ${
+                                            activeStmtIdx === idx
+                                                ? 'bg-sky-600 text-white'
+                                                : 'bg-slate-100 text-slate-600'
+                                        }`}
+                                    >
+                                        {st.studentName}
+                                    </button>
+                                ))}
                             </div>
                         )}
-                        <button
-                            onClick={handlePayLater}
-                            disabled={isSubmitting}
-                            className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white font-black rounded-xl transition-all flex items-center justify-center gap-2"
-                        >
-                            {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Clock className="w-4 h-4" />}
-                            {isSubmitting ? 'Submitting...' : 'Confirm & Pay Later'}
-                        </button>
-                    </div>
-                )}
-            </button>
-        </div>
-    );
 
-    const renderStep6 = () => (
-        <div className="text-center space-y-6 py-4">
-            <div className="w-20 h-20 mx-auto rounded-full bg-emerald-100 flex items-center justify-center">
-                <CheckCircle className="w-10 h-10 text-emerald-500" />
-            </div>
-            <div>
-                <h2 className="text-2xl font-black uppercase tracking-widest text-emerald-700">Subscription Confirmed!</h2>
-                <p className="text-slate-500 mt-2 text-sm">
-                    {stkStatus === 'paid'
-                        ? 'Your M-Pesa payment was confirmed successfully.'
-                        : 'Your transport subscription has been registered. Invoice added to fee bill.'}
-                </p>
-            </div>
-            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-5 space-y-2 text-left">
-                {[
-                    ['Student', studentName],
-                    ['Route', selectedRoute?.routeName ?? '—'],
-                    ['Preference', PREFERENCE_INFO[tripPref].label],
-                    ['Amount', formatKES(finalAmount)],
-                    ['Payment', stkStatus === 'paid' ? 'Paid via M-Pesa ✅' : 'Pending — Added to fee bill 📋'],
-                ].map(([label, value]) => (
-                    <div key={label} className="flex justify-between text-sm">
-                        <span className="text-slate-500 font-semibold">{label}</span>
-                        <span className="text-slate-800 font-bold">{value}</span>
-                    </div>
-                ))}
-            </div>
-            <div className="bg-sky-50 border border-sky-200 rounded-xl p-3 text-sky-700 text-xs flex gap-2">
-                <Info className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                <span>An SMS confirmation has been sent to <strong>{parentPhone}</strong>. Please save this for your records.</span>
-            </div>
-            <button
-                onClick={() => window.location.href = '/'}
-                className="w-full py-3 border-2 border-slate-300 text-slate-600 font-bold rounded-xl hover:bg-slate-50 transition-all"
-            >
-                Return to Home
-            </button>
-        </div>
-    );
+                        <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white">
+                            <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center justify-between text-xs">
+                                <div>
+                                    <p className="font-black text-slate-800 flex items-center gap-1.5">
+                                        <FileText className="w-4 h-4 text-sky-600" />
+                                        {currentStmt.studentName}
+                                    </p>
+                                    <p className="text-[11px] text-slate-500">
+                                        Adm: {currentStmt.admissionNumber} · Balance: <strong>{formatKES(currentStmt.summary.balance)}</strong>
+                                    </p>
+                                </div>
+                                {stmtPdfUri && (
+                                    <span className="text-[10px] font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full flex items-center gap-1">
+                                        <Check className="w-3 h-3" /> PDF Ready
+                                    </span>
+                                )}
+                            </div>
 
-    const stepContent = [renderStep0, renderStep1, renderStep2, renderStep3, renderStep4, renderStep5, renderStep6];
-    const isLastContentStep = step === 5;
-    const isFirstStep = step === 0;
-    const isDone = step === 6;
+                            <div className="max-h-60 overflow-y-auto">
+                                <table className="w-full text-left text-[11px]">
+                                    <thead className="bg-slate-100 text-slate-500 font-black uppercase">
+                                        <tr>
+                                            <th className="px-3 py-2">Date</th>
+                                            <th className="px-3 py-2">Particulars</th>
+                                            <th className="px-3 py-2 text-right">Debit</th>
+                                            <th className="px-3 py-2 text-right">Credit</th>
+                                            <th className="px-3 py-2 text-right">Bal</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {currentStmt.entries.map((e, i) => (
+                                            <tr key={i}>
+                                                <td className="px-3 py-2 text-slate-500 whitespace-nowrap">{e.date}</td>
+                                                <td className="px-3 py-2 font-semibold text-slate-800">{e.description}</td>
+                                                <td className="px-3 py-2 text-right text-slate-700">{e.debit > 0 ? e.debit.toLocaleString() : '—'}</td>
+                                                <td className="px-3 py-2 text-right text-emerald-600 font-bold">{e.credit > 0 ? e.credit.toLocaleString() : '—'}</td>
+                                                <td className="px-3 py-2 text-right font-black text-slate-900">{e.balance.toLocaleString()}</td>
+                                            </tr>
+                                        ))}
+                                        {currentStmt.entries.length === 0 && (
+                                            <tr>
+                                                <td colSpan={5} className="px-3 py-6 text-center text-slate-400 italic">No ledger entries yet.</td>
+                                            </tr>
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                            <button
+                                type="button"
+                                disabled={!stmtPdfUri}
+                                onClick={() => stmtPdfUri && triggerPdfDownload(stmtPdfUri, currentStmt.studentName)}
+                                className="py-3 bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 text-white font-black rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-2"
+                            >
+                                <Download className="w-4 h-4" />
+                                Download Statement PDF
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => window.print()}
+                                className="py-3 border-2 border-slate-200 hover:bg-slate-50 text-slate-700 font-black rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-2"
+                            >
+                                <Printer className="w-4 h-4" />
+                                Print / Preview
+                            </button>
+                        </div>
+                    </div>
+                ) : null}
+
+                <button
+                    type="button"
+                    onClick={() => (window.location.href = '/')}
+                    className="w-full py-2.5 text-xs font-bold text-slate-500 hover:text-slate-800"
+                >
+                    Return to Home
+                </button>
+            </div>
+        );
+    };
+
+    const isDone = step === 4;
 
     return (
         <div className="min-h-screen bg-gradient-to-br from-sky-50 via-slate-50 to-blue-50 flex flex-col items-center justify-start py-8 px-4">
-            {/* Header */}
-            <div className="w-full max-w-lg mb-6">
+            <div className="w-full max-w-2xl mb-6">
                 <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-sky-600 flex items-center justify-center">
                         <Bus className="w-5 h-5 text-white" />
                     </div>
                     <div>
-                        <p className="text-xs font-bold uppercase tracking-widest text-sky-600">EduAI Transport</p>
+                        <p className="text-xs font-bold uppercase tracking-widest text-sky-600">EduAI Transport Portal</p>
                         <p className="text-sm font-black text-slate-800 uppercase tracking-wide">{businessName}</p>
                     </div>
                 </div>
             </div>
 
-            {/* Step dots */}
             {!isDone && (
-                <div className="w-full max-w-lg mb-6 overflow-x-auto">
+                <div className="w-full max-w-2xl mb-6 overflow-x-auto">
                     <div className="flex gap-3 items-start justify-between min-w-max mx-auto px-2">
-                        {STEPS.slice(0, 6).map((label, i) => (
+                        {STEPS.map((label, i) => (
                             <React.Fragment key={label}>
                                 <StepDot label={label} index={i} active={step === i} done={step > i} />
-                                {i < 5 && (
-                                    <div className={`flex-1 h-0.5 mt-4 min-w-[20px] transition-all ${step > i ? 'bg-emerald-400' : 'bg-slate-200'}`} />
+                                {i < STEPS.length - 1 && (
+                                    <div className={`flex-1 h-0.5 mt-4 min-w-[24px] transition-all ${step > i ? 'bg-emerald-400' : 'bg-slate-200'}`} />
                                 )}
                             </React.Fragment>
                         ))}
@@ -741,38 +1518,51 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                 </div>
             )}
 
-            {/* Card */}
-            <div className="w-full max-w-lg bg-white rounded-2xl shadow-xl border border-slate-100 p-6 md:p-8">
-                {stepContent[step]?.()}
+            <div className="w-full max-w-2xl bg-white rounded-2xl shadow-xl border border-slate-100 p-6 md:p-8">
+                {step === 0 && renderStep0()}
+                {step === 1 && renderStep1()}
+                {step === 2 && renderStep2()}
+                {step === 3 && renderStep3()}
+                {step === 4 && renderStep4()}
 
-                {/* Navigation */}
-                {!isDone && (
-                    <div className={`mt-8 flex ${isFirstStep ? 'justify-end' : 'justify-between'} gap-3`}>
-                        {!isFirstStep && (
+                {step > 0 && step < 4 && (
+                    <div className="mt-8 flex justify-between gap-3">
+                        <button
+                            type="button"
+                            onClick={() => setStep(s => Math.max(0, s - 1))}
+                            className="flex items-center gap-2 px-5 py-2.5 border-2 border-slate-200 text-slate-600 font-bold rounded-xl hover:bg-slate-50 text-xs"
+                        >
+                            <ArrowLeft className="w-4 h-4" /> Back
+                        </button>
+
+                        {step === 1 && (
                             <button
-                                onClick={() => setStep(s => s - 1)}
-                                className="flex items-center gap-2 px-5 py-2.5 border-2 border-slate-200 text-slate-600 font-bold rounded-xl hover:bg-slate-50 transition-all"
+                                type="button"
+                                onClick={handleConfirmProfileAndNext}
+                                disabled={isSavingProfile}
+                                className="flex items-center gap-2 px-6 py-2.5 bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 text-white font-black rounded-xl text-xs uppercase tracking-wider"
                             >
-                                <ArrowLeft className="w-4 h-4" /> Back
+                                {isSavingProfile ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                                Save &amp; Select Routes <ArrowRight className="w-4 h-4" />
                             </button>
                         )}
-                        {/* Only show Next on non-payment steps */}
-                        {step < 5 && (
+
+                        {step === 2 && (
                             <button
-                                onClick={() => setStep(s => s + 1)}
-                                disabled={!canProceed}
-                                className="flex items-center gap-2 px-6 py-2.5 bg-sky-600 hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-400 text-white font-black rounded-xl transition-all"
+                                type="button"
+                                onClick={() => setStep(3)}
+                                disabled={!canProceedRoutes}
+                                className="flex items-center gap-2 px-6 py-2.5 bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 text-white font-black rounded-xl text-xs uppercase tracking-wider"
                             >
-                                {step === 4 ? 'Go to Payment' : 'Next'} <ArrowRight className="w-4 h-4" />
+                                Review &amp; Payment <ArrowRight className="w-4 h-4" />
                             </button>
                         )}
                     </div>
                 )}
             </div>
 
-            {/* Footer */}
             <p className="mt-6 text-xs text-slate-400 text-center">
-                Powered by <strong className="text-sky-600">EduAI Automation Systems</strong> · Secure Transport Enrollment
+                Powered by <strong className="text-sky-600">EduAI Automation Systems</strong> · Parent Transport &amp; Statement Portal
             </p>
         </div>
     );

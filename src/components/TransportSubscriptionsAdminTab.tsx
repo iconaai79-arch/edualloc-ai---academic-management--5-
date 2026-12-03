@@ -68,6 +68,56 @@ export const TransportSubscriptionsAdminTab: React.FC<TransportSubscriptionsAdmi
     // Share link feedback
     const [copiedShareLink, setCopiedShareLink] = useState<boolean>(false);
 
+    // Per-school SMS OTP policy toggle (off by default to save SMS charges)
+    const [requireOtp, setRequireOtp] = useState<boolean>(false);
+    const [savingOtpConfig, setSavingOtpConfig] = useState<boolean>(false);
+
+    useEffect(() => {
+        if (!institution?.id) return;
+        apiService.fetchModuleRecords<any>('institution_module_states', institution.id)
+            .then(rows => {
+                const cfgRow = (rows || []).find(
+                    (r: any) =>
+                        r?.moduleId === 'transport_portal_config' ||
+                        r?.module_id === 'transport_portal_config' ||
+                        r?.id === `ims_transport_portal_config_${institution.id}`
+                );
+                if (cfgRow) {
+                    let parsed = cfgRow.data;
+                    if (typeof parsed === 'string') {
+                        try { parsed = JSON.parse(parsed); } catch { parsed = {}; }
+                    }
+                    setRequireOtp(Boolean(parsed?.requireOtp ?? parsed?.require_otp ?? false));
+                }
+            })
+            .catch(() => {});
+    }, [institution?.id]);
+
+    const handleToggleOtp = async () => {
+        if (!institution?.id || savingOtpConfig) return;
+        const nextVal = !requireOtp;
+        setSavingOtpConfig(true);
+        try {
+            await apiService.saveModuleRecord(
+                'institution_module_states',
+                {
+                    id: `ims_transport_portal_config_${institution.id}`,
+                    institutionId: institution.id,
+                    moduleId: 'transport_portal_config',
+                    status: 'active',
+                    data: { requireOtp: nextVal },
+                    updatedAt: new Date().toISOString(),
+                },
+                institution.id
+            );
+            setRequireOtp(nextVal);
+        } catch (err: any) {
+            alert(`Could not save OTP preference: ${err?.message || 'Unknown error'}`);
+        } finally {
+            setSavingOtpConfig(false);
+        }
+    };
+
     // ── Fetch Subscriptions ───────────────────────────────────────────────────
     const fetchRequests = useCallback(async () => {
         if (!institution?.id) return;
@@ -163,13 +213,16 @@ export const TransportSubscriptionsAdminTab: React.FC<TransportSubscriptionsAdmi
             // Optimistically update local state
             setRequests(prev => prev.map(r => r.id === req.id ? updated : r));
 
-            // Link to student record if matching student is in users list
-            const matchedStudent = users.find(u => 
-                (u.role === 'student' || (u as any).roles?.includes?.('student')) &&
+            // Link to student record: match studentId first, then admissionNumber / studentName
+            const matchedStudent = users.find(u =>
+                (req.studentId && u.id === req.studentId) ||
                 (
-                    ((u as any).admissionNumber && (u as any).admissionNumber.toLowerCase() === req.admissionNumber.toLowerCase()) ||
-                    ((u as any).admission_number && (u as any).admission_number.toLowerCase() === req.admissionNumber.toLowerCase()) ||
-                    (u.name && u.name.toLowerCase() === req.studentName.toLowerCase())
+                    (u.role === 'student' || (u as any).roles?.includes?.('student')) &&
+                    (
+                        ((u as any).admissionNumber && (u as any).admissionNumber.toLowerCase() === req.admissionNumber.toLowerCase()) ||
+                        ((u as any).admission_number && (u as any).admission_number.toLowerCase() === req.admissionNumber.toLowerCase()) ||
+                        (u.name && u.name.toLowerCase() === req.studentName.toLowerCase())
+                    )
                 )
             );
 
@@ -346,6 +399,60 @@ export const TransportSubscriptionsAdminTab: React.FC<TransportSubscriptionsAdmi
         XLSX.writeFile(wb, filename);
     };
 
+    const handleApplyNameRecommendation = async (req: SubscriptionRequest) => {
+        if (!req.id || !req.recommendedStudentName || !institution?.id) return;
+        const nextName = req.recommendedStudentName.trim();
+        if (!window.confirm(`Update official student name from "${req.studentName}" to "${nextName}"?`)) return;
+
+        setActionLoadingId(req.id);
+        try {
+            const matchedStudent = users.find(u =>
+                (req.studentId && u.id === req.studentId) ||
+                ((u as any).admissionNumber && (u as any).admissionNumber.toLowerCase() === (req.admissionNumber || '').toLowerCase()) ||
+                ((u as any).admission_number && (u as any).admission_number.toLowerCase() === (req.admissionNumber || '').toLowerCase())
+            );
+            if (matchedStudent) {
+                const nextMeta = {
+                    ...(matchedStudent.metadata || {}),
+                    pendingNameRecommendation: {
+                        currentName: matchedStudent.name,
+                        recommendedName: nextName,
+                        status: 'approved',
+                        approvedAt: new Date().toISOString(),
+                        approvedBy: currentUser?.name || 'Admin',
+                    },
+                };
+                await apiService.saveModuleRecord('users', { ...matchedStudent, name: nextName, metadata: nextMeta }, institution.id);
+            }
+            const updatedReq: SubscriptionRequest = {
+                ...req,
+                studentName: nextName,
+                nameRecommendationStatus: 'approved',
+            };
+            await apiService.saveModuleRecord('transport_subscription_requests', updatedReq, institution.id);
+            setRequests(prev => prev.map(r => (r.id === req.id ? updatedReq : r)));
+            if (onRefreshParent) onRefreshParent();
+        } catch (err: any) {
+            alert(`Failed to update student name: ${err?.message || 'Unknown error'}`);
+        } finally {
+            setActionLoadingId(null);
+        }
+    };
+
+    const handleDismissNameRecommendation = async (req: SubscriptionRequest) => {
+        if (!req.id || !institution?.id) return;
+        setActionLoadingId(req.id);
+        try {
+            const updatedReq: SubscriptionRequest = { ...req, nameRecommendationStatus: 'dismissed' };
+            await apiService.saveModuleRecord('transport_subscription_requests', updatedReq, institution.id);
+            setRequests(prev => prev.map(r => (r.id === req.id ? updatedReq : r)));
+        } catch (err: any) {
+            alert(`Failed to dismiss recommendation: ${err?.message || 'Unknown error'}`);
+        } finally {
+            setActionLoadingId(null);
+        }
+    };
+
     // ── Copy Link ─────────────────────────────────────────────────────────────
     const handleCopyShareLink = () => {
         const link = `${window.location.origin}/?view=transport-subscribe&inst=${institution?.id || ''}`;
@@ -384,6 +491,23 @@ export const TransportSubscriptionsAdminTab: React.FC<TransportSubscriptionsAdmi
                     </div>
 
                     <div className="flex items-center gap-3 flex-wrap">
+                        <button
+                            type="button"
+                            onClick={handleToggleOtp}
+                            disabled={savingOtpConfig}
+                            className={`flex items-center gap-2 px-4 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest border transition-all cursor-pointer active:scale-95 ${
+                                requireOtp
+                                    ? 'bg-amber-500/20 border-amber-400/50 text-amber-200 hover:bg-amber-500/30'
+                                    : 'bg-white/10 border-white/20 text-emerald-200 hover:bg-white/20'
+                            }`}
+                            title={requireOtp
+                                ? 'SMS OTP verification is ON (incurs SMS charge per lookup). Click to switch to free phone match.'
+                                : 'SMS OTP verification is OFF (free phone match). Click to require 6-digit SMS OTP.'}
+                        >
+                            <ShieldCheck className="w-4 h-4" />
+                            <span>{requireOtp ? 'OTP: ON (SMS Code)' : 'OTP: OFF (Free Match)'}</span>
+                        </button>
+
                         <button
                             type="button"
                             onClick={handleCopyShareLink}
@@ -589,7 +713,46 @@ export const TransportSubscriptionsAdminTab: React.FC<TransportSubscriptionsAdmi
                                                     <appMeta.icon className="w-3 h-3" />
                                                     {appMeta.label}
                                                 </span>
+                                                {(req.verificationMethod === 'otp' || req.verificationMethod === 'phone_match') && (
+                                                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border bg-cyan-50 text-cyan-800 border-cyan-200 dark:bg-cyan-950/40 dark:text-cyan-300 dark:border-cyan-800 flex items-center gap-1">
+                                                        <ShieldCheck className="w-3 h-3" />
+                                                        {req.verificationMethod === 'otp' ? 'SMS OTP Verified' : 'Phone Verified'}
+                                                    </span>
+                                                )}
                                             </div>
+
+                                            {(req.parentName || req.pickupLandmark) && (
+                                                <div className="flex items-center gap-3 text-[11px] text-slate-600 dark:text-slate-300 font-semibold flex-wrap">
+                                                    {req.parentName && <span>Parent: <strong className="text-slate-800 dark:text-white">{req.parentName}</strong></span>}
+                                                    {req.pickupLandmark && <span>Stage/Landmark: <strong className="text-slate-800 dark:text-white">{req.pickupLandmark}</strong></span>}
+                                                </div>
+                                            )}
+
+                                            {req.recommendedStudentName && req.nameRecommendationStatus !== 'approved' && req.nameRecommendationStatus !== 'dismissed' && (
+                                                <div className="mt-1.5 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                                    <span className="font-bold text-amber-900 dark:text-amber-200">
+                                                        Name Fix Recommended: &ldquo;{req.studentName}&rdquo; → &ldquo;{req.recommendedStudentName}&rdquo;
+                                                    </span>
+                                                    <div className="flex items-center gap-1.5">
+                                                        <button
+                                                            type="button"
+                                                            disabled={isActionLoading}
+                                                            onClick={() => handleApplyNameRecommendation(req)}
+                                                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black uppercase"
+                                                        >
+                                                            Apply Name Update
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            disabled={isActionLoading}
+                                                            onClick={() => handleDismissNameRecommendation(req)}
+                                                            className="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 text-[10px] font-black uppercase"
+                                                        >
+                                                            Dismiss
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            )}
 
                                             <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
                                                 <span className="flex items-center gap-1 font-bold text-slate-700 dark:text-slate-200">
