@@ -40,12 +40,64 @@ const parseAmount = (val: any): number => {
 
 /**
  * Normalizes a Kenyan (or general) phone number to its trailing 9 digits.
+ * Handles 9-digit local (`725272487`), `07xx`/`01xx` (`0725272487`), `2547xx`/`+2547xx`,
+ * and Excel float `.0` suffixes (`725272487.0`).
  * Returns empty string if fewer than 9 digits remain.
  */
-export const normalizeKenyanPhoneLast9 = (raw?: string | null): string => {
-    const digits = String(raw || '').replace(/\D/g, '');
+export const normalizeKenyanPhoneLast9 = (raw?: string | number | null): string => {
+    if (raw === null || raw === undefined) return '';
+    const cleaned = String(raw).trim().replace(/\.0+$/, '');
+    const digits = cleaned.replace(/\D/g, '');
     if (digits.length < 9) return '';
+    if (digits.startsWith('254') && digits.length >= 12) {
+        return digits.slice(3, 12);
+    }
+    if (digits.startsWith('0') && digits.length >= 10) {
+        return digits.slice(-9);
+    }
     return digits.slice(-9);
+};
+
+/**
+ * Splits multi-number phone strings (e.g. "725272487 / 0711222333") into normalized 9-digit tokens.
+ */
+export const extractNormalizedPhonesLast9 = (raw?: any): string[] => {
+    if (raw === null || raw === undefined) return [];
+    const tokens = String(raw).split(/[,;/|\n]+/);
+    const out: string[] = [];
+    for (const t of tokens) {
+        const n = normalizeKenyanPhoneLast9(t);
+        if (n && !out.includes(n)) out.push(n);
+    }
+    if (out.length === 0) {
+        const whole = normalizeKenyanPhoneLast9(raw);
+        if (whole) out.push(whole);
+    }
+    return out;
+};
+
+/**
+ * Formats a Kenyan phone (including 9-digit DB numbers like `725272487` or `+254725272487`) into `07XXXXXXXX`.
+ */
+export const formatKenyanPhoneLocal = (raw?: string | number | null): string => {
+    const trimmed = String(raw ?? '').trim().replace(/\.0+$/, '');
+    const last9 = normalizeKenyanPhoneLast9(trimmed);
+    if (last9 && (last9.startsWith('7') || last9.startsWith('1'))) {
+        return `0${last9}`;
+    }
+    return trimmed;
+};
+
+/**
+ * Formats a Kenyan phone into international `254XXXXXXXXX` format for SMS & M-Pesa STK Push.
+ */
+export const formatKenyanPhoneIntl = (raw?: string | number | null): string => {
+    const trimmed = String(raw ?? '').trim().replace(/\.0+$/, '');
+    const last9 = normalizeKenyanPhoneLast9(trimmed);
+    if (last9 && (last9.startsWith('7') || last9.startsWith('1'))) {
+        return `254${last9}`;
+    }
+    return trimmed.replace(/\D/g, '') || trimmed;
 };
 
 /**
@@ -68,6 +120,7 @@ export const maskPhoneNumber = (phone: string): string => {
 
 /**
  * Returns true if a student row (snake_case or camelCase + metadata) matches the parent's last-9 phone digits.
+ * Supports 9-digit DB numbers (e.g. `725272487`), `725272487.0`, and multi-number fields (`725272487 / 0711...`).
  */
 export const studentMatchesParentPhone = (student: any, phoneLast9: string): boolean => {
     const target = normalizeKenyanPhoneLast9(phoneLast9);
@@ -101,7 +154,7 @@ export const studentMatchesParentPhone = (student: any, phoneLast9: string): boo
         meta.phoneNumber,
     ];
 
-    return candidates.some(c => normalizeKenyanPhoneLast9(c) === target);
+    return candidates.some(c => extractNormalizedPhonesLast9(c).includes(target));
 };
 
 /**
@@ -341,6 +394,67 @@ export const parseTransportShortPath = (pathname?: string): string | null => {
     const cleanPath = String(pathname || '').trim();
     const match = cleanPath.match(/^\/(?:t|bus)\/([A-Za-z0-9_-]{2,32})\/?$/i);
     return match ? decodeURIComponent(match[1]) : null;
+};
+
+/**
+ * Merges configured busRoutes and routeFeeSetting records into unified route options with fees.
+ */
+export const mergeTransportRoutesAndFees = (
+    busRoutes: any[] = [],
+    feeSettings: any[] = [],
+    defaultOneWayPct = 60
+): Array<{
+    routeId: string;
+    routeName: string;
+    termFee: number;
+    monthlyFee: number;
+    oneWayPercentage: number;
+    currency: string;
+    startPoint?: string;
+    endPoint?: string;
+    bus?: string;
+}> => {
+    const byKey = new Map<string, any>();
+
+    const upsert = (raw: any, preferFeeOverwrite: boolean) => {
+        if (!raw || typeof raw !== 'object') return;
+        const routeId = String(raw.routeId || raw.route_id || raw.id || '').trim();
+        const routeName = String(raw.routeName || raw.route_name || raw.name || '').trim();
+        if (!routeId && !routeName) return;
+
+        const normId = routeId.toLowerCase();
+        const normName = routeName.toLowerCase();
+        const existingKey = (normId && byKey.has(`id:${normId}`))
+            ? `id:${normId}`
+            : Array.from(byKey.keys()).find(k => {
+                const entry = byKey.get(k);
+                return normName && entry?.routeName?.toLowerCase() === normName;
+            });
+
+        const key = existingKey || (normId ? `id:${normId}` : `name:${normName}`);
+        const prev = byKey.get(key) || {};
+
+        const termFee = Math.round(parseAmount(raw.termFee ?? raw.term_fee ?? raw.fee ?? raw.amount) * 100) / 100;
+        const monthlyFee = Math.round(parseAmount(raw.monthlyFee ?? raw.monthly_fee) * 100) / 100;
+        const oneWayPct = parseAmount(raw.oneWayPercentage ?? raw.one_way_percentage) || defaultOneWayPct || 60;
+
+        byKey.set(key, {
+            routeId: routeId || prev.routeId || key.replace(/^(id|name):/, ''),
+            routeName: routeName || prev.routeName || routeId,
+            termFee: preferFeeOverwrite ? (termFee > 0 ? termFee : (prev.termFee || 0)) : (prev.termFee || termFee),
+            monthlyFee: preferFeeOverwrite ? (monthlyFee > 0 ? monthlyFee : (prev.monthlyFee || 0)) : (prev.monthlyFee || monthlyFee),
+            oneWayPercentage: oneWayPct || prev.oneWayPercentage || defaultOneWayPct || 60,
+            currency: String(raw.currency || prev.currency || 'KES'),
+            startPoint: raw.startPoint || raw.start_point || prev.startPoint || '',
+            endPoint: raw.endPoint || raw.end_point || prev.endPoint || '',
+            bus: raw.bus || prev.bus || '',
+        });
+    };
+
+    for (const r of busRoutes || []) upsert(r, false);
+    for (const f of feeSettings || []) upsert(f, true);
+
+    return Array.from(byKey.values());
 };
 
 function parseMetadataObject(meta: any): Record<string, any> {

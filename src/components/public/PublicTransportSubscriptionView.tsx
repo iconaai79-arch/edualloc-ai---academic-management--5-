@@ -8,7 +8,12 @@ import {
 } from 'lucide-react';
 import { apiService } from '../../services/apiService';
 import { generateStudentStatementPdfDataUri } from '../../services/pdfService';
-import { parseTransportShortPath } from '../../utils/transportPortalUtils';
+import {
+    parseTransportShortPath,
+    formatKenyanPhoneLocal,
+    formatKenyanPhoneIntl,
+    mergeTransportRoutesAndFees,
+} from '../../utils/transportPortalUtils';
 import type { CompanyDetails, Institution } from '../../types';
 import type {
     RouteFeeSetting, TripPreference, BillingCycle, BillStatus
@@ -284,28 +289,73 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                 if (data?.institutionId) setResolvedInstId(String(data.institutionId));
                 if (data?.institution) setResolvedInstitution(data.institution);
                 setPortalRequireOtp(Boolean(data?.requireOtp));
+                if (Array.isArray(data?.routes) && data.routes.length > 0) {
+                    setRoutes(data.routes);
+                    setSharedRouteId(prev => prev || data.routes[0].routeId);
+                }
             })
             .catch(() => setPortalRequireOtp(false))
             .finally(() => setLoadingConfig(false));
     }, [queryInstId, shortCodeFromPath]);
 
-    // Load routes when entering Step 2
+    // Load routes when entering Step 2 (supports Logistics Hub state, DB tables, and local cache)
     useEffect(() => {
-        if (step === 2 && routes.length === 0 && instId) {
-            setLoadingRoutes(true);
-            setRouteError('');
-            apiService.fetchModuleRecords('transport_route_fee_settings', instId)
-                .then((data: RouteFeeSetting[]) => {
-                    if (Array.isArray(data) && data.length > 0) {
-                        setRoutes(data);
-                        if (!sharedRouteId) setSharedRouteId(data[0].routeId);
+        if (step !== 2 || !instId || routes.length > 0) return;
+        let cancelled = false;
+        setLoadingRoutes(true);
+        setRouteError('');
+
+        const loadRoutes = async () => {
+            try {
+                const resp = await fetch('/api/system?action=transport_portal_get_routes', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ institutionId: instId }),
+                });
+                const payload = await resp.json().catch(() => ({}));
+                if (!cancelled && Array.isArray(payload?.routes) && payload.routes.length > 0) {
+                    setRoutes(payload.routes);
+                    if (!sharedRouteId) setSharedRouteId(payload.routes[0].routeId);
+                    setLoadingRoutes(false);
+                    return;
+                }
+            } catch {}
+
+            try {
+                const tableData = await apiService.fetchModuleRecords('transport_route_fee_settings', instId).catch(() => []);
+                let localBusRoutes: any[] = [];
+                let localFees: any[] = [];
+                try {
+                    const br = localStorage.getItem(`eduai_transport_bus_routes_${instId}`);
+                    if (br) localBusRoutes = JSON.parse(br);
+                } catch {}
+                try {
+                    const lf = localStorage.getItem(`eduai_transport_route_fee_settings_${instId}`);
+                    if (lf) localFees = JSON.parse(lf);
+                } catch {}
+
+                const merged = mergeTransportRoutesAndFees(
+                    localBusRoutes,
+                    [...(Array.isArray(tableData) ? tableData : []), ...localFees]
+                ) as RouteFeeSetting[];
+
+                if (!cancelled) {
+                    if (merged.length > 0) {
+                        setRoutes(merged);
+                        if (!sharedRouteId) setSharedRouteId(merged[0].routeId);
                     } else {
                         setRouteError('No routes configured yet. Contact the school administrator.');
                     }
-                })
-                .catch(() => setRouteError('Could not load routes. Please try again.'))
-                .finally(() => setLoadingRoutes(false));
-        }
+                }
+            } catch {
+                if (!cancelled) setRouteError('Could not load routes. Please try again.');
+            } finally {
+                if (!cancelled) setLoadingRoutes(false);
+            }
+        };
+
+        loadRoutes();
+        return () => { cancelled = true; };
     }, [step, instId, routes.length, sharedRouteId]);
 
     // Active enrolled students list (verified or single manual)
@@ -532,7 +582,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
         setLinkedChildren(kids);
         setSelectedChildIds(kids.map(k => k.id));
         setParentName(prof.parentName || '');
-        setParentPhone(prof.parentPhone || fallbackPhone.trim());
+        setParentPhone(prof.parentPhone || formatKenyanPhoneLocal(fallbackPhone));
         setSecondaryPhone(prof.secondaryPhone || '');
         setParentEmail(prof.parentEmail || '');
         setPickupLandmark(prof.pickupLandmark || '');
@@ -753,7 +803,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
             const smsText = method === 'pay_later'
                 ? `Dear ${parentName || 'Parent'}, transport enrolment for ${childNames} (${formatKES(grandTotalAmount)}) has been added to the school fee statement. - ${businessName}`
                 : `Dear ${parentName || 'Parent'}, transport payment request of ${formatKES(grandTotalAmount)} for ${childNames} initiated. Download your statement on the portal. - ${businessName}`;
-            await apiService.sendSms(parentPhone.trim(), smsText, undefined, 1, instId);
+            await apiService.sendSms(formatKenyanPhoneIntl(parentPhone), smsText, undefined, 1, instId);
         } catch {}
     }, [enrolledAllocations, nameRecommendations, instId, parentName, parentPhone, parentEmail, pickupLandmark, verificationMethod, grandTotalAmount, businessName]);
 
@@ -784,7 +834,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
         try {
             const firstAdm = enrolledAllocations[0]?.child.admissionNumber || 'TRANSPORT';
             const res = await apiService.initiateMpesaStkPush({
-                phoneNumber: phone,
+                phoneNumber: formatKenyanPhoneIntl(phone),
                 amount: Math.max(1, grandTotalAmount),
                 accountReference: `TRANSPORT-${firstAdm}`,
                 transactionDesc: `School Transport (${enrolledAllocations.length} student${enrolledAllocations.length > 1 ? 's' : ''})`,
@@ -808,7 +858,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
 
     const canProceedRoutes = useMemo(() => {
         if (enrolledAllocations.length === 0) return false;
-        return enrolledAllocations.every(a => Boolean(a.routeId && a.tripPref !== 'none' && a.finalAmount > 0));
+        return enrolledAllocations.every(a => Boolean(a.routeId && a.tripPref !== 'none'));
     }, [enrolledAllocations]);
 
     // ── Render Steps ───────────────────────────────────────────────────────────
@@ -866,10 +916,13 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                                 required
                                 value={lookupPhone}
                                 onChange={e => setLookupPhone(e.target.value)}
-                                placeholder="e.g. 0712345678 or +254712345678"
+                                placeholder="e.g. 0725272487, 725272487, or +254725272487"
                                 className="w-full pl-10 pr-4 py-3 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500 text-slate-800 font-semibold"
                             />
                         </div>
+                        <p className="text-[11px] text-slate-500 mt-1">
+                            Works with any format: <strong>07...</strong>, <strong>7...</strong> (9 digits), or <strong>+254...</strong>.
+                        </p>
                     </div>
 
                     {verifyError && (
@@ -1195,8 +1248,17 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                                 <div className="flex items-center justify-between gap-3">
                                     <div>
                                         <p className="font-bold text-sm text-slate-800">{route.routeName}</p>
-                                        <p className="text-xs text-slate-500">
-                                            Term: <strong>{formatKES(route.termFee)}</strong> · Monthly: <strong>{formatKES(route.monthlyFee)}</strong>
+                                        {(route as any).startPoint || (route as any).endPoint ? (
+                                            <p className="text-[11px] text-slate-500">
+                                                {(route as any).startPoint || 'Origin'} → {(route as any).endPoint || 'School'}
+                                            </p>
+                                        ) : null}
+                                        <p className="text-xs text-slate-500 mt-0.5">
+                                            {route.termFee > 0 || route.monthlyFee > 0 ? (
+                                                <>Term: <strong>{formatKES(route.termFee)}</strong> · Monthly: <strong>{formatKES(route.monthlyFee)}</strong></>
+                                            ) : (
+                                                <span className="text-amber-700 font-semibold">Fee to be confirmed by school office</span>
+                                            )}
                                         </p>
                                     </div>
                                     {sharedRouteId === route.routeId && <CheckCircle className="w-5 h-5 text-sky-600 shrink-0" />}
@@ -1338,80 +1400,88 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                 )}
                 <div className="pt-2 border-t border-slate-300 flex justify-between text-sm font-black text-sky-700">
                     <span>Total Transport Fee</span>
-                    <span>{formatKES(grandTotalAmount)}</span>
+                    <span>{grandTotalAmount > 0 ? formatKES(grandTotalAmount) : 'To be confirmed by school'}</span>
                 </div>
             </div>
 
             <div className="space-y-3">
-                <button
-                    type="button"
-                    onClick={() => setPayMethod('mpesa_now')}
-                    className={`w-full text-left rounded-xl border-2 p-4 transition-all ${
-                        payMethod === 'mpesa_now' ? 'border-green-500 bg-green-50' : 'border-slate-200 bg-white'
-                    }`}
-                >
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                            <Banknote className="w-5 h-5 text-green-600" />
-                            <div>
-                                <p className="font-black text-sm text-slate-800">Pay Now via M-Pesa</p>
-                                <p className="text-xs text-slate-500">Instant STK Push for {formatKES(grandTotalAmount)}</p>
+                {grandTotalAmount > 0 && (
+                    <button
+                        type="button"
+                        onClick={() => setPayMethod('mpesa_now')}
+                        className={`w-full text-left rounded-xl border-2 p-4 transition-all ${
+                            payMethod === 'mpesa_now' ? 'border-green-500 bg-green-50' : 'border-slate-200 bg-white'
+                        }`}
+                    >
+                        <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-3">
+                                <Banknote className="w-5 h-5 text-green-600" />
+                                <div>
+                                    <p className="font-black text-sm text-slate-800">Pay Now via M-Pesa</p>
+                                    <p className="text-xs text-slate-500">Instant STK Push for {formatKES(grandTotalAmount)}</p>
+                                </div>
                             </div>
+                            {payMethod === 'mpesa_now' && <CheckCircle className="w-5 h-5 text-green-600" />}
                         </div>
-                        {payMethod === 'mpesa_now' && <CheckCircle className="w-5 h-5 text-green-600" />}
-                    </div>
 
-                    {payMethod === 'mpesa_now' && (
-                        <div className="mt-4 space-y-3" onClick={e => e.stopPropagation()}>
-                            <input
-                                type="tel"
-                                value={mpesaPhone || parentPhone}
-                                onChange={e => setMpesaPhone(e.target.value)}
-                                placeholder="M-Pesa Phone e.g. 0712345678"
-                                className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl bg-white text-sm font-semibold text-slate-800"
-                            />
-                            {(stkStatus === 'sent' || stkStatus === 'polling') && (
-                                <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-center gap-2 text-xs text-amber-800 font-semibold">
-                                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                                    <span>{stkMessage} ({countdown}s)</span>
-                                </div>
-                            )}
-                            {stkStatus === 'failed' && (
-                                <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-xs text-rose-700 font-semibold">
-                                    {stkMessage}
-                                </div>
-                            )}
-                            <button
-                                type="button"
-                                onClick={handleStkPush}
-                                disabled={isSubmitting || stkStatus === 'sent' || stkStatus === 'polling'}
-                                className="w-full py-3 bg-green-600 hover:bg-green-700 disabled:bg-green-300 text-white font-black rounded-xl text-xs uppercase tracking-wider"
-                            >
-                                {isSubmitting ? 'Sending STK Push...' : stkStatus === 'polling' ? 'Waiting for Payment...' : 'Send M-Pesa STK Push'}
-                            </button>
-                        </div>
-                    )}
-                </button>
+                        {payMethod === 'mpesa_now' && (
+                            <div className="mt-4 space-y-3" onClick={e => e.stopPropagation()}>
+                                <input
+                                    type="tel"
+                                    value={mpesaPhone || parentPhone}
+                                    onChange={e => setMpesaPhone(e.target.value)}
+                                    placeholder="M-Pesa Phone e.g. 0725272487"
+                                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl bg-white text-sm font-semibold text-slate-800"
+                                />
+                                {(stkStatus === 'sent' || stkStatus === 'polling') && (
+                                    <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-center gap-2 text-xs text-amber-800 font-semibold">
+                                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                                        <span>{stkMessage} ({countdown}s)</span>
+                                    </div>
+                                )}
+                                {stkStatus === 'failed' && (
+                                    <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-xs text-rose-700 font-semibold">
+                                        {stkMessage}
+                                    </div>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={handleStkPush}
+                                    disabled={isSubmitting || stkStatus === 'sent' || stkStatus === 'polling'}
+                                    className="w-full py-3 bg-green-600 hover:bg-green-700 disabled:bg-green-300 text-white font-black rounded-xl text-xs uppercase tracking-wider"
+                                >
+                                    {isSubmitting ? 'Sending STK Push...' : stkStatus === 'polling' ? 'Waiting for Payment...' : 'Send M-Pesa STK Push'}
+                                </button>
+                            </div>
+                        )}
+                    </button>
+                )}
 
                 <button
                     type="button"
                     onClick={() => setPayMethod('pay_later')}
                     className={`w-full text-left rounded-xl border-2 p-4 transition-all ${
-                        payMethod === 'pay_later' ? 'border-blue-500 bg-blue-50' : 'border-slate-200 bg-white'
+                        payMethod === 'pay_later' || grandTotalAmount <= 0 ? 'border-blue-500 bg-blue-50' : 'border-slate-200 bg-white'
                     }`}
                 >
                     <div className="flex items-center justify-between">
                         <div className="flex items-center gap-3">
                             <Clock className="w-5 h-5 text-blue-600" />
                             <div>
-                                <p className="font-black text-sm text-slate-800">Add to Fee Statement (Pay Later)</p>
-                                <p className="text-xs text-slate-500">Register now and preview/download updated Parent Statement immediately.</p>
+                                <p className="font-black text-sm text-slate-800">
+                                    {grandTotalAmount > 0 ? 'Add to Fee Statement (Pay Later)' : 'Confirm & Register Route'}
+                                </p>
+                                <p className="text-xs text-slate-500">
+                                    {grandTotalAmount > 0
+                                        ? 'Register now and preview/download updated Parent Statement immediately.'
+                                        : 'Route fee will be confirmed and billed by the school office.'}
+                                </p>
                             </div>
                         </div>
                         {payMethod === 'pay_later' && <CheckCircle className="w-5 h-5 text-blue-600" />}
                     </div>
 
-                    {payMethod === 'pay_later' && (
+                    {(payMethod === 'pay_later' || grandTotalAmount <= 0) && (
                         <div className="mt-4 space-y-2" onClick={e => e.stopPropagation()}>
                             {submitError && (
                                 <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-xs text-rose-700">{submitError}</div>

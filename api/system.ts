@@ -568,8 +568,45 @@ const verifyPortalToken = (token?: string): Record<string, any> | null => {
 };
 
 const normPhoneLast9 = (raw?: any): string => {
-    const digits = String(raw || '').replace(/\D/g, '');
-    return digits.length >= 9 ? digits.slice(-9) : '';
+    if (raw === null || raw === undefined) return '';
+    const cleaned = String(raw).trim().replace(/\.0+$/, '');
+    const digits = cleaned.replace(/\D/g, '');
+    if (digits.length < 9) return '';
+    if (digits.startsWith('254') && digits.length >= 12) return digits.slice(3, 12);
+    if (digits.startsWith('0') && digits.length >= 10) return digits.slice(-9);
+    return digits.slice(-9);
+};
+
+const extractPhonesLast9 = (raw?: any): string[] => {
+    if (raw === null || raw === undefined) return [];
+    const out: string[] = [];
+    for (const part of String(raw).split(/[,;/|\n]+/)) {
+        const n = normPhoneLast9(part);
+        if (n && !out.includes(n)) out.push(n);
+    }
+    if (out.length === 0) {
+        const whole = normPhoneLast9(raw);
+        if (whole) out.push(whole);
+    }
+    return out;
+};
+
+const formatPhoneLocalKE = (raw?: any): string => {
+    const cleaned = String(raw ?? '').trim().replace(/\.0+$/, '');
+    const last9 = normPhoneLast9(cleaned);
+    if (last9 && (last9.startsWith('7') || last9.startsWith('1'))) {
+        return `0${last9}`;
+    }
+    return cleaned;
+};
+
+const formatPhoneIntlKE = (raw?: any): string => {
+    const cleaned = String(raw ?? '').trim().replace(/\.0+$/, '');
+    const last9 = normPhoneLast9(cleaned);
+    if (last9 && (last9.startsWith('7') || last9.startsWith('1'))) {
+        return `254${last9}`;
+    }
+    return cleaned.replace(/\D/g, '') || cleaned;
 };
 
 const maskPortalPhone = (phone: string): string => {
@@ -616,7 +653,7 @@ const rowMatchesPhone9 = (row: any, phone9: string): boolean => {
         meta.emergencyPhone, meta.emergency_phone,
         meta.phone, meta.phoneNumber,
     ];
-    return candidates.some(c => normPhoneLast9(c) === phone9);
+    return candidates.some(c => extractPhonesLast9(c).includes(phone9));
 };
 
 const buildShortCodeForInst = (inst?: any): string => {
@@ -765,17 +802,119 @@ const loadInstitutionTitle = async (pool: any, supabase: any, institutionId: str
     return 'EduAI School';
 };
 
+const loadInstitutionTransportRoutes = async (pool: any, supabase: any, institutionId: string) => {
+    let hubData: any = null;
+    const hubId = `ims_transport_logistics_${institutionId}`;
+
+    if (pool) {
+        try {
+            const res = await pool.query(
+                `SELECT data FROM public.institution_module_states WHERE id = $1 OR (institution_id = $2 AND module_id = 'transport_logistics') LIMIT 1`,
+                [hubId, institutionId]
+            );
+            if (res?.rows?.[0]?.data) {
+                hubData = parseMetaSafe(res.rows[0].data);
+            }
+        } catch {}
+    }
+    if (!hubData && supabase) {
+        try {
+            const { data } = await supabase
+                .from('institution_module_states')
+                .select('*')
+                .or(`id.eq.${hubId},and(institution_id.eq.${institutionId},module_id.eq.transport_logistics)`)
+                .limit(1);
+            const row = data?.[0];
+            if (row) {
+                hubData = parseMetaSafe(row.data || row.state_data || row.stateData);
+            }
+        } catch {}
+    }
+
+    let tableFees: any[] = [];
+    let tableRoutes: any[] = [];
+    if (pool) {
+        try {
+            const r = await pool.query(`SELECT * FROM public.transport_route_fee_settings WHERE institution_id = $1 LIMIT 500`, [institutionId]);
+            tableFees = r?.rows || [];
+        } catch {}
+        try {
+            const r2 = await pool.query(`SELECT * FROM public.transport_routes WHERE institution_id = $1 LIMIT 500`, [institutionId]);
+            tableRoutes = r2?.rows || [];
+        } catch {}
+    } else if (supabase) {
+        try {
+            const { data } = await supabase.from('transport_route_fee_settings').select('*').eq('institution_id', institutionId).limit(500);
+            if (Array.isArray(data)) tableFees = data;
+        } catch {}
+        try {
+            const { data } = await supabase.from('transport_routes').select('*').eq('institution_id', institutionId).limit(500);
+            if (Array.isArray(data)) tableRoutes = data;
+        } catch {}
+    }
+
+    const busRoutes = [
+        ...(Array.isArray(hubData?.busRoutes) ? hubData.busRoutes : (Array.isArray(hubData?.bus_routes) ? hubData.bus_routes : [])),
+        ...tableRoutes,
+    ];
+    const hubFees =
+        (Array.isArray(hubData?.routeFeeSetting) ? hubData.routeFeeSetting : null) ||
+        (Array.isArray(hubData?.route_fee_setting) ? hubData.route_fee_setting : null) ||
+        (Array.isArray(hubData?.routeFeeSettings) ? hubData.routeFeeSettings : null) ||
+        (Array.isArray(hubData?.route_fee_settings) ? hubData.route_fee_settings : null) ||
+        [];
+    const defaultOneWayPct = portalNum(hubData?.defaultOneWayPercentage ?? hubData?.default_one_way_percentage) || 60;
+
+    const byKey = new Map<string, any>();
+    const upsert = (raw: any, preferFeeOverwrite: boolean) => {
+        if (!raw || typeof raw !== 'object') return;
+        const routeId = String(raw.routeId || raw.route_id || raw.id || '').trim();
+        const routeName = String(raw.routeName || raw.route_name || raw.name || '').trim();
+        if (!routeId && !routeName) return;
+
+        const normId = routeId.toLowerCase();
+        const normName = routeName.toLowerCase();
+        const existingKey = (normId && byKey.has(`id:${normId}`))
+            ? `id:${normId}`
+            : Array.from(byKey.keys()).find(k => normName && byKey.get(k)?.routeName?.toLowerCase() === normName);
+
+        const key = existingKey || (normId ? `id:${normId}` : `name:${normName}`);
+        const prev = byKey.get(key) || {};
+        const termFee = Math.round(portalNum(raw.termFee ?? raw.term_fee ?? raw.fee ?? raw.amount) * 100) / 100;
+        const monthlyFee = Math.round(portalNum(raw.monthlyFee ?? raw.monthly_fee) * 100) / 100;
+        const oneWayPercentage = portalNum(raw.oneWayPercentage ?? raw.one_way_percentage) || prev.oneWayPercentage || defaultOneWayPct;
+
+        byKey.set(key, {
+            routeId: routeId || prev.routeId || key.replace(/^(id|name):/, ''),
+            routeName: routeName || prev.routeName || routeId,
+            termFee: preferFeeOverwrite ? (termFee > 0 ? termFee : (prev.termFee || 0)) : (prev.termFee || termFee),
+            monthlyFee: preferFeeOverwrite ? (monthlyFee > 0 ? monthlyFee : (prev.monthlyFee || 0)) : (prev.monthlyFee || monthlyFee),
+            oneWayPercentage,
+            currency: String(raw.currency || prev.currency || 'KES'),
+            startPoint: raw.startPoint || raw.start_point || prev.startPoint || '',
+            endPoint: raw.endPoint || raw.end_point || prev.endPoint || '',
+            bus: raw.bus || prev.bus || '',
+        });
+    };
+
+    for (const r of busRoutes) upsert(r, false);
+    for (const f of hubFees) upsert(f, true);
+    for (const f of tableFees) upsert(f, true);
+
+    return { routes: Array.from(byKey.values()), defaultOneWayPercentage: defaultOneWayPct };
+};
+
 const findStudentsForParentPhone = async (pool: any, supabase: any, institutionId: string, phone9: string) => {
-    let studentRows: any[] = [];
+    let allInstUsers: any[] = [];
     let enrollmentRows: any[] = [];
 
     if (pool) {
         try {
             const uRes = await pool.query(
-                `SELECT * FROM public.users WHERE institution_id = $1 AND LOWER(COALESCE(role, '')) = 'student' LIMIT 5000`,
+                `SELECT * FROM public.users WHERE institution_id = $1 LIMIT 5000`,
                 [institutionId]
             );
-            studentRows = uRes?.rows || [];
+            allInstUsers = uRes?.rows || [];
         } catch {}
         try {
             const eRes = await pool.query(
@@ -786,15 +925,14 @@ const findStudentsForParentPhone = async (pool: any, supabase: any, institutionI
         } catch {}
     }
 
-    if (studentRows.length === 0 && supabase) {
+    if (allInstUsers.length === 0 && supabase) {
         try {
             const { data } = await supabase
                 .from('users')
                 .select('*')
                 .eq('institution_id', institutionId)
-                .eq('role', 'student')
                 .limit(5000);
-            if (Array.isArray(data)) studentRows = data;
+            if (Array.isArray(data)) allInstUsers = data;
         } catch {}
         try {
             const { data } = await supabase
@@ -804,6 +942,23 @@ const findStudentsForParentPhone = async (pool: any, supabase: any, institutionI
                 .limit(5000);
             if (Array.isArray(data)) enrollmentRows = data;
         } catch {}
+    }
+
+    const parseIds = (raw: any): string[] => {
+        if (Array.isArray(raw)) return raw.map(String);
+        if (typeof raw === 'string') {
+            try { const p = JSON.parse(raw); if (Array.isArray(p)) return p.map(String); } catch {}
+        }
+        return [];
+    };
+
+    const studentRows = allInstUsers.filter(u => String(u.role || '').toLowerCase() === 'student');
+    const matchedParents = allInstUsers.filter(u => String(u.role || '').toLowerCase() === 'parent' && rowMatchesPhone9(u, phone9));
+    const parentLinkedStudentIds = new Set<string>();
+    for (const pUser of matchedParents) {
+        for (const sid of parseIds(pUser.student_ids || pUser.studentIds)) {
+            parentLinkedStudentIds.add(sid);
+        }
     }
 
     const matchedEnrollmentStudentIds = new Set<string>();
@@ -817,12 +972,19 @@ const findStudentsForParentPhone = async (pool: any, supabase: any, institutionI
     }
 
     const matchedStudents = studentRows
-        .filter(row => rowMatchesPhone9(row, phone9) || matchedEnrollmentStudentIds.has(String(row.id)))
+        .filter(row =>
+            rowMatchesPhone9(row, phone9) ||
+            matchedEnrollmentStudentIds.has(String(row.id)) ||
+            parentLinkedStudentIds.has(String(row.id))
+        )
         .map(row => {
             const meta = parseMetaSafe(row.metadata);
             const enr = enrollmentByStudentId.get(String(row.id));
             const enrMeta = parseMetaSafe(enr?.metadata);
             const mergedMeta = { ...enrMeta, ...meta };
+            const rawPhone =
+                row.parent_phone || row.parentPhone || row.guardian_phone || row.guardianPhone ||
+                mergedMeta.parentPhone || enr?.parent_phone || enr?.parentPhone || row.phone_number || row.phoneNumber || '';
             return {
                 id: String(row.id),
                 name: String(row.name || ''),
@@ -837,11 +999,8 @@ const findStudentsForParentPhone = async (pool: any, supabase: any, institutionI
                 assignedRouteId: String(row.assigned_route_id || row.assignedRouteId || mergedMeta.assignedRouteId || ''),
                 assignedRouteName: String(mergedMeta.assignedRouteName || mergedMeta.routeName || ''),
                 parentName: String(row.parent_name || row.parentName || mergedMeta.parentName || ''),
-                parentPhone: String(
-                    row.parent_phone || row.parentPhone || row.guardian_phone || row.guardianPhone ||
-                    mergedMeta.parentPhone || enr?.parent_phone || enr?.parentPhone || row.phone_number || row.phoneNumber || ''
-                ),
-                secondaryPhone: String(
+                parentPhone: formatPhoneLocalKE(rawPhone),
+                secondaryPhone: formatPhoneLocalKE(
                     row.secondary_phone || row.secondaryPhone || row.parent_phone2 || row.parentPhone2 || mergedMeta.secondaryPhone || ''
                 ),
                 parentEmail: String(mergedMeta.parentEmail || mergedMeta.guardianEmail || ''),
@@ -860,11 +1019,12 @@ const findStudentsForParentPhone = async (pool: any, supabase: any, institutionI
         return '';
     };
 
+    const primaryParentUser = matchedParents[0];
     const parentProfile = {
-        parentName: firstWith(c => c.parentName),
-        parentPhone: firstWith(c => c.parentPhone),
+        parentName: firstWith(c => c.parentName) || String(primaryParentUser?.name || '').trim(),
+        parentPhone: firstWith(c => c.parentPhone) || formatPhoneLocalKE(primaryParentUser?.phone_number || primaryParentUser?.phoneNumber || ''),
         secondaryPhone: firstWith(c => c.secondaryPhone),
-        parentEmail: firstWith(c => c.parentEmail),
+        parentEmail: firstWith(c => c.parentEmail) || String(primaryParentUser?.email || '').trim(),
         pickupLandmark: firstWith(c => c.pickupLandmark),
     };
 
@@ -2842,7 +3002,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     return res.status(404).json({ error: 'Institution not found for this transport link.' });
                 }
 
-                const cfg = await loadTransportPortalConfig(pool, supabase, targetInstId);
+                const [cfg, routePayload] = await Promise.all([
+                    loadTransportPortalConfig(pool, supabase, targetInstId),
+                    loadInstitutionTransportRoutes(pool, supabase, targetInstId),
+                ]);
                 const resolvedCode = cfg.shortCode || (resolvedInst ? buildShortCodeForInst(resolvedInst) : undefined);
                 const normalizedInst = resolvedInst
                     ? {
@@ -2862,6 +3025,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     institution: normalizedInst,
                     requireOtp: cfg.requireOtp,
                     shortCode: resolvedCode,
+                    routes: routePayload.routes,
+                    defaultOneWayPercentage: routePayload.defaultOneWayPercentage,
+                });
+            }
+
+            if (action === 'transport_portal_get_routes') {
+                const { institutionId } = req.body || {};
+                const instId = String(institutionId || '').trim();
+                if (!instId) return res.status(400).json({ error: 'institutionId is required' });
+                const pool = await getPgPool().catch(() => null);
+                const routePayload = await loadInstitutionTransportRoutes(pool, supabase, instId);
+                return res.status(200).json({
+                    success: true,
+                    routes: routePayload.routes,
+                    defaultOneWayPercentage: routePayload.defaultOneWayPercentage,
                 });
             }
 
@@ -2899,7 +3077,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     const smsResult = await sendPortalOtpSms(
                         req,
                         instId,
-                        String(phone).trim(),
+                        formatPhoneIntlKE(phone),
                         `Your ${schoolName} Transport verification code is ${code}. Valid for 5 minutes.`
                     );
                     if (!smsResult.ok) {

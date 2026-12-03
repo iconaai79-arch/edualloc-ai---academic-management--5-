@@ -2,12 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
     normalizeKenyanPhoneLast9,
+    extractNormalizedPhonesLast9,
+    formatKenyanPhoneLocal,
+    formatKenyanPhoneIntl,
     maskPhoneNumber,
     studentMatchesParentPhone,
     extractSafeParentUpdatePayload,
     buildStudentStatementLedger,
     buildTransportShortCode,
     parseTransportShortPath,
+    mergeTransportRoutesAndFees,
 } from './transportPortalUtils.ts';
 
 test('normalizeKenyanPhoneLast9 normalizes 07xx, +2547xx, and rejects short inputs', () => {
@@ -98,4 +102,37 @@ test('buildTransportShortCode and parseTransportShortPath generate and parse bra
     assert.equal(parseTransportShortPath('/t/KILIMANI-9F2A'), 'KILIMANI-9F2A');
     assert.equal(parseTransportShortPath('/bus/khs01/'), 'khs01');
     assert.equal(parseTransportShortPath('/dashboard'), null);
+});
+
+test('handles 9-digit local phones (725272487), Excel .0 floats, multi-number fields, and formats local/intl', () => {
+    assert.equal(normalizeKenyanPhoneLast9('725272487'), '725272487');
+    assert.equal(normalizeKenyanPhoneLast9('725272487.0'), '725272487');
+    assert.equal(normalizeKenyanPhoneLast9('0725272487'), '725272487');
+    assert.equal(normalizeKenyanPhoneLast9('254725272487'), '725272487');
+    assert.equal(normalizeKenyanPhoneLast9('+254725272487'), '725272487');
+    assert.equal(formatKenyanPhoneLocal('725272487'), '0725272487');
+    assert.equal(formatKenyanPhoneIntl('725272487'), '254725272487');
+
+    assert.deepEqual(extractNormalizedPhonesLast9('725272487 / 0711222333'), ['725272487', '711222333']);
+    const stu = { id: 's1', name: 'Grace', parent_phone: '725272487.0', metadata: { motherPhone: '711222333' } };
+    assert.equal(studentMatchesParentPhone(stu, '0725272487'), true);
+    assert.equal(studentMatchesParentPhone(stu, '725272487'), true);
+    assert.equal(studentMatchesParentPhone(stu, '+254711222333'), true);
+});
+
+test('mergeTransportRoutesAndFees combines busRoutes and fee settings without duplicates', () => {
+    const busRoutes = [
+        { id: 'r_1', name: 'Route A - Kilimani', startPoint: 'CBD', endPoint: 'Kilimani' },
+        { id: 'r_2', name: 'Route B - Westlands' },
+    ];
+    const feeSettings = [
+        { routeId: 'r_1', routeName: 'Route A - Kilimani', termFee: 8500, monthlyFee: 3200, currency: 'KES' },
+        { routeId: 'r_3', routeName: 'Route C - Karen', termFee: 12000, monthlyFee: 4500, currency: 'KES' },
+    ];
+    const merged = mergeTransportRoutesAndFees(busRoutes, feeSettings, 60);
+    assert.equal(merged.length, 3);
+    assert.strictEqual(merged[0].termFee, 8500);
+    assert.equal(merged[0].startPoint, 'CBD');
+    assert.strictEqual(merged[1].termFee, 0);
+    assert.strictEqual(merged[2].termFee, 12000);
 });
