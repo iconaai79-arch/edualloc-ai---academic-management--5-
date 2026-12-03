@@ -852,6 +852,8 @@ const ensureTransportPortalTablesPg = async (pool: any) => {
                 billing_cycle TEXT DEFAULT 'term',
                 "billingCycle" TEXT DEFAULT 'term',
                 period TEXT,
+                term_key TEXT,
+                "termKey" TEXT,
                 base_amount NUMERIC(15, 2) DEFAULT 0,
                 "baseAmount" NUMERIC(15, 2) DEFAULT 0,
                 discount_amount NUMERIC(15, 2) DEFAULT 0,
@@ -942,6 +944,8 @@ const ensureTransportPortalTablesPg = async (pool: any) => {
                 submitted_at TEXT,
                 "submittedAt" TEXT,
                 period TEXT,
+                term_key TEXT,
+                "termKey" TEXT,
                 metadata JSONB DEFAULT '{}'::jsonb,
                 created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
                 "createdAt" TEXT,
@@ -974,9 +978,187 @@ const ensureTransportPortalTablesPg = async (pool: any) => {
                 updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
                 "updatedAt" TEXT
             );
+            ALTER TABLE IF EXISTS public.transport_fee_invoices ADD COLUMN IF NOT EXISTS term_key TEXT;
+            ALTER TABLE IF EXISTS public.transport_fee_invoices ADD COLUMN IF NOT EXISTS "termKey" TEXT;
+            ALTER TABLE IF EXISTS public.transport_subscription_requests ADD COLUMN IF NOT EXISTS term_key TEXT;
+            ALTER TABLE IF EXISTS public.transport_subscription_requests ADD COLUMN IF NOT EXISTS "termKey" TEXT;
+            CREATE INDEX IF NOT EXISTS idx_tsr_inst_student_term ON public.transport_subscription_requests(institution_id, student_id, term_key);
         `);
         _transportPortalTablesEnsured = true;
     } catch {}
+};
+
+const TRANSPORT_MONTH_INDEX: Record<string, number> = {
+    jan: 1, january: 1,
+    feb: 2, february: 2,
+    mar: 3, march: 3,
+    apr: 4, april: 4,
+    may: 5,
+    jun: 6, june: 6,
+    jul: 7, july: 7,
+    aug: 8, august: 8,
+    sep: 9, sept: 9, september: 9,
+    oct: 10, october: 10,
+    nov: 11, november: 11,
+    dec: 12, december: 12,
+};
+
+const normalizeTransportTermKeyServer = (raw?: string | null): string => {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    const canonical = s.match(/^(\d{4})-T([123])$/i);
+    if (canonical) return `${canonical[1]}-T${canonical[2]}`;
+    const yearTerm = s.match(/(\d{4})[\s\-·,/_]*T(?:erm)?\s*([123])\b/i);
+    if (yearTerm) return `${yearTerm[1]}-T${yearTerm[2]}`;
+    const termYear = s.match(/\bTerm\s*([123])\b[\s\-·,/_]*(\d{4})/i);
+    if (termYear) return `${termYear[2]}-T${termYear[1]}`;
+    const monthYear = s.match(/\b([a-zA-Z]{3,9})\b[\s\-·,/_]*(\d{4})/);
+    if (monthYear) {
+        const mIdx = TRANSPORT_MONTH_INDEX[monthYear[1].toLowerCase()];
+        if (mIdx) {
+            const termNo = mIdx <= 4 ? 1 : mIdx <= 8 ? 2 : 3;
+            return `${monthYear[2]}-T${termNo}`;
+        }
+    }
+    return '';
+};
+
+const resolveTransportEnrollmentTerms = async (pool: any, supabase: any, institutionId: string) => {
+    const now = new Date();
+    const fallbackYear = now.getFullYear();
+    const monthNum = now.getMonth() + 1;
+    let currentTermNo: 1 | 2 | 3 = monthNum <= 4 ? 1 : monthNum <= 8 ? 2 : 3;
+    let currentYear = fallbackYear;
+
+    // Best-effort check for school's active semester/term matching Term 1/2/3
+    try {
+        const rawId = String(institutionId || '').trim();
+        const cleanId = rawId.replace(/^inst_/i, '');
+        const instVariants = Array.from(new Set([rawId, cleanId, `inst_${cleanId}`].filter(Boolean)));
+        let activeSem: any = null;
+        if (pool) {
+            const r = await pool.query(
+                `SELECT name, start_date, end_date, academic_year FROM public.semesters
+                 WHERE institution_id = ANY($1::text[]) AND (is_active = TRUE OR LOWER(COALESCE(status, '')) = 'active')
+                 ORDER BY updated_at DESC NULLS LAST LIMIT 1`,
+                [instVariants]
+            ).catch(() => null);
+            activeSem = r?.rows?.[0] || null;
+        } else if (supabase) {
+            const { data } = await supabase
+                .from('semesters')
+                .select('name, start_date, end_date, academic_year')
+                .in('institution_id', instVariants)
+                .eq('is_active', true)
+                .limit(1);
+            activeSem = data?.[0] || null;
+        }
+        if (activeSem?.name) {
+            const m = String(activeSem.name).match(/Term\s*([123])/i);
+            if (m) {
+                currentTermNo = Number(m[1]) as 1 | 2 | 3;
+                const yrMatch = String(activeSem.academic_year || activeSem.start_date || activeSem.name).match(/(\d{4})/);
+                if (yrMatch) currentYear = Number(yrMatch[1]);
+            }
+        }
+    } catch {}
+
+    const nextTermNo: 1 | 2 | 3 = currentTermNo === 1 ? 2 : currentTermNo === 2 ? 3 : 1;
+    const nextYear = currentTermNo === 3 ? currentYear + 1 : currentYear;
+
+    return [
+        {
+            key: `${currentYear}-T${currentTermNo}`,
+            label: `Term ${currentTermNo} · ${currentYear}`,
+            kind: 'current' as const,
+            termNumber: currentTermNo,
+            year: currentYear,
+        },
+        {
+            key: `${nextYear}-T${nextTermNo}`,
+            label: `Term ${nextTermNo} · ${nextYear}`,
+            kind: 'next' as const,
+            termNumber: nextTermNo,
+            year: nextYear,
+        },
+    ];
+};
+
+const loadActiveEnrollmentsForStudents = async (pool: any, supabase: any, institutionId: string, studentIds: string[]) => {
+    const byStudent = new Map<string, any[]>();
+    const cleanIds = Array.from(new Set((studentIds || []).map(id => String(id || '').trim()).filter(Boolean)));
+    if (cleanIds.length === 0) return byStudent;
+
+    if (pool) await ensureTransportPortalTablesPg(pool);
+
+    const rawInst = String(institutionId || '').trim();
+    const cleanInst = rawInst.replace(/^inst_/i, '');
+    const instVariants = Array.from(new Set([rawInst, cleanInst, `inst_${cleanInst}`].filter(Boolean)));
+    let rows: any[] = [];
+
+    if (pool) {
+        try {
+            const res = await pool.query(
+                `SELECT id, institution_id, student_id, period, term_key, "termKey", route_id, "routeId", route_name, "routeName",
+                        trip_preference, "tripPreference", billing_cycle, "billingCycle", final_amount, "finalAmount",
+                        status, approval_status, "approvalStatus", payment_method, "paymentMethod", submitted_at, "submittedAt",
+                        created_at, metadata
+                 FROM public.transport_subscription_requests
+                 WHERE institution_id = ANY($1::text[])
+                   AND student_id = ANY($2::text[])
+                 ORDER BY created_at DESC NULLS LAST`,
+                [instVariants, cleanIds]
+            );
+            rows = res?.rows || [];
+        } catch {}
+    } else if (supabase) {
+        try {
+            const { data } = await supabase
+                .from('transport_subscription_requests')
+                .select('*')
+                .in('institution_id', instVariants)
+                .in('student_id', cleanIds)
+                .order('created_at', { ascending: false });
+            rows = data || [];
+        } catch {}
+    }
+
+    for (const r of rows) {
+        const sid = String(r.student_id || r.studentId || '').trim();
+        if (!sid) continue;
+        const appStatus = String(r.approval_status || r.approvalStatus || 'pending').toLowerCase();
+        const payStatus = String(r.status || 'pending').toLowerCase();
+        if (appStatus === 'rejected' || appStatus === 'cancelled' || payStatus === 'rejected' || payStatus === 'cancelled') {
+            continue;
+        }
+        const meta = parseMetaSafe(r.metadata);
+        const period = String(r.period || '').trim();
+        const termKey = normalizeTransportTermKeyServer(r.term_key || r.termKey || meta.termKey || meta.term_key || period);
+        if (!termKey) continue;
+
+        const list = byStudent.get(sid) || [];
+        // Keep most recent active enrollment per term
+        if (!list.some(item => item.termKey === termKey)) {
+            list.push({
+                id: r.id,
+                studentId: sid,
+                period: period || termKey,
+                termKey,
+                routeId: r.route_id || r.routeId || '',
+                routeName: r.route_name || r.routeName || 'School Bus',
+                tripPreference: r.trip_preference || r.tripPreference || 'round_trip',
+                billingCycle: r.billing_cycle || r.billingCycle || 'term',
+                finalAmount: portalNum(r.final_amount ?? r.finalAmount ?? 0),
+                status: r.status || 'pending',
+                approvalStatus: r.approval_status || r.approvalStatus || 'pending',
+                paymentMethod: r.payment_method || r.paymentMethod || 'pay_later',
+                submittedAt: r.submitted_at || r.submittedAt || r.created_at || '',
+            });
+            byStudent.set(sid, list);
+        }
+    }
+
+    return byStudent;
 };
 
 const loadInstitutionTransportRoutes = async (pool: any, supabase: any, institutionId: string) => {
@@ -3307,6 +3489,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 }
 
                 const studentIds = lookup.children.map(c => c.id);
+                const [availableTerms, enrollmentsByStudent] = await Promise.all([
+                    resolveTransportEnrollmentTerms(pool, supabase, instId),
+                    loadActiveEnrollmentsForStudents(pool, supabase, instId, studentIds),
+                ]);
+                const enrichedChildren = lookup.children.map(c => ({
+                    ...c,
+                    existingEnrollments: enrollmentsByStudent.get(c.id) || [],
+                }));
                 const sessionToken = signPortalToken(
                     { instId, phone9, studentIds, verificationMethod: 'phone_match', purpose: 'transport_session' },
                     30 * 60 * 1000
@@ -3317,8 +3507,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     otpRequired: false,
                     verificationMethod: 'phone_match',
                     sessionToken,
-                    children: lookup.children,
+                    children: enrichedChildren,
                     parentProfile: lookup.parentProfile,
+                    availableTerms,
                 });
             }
 
@@ -3338,6 +3529,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 const pool = await getPgPool().catch(() => null);
                 const lookup = await findStudentsForParentPhone(pool, supabase, instId, phone9);
                 const studentIds = lookup.children.map(c => c.id);
+                const [availableTerms, enrollmentsByStudent] = await Promise.all([
+                    resolveTransportEnrollmentTerms(pool, supabase, instId),
+                    loadActiveEnrollmentsForStudents(pool, supabase, instId, studentIds),
+                ]);
+                const enrichedChildren = lookup.children.map(c => ({
+                    ...c,
+                    existingEnrollments: enrollmentsByStudent.get(c.id) || [],
+                }));
                 const sessionToken = signPortalToken(
                     { instId, phone9, studentIds, verificationMethod: 'otp', purpose: 'transport_session' },
                     30 * 60 * 1000
@@ -3347,8 +3546,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     verified: true,
                     verificationMethod: 'otp',
                     sessionToken,
-                    children: lookup.children,
+                    children: enrichedChildren,
                     parentProfile: lookup.parentProfile,
+                    availableTerms,
                 });
             }
 

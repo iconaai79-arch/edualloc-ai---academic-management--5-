@@ -240,6 +240,41 @@ const syncInstitutionDualCols = (target: any, validCols: Set<string> | null) => 
   }
 };
 
+const TRANSPORT_MONTH_INDEX_PG: Record<string, number> = {
+  jan: 1, january: 1,
+  feb: 2, february: 2,
+  mar: 3, march: 3,
+  apr: 4, april: 4,
+  may: 5,
+  jun: 6, june: 6,
+  jul: 7, july: 7,
+  aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  oct: 10, october: 10,
+  nov: 11, november: 11,
+  dec: 12, december: 12,
+};
+
+const normalizeTransportTermKeyPg = (raw?: string | null): string => {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const canonical = s.match(/^(\d{4})-T([123])$/i);
+  if (canonical) return `${canonical[1]}-T${canonical[2]}`;
+  const yearTerm = s.match(/(\d{4})[\s\-·,/_]*T(?:erm)?\s*([123])\b/i);
+  if (yearTerm) return `${yearTerm[1]}-T${yearTerm[2]}`;
+  const termYear = s.match(/\bTerm\s*([123])\b[\s\-·,/_]*(\d{4})/i);
+  if (termYear) return `${termYear[2]}-T${termYear[1]}`;
+  const monthYear = s.match(/\b([a-zA-Z]{3,9})\b[\s\-·,/_]*(\d{4})/);
+  if (monthYear) {
+    const mIdx = TRANSPORT_MONTH_INDEX_PG[monthYear[1].toLowerCase()];
+    if (mIdx) {
+      const termNo = mIdx <= 4 ? 1 : mIdx <= 8 ? 2 : 3;
+      return `${monthYear[2]}-T${termNo}`;
+    }
+  }
+  return '';
+};
+
 const INVOICE_WRITE_CAMEL_TO_SNAKE: ReadonlyArray<[string, string]> = [
   ['invoiceNumber', 'invoice_number'],
   ['issueDate', 'issue_date'],
@@ -1335,6 +1370,8 @@ const ensureEssentialSchema = async (pool: any) => {
             billing_cycle TEXT DEFAULT 'term',
             "billingCycle" TEXT DEFAULT 'term',
             period TEXT,
+            term_key TEXT,
+            "termKey" TEXT,
             base_amount NUMERIC(15, 2) DEFAULT 0,
             "baseAmount" NUMERIC(15, 2) DEFAULT 0,
             discount_amount NUMERIC(15, 2) DEFAULT 0,
@@ -1429,6 +1466,8 @@ const ensureEssentialSchema = async (pool: any) => {
             submitted_at TEXT,
             "submittedAt" TEXT,
             period TEXT,
+            term_key TEXT,
+            "termKey" TEXT,
             metadata JSONB DEFAULT '{}'::jsonb,
             created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
             "createdAt" TEXT,
@@ -1438,6 +1477,7 @@ const ensureEssentialSchema = async (pool: any) => {
         CREATE INDEX IF NOT EXISTS idx_tsr_institution_id ON public.transport_subscription_requests(institution_id);
         CREATE INDEX IF NOT EXISTS idx_tsr_student_id ON public.transport_subscription_requests(student_id);
         CREATE INDEX IF NOT EXISTS idx_tsr_parent_phone ON public.transport_subscription_requests(parent_phone);
+        CREATE INDEX IF NOT EXISTS idx_tsr_inst_student_term ON public.transport_subscription_requests(institution_id, student_id, term_key);
 
         CREATE TABLE IF NOT EXISTS public.transport_route_fee_settings (
             id TEXT PRIMARY KEY DEFAULT ('trf_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
@@ -1628,6 +1668,14 @@ const ensureEssentialSchema = async (pool: any) => {
                 ALTER TABLE public.ng_cdf_bursaries ADD COLUMN IF NOT EXISTS institution_id TEXT;
                 ALTER TABLE public.ng_cdf_bursaries ADD COLUMN IF NOT EXISTS constituency_name TEXT;
                 ALTER TABLE public.ng_cdf_bursaries ADD COLUMN IF NOT EXISTS student_id TEXT;
+            END IF;
+            IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'transport_subscription_requests') THEN
+                ALTER TABLE public.transport_subscription_requests ADD COLUMN IF NOT EXISTS term_key TEXT;
+                ALTER TABLE public.transport_subscription_requests ADD COLUMN IF NOT EXISTS "termKey" TEXT;
+            END IF;
+            IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'transport_fee_invoices') THEN
+                ALTER TABLE public.transport_fee_invoices ADD COLUMN IF NOT EXISTS term_key TEXT;
+                ALTER TABLE public.transport_fee_invoices ADD COLUMN IF NOT EXISTS "termKey" TEXT;
             END IF;
 
             -- 1. ds_students, ds_invoices, ds_payments missing columns & relaxed constraints
@@ -10843,6 +10891,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                         ['route_id', 'routeId'],
                         ['route_name', 'routeName'],
                         ['billing_cycle', 'billingCycle'],
+                        ['term_key', 'termKey'],
                         ['base_amount', 'baseAmount'],
                         ['discount_amount', 'discountAmount'],
                         ['final_amount', 'finalAmount'],
@@ -10868,6 +10917,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                             inv[cm] = val;
                         }
                     });
+                    const derivedInvTermKey = normalizeTransportTermKeyPg(inv.term_key || inv.termKey || inv.metadata?.termKey || inv.period);
+                    if (derivedInvTermKey) {
+                        inv.term_key = derivedInvTermKey;
+                        inv.termKey = derivedInvTermKey;
+                        inv.metadata = { ...(typeof inv.metadata === 'object' && inv.metadata ? inv.metadata : {}), termKey: derivedInvTermKey };
+                    }
                     return inv;
                 };
                 currentPayload = Array.isArray(currentPayload) ? currentPayload.map(normTransportInv) : normTransportInv(currentPayload);
@@ -10894,6 +10949,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                         ['route_name', 'routeName'],
                         ['trip_preference', 'tripPreference'],
                         ['billing_cycle', 'billingCycle'],
+                        ['term_key', 'termKey'],
                         ['base_amount', 'baseAmount'],
                         ['final_amount', 'finalAmount'],
                         ['payment_method', 'paymentMethod'],
@@ -10912,9 +10968,76 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                             sub[cm] = val;
                         }
                     });
+                    const derivedSubTermKey = normalizeTransportTermKeyPg(sub.term_key || sub.termKey || sub.metadata?.termKey || sub.period);
+                    if (derivedSubTermKey) {
+                        sub.term_key = derivedSubTermKey;
+                        sub.termKey = derivedSubTermKey;
+                        sub.metadata = { ...(typeof sub.metadata === 'object' && sub.metadata ? sub.metadata : {}), termKey: derivedSubTermKey };
+                    }
                     return sub;
                 };
                 currentPayload = Array.isArray(currentPayload) ? currentPayload.map(normTransportSub) : normTransportSub(currentPayload);
+
+                // Enforce once-per-student-per-term transport enrollment (supports current term & upcoming term)
+                const subItems = Array.isArray(currentPayload) ? currentPayload : [currentPayload];
+                try {
+                    const pool = await getPgPool().catch(() => null);
+                    for (const subItem of subItems) {
+                        if (!subItem || typeof subItem !== 'object') continue;
+                        const sid = String(subItem.student_id || subItem.studentId || '').trim();
+                        const sInst = String(subItem.institution_id || subItem.institutionId || '').trim();
+                        const incomingTermKey = normalizeTransportTermKeyPg(subItem.term_key || subItem.termKey || subItem.metadata?.termKey || subItem.period);
+                        const appStatus = String(subItem.approval_status || subItem.approvalStatus || 'pending').toLowerCase();
+                        const payStatus = String(subItem.status || 'pending').toLowerCase();
+                        if (!sid || sid === 'manual_student' || !sInst || !incomingTermKey) continue;
+                        if (appStatus === 'rejected' || appStatus === 'cancelled' || payStatus === 'rejected' || payStatus === 'cancelled') continue;
+
+                        const cleanInst = sInst.replace(/^inst_/i, '');
+                        const instVariants = Array.from(new Set([sInst, cleanInst, `inst_${cleanInst}`].filter(Boolean)));
+                        let existingRows: any[] = [];
+                        if (pool) {
+                            await ensureEssentialSchema(pool).catch(() => {});
+                            const dupRes = await pool.query(
+                                `SELECT id, student_id, student_name, period, term_key, "termKey", route_name, "routeName", status, approval_status, "approvalStatus", metadata
+                                 FROM public.transport_subscription_requests
+                                 WHERE institution_id = ANY($1::text[]) AND student_id = $2`,
+                                [instVariants, sid]
+                            ).catch(() => null);
+                            existingRows = dupRes?.rows || [];
+                        } else if (supabase) {
+                            const { data: dupData } = await supabase
+                                .from('transport_subscription_requests')
+                                .select('id, student_id, student_name, period, term_key, route_name, status, approval_status, metadata')
+                                .in('institution_id', instVariants)
+                                .eq('student_id', sid);
+                            existingRows = dupData || [];
+                        }
+
+                        const match = existingRows.find((r: any) => {
+                            if (String(r.id || '') === String(subItem.id || '')) return false;
+                            const rApp = String(r.approval_status || r.approvalStatus || 'pending').toLowerCase();
+                            const rPay = String(r.status || 'pending').toLowerCase();
+                            if (rApp === 'rejected' || rApp === 'cancelled' || rPay === 'rejected' || rPay === 'cancelled') return false;
+                            let rMeta: any = r.metadata;
+                            if (typeof rMeta === 'string') { try { rMeta = JSON.parse(rMeta); } catch { rMeta = {}; } }
+                            const rowTermKey = normalizeTransportTermKeyPg(r.term_key || r.termKey || rMeta?.termKey || r.period);
+                            return rowTermKey === incomingTermKey;
+                        });
+
+                        if (match) {
+                            const sName = subItem.student_name || subItem.studentName || match.student_name || 'This student';
+                            const pLabel = subItem.period || match.period || incomingTermKey;
+                            return res.status(409).json({
+                                success: false,
+                                code: 'ALREADY_ENROLLED_FOR_TERM',
+                                error: `${sName} is already enrolled for transport in ${pLabel}. Each student can only enroll once per term.`,
+                                existingEnrollment: match,
+                            });
+                        }
+                    }
+                } catch (dupCheckErr) {
+                    console.warn('[transport_subscription_requests duplicate guard note]:', (dupCheckErr as any)?.message || dupCheckErr);
+                }
             }
 
             if (moduleName === 'bursary_applications' || targetDbTable === 'bursary_applications') {

@@ -13,6 +13,10 @@ import {
     formatKenyanPhoneLocal,
     formatKenyanPhoneIntl,
     mergeTransportRoutesAndFees,
+    TransportEnrollmentTerm,
+    getDefaultTransportTerms,
+    normalizeTransportTermKey,
+    formatPeriodForTerm,
 } from '../../utils/transportPortalUtils';
 import type { CompanyDetails, Institution } from '../../types';
 import type {
@@ -48,6 +52,23 @@ export interface SubscriptionRequest {
     approvedBy?: string;
     submittedAt: string;
     period: string;
+    termKey?: string;
+}
+
+interface ExistingTermEnrollment {
+    id?: string;
+    studentId: string;
+    period: string;
+    termKey: string;
+    routeId: string;
+    routeName: string;
+    tripPreference: TripPreference;
+    billingCycle: BillingCycle;
+    finalAmount: number;
+    status: BillStatus;
+    approvalStatus: string;
+    paymentMethod: 'mpesa_now' | 'pay_later';
+    submittedAt: string;
 }
 
 interface VerifiedChild {
@@ -57,6 +78,7 @@ interface VerifiedChild {
     className: string;
     assignedRouteId?: string;
     assignedRouteName?: string;
+    existingEnrollments?: ExistingTermEnrollment[];
     pendingNameRecommendation?: {
         currentName: string;
         recommendedName: string;
@@ -100,16 +122,6 @@ const STEPS = ['Verify', 'Children & Details', 'Routes', 'Review & Pay', 'Statem
 
 function formatKES(amount: number): string {
     return `KES ${(Number(amount) || 0).toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
-
-function getCurrentPeriod(cycle: BillingCycle): string {
-    const now = new Date();
-    const month = now.toLocaleString('default', { month: 'long' });
-    const year = now.getFullYear();
-    if (cycle === 'monthly') return `${month} ${year}`;
-    const monthNum = now.getMonth() + 1;
-    const term = monthNum <= 4 ? 1 : monthNum <= 8 ? 2 : 3;
-    return `Term ${term} · ${year}`;
 }
 
 const StepDot: React.FC<{ label: string; active: boolean; done: boolean; index: number }> = ({ label, active, done, index }) => (
@@ -178,6 +190,8 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
     const [verificationMethod, setVerificationMethod] = useState<'otp' | 'phone_match' | 'manual'>('phone_match');
     const [linkedChildren, setLinkedChildren] = useState<VerifiedChild[]>([]);
     const [selectedChildIds, setSelectedChildIds] = useState<string[]>([]);
+    const [availableTerms, setAvailableTerms] = useState<TransportEnrollmentTerm[]>(() => getDefaultTransportTerms());
+    const [selectedTermKey, setSelectedTermKey] = useState<string>(() => getDefaultTransportTerms()[0].key);
     const [nameRecommendations, setNameRecommendations] = useState<Record<string, string>>({});
     const [openRecInputId, setOpenRecInputId] = useState<string | null>(null);
 
@@ -374,6 +388,30 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
         }
         return linkedChildren.filter(c => selectedChildIds.includes(c.id));
     }, [verificationMethod, manualStudentName, manualAdmissionNo, linkedChildren, selectedChildIds]);
+
+    const selectedTerm = useMemo<TransportEnrollmentTerm>(() => {
+        return availableTerms.find(t => t.key === selectedTermKey) || availableTerms[0] || getDefaultTransportTerms()[0];
+    }, [availableTerms, selectedTermKey]);
+
+    const otherTerm = useMemo<TransportEnrollmentTerm | null>(() => {
+        return availableTerms.find(t => t.key !== selectedTerm.key) || null;
+    }, [availableTerms, selectedTerm]);
+
+    const getChildEnrollmentForTerm = useCallback((child: VerifiedChild, termKey: string): ExistingTermEnrollment | undefined => {
+        const target = normalizeTransportTermKey(termKey) || termKey;
+        return (child.existingEnrollments || []).find(e => {
+            const ek = normalizeTransportTermKey(e.termKey || e.period) || e.termKey;
+            return ek === target;
+        });
+    }, []);
+
+    const eligibleChildrenForSelectedTerm = useMemo(() => {
+        return linkedChildren.filter(c => !getChildEnrollmentForTerm(c, selectedTerm.key));
+    }, [linkedChildren, selectedTerm.key, getChildEnrollmentForTerm]);
+
+    const allChildrenEnrolledForSelectedTerm = useMemo(() => {
+        return verificationMethod !== 'manual' && linkedChildren.length > 0 && eligibleChildrenForSelectedTerm.length === 0;
+    }, [verificationMethod, linkedChildren.length, eligibleChildrenForSelectedTerm.length]);
 
     const computeFareForConfig = useCallback(
         (routeId: string, tripPref: TripPreference, cycle: BillingCycle) => {
@@ -580,10 +618,25 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
     const applyVerifiedPayload = (data: any, fallbackPhone: string) => {
         const kids: VerifiedChild[] = Array.isArray(data.children) ? data.children : [];
         const prof = data.parentProfile || {};
+        const terms: TransportEnrollmentTerm[] =
+            Array.isArray(data.availableTerms) && data.availableTerms.length > 0
+                ? data.availableTerms
+                : getDefaultTransportTerms();
+        const curTerm = terms[0];
+        const nxtTerm = terms[1];
+        const hasForTerm = (kid: VerifiedChild, tKey: string) =>
+            (kid.existingEnrollments || []).some(e => (normalizeTransportTermKey(e.termKey || e.period) || e.termKey) === tKey);
+
+        const allInCurrent = kids.length > 0 && kids.every(k => hasForTerm(k, curTerm.key));
+        const anyOpenInNext = nxtTerm ? kids.some(k => !hasForTerm(k, nxtTerm.key)) : false;
+        const chosenTermKey = allInCurrent && anyOpenInNext && nxtTerm ? nxtTerm.key : curTerm.key;
+
+        setAvailableTerms(terms);
+        setSelectedTermKey(chosenTermKey);
         setSessionToken(data.sessionToken || '');
         setVerificationMethod(data.verificationMethod || 'phone_match');
         setLinkedChildren(kids);
-        setSelectedChildIds(kids.map(k => k.id));
+        setSelectedChildIds(kids.filter(k => !hasForTerm(k, chosenTermKey)).map(k => k.id));
         setParentName(prof.parentName || '');
         setParentPhone(prof.parentPhone || formatKenyanPhoneLocal(fallbackPhone));
         setSecondaryPhone(prof.secondaryPhone || '');
@@ -592,6 +645,59 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
         setNotFoundPrompt(false);
         setVerifyError('');
         setStep(1);
+    };
+
+    const handleSelectTerm = (termKey: string) => {
+        setSelectedTermKey(termKey);
+        setProfileError('');
+        if (verificationMethod !== 'manual') {
+            setSelectedChildIds(
+                linkedChildren
+                    .filter(c => !getChildEnrollmentForTerm(c, termKey))
+                    .map(c => c.id)
+            );
+        }
+    };
+
+    const handleViewExistingStatement = (termKey: string) => {
+        const enrolledKids = linkedChildren.filter(c => Boolean(getChildEnrollmentForTerm(c, termKey)));
+        const targetKids = enrolledKids.length > 0 ? enrolledKids : linkedChildren;
+        const subs: SubscriptionRequest[] = targetKids
+            .map(kid => {
+                const enr = getChildEnrollmentForTerm(kid, termKey);
+                if (!enr) return null;
+                return {
+                    id: enr.id,
+                    institutionId: instId,
+                    studentId: kid.id,
+                    studentName: kid.name,
+                    admissionNumber: kid.admissionNumber,
+                    parentName: parentName.trim() || undefined,
+                    parentPhone: parentPhone.trim(),
+                    parentEmail: parentEmail.trim() || undefined,
+                    pickupLandmark: pickupLandmark.trim() || undefined,
+                    verificationMethod,
+                    routeId: enr.routeId,
+                    routeName: enr.routeName,
+                    tripPreference: enr.tripPreference || 'round_trip',
+                    billingCycle: enr.billingCycle || 'term',
+                    baseAmount: enr.finalAmount,
+                    finalAmount: enr.finalAmount,
+                    paymentMethod: enr.paymentMethod || 'pay_later',
+                    status: enr.status || 'pending',
+                    approvalStatus: (enr.approvalStatus as any) || 'pending',
+                    submittedAt: enr.submittedAt || new Date().toISOString(),
+                    period: enr.period,
+                    termKey: enr.termKey,
+                } as SubscriptionRequest;
+            })
+            .filter(Boolean) as SubscriptionRequest[];
+        if (targetKids.length > 0) {
+            setSelectedChildIds(targetKids.map(k => k.id));
+        }
+        setSubmittedSubscriptions(subs);
+        setAutoDownloaded(false);
+        setStep(4);
     };
 
     const handlePhoneLookup = async (e?: React.FormEvent) => {
@@ -736,12 +842,13 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
         const savedList: SubscriptionRequest[] = [];
 
         for (const alloc of enrolledAllocations) {
-            const period = getCurrentPeriod(alloc.billingCycle);
+            const period = formatPeriodForTerm(selectedTerm, alloc.billingCycle);
+            const termKey = selectedTerm.key;
             const subId = `SUB-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
             const recName = (nameRecommendations[alloc.child.id] || alloc.child.pendingNameRecommendation?.recommendedName || '').trim();
             const hasRec = Boolean(recName && recName.toLowerCase() !== alloc.child.name.toLowerCase());
 
-            const payload: SubscriptionRequest = {
+            const payload: any = {
                 id: subId,
                 institutionId: instId,
                 studentId: alloc.child.id !== 'manual_student' ? alloc.child.id : undefined,
@@ -765,15 +872,22 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                 approvalStatus: 'pending',
                 submittedAt: nowIso,
                 period,
+                termKey,
+                term_key: termKey,
+                metadata: { termKey },
             };
-
-            savedList.push(payload);
 
             try {
                 await apiService.saveModuleRecord('transport_subscription_requests', payload, instId);
-            } catch (e) {
+            } catch (e: any) {
+                const msg = String(e?.message || e || '');
+                if (/already enrolled|ALREADY_ENROLLED_FOR_TERM|409/i.test(msg)) {
+                    throw new Error(msg);
+                }
                 console.warn('Subscription save non-fatal:', e);
             }
+
+            savedList.push(payload);
 
             try {
                 await apiService.saveModuleRecord('transport_fee_invoices', {
@@ -785,6 +899,8 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                     preference: payload.tripPreference,
                     billingCycle: payload.billingCycle,
                     period,
+                    termKey,
+                    term_key: termKey,
                     baseAmount: payload.baseAmount,
                     discountAmount: 0,
                     finalAmount: payload.finalAmount,
@@ -793,6 +909,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                     dueDate: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
                     parentPhone: payload.parentPhone,
                     institutionId: instId,
+                    metadata: { termKey, subscriptionId: subId },
                 }, instId);
             } catch (e) {
                 console.warn('Transport invoice save non-fatal:', e);
@@ -800,15 +917,39 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
         }
 
         setSubmittedSubscriptions(savedList);
+        setLinkedChildren(prev =>
+            prev.map(child => {
+                const matchSub = savedList.find(s => s.studentId === child.id);
+                if (!matchSub) return child;
+                const nextEnr: ExistingTermEnrollment = {
+                    id: matchSub.id,
+                    studentId: child.id,
+                    period: matchSub.period,
+                    termKey: selectedTerm.key,
+                    routeId: matchSub.routeId,
+                    routeName: matchSub.routeName,
+                    tripPreference: matchSub.tripPreference,
+                    billingCycle: matchSub.billingCycle,
+                    finalAmount: matchSub.finalAmount,
+                    status: matchSub.status,
+                    approvalStatus: matchSub.approvalStatus || 'pending',
+                    paymentMethod: matchSub.paymentMethod,
+                    submittedAt: matchSub.submittedAt,
+                };
+                const existing = child.existingEnrollments || [];
+                if (existing.some(e => e.termKey === selectedTerm.key)) return child;
+                return { ...child, existingEnrollments: [nextEnr, ...existing] };
+            })
+        );
 
         try {
             const childNames = enrolledAllocations.map(a => a.child.name).join(', ');
             const smsText = method === 'pay_later'
-                ? `Dear ${parentName || 'Parent'}, transport enrolment for ${childNames} (${formatKES(grandTotalAmount)}) has been added to the school fee statement. - ${businessName}`
-                : `Dear ${parentName || 'Parent'}, transport payment request of ${formatKES(grandTotalAmount)} for ${childNames} initiated. Download your statement on the portal. - ${businessName}`;
+                ? `Dear ${parentName || 'Parent'}, transport enrolment for ${childNames} (${selectedTerm.label}, ${formatKES(grandTotalAmount)}) has been added to the school fee statement. - ${businessName}`
+                : `Dear ${parentName || 'Parent'}, transport payment request of ${formatKES(grandTotalAmount)} for ${childNames} (${selectedTerm.label}) initiated. Download your statement on the portal. - ${businessName}`;
             await apiService.sendSms(formatKenyanPhoneIntl(parentPhone), smsText, undefined, 1, instId);
         } catch {}
-    }, [enrolledAllocations, nameRecommendations, instId, parentName, parentPhone, parentEmail, pickupLandmark, verificationMethod, grandTotalAmount, businessName]);
+    }, [enrolledAllocations, selectedTerm, nameRecommendations, instId, parentName, parentPhone, parentEmail, pickupLandmark, verificationMethod, grandTotalAmount, businessName]);
 
     const handlePayLater = async () => {
         setIsSubmitting(true);
@@ -1025,10 +1166,93 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                 </h2>
                 <p className="text-xs text-slate-500 mt-1">
                     {verificationMethod === 'manual'
-                        ? 'Provide the student and parent contact information below.'
-                        : 'Select the children enrolling for school transport and update your contact details if needed.'}
+                        ? 'Choose the enrollment term and provide student and parent contact information below.'
+                        : 'Select the enrollment term and children to enroll (each student can enroll once per term).'}
                 </p>
             </div>
+
+            {/* Enrollment Term Selector: Current Term vs Following Term */}
+            <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                    <span className="text-xs font-black uppercase tracking-wider text-slate-600">
+                        Enrollment Term (One Enrolment Per Student Per Term)
+                    </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {availableTerms.map(term => {
+                        const active = selectedTerm.key === term.key;
+                        const totalKids = linkedChildren.length;
+                        const enrolledInTerm = verificationMethod === 'manual'
+                            ? 0
+                            : linkedChildren.filter(k => Boolean(getChildEnrollmentForTerm(k, term.key))).length;
+                        const allDone = verificationMethod !== 'manual' && totalKids > 0 && enrolledInTerm === totalKids;
+                        return (
+                            <button
+                                key={term.key}
+                                type="button"
+                                onClick={() => handleSelectTerm(term.key)}
+                                className={`text-left p-3.5 rounded-2xl border-2 transition-all ${
+                                    active
+                                        ? 'border-sky-500 bg-sky-50/70 shadow-sm'
+                                        : 'border-slate-200 bg-white hover:border-sky-200'
+                                }`}
+                            >
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[10px] font-black uppercase tracking-wider text-sky-700">
+                                        {term.kind === 'current' ? 'Current Term' : 'Following Term'}
+                                    </span>
+                                    {verificationMethod !== 'manual' && totalKids > 0 && (
+                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                                            allDone
+                                                ? 'bg-emerald-100 text-emerald-800'
+                                                : enrolledInTerm > 0
+                                                    ? 'bg-amber-100 text-amber-800'
+                                                    : 'bg-slate-100 text-slate-600'
+                                        }`}>
+                                            {allDone ? 'All Enrolled' : enrolledInTerm > 0 ? `${enrolledInTerm}/${totalKids} Enrolled` : 'Open'}
+                                        </span>
+                                    )}
+                                </div>
+                                <p className="font-black text-sm text-slate-900 mt-1">{term.label}</p>
+                            </button>
+                        );
+                    })}
+                </div>
+            </div>
+
+            {allChildrenEnrolledForSelectedTerm && (
+                <div className="p-4 rounded-2xl border-2 border-emerald-200 bg-emerald-50 space-y-3">
+                    <div className="flex items-start gap-2.5 text-emerald-900 text-xs">
+                        <CheckCircle className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+                        <div>
+                            <p className="font-black text-sm">
+                                Already Enrolled for {selectedTerm.label}
+                            </p>
+                            <p className="text-emerald-800 mt-0.5">
+                                Each student can only enroll once per term. Duplicate enrollments for the same term are blocked.
+                            </p>
+                        </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                        {otherTerm && linkedChildren.some(k => !getChildEnrollmentForTerm(k, otherTerm.key)) && (
+                            <button
+                                type="button"
+                                onClick={() => handleSelectTerm(otherTerm.key)}
+                                className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black uppercase tracking-wider"
+                            >
+                                Enroll for {otherTerm.kind === 'next' ? 'Following Term' : 'Current Term'} ({otherTerm.label})
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => handleViewExistingStatement(selectedTerm.key)}
+                            className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black uppercase tracking-wider"
+                        >
+                            View Statement &amp; Parent Portal
+                        </button>
+                    </div>
+                </div>
+            )}
 
             {verificationMethod === 'manual' ? (
                 <div className="space-y-3 p-4 rounded-2xl bg-slate-50 border border-slate-200">
@@ -1066,27 +1290,36 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                     </div>
 
                     {linkedChildren.map(child => {
-                        const checked = selectedChildIds.includes(child.id);
+                        const existingForSelected = getChildEnrollmentForTerm(child, selectedTerm.key);
+                        const existingForOther = otherTerm ? getChildEnrollmentForTerm(child, otherTerm.key) : undefined;
+                        const isLockedForTerm = Boolean(existingForSelected);
+                        const checked = !isLockedForTerm && selectedChildIds.includes(child.id);
                         const recOpen = openRecInputId === child.id;
                         const recVal = nameRecommendations[child.id] || '';
                         return (
                             <div
                                 key={child.id}
                                 className={`p-4 rounded-2xl border-2 transition-all ${
-                                    checked ? 'border-sky-500 bg-sky-50/50' : 'border-slate-200 bg-white'
+                                    isLockedForTerm
+                                        ? 'border-emerald-200 bg-emerald-50/50'
+                                        : checked
+                                            ? 'border-sky-500 bg-sky-50/50'
+                                            : 'border-slate-200 bg-white'
                                 }`}
                             >
                                 <div className="flex items-start justify-between gap-3">
-                                    <label className="flex items-start gap-3 cursor-pointer flex-1">
+                                    <label className={`flex items-start gap-3 flex-1 ${isLockedForTerm ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
                                         <input
                                             type="checkbox"
                                             checked={checked}
-                                            onChange={() =>
+                                            disabled={isLockedForTerm}
+                                            onChange={() => {
+                                                if (isLockedForTerm) return;
                                                 setSelectedChildIds(prev =>
                                                     prev.includes(child.id) ? prev.filter(id => id !== child.id) : [...prev, child.id]
-                                                )
-                                            }
-                                            className="mt-1 w-4 h-4 rounded text-sky-600"
+                                                );
+                                            }}
+                                            className="mt-1 w-4 h-4 rounded text-sky-600 disabled:opacity-40"
                                         />
                                         <div>
                                             <div className="flex flex-wrap items-center gap-2">
@@ -1094,13 +1327,27 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">
                                                     <Lock className="w-2.5 h-2.5" /> Read-Only
                                                 </span>
+                                                {existingForSelected && (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
+                                                        <CheckCircle className="w-3 h-3" /> Enrolled ({selectedTerm.label})
+                                                    </span>
+                                                )}
+                                                {!existingForSelected && existingForOther && otherTerm && (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-100 text-sky-700 text-[10px] font-bold">
+                                                        Enrolled in {otherTerm.label}
+                                                    </span>
+                                                )}
                                             </div>
                                             <p className="text-xs text-slate-500 mt-0.5">
                                                 Adm: <strong className="font-mono text-slate-700">{child.admissionNumber || '—'}</strong>
                                                 {child.className && <span> · {child.className}</span>}
-                                                {child.assignedRouteName && (
+                                                {existingForSelected ? (
+                                                    <span className="ml-2 text-emerald-700 font-bold">
+                                                        · {existingForSelected.routeName} ({existingForSelected.approvalStatus})
+                                                    </span>
+                                                ) : child.assignedRouteName ? (
                                                     <span className="ml-2 text-sky-700 font-semibold">· Current: {child.assignedRouteName}</span>
-                                                )}
+                                                ) : null}
                                             </p>
                                         </div>
                                     </label>
@@ -1219,7 +1466,9 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                     <h2 className="text-lg font-black uppercase tracking-widest text-slate-800">Select Transport Routes</h2>
-                    <p className="text-xs text-slate-500">Choose bus routes, billing cycle, and trip preferences.</p>
+                    <p className="text-xs text-slate-500">
+                        Choose bus routes, billing cycle, and trip preferences for <strong>{selectedTerm.label}</strong> ({selectedTerm.kind === 'next' ? 'Following Term' : 'Current Term'}).
+                    </p>
                 </div>
                 {activeStudents.length > 1 && (
                     <button
@@ -1388,7 +1637,9 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
         <div className="space-y-5">
             <div>
                 <h2 className="text-lg font-black uppercase tracking-widest text-slate-800">Summary &amp; Payment</h2>
-                <p className="text-xs text-slate-500">Review selections and settle now via M-Pesa or add to fee statement.</p>
+                <p className="text-xs text-slate-500">
+                    Review selections for <strong>{selectedTerm.label}</strong> ({selectedTerm.kind === 'next' ? 'Following Term' : 'Current Term'}) and settle now via M-Pesa or add to fee statement.
+                </p>
             </div>
 
             <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2.5 text-xs">
@@ -1947,7 +2198,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                             <button
                                 type="button"
                                 onClick={handleConfirmProfileAndNext}
-                                disabled={isSavingProfile}
+                                disabled={isSavingProfile || (verificationMethod !== 'manual' && selectedChildIds.length === 0)}
                                 className="flex items-center gap-2 px-6 py-2.5 bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 text-white font-black rounded-xl text-xs uppercase tracking-wider"
                             >
                                 {isSavingProfile ? <Loader2 className="w-4 h-4 animate-spin" /> : null}

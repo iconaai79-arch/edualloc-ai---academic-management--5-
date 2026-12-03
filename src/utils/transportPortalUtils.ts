@@ -522,3 +522,90 @@ function parseMetadataObject(meta: any): Record<string, any> {
     }
     return {};
 }
+
+export interface TransportEnrollmentTerm {
+    key: string;
+    label: string;
+    kind: 'current' | 'next';
+    termNumber: 1 | 2 | 3;
+    year: number;
+}
+
+const MONTH_NAME_TO_INDEX: Record<string, number> = {
+    jan: 1, january: 1,
+    feb: 2, february: 2,
+    mar: 3, march: 3,
+    apr: 4, april: 4,
+    may: 5,
+    jun: 6, june: 6,
+    jul: 7, july: 7,
+    aug: 8, august: 8,
+    sep: 9, sept: 9, september: 9,
+    oct: 10, october: 10,
+    nov: 11, november: 11,
+    dec: 12, december: 12,
+};
+
+/**
+ * Normalizes a term key or period display string (e.g. '2026-T3', 'Term 3 · 2026', 'December 2026')
+ * into canonical 'YYYY-T#' format. Returns '' if empty or unparseable.
+ */
+export const normalizeTransportTermKey = (raw?: string | null): string => {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+
+    const canonical = s.match(/^(\d{4})-T([123])$/i);
+    if (canonical) return `${canonical[1]}-T${canonical[2]}`;
+
+    const yearTerm = s.match(/(\d{4})[\s\-·,/_]*T(?:erm)?\s*([123])\b/i);
+    if (yearTerm) return `${yearTerm[1]}-T${yearTerm[2]}`;
+
+    const termYear = s.match(/\bTerm\s*([123])\b[\s\-·,/_]*(\d{4})/i);
+    if (termYear) return `${termYear[2]}-T${termYear[1]}`;
+
+    const monthYear = s.match(/\b([a-zA-Z]{3,9})\b[\s\-·,/_]*(\d{4})/);
+    if (monthYear) {
+        const mIdx = MONTH_NAME_TO_INDEX[monthYear[1].toLowerCase()];
+        if (mIdx) {
+            const termNo = mIdx <= 4 ? 1 : mIdx <= 8 ? 2 : 3;
+            return `${monthYear[2]}-T${termNo}`;
+        }
+    }
+
+    return '';
+};
+
+/**
+ * Computes Kenyan 3-term Current Term and Following (Next) Term options.
+ */
+export const getDefaultTransportTerms = (now: Date = new Date()): [TransportEnrollmentTerm, TransportEnrollmentTerm] => {
+    const year = now.getFullYear();
+    const monthNum = now.getMonth() + 1;
+    const currentTermNo: 1 | 2 | 3 = monthNum <= 4 ? 1 : monthNum <= 8 ? 2 : 3;
+    const nextTermNo: 1 | 2 | 3 = currentTermNo === 1 ? 2 : currentTermNo === 2 ? 3 : 1;
+    const nextYear = currentTermNo === 3 ? year + 1 : year;
+
+    return [
+        {
+            key: `${year}-T${currentTermNo}`,
+            label: `Term ${currentTermNo} · ${year}`,
+            kind: 'current',
+            termNumber: currentTermNo,
+            year,
+        },
+        {
+            key: `${nextYear}-T${nextTermNo}`,
+            label: `Term ${nextTermNo} · ${nextYear}`,
+            kind: 'next',
+            termNumber: nextTermNo,
+            year: nextYear,
+        },
+    ];
+};
+
+export const formatPeriodForTerm = (
+    term: Pick<TransportEnrollmentTerm, 'label'>,
+    billingCycle: 'term' | 'monthly'
+): string => {
+    return billingCycle === 'monthly' ? `${term.label} (Monthly)` : term.label;
+};
