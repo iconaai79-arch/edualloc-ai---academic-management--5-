@@ -1368,6 +1368,138 @@ const ensureEssentialSchema = async (pool: any) => {
         );
         CREATE INDEX IF NOT EXISTS idx_trfs_institution_id ON public.transport_route_fee_settings(institution_id);
 
+        CREATE TABLE IF NOT EXISTS public.bursary_applications (
+            id TEXT PRIMARY KEY DEFAULT ('bursary_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
+            student_id TEXT,
+            "studentId" TEXT,
+            student_name TEXT,
+            "studentName" TEXT,
+            institution_id TEXT,
+            "institutionId" TEXT,
+            institution_name TEXT,
+            "institutionName" TEXT,
+            county_id TEXT,
+            "countyId" TEXT,
+            amount_requested NUMERIC(15, 2) DEFAULT 0,
+            "amountRequested" NUMERIC(15, 2) DEFAULT 0,
+            amount_approved NUMERIC(15, 2),
+            "amountApproved" NUMERIC(15, 2),
+            purpose TEXT,
+            status TEXT DEFAULT 'Pending',
+            applied_at TEXT,
+            "appliedAt" TEXT,
+            vetted_at TEXT,
+            "vettedAt" TEXT,
+            vetted_by TEXT,
+            "vettedBy" TEXT,
+            disbursed_at TEXT,
+            "disbursedAt" TEXT,
+            disbursement_ref TEXT,
+            "disbursementRef" TEXT,
+            documents JSONB DEFAULT '[]'::jsonb,
+            vetting_comments TEXT,
+            "vettingComments" TEXT,
+            application_type TEXT DEFAULT 'Bursary',
+            "applicationType" TEXT DEFAULT 'Bursary',
+            metadata JSONB DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "createdAt" TEXT,
+            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_bursary_apps_county_id ON public.bursary_applications(county_id);
+        CREATE INDEX IF NOT EXISTS idx_bursary_apps_institution_id ON public.bursary_applications(institution_id);
+        CREATE INDEX IF NOT EXISTS idx_bursary_apps_student_id ON public.bursary_applications(student_id);
+        CREATE INDEX IF NOT EXISTS idx_bursary_apps_status ON public.bursary_applications(status);
+
+        CREATE TABLE IF NOT EXISTS public.county_bursary_funds (
+            id TEXT PRIMARY KEY DEFAULT ('fund_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
+            name TEXT,
+            county_id TEXT,
+            "countyId" TEXT,
+            financial_year TEXT,
+            "financialYear" TEXT,
+            total_budget NUMERIC(15, 2) DEFAULT 0,
+            "totalBudget" NUMERIC(15, 2) DEFAULT 0,
+            allocated_amount NUMERIC(15, 2) DEFAULT 0,
+            "allocatedAmount" NUMERIC(15, 2) DEFAULT 0,
+            remaining_amount NUMERIC(15, 2) DEFAULT 0,
+            "remainingAmount" NUMERIC(15, 2) DEFAULT 0,
+            public_participation_link TEXT,
+            "publicParticipationLink" TEXT,
+            metadata JSONB DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "createdAt" TEXT,
+            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_county_bursary_funds_county_id ON public.county_bursary_funds(county_id);
+        CREATE INDEX IF NOT EXISTS idx_county_bursary_funds_fy ON public.county_bursary_funds(financial_year);
+
+        CREATE TABLE IF NOT EXISTS public.ng_cdf_funds (
+            id TEXT PRIMARY KEY DEFAULT ('cdf_fund_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
+            constituency_id TEXT,
+            "constituencyId" TEXT,
+            constituency_name TEXT,
+            "constituencyName" TEXT,
+            financial_year TEXT,
+            "financialYear" TEXT,
+            total_budget NUMERIC(15, 2) DEFAULT 0,
+            "totalBudget" NUMERIC(15, 2) DEFAULT 0,
+            allocated_amount NUMERIC(15, 2) DEFAULT 0,
+            "allocatedAmount" NUMERIC(15, 2) DEFAULT 0,
+            remaining_amount NUMERIC(15, 2) DEFAULT 0,
+            "remainingAmount" NUMERIC(15, 2) DEFAULT 0,
+            public_participation_link TEXT,
+            "publicParticipationLink" TEXT,
+            metadata JSONB DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "createdAt" TEXT,
+            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_ng_cdf_funds_constituency_id ON public.ng_cdf_funds(constituency_id);
+        CREATE INDEX IF NOT EXISTS idx_ng_cdf_funds_constituency_name ON public.ng_cdf_funds(constituency_name);
+
+        CREATE TABLE IF NOT EXISTS public.ng_cdf_bursaries (
+            id TEXT PRIMARY KEY DEFAULT ('cdf_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
+            student_id TEXT,
+            "studentId" TEXT,
+            student_name TEXT,
+            "studentName" TEXT,
+            institution_id TEXT,
+            "institutionId" TEXT,
+            institution_name TEXT,
+            "institutionName" TEXT,
+            constituency_name TEXT,
+            "constituencyName" TEXT,
+            amount_requested NUMERIC(15, 2) DEFAULT 0,
+            "amountRequested" NUMERIC(15, 2) DEFAULT 0,
+            amount_approved NUMERIC(15, 2),
+            "amountApproved" NUMERIC(15, 2),
+            purpose TEXT,
+            status TEXT DEFAULT 'Pending',
+            cheque_number TEXT,
+            "chequeNumber" TEXT,
+            applied_at TEXT,
+            "appliedAt" TEXT,
+            vetted_at TEXT,
+            "vettedAt" TEXT,
+            vetted_by TEXT,
+            "vettedBy" TEXT,
+            disbursed_at TEXT,
+            "disbursedAt" TEXT,
+            notes TEXT,
+            metadata JSONB DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "createdAt" TEXT,
+            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_ng_cdf_bursaries_institution_id ON public.ng_cdf_bursaries(institution_id);
+        CREATE INDEX IF NOT EXISTS idx_ng_cdf_bursaries_constituency_name ON public.ng_cdf_bursaries(constituency_name);
+        CREATE INDEX IF NOT EXISTS idx_ng_cdf_bursaries_student_id ON public.ng_cdf_bursaries(student_id);
+
         DO $$
         BEGIN
             -- 0. Ensure county_id exists on core county-scoped tables (institutions, users, county_bursary_funds)
@@ -1382,6 +1514,21 @@ const ensureEssentialSchema = async (pool: any) => {
             IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'county_bursary_funds') THEN
                 ALTER TABLE public.county_bursary_funds ADD COLUMN IF NOT EXISTS county_id TEXT;
                 ALTER TABLE public.county_bursary_funds ADD COLUMN IF NOT EXISTS "countyId" TEXT;
+            END IF;
+            IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'bursary_applications') THEN
+                ALTER TABLE public.bursary_applications ADD COLUMN IF NOT EXISTS county_id TEXT;
+                ALTER TABLE public.bursary_applications ADD COLUMN IF NOT EXISTS "countyId" TEXT;
+                ALTER TABLE public.bursary_applications ADD COLUMN IF NOT EXISTS institution_id TEXT;
+                ALTER TABLE public.bursary_applications ADD COLUMN IF NOT EXISTS "institutionId" TEXT;
+            END IF;
+            IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'ng_cdf_funds') THEN
+                ALTER TABLE public.ng_cdf_funds ADD COLUMN IF NOT EXISTS constituency_id TEXT;
+                ALTER TABLE public.ng_cdf_funds ADD COLUMN IF NOT EXISTS constituency_name TEXT;
+            END IF;
+            IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'ng_cdf_bursaries') THEN
+                ALTER TABLE public.ng_cdf_bursaries ADD COLUMN IF NOT EXISTS institution_id TEXT;
+                ALTER TABLE public.ng_cdf_bursaries ADD COLUMN IF NOT EXISTS constituency_name TEXT;
+                ALTER TABLE public.ng_cdf_bursaries ADD COLUMN IF NOT EXISTS student_id TEXT;
             END IF;
 
             -- 1. ds_students, ds_invoices, ds_payments missing columns & relaxed constraints
@@ -3004,7 +3151,7 @@ const fetchViaDirectPg = async (
     const errMsgStr = String(err?.message || '');
     const isMissingTableError = err?.code === '42P01' || (/relation ".*" does not exist/i.test(errMsgStr) && err?.code !== '42703');
     if (isMissingTableError) {
-      if (['system_settings', 'invoices', 'receipts', 'bank_feed_transactions', 'observation_notes', 'building_offices', 'building_floors', 'building_visitor_logs', 'building_visitor_assets', 'car_test_drives', 'ng_cdf_school_grants', 'edu_sacco_access_admins', 'edu_sacco_members', 'edu_sacco_loan_products', 'edu_sacco_loans', 'edu_sacco_txns', 'sacco_accounts', 'sacco_transactions', 'reseller_package_configs', 'reseller_subscription_orders', 'reseller_sms_transactions', 'retail_layaway_plans', 'retail_layaway_payments', 'transport_fee_invoices', 'transport_subscription_requests', 'transport_route_fee_settings', 'recurring_invoices', 'invoice_clients', 'company_invoice_settings', 'teacher_check_ins', 'teacher_checkins'].includes(table)) {
+      if (['system_settings', 'invoices', 'receipts', 'bank_feed_transactions', 'observation_notes', 'building_offices', 'building_floors', 'building_visitor_logs', 'building_visitor_assets', 'car_test_drives', 'ng_cdf_school_grants', 'edu_sacco_access_admins', 'edu_sacco_members', 'edu_sacco_loan_products', 'edu_sacco_loans', 'edu_sacco_txns', 'sacco_accounts', 'sacco_transactions', 'reseller_package_configs', 'reseller_subscription_orders', 'reseller_sms_transactions', 'retail_layaway_plans', 'retail_layaway_payments', 'transport_fee_invoices', 'transport_subscription_requests', 'transport_route_fee_settings', 'bursary_applications', 'county_bursary_funds', 'ng_cdf_funds', 'ng_cdf_bursaries', 'recurring_invoices', 'invoice_clients', 'company_invoice_settings', 'teacher_check_ins', 'teacher_checkins'].includes(table)) {
         try {
           _schemaMigrationDone = false;
           _schemaMigrationPromise = null;
@@ -10651,6 +10798,130 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 currentPayload = Array.isArray(currentPayload) ? currentPayload.map(normTransportSub) : normTransportSub(currentPayload);
             }
 
+            if (moduleName === 'bursary_applications' || targetDbTable === 'bursary_applications') {
+                const normBursaryApp = (item: any) => {
+                    if (!item || typeof item !== 'object') return item;
+                    const rec = { ...item };
+                    if (!rec.id) rec.id = `bursary_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
+                    const pairs: Array<[string, string]> = [
+                        ['student_id', 'studentId'],
+                        ['student_name', 'studentName'],
+                        ['institution_id', 'institutionId'],
+                        ['institution_name', 'institutionName'],
+                        ['county_id', 'countyId'],
+                        ['amount_requested', 'amountRequested'],
+                        ['amount_approved', 'amountApproved'],
+                        ['applied_at', 'appliedAt'],
+                        ['vetted_at', 'vettedAt'],
+                        ['vetted_by', 'vettedBy'],
+                        ['disbursed_at', 'disbursedAt'],
+                        ['disbursement_ref', 'disbursementRef'],
+                        ['vetting_comments', 'vettingComments'],
+                        ['application_type', 'applicationType'],
+                        ['created_at', 'createdAt'],
+                        ['updated_at', 'updatedAt']
+                    ];
+                    pairs.forEach(([sn, cm]) => {
+                        const val = rec[sn] !== undefined ? rec[sn] : rec[cm];
+                        if (val !== undefined) {
+                            rec[sn] = val;
+                            rec[cm] = val;
+                        }
+                    });
+                    rec.documents = Array.isArray(rec.documents) ? rec.documents : [];
+                    return rec;
+                };
+                currentPayload = Array.isArray(currentPayload) ? currentPayload.map(normBursaryApp) : normBursaryApp(currentPayload);
+            }
+
+            if (moduleName === 'county_bursary_funds' || targetDbTable === 'county_bursary_funds') {
+                const normCountyFund = (item: any) => {
+                    if (!item || typeof item !== 'object') return item;
+                    const rec = { ...item };
+                    if (!rec.id) rec.id = `fund_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
+                    const pairs: Array<[string, string]> = [
+                        ['county_id', 'countyId'],
+                        ['financial_year', 'financialYear'],
+                        ['total_budget', 'totalBudget'],
+                        ['allocated_amount', 'allocatedAmount'],
+                        ['remaining_amount', 'remainingAmount'],
+                        ['public_participation_link', 'publicParticipationLink'],
+                        ['created_at', 'createdAt'],
+                        ['updated_at', 'updatedAt']
+                    ];
+                    pairs.forEach(([sn, cm]) => {
+                        const val = rec[sn] !== undefined ? rec[sn] : rec[cm];
+                        if (val !== undefined) {
+                            rec[sn] = val;
+                            rec[cm] = val;
+                        }
+                    });
+                    return rec;
+                };
+                currentPayload = Array.isArray(currentPayload) ? currentPayload.map(normCountyFund) : normCountyFund(currentPayload);
+            }
+
+            if (moduleName === 'ng_cdf_funds' || targetDbTable === 'ng_cdf_funds') {
+                const normCdfFund = (item: any) => {
+                    if (!item || typeof item !== 'object') return item;
+                    const rec = { ...item };
+                    if (!rec.id) rec.id = `cdf_fund_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
+                    const pairs: Array<[string, string]> = [
+                        ['constituency_id', 'constituencyId'],
+                        ['constituency_name', 'constituencyName'],
+                        ['financial_year', 'financialYear'],
+                        ['total_budget', 'totalBudget'],
+                        ['allocated_amount', 'allocatedAmount'],
+                        ['remaining_amount', 'remainingAmount'],
+                        ['public_participation_link', 'publicParticipationLink'],
+                        ['created_at', 'createdAt'],
+                        ['updated_at', 'updatedAt']
+                    ];
+                    pairs.forEach(([sn, cm]) => {
+                        const val = rec[sn] !== undefined ? rec[sn] : rec[cm];
+                        if (val !== undefined) {
+                            rec[sn] = val;
+                            rec[cm] = val;
+                        }
+                    });
+                    return rec;
+                };
+                currentPayload = Array.isArray(currentPayload) ? currentPayload.map(normCdfFund) : normCdfFund(currentPayload);
+            }
+
+            if (moduleName === 'ng_cdf_bursaries' || targetDbTable === 'ng_cdf_bursaries') {
+                const normCdfBursary = (item: any) => {
+                    if (!item || typeof item !== 'object') return item;
+                    const rec = { ...item };
+                    if (!rec.id) rec.id = `cdf_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
+                    const pairs: Array<[string, string]> = [
+                        ['student_id', 'studentId'],
+                        ['student_name', 'studentName'],
+                        ['institution_id', 'institutionId'],
+                        ['institution_name', 'institutionName'],
+                        ['constituency_name', 'constituencyName'],
+                        ['amount_requested', 'amountRequested'],
+                        ['amount_approved', 'amountApproved'],
+                        ['cheque_number', 'chequeNumber'],
+                        ['applied_at', 'appliedAt'],
+                        ['vetted_at', 'vettedAt'],
+                        ['vetted_by', 'vettedBy'],
+                        ['disbursed_at', 'disbursedAt'],
+                        ['created_at', 'createdAt'],
+                        ['updated_at', 'updatedAt']
+                    ];
+                    pairs.forEach(([sn, cm]) => {
+                        const val = rec[sn] !== undefined ? rec[sn] : rec[cm];
+                        if (val !== undefined) {
+                            rec[sn] = val;
+                            rec[cm] = val;
+                        }
+                    });
+                    return rec;
+                };
+                currentPayload = Array.isArray(currentPayload) ? currentPayload.map(normCdfBursary) : normCdfBursary(currentPayload);
+            }
+
             // Normalize reseller_package_configs and reseller_subscription_orders: populate both snake_case and camelCase fields
             if (moduleName === 'reseller_package_configs' || targetDbTable === 'reseller_package_configs') {
                 const normResellerCfg = (item: any) => {
@@ -11805,7 +12076,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                             }
                                         }
 
-                                        if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins' || targetDbTable === 'sacco_accounts' || targetDbTable === 'sacco_transactions' || targetDbTable === 'reseller_package_configs' || targetDbTable === 'reseller_subscription_orders' || targetDbTable === 'reseller_sms_transactions' || targetDbTable === 'retail_layaway_plans' || targetDbTable === 'retail_layaway_payments' || targetDbTable === 'transport_fee_invoices' || targetDbTable === 'transport_subscription_requests' || targetDbTable === 'transport_route_fee_settings' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
+                                        if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins' || targetDbTable === 'sacco_accounts' || targetDbTable === 'sacco_transactions' || targetDbTable === 'reseller_package_configs' || targetDbTable === 'reseller_subscription_orders' || targetDbTable === 'reseller_sms_transactions' || targetDbTable === 'retail_layaway_plans' || targetDbTable === 'retail_layaway_payments' || targetDbTable === 'transport_fee_invoices' || targetDbTable === 'transport_subscription_requests' || targetDbTable === 'transport_route_fee_settings' || targetDbTable === 'bursary_applications' || targetDbTable === 'county_bursary_funds' || targetDbTable === 'ng_cdf_funds' || targetDbTable === 'ng_cdf_bursaries' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
                                             try {
                                                 _schemaMigrationDone = false;
                                                 _schemaMigrationPromise = null;
@@ -14834,7 +15105,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                 const updateSql = `UPDATE public."${targetDbTable}" SET ${setClauses.join(', ')} WHERE "id" IN (${idPlaceholders.join(', ')}) RETURNING *;`;
                                 let patchRes = await pool.query(updateSql, vals).catch(async (e: any) => {
                                     console.warn(`[Direct PG Update Warning on ${targetDbTable}]:`, e?.message);
-                                    if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'finance_numbering_configs' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins' || targetDbTable === 'sacco_accounts' || targetDbTable === 'sacco_transactions' || targetDbTable === 'reseller_package_configs' || targetDbTable === 'reseller_subscription_orders' || targetDbTable === 'reseller_sms_transactions' || targetDbTable === 'retail_layaway_plans' || targetDbTable === 'retail_layaway_payments' || targetDbTable === 'transport_fee_invoices' || targetDbTable === 'transport_subscription_requests' || targetDbTable === 'transport_route_fee_settings' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
+                                    if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'finance_numbering_configs' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins' || targetDbTable === 'sacco_accounts' || targetDbTable === 'sacco_transactions' || targetDbTable === 'reseller_package_configs' || targetDbTable === 'reseller_subscription_orders' || targetDbTable === 'reseller_sms_transactions' || targetDbTable === 'retail_layaway_plans' || targetDbTable === 'retail_layaway_payments' || targetDbTable === 'transport_fee_invoices' || targetDbTable === 'transport_subscription_requests' || targetDbTable === 'transport_route_fee_settings' || targetDbTable === 'bursary_applications' || targetDbTable === 'county_bursary_funds' || targetDbTable === 'ng_cdf_funds' || targetDbTable === 'ng_cdf_bursaries' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
                                         try {
                                             _schemaMigrationDone = false;
                                             _schemaMigrationPromise = null;
