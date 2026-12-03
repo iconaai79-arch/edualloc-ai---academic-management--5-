@@ -1124,6 +1124,100 @@ const ensureEssentialSchema = async (pool: any) => {
         CREATE INDEX IF NOT EXISTS idx_rst_reseller_id ON public.reseller_sms_transactions(reseller_id);
         CREATE INDEX IF NOT EXISTS idx_rst_tenant_id ON public.reseller_sms_transactions(tenant_id);
 
+        CREATE TABLE IF NOT EXISTS public.retail_layaway_plans (
+            id TEXT PRIMARY KEY DEFAULT ('rlp_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
+            institution_id TEXT,
+            "institutionId" TEXT,
+            store_id TEXT,
+            "storeId" TEXT,
+            plan_number TEXT,
+            "planNumber" TEXT,
+            customer_id TEXT,
+            "customerId" TEXT,
+            customer_name TEXT,
+            "customerName" TEXT,
+            customer_phone TEXT,
+            "customerPhone" TEXT,
+            customer_email TEXT,
+            "customerEmail" TEXT,
+            agent_id TEXT,
+            "agentId" TEXT,
+            items JSONB DEFAULT '[]'::jsonb,
+            total_amount NUMERIC(15, 2) DEFAULT 0,
+            "totalAmount" NUMERIC(15, 2) DEFAULT 0,
+            deposit_amount NUMERIC(15, 2) DEFAULT 0,
+            "depositAmount" NUMERIC(15, 2) DEFAULT 0,
+            min_deposit_percent NUMERIC(5, 2) DEFAULT 0,
+            "minDepositPercent" NUMERIC(5, 2) DEFAULT 0,
+            amount_paid NUMERIC(15, 2) DEFAULT 0,
+            "amountPaid" NUMERIC(15, 2) DEFAULT 0,
+            balance_remaining NUMERIC(15, 2) DEFAULT 0,
+            "balanceRemaining" NUMERIC(15, 2) DEFAULT 0,
+            installment_frequency TEXT DEFAULT 'flexible',
+            "installmentFrequency" TEXT DEFAULT 'flexible',
+            target_completion_date TEXT,
+            "targetCompletionDate" TEXT,
+            next_due_date TEXT,
+            "nextDueDate" TEXT,
+            status TEXT DEFAULT 'active',
+            stock_reserved BOOLEAN DEFAULT TRUE,
+            "stockReserved" BOOLEAN DEFAULT TRUE,
+            stock_restocked BOOLEAN DEFAULT FALSE,
+            "stockRestocked" BOOLEAN DEFAULT FALSE,
+            handed_over_at TIMESTAMPTZ,
+            "handedOverAt" TEXT,
+            handed_over_by TEXT,
+            "handedOverBy" TEXT,
+            handover_notes TEXT,
+            "handoverNotes" TEXT,
+            handover_signature TEXT,
+            "handoverSignature" TEXT,
+            linked_sale_id TEXT,
+            "linkedSaleId" TEXT,
+            cancellation_reason TEXT,
+            "cancellationReason" TEXT,
+            refund_amount NUMERIC(15, 2) DEFAULT 0,
+            "refundAmount" NUMERIC(15, 2) DEFAULT 0,
+            notes TEXT,
+            metadata JSONB DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "createdAt" TEXT,
+            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_rlp_institution_id ON public.retail_layaway_plans(institution_id);
+        CREATE INDEX IF NOT EXISTS idx_rlp_status ON public.retail_layaway_plans(status);
+        CREATE INDEX IF NOT EXISTS idx_rlp_customer_phone ON public.retail_layaway_plans(customer_phone);
+
+        CREATE TABLE IF NOT EXISTS public.retail_layaway_payments (
+            id TEXT PRIMARY KEY DEFAULT ('rlpay_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
+            institution_id TEXT,
+            "institutionId" TEXT,
+            plan_id TEXT,
+            "planId" TEXT,
+            plan_number TEXT,
+            "planNumber" TEXT,
+            amount NUMERIC(15, 2) DEFAULT 0,
+            payment_method TEXT DEFAULT 'cash',
+            "paymentMethod" TEXT DEFAULT 'cash',
+            reference_code TEXT,
+            "referenceCode" TEXT,
+            balance_after NUMERIC(15, 2) DEFAULT 0,
+            "balanceAfter" NUMERIC(15, 2) DEFAULT 0,
+            recorded_by TEXT,
+            "recordedBy" TEXT,
+            recorded_by_name TEXT,
+            "recordedByName" TEXT,
+            paid_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "paidAt" TEXT,
+            notes TEXT,
+            metadata JSONB DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "createdAt" TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_rlpay_institution_id ON public.retail_layaway_payments(institution_id);
+        CREATE INDEX IF NOT EXISTS idx_rlpay_plan_id ON public.retail_layaway_payments(plan_id);
+
         DO $$
         BEGIN
             -- 0. Ensure county_id exists on core county-scoped tables (institutions, users, county_bursary_funds)
@@ -2760,7 +2854,7 @@ const fetchViaDirectPg = async (
     const errMsgStr = String(err?.message || '');
     const isMissingTableError = err?.code === '42P01' || (/relation ".*" does not exist/i.test(errMsgStr) && err?.code !== '42703');
     if (isMissingTableError) {
-      if (['system_settings', 'invoices', 'receipts', 'bank_feed_transactions', 'observation_notes', 'building_offices', 'building_floors', 'building_visitor_logs', 'building_visitor_assets', 'car_test_drives', 'ng_cdf_school_grants', 'edu_sacco_access_admins', 'edu_sacco_members', 'edu_sacco_loan_products', 'edu_sacco_loans', 'edu_sacco_txns', 'sacco_accounts', 'sacco_transactions', 'reseller_package_configs', 'reseller_subscription_orders', 'reseller_sms_transactions', 'recurring_invoices', 'invoice_clients', 'company_invoice_settings', 'teacher_check_ins', 'teacher_checkins'].includes(table)) {
+      if (['system_settings', 'invoices', 'receipts', 'bank_feed_transactions', 'observation_notes', 'building_offices', 'building_floors', 'building_visitor_logs', 'building_visitor_assets', 'car_test_drives', 'ng_cdf_school_grants', 'edu_sacco_access_admins', 'edu_sacco_members', 'edu_sacco_loan_products', 'edu_sacco_loans', 'edu_sacco_txns', 'sacco_accounts', 'sacco_transactions', 'reseller_package_configs', 'reseller_subscription_orders', 'reseller_sms_transactions', 'retail_layaway_plans', 'retail_layaway_payments', 'recurring_invoices', 'invoice_clients', 'company_invoice_settings', 'teacher_check_ins', 'teacher_checkins'].includes(table)) {
         try {
           _schemaMigrationDone = false;
           _schemaMigrationPromise = null;
@@ -10247,6 +10341,79 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 currentPayload = Array.isArray(currentPayload) ? currentPayload.map(normSaccoTx) : normSaccoTx(currentPayload);
             }
 
+            if (moduleName === 'retail_layaway_plans' || targetDbTable === 'retail_layaway_plans') {
+                const normLayawayPlan = (item: any) => {
+                    if (!item || typeof item !== 'object') return item;
+                    const p = { ...item };
+                    const pairs: Array<[string, string]> = [
+                        ['institution_id', 'institutionId'],
+                        ['store_id', 'storeId'],
+                        ['plan_number', 'planNumber'],
+                        ['customer_id', 'customerId'],
+                        ['customer_name', 'customerName'],
+                        ['customer_phone', 'customerPhone'],
+                        ['customer_email', 'customerEmail'],
+                        ['agent_id', 'agentId'],
+                        ['total_amount', 'totalAmount'],
+                        ['deposit_amount', 'depositAmount'],
+                        ['min_deposit_percent', 'minDepositPercent'],
+                        ['amount_paid', 'amountPaid'],
+                        ['balance_remaining', 'balanceRemaining'],
+                        ['installment_frequency', 'installmentFrequency'],
+                        ['target_completion_date', 'targetCompletionDate'],
+                        ['next_due_date', 'nextDueDate'],
+                        ['stock_reserved', 'stockReserved'],
+                        ['stock_restocked', 'stockRestocked'],
+                        ['handed_over_at', 'handedOverAt'],
+                        ['handed_over_by', 'handedOverBy'],
+                        ['handover_notes', 'handoverNotes'],
+                        ['handover_signature', 'handoverSignature'],
+                        ['linked_sale_id', 'linkedSaleId'],
+                        ['cancellation_reason', 'cancellationReason'],
+                        ['refund_amount', 'refundAmount'],
+                        ['created_at', 'createdAt'],
+                        ['updated_at', 'updatedAt']
+                    ];
+                    pairs.forEach(([sn, cm]) => {
+                        const val = p[sn] !== undefined ? p[sn] : p[cm];
+                        if (val !== undefined) {
+                            p[sn] = val;
+                            p[cm] = val;
+                        }
+                    });
+                    return p;
+                };
+                currentPayload = Array.isArray(currentPayload) ? currentPayload.map(normLayawayPlan) : normLayawayPlan(currentPayload);
+            }
+
+            if (moduleName === 'retail_layaway_payments' || targetDbTable === 'retail_layaway_payments') {
+                const normLayawayPayment = (item: any) => {
+                    if (!item || typeof item !== 'object') return item;
+                    const pay = { ...item };
+                    const pairs: Array<[string, string]> = [
+                        ['institution_id', 'institutionId'],
+                        ['plan_id', 'planId'],
+                        ['plan_number', 'planNumber'],
+                        ['payment_method', 'paymentMethod'],
+                        ['reference_code', 'referenceCode'],
+                        ['balance_after', 'balanceAfter'],
+                        ['recorded_by', 'recordedBy'],
+                        ['recorded_by_name', 'recordedByName'],
+                        ['paid_at', 'paidAt'],
+                        ['created_at', 'createdAt']
+                    ];
+                    pairs.forEach(([sn, cm]) => {
+                        const val = pay[sn] !== undefined ? pay[sn] : pay[cm];
+                        if (val !== undefined) {
+                            pay[sn] = val;
+                            pay[cm] = val;
+                        }
+                    });
+                    return pay;
+                };
+                currentPayload = Array.isArray(currentPayload) ? currentPayload.map(normLayawayPayment) : normLayawayPayment(currentPayload);
+            }
+
             // Normalize reseller_package_configs and reseller_subscription_orders: populate both snake_case and camelCase fields
             if (moduleName === 'reseller_package_configs' || targetDbTable === 'reseller_package_configs') {
                 const normResellerCfg = (item: any) => {
@@ -11401,7 +11568,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                             }
                                         }
 
-                                        if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins' || targetDbTable === 'sacco_accounts' || targetDbTable === 'sacco_transactions' || targetDbTable === 'reseller_package_configs' || targetDbTable === 'reseller_subscription_orders' || targetDbTable === 'reseller_sms_transactions' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
+                                        if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins' || targetDbTable === 'sacco_accounts' || targetDbTable === 'sacco_transactions' || targetDbTable === 'reseller_package_configs' || targetDbTable === 'reseller_subscription_orders' || targetDbTable === 'reseller_sms_transactions' || targetDbTable === 'retail_layaway_plans' || targetDbTable === 'retail_layaway_payments' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
                                             try {
                                                 _schemaMigrationDone = false;
                                                 _schemaMigrationPromise = null;
@@ -14075,7 +14242,79 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                         name: cleanName,
                                         code: sId.substring(0, 10).toUpperCase(),
                                         institution_id: instId
-                                    }).catch(() => {});
+                                    }).
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    4
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    4
+                                    00000000000000000000000000000000000000000000000000000000000000000000
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    
+                                    0,,,,(() => {});
                                 }
                             }
                         } catch (_) {}
@@ -14430,7 +14669,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                 const updateSql = `UPDATE public."${targetDbTable}" SET ${setClauses.join(', ')} WHERE "id" IN (${idPlaceholders.join(', ')}) RETURNING *;`;
                                 let patchRes = await pool.query(updateSql, vals).catch(async (e: any) => {
                                     console.warn(`[Direct PG Update Warning on ${targetDbTable}]:`, e?.message);
-                                    if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'finance_numbering_configs' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins' || targetDbTable === 'sacco_accounts' || targetDbTable === 'sacco_transactions' || targetDbTable === 'reseller_package_configs' || targetDbTable === 'reseller_subscription_orders' || targetDbTable === 'reseller_sms_transactions' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
+                                    if (targetDbTable === 'invoices' || targetDbTable === 'receipts' || targetDbTable === 'finance_numbering_configs' || targetDbTable === 'biometric_enrollments' || targetDbTable === 'courses' || targetDbTable === 'teacher_check_ins' || targetDbTable === 'teacher_checkins' || targetDbTable === 'sacco_accounts' || targetDbTable === 'sacco_transactions' || targetDbTable === 'reseller_package_configs' || targetDbTable === 'reseller_subscription_orders' || targetDbTable === 'reseller_sms_transactions' || targetDbTable === 'retail_layaway_plans' || targetDbTable === 'retail_layaway_payments' || e?.code === '42703' || e?.code === '23503' || e?.code === '42P01') {
                                         try {
                                             _schemaMigrationDone = false;
                                             _schemaMigrationPromise = null;

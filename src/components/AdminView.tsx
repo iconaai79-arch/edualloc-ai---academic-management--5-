@@ -4204,7 +4204,9 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                         // For retail agency: procurement top-tab deep-links directly to vendors view, deliveries to logistics
                         'procurement': 'vendors',
                         'deliveries': 'logistics',
-                        'logistics': 'logistics'
+                        'logistics': 'logistics',
+                        'layaway': 'layaway',
+                        'installments': 'layaway'
                     };
 
                     const isRetailTab = (isEdu && activeScope === 'inventory' && activeTab in retailTabMap)

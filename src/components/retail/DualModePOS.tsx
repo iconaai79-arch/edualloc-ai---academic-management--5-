@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { apiService } from '../../services/apiService';
+import { generateLayawayPlanNumber, parseLayawayNum } from '../../utils/retailLayawayUtils';
 import { generateRetailReceiptPdf } from '../../services/pdfService';
 import { RetailInventoryItem, RetailStore, User, CafeMenuItem, RetailCustomer } from '../../types';
 import { CheckCircleIcon } from '../icons/CheckCircleIcon';
@@ -138,6 +139,14 @@ export function DualModePOS({ institutionId, currentUser, isEducation, preSelect
     const [isManualMpesaModalOpen, setIsManualMpesaModalOpen] = useState(false);
     const stkPollingIntervalRef = useRef<any>(null);
     const stkSecondsLeftRef = useRef<number>(120);
+
+    // Lipa Pole Pole / Layaway Installment state
+    const [layawayDeposit, setLayawayDeposit] = useState<string>('');
+    const [layawayDepositMethod, setLayawayDepositMethod] = useState<'cash' | 'mpesa' | 'bank' | 'card'>('mpesa');
+    const [layawayRefCode, setLayawayRefCode] = useState<string>('');
+    const [layawayFrequency, setLayawayFrequency] = useState<'flexible' | 'daily' | 'weekly' | 'monthly'>('weekly');
+    const [layawayTargetDate, setLayawayTargetDate] = useState<string>(() => new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
+    const [layawayNotes, setLayawayNotes] = useState<string>('');
 
     // Selected item for pricing negotiation
     const [selectedItem, setSelectedItem] = useState<RetailInventoryItem | CafeMenuItem | null>(null);
@@ -1033,6 +1042,188 @@ export function DualModePOS({ institutionId, currentUser, isEducation, preSelect
         }
     };
 
+    const handleCreateLayawayPlan = async () => {
+        const cleanPhone = (p?: string) => String(p || '').replace(/[^\d]/g, '');
+        const trimmedName = (customerInfo.name || selectedCustomer?.name || '').trim();
+        const trimmedPhone = (customerInfo.phone || selectedCustomer?.phoneNumber || '').trim();
+        if (!trimmedName || !trimmedPhone) {
+            alert('Customer Name and Phone Number are required for an installment (Lipa Pole Pole) plan.');
+            return;
+        }
+
+        const depositVal = layawayDeposit.trim() === '' ? 0 : parseLayawayNum(layawayDeposit, 0);
+        if (depositVal < 0 || depositVal > finalPayableAmount + 0.01) {
+            alert(`Initial deposit must be between KES 0 and KES ${finalPayableAmount.toLocaleString()}.`);
+            return;
+        }
+
+        let targetStore: RetailStore | undefined;
+        if (activeMode === 'field') {
+            targetStore = allStores.find(s => s.agentId === currentUser.id && s.storeType === 'van_stock')
+                || activeStore
+                || allStores[0];
+        } else {
+            targetStore = activeStore || allStores[0];
+        }
+        const targetStoreId = targetStore?.id;
+        if (!targetStoreId) {
+            alert("Please create a Store in the 'Stores' tab before creating an installment plan.");
+            return;
+        }
+
+        setIsProcessing(true);
+        try {
+            const targetPhoneDigits = cleanPhone(trimmedPhone);
+            const matchedExisting = selectedCustomer || (targetPhoneDigits.length >= 7
+                ? allCustomers.find(c => cleanPhone(c.phoneNumber) === targetPhoneDigits)
+                : null);
+
+            let finalCustomerId = matchedExisting?.id || null;
+            if (trimmedName || targetPhoneDigits) {
+                try {
+                    const newUuid = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+                        ? crypto.randomUUID()
+                        : undefined;
+                    const customerData: any = {
+                        institutionId,
+                        name: trimmedName,
+                        phoneNumber: trimmedPhone,
+                        email: customerInfo.email || matchedExisting?.email,
+                        totalSpent: (matchedExisting?.totalSpent || 0) + depositVal,
+                        loyaltyPoints: (matchedExisting?.loyaltyPoints || 0) + Math.floor(depositVal / 100),
+                        updatedAt: new Date().toISOString()
+                    };
+                    if (matchedExisting) {
+                        customerData.id = matchedExisting.id;
+                    } else {
+                        if (newUuid) customerData.id = newUuid;
+                        customerData.createdAt = new Date().toISOString();
+                    }
+                    const savedCust: any = await apiService.saveModuleRecord('retail_customers', customerData);
+                    if (savedCust?.id) finalCustomerId = savedCust.id;
+                    else if (newUuid && !finalCustomerId) finalCustomerId = newUuid;
+                } catch (crmErr) {
+                    console.warn('Layaway customer CRM upsert note:', crmErr);
+                }
+            }
+
+            const nowIso = new Date().toISOString();
+            const planId = `rlp_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+            const planNumber = generateLayawayPlanNumber();
+            const balanceRemaining = Math.max(0, Math.round((finalPayableAmount - depositVal) * 100) / 100);
+            const initialStatus = balanceRemaining <= 0 ? 'ready_for_pickup' : 'active';
+            const minDepPct = finalPayableAmount > 0 ? Math.round((depositVal / finalPayableAmount) * 10000) / 100 : 0;
+
+            const planItems = cart.map(c => ({
+                itemId: c.item.id,
+                name: (c.item as any).source === 'cafe' ? `${c.item.name} (Cafe)` : c.item.name,
+                quantity: c.quantity,
+                unitPrice: c.finalPrice,
+                basePrice: (c.item as any).basePrice || (c.item as any).costPrice || 0
+            }));
+
+            const planPayload = {
+                id: planId,
+                institutionId,
+                storeId: targetStoreId,
+                planNumber,
+                customerId: finalCustomerId,
+                customerName: trimmedName,
+                customerPhone: trimmedPhone,
+                customerEmail: customerInfo.email || undefined,
+                agentId: currentUser.id,
+                items: planItems,
+                totalAmount: finalPayableAmount,
+                depositAmount: depositVal,
+                minDepositPercent: minDepPct,
+                amountPaid: depositVal,
+                balanceRemaining,
+                installmentFrequency: layawayFrequency,
+                targetCompletionDate: layawayTargetDate || undefined,
+                nextDueDate: layawayTargetDate || undefined,
+                status: initialStatus,
+                stockReserved: true,
+                stockRestocked: false,
+                notes: layawayNotes.trim() || undefined,
+                metadata: {
+                    storeName: targetStore?.name,
+                    includeCarrierCharges,
+                    carrierFee: carrierCharge,
+                    depositMethod: layawayDepositMethod,
+                    recordedByName: currentUser.name
+                },
+                createdAt: nowIso,
+                updatedAt: nowIso
+            };
+
+            await apiService.saveModuleRecord('retail_layaway_plans', planPayload);
+
+            if (depositVal > 0) {
+                await apiService.saveModuleRecord('retail_layaway_payments', {
+                    id: `rlpay_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+                    institutionId,
+                    planId,
+                    planNumber,
+                    amount: depositVal,
+                    paymentMethod: layawayDepositMethod,
+                    referenceCode: layawayRefCode.trim().toUpperCase() || undefined,
+                    balanceAfter: balanceRemaining,
+                    recordedBy: currentUser.id,
+                    recordedByName: currentUser.name,
+                    paidAt: nowIso,
+                    notes: 'Initial Layaway Deposit',
+                    createdAt: nowIso
+                });
+            }
+
+            // Immediately reserve stock (commissions are held until full completion & handover)
+            const stockPromises: Promise<any>[] = [];
+            for (const c of cart) {
+                if ((c.item as any).source === 'cafe') continue;
+                const retailItem = c.item as RetailInventoryItem;
+                const newQty = Math.max(0, (retailItem.quantity || 0) - c.quantity);
+                const { source, ...cleanRetailPayload } = retailItem as any;
+                stockPromises.push(
+                    apiService.saveModuleRecord('retail_inventory_items', {
+                        ...cleanRetailPayload,
+                        quantity: newQty,
+                        lastUpdated: nowIso
+                    }).catch(err => console.error(`Layaway stock reserve failed for ${retailItem.name}:`, err))
+                );
+            }
+            await Promise.all(stockPromises);
+
+            // Best-effort SMS confirmation
+            const storeLabel = institution?.name || targetStore?.name || 'Retail Store';
+            const smsMsg = `${storeLabel}: Installment Plan ${planNumber} opened for KES ${finalPayableAmount.toLocaleString()}. Deposit paid: KES ${depositVal.toLocaleString()}. Balance: KES ${balanceRemaining.toLocaleString()}. Product is reserved and will be issued upon full payment.`;
+            apiService.sendSms(trimmedPhone, smsMsg, undefined, 1, institutionId).catch(() => {});
+
+            setCheckoutSuccess({
+                id: planId,
+                isLayaway: true,
+                planNumber,
+                depositAmount: depositVal,
+                balanceRemaining,
+                totalAmount: finalPayableAmount,
+                status: initialStatus,
+                customerName: trimmedName,
+                customerPhone: trimmedPhone
+            });
+            setCart([]);
+            setIncludeCarrierCharges(false);
+            setLayawayDeposit('');
+            setLayawayRefCode('');
+            setLayawayNotes('');
+            fetchCustomers();
+            fetchProducts();
+        } catch (err: any) {
+            console.error('Layaway creation error:', err);
+            alert(`Failed to create installment plan: ${err?.message || 'Database error'}`);
+        } finally {
+            setIsProcessing(false);
+        }
+    };
+
     const handleCheckout = async () => {
         if (cart.length === 0) return;
         if (isEducation && !selectedStudent) {
@@ -1044,6 +1235,11 @@ export function DualModePOS({ institutionId, currentUser, isEducation, preSelect
             if (!proceedWithoutSignature) {
                 return;
             }
+        }
+
+        if (!isEducation && paymentMethod === 'layaway') {
+            await handleCreateLayawayPlan();
+            return;
         }
 
         if (!isEducation && paymentMethod === 'kcb_stk') {
@@ -1549,10 +1745,18 @@ export function DualModePOS({ institutionId, currentUser, isEducation, preSelect
                                 </div>
                                 <div className="space-y-2">
                                     <h3 className="text-4xl font-black text-slate-900 dark:text-white tracking-tighter uppercase">
-                                        {isEducation ? "Issuance Confirmed" : "Transaction Verified"}
+                                        {isEducation
+                                            ? "Issuance Confirmed"
+                                            : checkoutSuccess?.isLayaway
+                                                ? "Installment Plan Active"
+                                                : "Transaction Verified"}
                                     </h3>
                                     <p className="text-slate-400 font-medium text-xs uppercase tracking-[0.3em]">
-                                        {isEducation ? "academic allocation complete" : "Matrix manifestation complete"}
+                                        {isEducation
+                                            ? "academic allocation complete"
+                                            : checkoutSuccess?.isLayaway
+                                                ? "stock reserved • release upon completion"
+                                                : "Matrix manifestation complete"}
                                     </p>
                                 </div>
 
@@ -1573,6 +1777,28 @@ export function DualModePOS({ institutionId, currentUser, isEducation, preSelect
                                                     <img src={signatureData} className="max-h-16 mx-auto mt-2 border border-dashed rounded-lg p-1 bg-white" alt="Signature" />
                                                 </div>
                                             )}
+                                        </>
+                                    ) : checkoutSuccess?.isLayaway ? (
+                                        <>
+                                            <div className="flex justify-between items-center text-[10px] font-black uppercase text-slate-500">
+                                                <span>Plan Number</span>
+                                                <span className="text-amber-600 font-mono">{checkoutSuccess.planNumber}</span>
+                                            </div>
+                                            <div className="flex justify-between items-center text-[10px] font-black uppercase text-slate-500">
+                                                <span>Total Price</span>
+                                                <span className="text-slate-900 dark:text-white">KES {Number(checkoutSuccess.totalAmount || 0).toLocaleString()}</span>
+                                            </div>
+                                            <div className="flex justify-between items-center text-[10px] font-black uppercase text-slate-500">
+                                                <span>Deposit Paid</span>
+                                                <span className="text-emerald-600">KES {Number(checkoutSuccess.depositAmount || 0).toLocaleString()}</span>
+                                            </div>
+                                            <div className="flex justify-between items-center text-[10px] font-black uppercase text-slate-500 border-t border-slate-200 dark:border-slate-700 pt-2">
+                                                <span>Remaining Balance</span>
+                                                <span className="text-rose-600 text-xs">KES {Number(checkoutSuccess.balanceRemaining || 0).toLocaleString()}</span>
+                                            </div>
+                                            <p className="text-[10px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 p-2.5 rounded-xl border border-amber-200 dark:border-amber-800">
+                                                Product is reserved in stock and will be handed over under the Installments (Layaway) tab once balance is cleared.
+                                            </p>
                                         </>
                                     ) : (
                                         <>
@@ -2296,12 +2522,13 @@ export function DualModePOS({ institutionId, currentUser, isEducation, preSelect
                                                     )}
                                                 </div>
 
-                                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                                                     {[
                                                         { id: 'kcb_stk', label: 'KCB STK Push', sub: 'Instant Mobile Prompt', icon: KcbIcon },
                                                         { id: 'mpesa', label: 'M-Pesa Manual', sub: 'Till / Paybill Code', icon: MpesaIcon },
                                                         { id: 'card', label: 'Card Payment', sub: 'POS Terminal / Debit', icon: CreditCard },
-                                                        { id: 'cash', label: 'Cash Tender', sub: 'Direct Physical Note', icon: HandCoins }
+                                                        { id: 'cash', label: 'Cash Tender', sub: 'Direct Physical Note', icon: HandCoins },
+                                                        { id: 'layaway', label: 'Lipa Pole Pole', sub: 'Pay in Installments', icon: Tag }
                                                     ].map(item => {
                                                         const isSelected = paymentMethod === item.id;
                                                         const IconComp = item.icon;
@@ -2309,11 +2536,18 @@ export function DualModePOS({ institutionId, currentUser, isEducation, preSelect
                                                             <button
                                                                 key={item.id}
                                                                 type="button"
-                                                                onClick={() => setPaymentMethod(item.id)}
+                                                                onClick={() => {
+                                                                    setPaymentMethod(item.id);
+                                                                    if (item.id === 'layaway' && layawayDeposit === '') {
+                                                                        setLayawayDeposit(String(Math.round(finalPayableAmount * 0.2)));
+                                                                    }
+                                                                }}
                                                                 className={`group relative p-3 rounded-2xl border-2 transition-all duration-300 flex flex-col items-center gap-2 text-center ${isSelected
                                                                     ? item.id === 'kcb_stk'
                                                                         ? 'bg-emerald-600 border-emerald-600 text-white shadow-xl shadow-emerald-600/20'
-                                                                        : 'bg-indigo-600 border-indigo-600 text-white shadow-xl shadow-indigo-500/20'
+                                                                        : item.id === 'layaway'
+                                                                            ? 'bg-amber-600 border-amber-600 text-white shadow-xl shadow-amber-600/20'
+                                                                            : 'bg-indigo-600 border-indigo-600 text-white shadow-xl shadow-indigo-500/20'
                                                                     : 'bg-white dark:bg-slate-800 border-slate-100 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 text-slate-700 dark:text-slate-300'}`}
                                                             >
                                                                 <div className={`w-8 h-8 rounded-xl flex items-center justify-center transition-transform group-hover:scale-110 ${isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300'}`}>
@@ -2336,6 +2570,109 @@ export function DualModePOS({ institutionId, currentUser, isEducation, preSelect
                                                         );
                                                     })}
                                                 </div>
+
+                                                {/* Lipa Pole Pole / Installment Plan Setup Panel */}
+                                                {paymentMethod === 'layaway' && (
+                                                    <div className="p-4 bg-gradient-to-r from-amber-500/5 via-orange-500/5 to-amber-500/10 dark:from-amber-950/30 dark:to-orange-950/20 rounded-2xl border border-amber-500/25 space-y-3 animate-in fade-in slide-in-from-top-2">
+                                                        <div className="flex items-center justify-between">
+                                                            <span className="text-xs font-black text-amber-800 dark:text-amber-300 uppercase tracking-wider">
+                                                                Lipa Pole Pole / Installment Setup
+                                                            </span>
+                                                            <span className="text-[10px] font-bold text-amber-700 dark:text-amber-400">
+                                                                Stock Reserved Immediately
+                                                            </span>
+                                                        </div>
+
+                                                        <div className="flex flex-wrap gap-2">
+                                                            {[10, 20, 30, 50].map(pct => (
+                                                                <button
+                                                                    key={pct}
+                                                                    type="button"
+                                                                    onClick={() => setLayawayDeposit(String(Math.round((finalPayableAmount * pct) / 100)))}
+                                                                    className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 text-[10px] font-black text-amber-800 dark:text-amber-200 hover:bg-amber-50"
+                                                                >
+                                                                    {pct}% (KES {Math.round((finalPayableAmount * pct) / 100).toLocaleString()})
+                                                                </button>
+                                                            ))}
+                                                        </div>
+
+                                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                                            <div>
+                                                                <label className="text-[9px] font-black uppercase tracking-wider text-slate-500 block mb-1">
+                                                                    Initial Deposit Today (KES)
+                                                                </label>
+                                                                <input
+                                                                    type="number"
+                                                                    min="0"
+                                                                    max={finalPayableAmount}
+                                                                    value={layawayDeposit}
+                                                                    onChange={e => setLayawayDeposit(e.target.value)}
+                                                                    placeholder="0"
+                                                                    className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-amber-500/30 rounded-xl text-sm font-black text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-amber-500"
+                                                                />
+                                                            </div>
+                                                            <div>
+                                                                <label className="text-[9px] font-black uppercase tracking-wider text-slate-500 block mb-1">
+                                                                    Deposit Payment Method
+                                                                </label>
+                                                                <select
+                                                                    value={layawayDepositMethod}
+                                                                    onChange={e => setLayawayDepositMethod(e.target.value as any)}
+                                                                    className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-amber-500/30 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-amber-500"
+                                                                >
+                                                                    <option value="mpesa">M-Pesa</option>
+                                                                    <option value="cash">Cash</option>
+                                                                    <option value="bank">Bank Transfer</option>
+                                                                    <option value="card">Card</option>
+                                                                </select>
+                                                            </div>
+                                                            <div>
+                                                                <label className="text-[9px] font-black uppercase tracking-wider text-slate-500 block mb-1">
+                                                                    Reference / M-Pesa Code (Optional)
+                                                                </label>
+                                                                <input
+                                                                    type="text"
+                                                                    value={layawayRefCode}
+                                                                    onChange={e => setLayawayRefCode(e.target.value.toUpperCase())}
+                                                                    placeholder="e.g. TKA4928JDL"
+                                                                    className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-mono font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-amber-500"
+                                                                />
+                                                            </div>
+                                                            <div>
+                                                                <label className="text-[9px] font-black uppercase tracking-wider text-slate-500 block mb-1">
+                                                                    Installment Schedule & Target Date
+                                                                </label>
+                                                                <div className="grid grid-cols-2 gap-2">
+                                                                    <select
+                                                                        value={layawayFrequency}
+                                                                        onChange={e => setLayawayFrequency(e.target.value as any)}
+                                                                        className="px-2 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-[11px] font-bold text-slate-900 dark:text-white outline-none"
+                                                                    >
+                                                                        <option value="daily">Daily</option>
+                                                                        <option value="weekly">Weekly</option>
+                                                                        <option value="monthly">Monthly</option>
+                                                                        <option value="flexible">Flexible</option>
+                                                                    </select>
+                                                                    <input
+                                                                        type="date"
+                                                                        value={layawayTargetDate}
+                                                                        onChange={e => setLayawayTargetDate(e.target.value)}
+                                                                        className="px-2 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-[11px] font-bold text-slate-900 dark:text-white outline-none"
+                                                                    />
+                                                                </div>
+                                                            </div>
+                                                        </div>
+
+                                                        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-white/80 dark:bg-slate-900/70 rounded-xl border border-amber-200 dark:border-amber-800/50 text-xs font-bold">
+                                                            <span>Total: KES {finalPayableAmount.toLocaleString()}</span>
+                                                            <span className="text-emerald-600">Deposit: KES {parseLayawayNum(layawayDeposit, 0).toLocaleString()}</span>
+                                                            <span className="text-rose-600">Balance: KES {Math.max(0, finalPayableAmount - parseLayawayNum(layawayDeposit, 0)).toLocaleString()}</span>
+                                                        </div>
+                                                        <p className="text-[10px] font-semibold text-amber-800 dark:text-amber-300 leading-relaxed">
+                                                            Stock is reserved immediately. Product will only be handed over once the full balance is paid.
+                                                        </p>
+                                                    </div>
+                                                )}
 
                                                 {/* KCB STK Phone Input Panel */}
                                                 {paymentMethod === 'kcb_stk' && (
@@ -2439,7 +2776,9 @@ export function DualModePOS({ institutionId, currentUser, isEducation, preSelect
                                         className={`w-full py-5 rounded-2xl font-black uppercase text-[12px] tracking-[0.4em] shadow-2xl active:scale-[0.98] transition-all flex items-center justify-center gap-4 disabled:opacity-50 ${
                                             paymentMethod === 'kcb_stk' && !isEducation
                                                 ? 'bg-[#008148] hover:bg-[#006e3d] text-white shadow-emerald-600/30'
-                                                : 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-indigo-600/30'
+                                                : paymentMethod === 'layaway' && !isEducation
+                                                    ? 'bg-amber-600 hover:bg-amber-500 text-white shadow-amber-600/30'
+                                                    : 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-indigo-600/30'
                                         }`}
                                     >
                                         {isProcessing ? (
@@ -2450,6 +2789,11 @@ export function DualModePOS({ institutionId, currentUser, isEducation, preSelect
                                                     <>
                                                         <KcbIcon className="w-5 h-5 text-white" />
                                                         <span>Dispatch KCB STK Push (KES {finalPayableAmount.toLocaleString()})</span>
+                                                    </>
+                                                ) : paymentMethod === 'layaway' && !isEducation ? (
+                                                    <>
+                                                        <Tag className="w-5 h-5 text-white" />
+                                                        <span>Create Installment Plan (Deposit KES {parseLayawayNum(layawayDeposit, 0).toLocaleString()})</span>
                                                     </>
                                                 ) : (
                                                     <>

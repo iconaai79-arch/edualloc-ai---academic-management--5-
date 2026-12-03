@@ -2214,3 +2214,94 @@ ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS last_invoice_nu
 ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS metadata JSONB DEFAULT '{}'::jsonb;
 ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT NOW();
 ALTER TABLE public."recurring_invoices" ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
+
+-- Table: public."retail_layaway_plans"
+CREATE TABLE IF NOT EXISTS public."retail_layaway_plans" (
+    "id" TEXT PRIMARY KEY DEFAULT ('rlp_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16))
+);
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS institution_id TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "institutionId" TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS store_id TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "storeId" TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS plan_number TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "planNumber" TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS customer_id TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "customerId" TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS customer_name TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "customerName" TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS customer_phone TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "customerPhone" TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS customer_email TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "customerEmail" TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS agent_id TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "agentId" TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS items JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS total_amount NUMERIC(15, 2) DEFAULT 0;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "totalAmount" NUMERIC(15, 2) DEFAULT 0;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS deposit_amount NUMERIC(15, 2) DEFAULT 0;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "depositAmount" NUMERIC(15, 2) DEFAULT 0;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS min_deposit_percent NUMERIC(5, 2) DEFAULT 0;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "minDepositPercent" NUMERIC(5, 2) DEFAULT 0;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS amount_paid NUMERIC(15, 2) DEFAULT 0;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "amountPaid" NUMERIC(15, 2) DEFAULT 0;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS balance_remaining NUMERIC(15, 2) DEFAULT 0;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "balanceRemaining" NUMERIC(15, 2) DEFAULT 0;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS installment_frequency TEXT DEFAULT 'flexible';
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "installmentFrequency" TEXT DEFAULT 'flexible';
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS target_completion_date TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "targetCompletionDate" TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS next_due_date TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "nextDueDate" TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'active';
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS stock_reserved BOOLEAN DEFAULT TRUE;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "stockReserved" BOOLEAN DEFAULT TRUE;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS stock_restocked BOOLEAN DEFAULT FALSE;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "stockRestocked" BOOLEAN DEFAULT FALSE;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS handed_over_at TIMESTAMPTZ;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "handedOverAt" TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS handed_over_by TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "handedOverBy" TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS handover_notes TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "handoverNotes" TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS handover_signature TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "handoverSignature" TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS linked_sale_id TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "linkedSaleId" TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS cancellation_reason TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "cancellationReason" TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS refund_amount NUMERIC(15, 2) DEFAULT 0;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "refundAmount" NUMERIC(15, 2) DEFAULT 0;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS notes TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS metadata JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "createdAt" TEXT;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE public."retail_layaway_plans" ADD COLUMN IF NOT EXISTS "updatedAt" TEXT;
+
+-- Table: public."retail_layaway_payments"
+CREATE TABLE IF NOT EXISTS public."retail_layaway_payments" (
+    "id" TEXT PRIMARY KEY DEFAULT ('rlpay_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16))
+);
+ALTER TABLE public."retail_layaway_payments" ADD COLUMN IF NOT EXISTS institution_id TEXT;
+ALTER TABLE public."retail_layaway_payments" ADD COLUMN IF NOT EXISTS "institutionId" TEXT;
+ALTER TABLE public."retail_layaway_payments" ADD COLUMN IF NOT EXISTS plan_id TEXT;
+ALTER TABLE public."retail_layaway_payments" ADD COLUMN IF NOT EXISTS "planId" TEXT;
+ALTER TABLE public."retail_layaway_payments" ADD COLUMN IF NOT EXISTS plan_number TEXT;
+ALTER TABLE public."retail_layaway_payments" ADD COLUMN IF NOT EXISTS "planNumber" TEXT;
+ALTER TABLE public."retail_layaway_payments" ADD COLUMN IF NOT EXISTS amount NUMERIC(15, 2) DEFAULT 0;
+ALTER TABLE public."retail_layaway_payments" ADD COLUMN IF NOT EXISTS payment_method TEXT DEFAULT 'cash';
+ALTER TABLE public."retail_layaway_payments" ADD COLUMN IF NOT EXISTS "paymentMethod" TEXT DEFAULT 'cash';
+ALTER TABLE public."retail_layaway_payments" ADD COLUMN IF NOT EXISTS reference_code TEXT;
+ALTER TABLE public."retail_layaway_payments" ADD COLUMN IF NOT EXISTS "referenceCode" TEXT;
+ALTER TABLE public."retail_layaway_payments" ADD COLUMN IF NOT EXISTS balance_after NUMERIC(15, 2) DEFAULT 0;
+ALTER TABLE public."retail_layaway_payments" ADD COLUMN IF NOT EXISTS "balanceAfter" NUMERIC(15, 2) DEFAULT 0;
+ALTER TABLE public."retail_layaway_payments" ADD COLUMN IF NOT EXISTS recorded_by TEXT;
+ALTER TABLE public."retail_layaway_payments" ADD COLUMN IF NOT EXISTS "recordedBy" TEXT;
+ALTER TABLE public."retail_layaway_payments" ADD COLUMN IF NOT EXISTS recorded_by_name TEXT;
+ALTER TABLE public."retail_layaway_payments" ADD COLUMN IF NOT EXISTS "recordedByName" TEXT;
+ALTER TABLE public."retail_layaway_payments" ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE public."retail_layaway_payments" ADD COLUMN IF NOT EXISTS "paidAt" TEXT;
+ALTER TABLE public."retail_layaway_payments" ADD COLUMN IF NOT EXISTS notes TEXT;
+ALTER TABLE public."retail_layaway_payments" ADD COLUMN IF NOT EXISTS metadata JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE public."retail_layaway_payments" ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE public."retail_layaway_payments" ADD COLUMN IF NOT EXISTS "createdAt" TEXT;

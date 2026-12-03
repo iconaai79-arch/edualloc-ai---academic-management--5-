@@ -4773,6 +4773,69 @@ export interface RetailSale {
     unifiedTabId?: string; // Links this sale to a CarWashJob for hybrid checkout
 }
 
+export type RetailLayawayStatus = 'active' | 'ready_for_pickup' | 'handed_over' | 'cancelled' | 'refunded' | 'forfeited';
+
+export interface RetailLayawayItem {
+    itemId: string;
+    name: string;
+    quantity: number;
+    unitPrice: number;
+    basePrice?: number;
+    serialNumber?: string;
+}
+
+export interface RetailLayawayPlan {
+    id: string;
+    institutionId: string;
+    storeId?: string;
+    planNumber: string;
+    customerId?: string | null;
+    customerName: string;
+    customerPhone: string;
+    customerEmail?: string;
+    agentId?: string;
+    items: RetailLayawayItem[];
+    totalAmount: number;
+    depositAmount: number;
+    minDepositPercent?: number;
+    amountPaid: number;
+    balanceRemaining: number;
+    installmentFrequency: 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'flexible';
+    targetCompletionDate?: string;
+    nextDueDate?: string;
+    status: RetailLayawayStatus;
+    stockReserved: boolean;
+    stockRestocked?: boolean;
+    handedOverAt?: string;
+    handedOverBy?: string;
+    handoverNotes?: string;
+    handoverSignature?: string;
+    linkedSaleId?: string;
+    cancellationReason?: string;
+    refundAmount?: number;
+    notes?: string;
+    metadata?: Record<string, any>;
+    createdAt: string;
+    updatedAt?: string;
+}
+
+export interface RetailLayawayPayment {
+    id: string;
+    institutionId: string;
+    planId: string;
+    planNumber?: string;
+    amount: number;
+    paymentMethod: string;
+    referenceCode?: string;
+    balanceAfter: number;
+    recordedBy?: string;
+    recordedByName?: string;
+    paidAt: string;
+    notes?: string;
+    metadata?: Record<string, any>;
+    createdAt?: string;
+}
+
 export interface CafeOrder {
     id: string;
     institutionId: string;

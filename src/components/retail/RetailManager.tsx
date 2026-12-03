@@ -20,6 +20,7 @@ import { RetailUserDirectory } from './RetailUserDirectory';
 import { RetailReportsDashboard } from './RetailReportsDashboard';
 import { StoreConfigManager } from './StoreConfigManager';
 import { RetailStockReceipts } from './RetailStockReceipts';
+import { RetailLayawayManager } from './RetailLayawayManager';
 import { RetailInventoryItem, RetailStore, User, RetailExpense, Requisition, Course, CountyInventoryItem, VoteHead, ActivityLog } from '../../types';
 import { ActivityLogPanel } from '../common/ActivityLogPanel';
 
@@ -131,7 +132,7 @@ export function RetailManager(props: RetailManagerProps) {
         ? retailStores
         : (currentUser?.departmentId ? retailStores.filter(s => s.id === currentUser?.departmentId) : retailStores);
 
-    const [internalActiveView, setInternalActiveView] = useState<'dashboard' | 'stores' | 'inventory' | 'stock_inwards' | 'shipments' | 'transfers' | 'wishlist' | 'commissions' | 'pos' | 'expenses' | 'requisitions' | 'cafe_menu' | 'vendors' | 'logistics' | 'teachers' | 'support_staff' | 'students' | 'reports' | 'config' | 'goods_in_lieu'>('dashboard');
+    const [internalActiveView, setInternalActiveView] = useState<'dashboard' | 'stores' | 'inventory' | 'stock_inwards' | 'shipments' | 'transfers' | 'wishlist' | 'commissions' | 'pos' | 'layaway' | 'expenses' | 'requisitions' | 'cafe_menu' | 'vendors' | 'logistics' | 'teachers' | 'support_staff' | 'students' | 'reports' | 'config' | 'goods_in_lieu'>('dashboard');
     const [selectedUserForPOS, setSelectedUserForPOS] = useState<User | null>(null);
     const [notifications, setNotifications] = useState<AppNotification[]>([]);
     
@@ -359,6 +360,7 @@ export function RetailManager(props: RetailManagerProps) {
             { id: 'dashboard', label: 'Overview', description: 'Agency sales & POS metrics', icon: LayoutDashboard, category: 'commerce', color: 'from-indigo-500 to-blue-600' },
             { id: 'inventory', label: 'Product Catalog', description: 'Live SKU inventory & variants', icon: Package, category: 'commerce', badge: lowStockCount > 0 ? `${lowStockCount} Low` : undefined, color: 'from-blue-500 to-cyan-600' },
             { id: 'pos', label: 'Dual-Mode POS', description: 'Retail checkout & barcode terminal', icon: Smartphone, category: 'commerce', color: 'from-emerald-500 to-teal-600' },
+            { id: 'layaway', label: 'Installments (Layaway)', description: 'Lipa Pole Pole plans & product handover', icon: ClockIcon, category: 'commerce', color: 'from-amber-500 to-orange-600' },
             { id: 'stock_inwards', label: 'Receive Stock', description: 'Record batch deliveries & supplier invoices', icon: Truck, category: 'commerce', color: 'from-violet-500 to-purple-600' },
             { id: 'transfers', label: 'Stock Transfers', description: 'Relocate stock between agency outlets', icon: ArrowRightLeft, category: 'commerce', color: 'from-amber-500 to-orange-600' },
             
@@ -1145,6 +1147,16 @@ export function RetailManager(props: RetailManagerProps) {
                         {activeView === 'logistics' && (
                             <RetailLogisticsManager 
                                 institutionId={institutionId} 
+                            />
+                        )}
+
+                        {activeView === 'layaway' && (
+                            <RetailLayawayManager
+                                institutionId={institutionId}
+                                currentUser={currentUser}
+                                currentInstitution={currentInstitution}
+                                inventory={inventory}
+                                retailStores={filteredRetailStores}
                             />
                         )}
 

@@ -22,9 +22,10 @@ import { DownloadIcon as Download } from '../icons/DownloadIcon';
 import { PlayCircleIcon as PlayCircle } from '../icons/PlayCircleIcon';
 import { ArrowUpRightIcon as ArrowUpRight } from '../icons/ArrowUpRightIcon';
 
-import { User, ServiceBooking, Institution, RetailSale, CarInvoice, CarPayment } from '../../types';
+import { User, ServiceBooking, Institution, RetailSale, CarInvoice, CarPayment, RetailLayawayPlan, RetailLayawayPayment } from '../../types';
 import { apiService } from '../../services/apiService';
 import { AiSalesAgentWidget } from '../public/AiSalesAgentWidget';
+import { normalizeLayawayPlan, normalizeLayawayPayment, computeLayawayProgress } from '../../utils/retailLayawayUtils';
 
 interface RetailCustomerPortalProps {
     currentUser: User;
@@ -39,6 +40,9 @@ export function RetailCustomerPortal({ currentUser, currentInstitution }: Retail
     const [sales, setSales] = useState<RetailSale[]>([]);
     const [carInvoices, setCarInvoices] = useState<CarInvoice[]>([]);
     const [carPayments, setCarPayments] = useState<CarPayment[]>([]);
+    const [layawayPlans, setLayawayPlans] = useState<RetailLayawayPlan[]>([]);
+    const [layawayPayments, setLayawayPayments] = useState<RetailLayawayPayment[]>([]);
+    const [expandedLayawayId, setExpandedLayawayId] = useState<string | null>(null);
     const [points, setPoints] = useState(currentUser.loyaltyPoints || 0);
     const [walletBalance, setWalletBalance] = useState(currentUser.walletBalance || 0);
     const [isBookingModalOpen, setIsBookingModalOpen] = useState(false);
@@ -62,10 +66,12 @@ export function RetailCustomerPortal({ currentUser, currentInstitution }: Retail
 
             // Fetch actual sales where customer matches
             try {
-                const [allSales, allCarInvoices, allCarPayments] = await Promise.all([
+                const [allSales, allCarInvoices, allCarPayments, rawLayawayPlans, rawLayawayPayments] = await Promise.all([
                     apiService.fetchModuleRecords<RetailSale>('retail_sales', currentUser.institutionId),
                     isAutoSales ? apiService.fetchModuleRecords<CarInvoice>('car_sales_invoices', currentUser.institutionId) : Promise.resolve([]),
-                    isAutoSales ? apiService.fetchModuleRecords<CarPayment>('car_sales_payments', currentUser.institutionId) : Promise.resolve([])
+                    isAutoSales ? apiService.fetchModuleRecords<CarPayment>('car_sales_payments', currentUser.institutionId) : Promise.resolve([]),
+                    apiService.fetchModuleRecords<any>('retail_layaway_plans', currentUser.institutionId).catch(() => []),
+                    apiService.fetchModuleRecords<any>('retail_layaway_payments', currentUser.institutionId).catch(() => [])
                 ]);
 
                 const customerSales = allSales.filter(s =>
@@ -73,6 +79,29 @@ export function RetailCustomerPortal({ currentUser, currentInstitution }: Retail
                     (s.customerEmail && s.customerEmail === currentUser.email)
                 ).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
                 setSales(customerSales);
+
+                const userPhoneDigits = String(currentUser.phoneNumber || '').replace(/\D/g, '').slice(-9);
+                const userEmailLower = String(currentUser.email || '').trim().toLowerCase();
+                const matchedPlans = (rawLayawayPlans || [])
+                    .map(normalizeLayawayPlan)
+                    .filter(p => {
+                        const planPhoneDigits = String(p.customerPhone || '').replace(/\D/g, '').slice(-9);
+                        const planEmailLower = String(p.customerEmail || '').trim().toLowerCase();
+                        return (
+                            (Boolean(userPhoneDigits) && planPhoneDigits === userPhoneDigits) ||
+                            (Boolean(userEmailLower) && planEmailLower === userEmailLower) ||
+                            (Boolean(currentUser.id) && p.customerId === currentUser.id)
+                        );
+                    })
+                    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+                setLayawayPlans(matchedPlans);
+
+                const matchedPlanIds = new Set(matchedPlans.map(p => p.id));
+                const matchedPayments = (rawLayawayPayments || [])
+                    .map(normalizeLayawayPayment)
+                    .filter(pay => matchedPlanIds.has(pay.planId))
+                    .sort((a, b) => new Date(b.paidAt).getTime() - new Date(a.paidAt).getTime());
+                setLayawayPayments(matchedPayments);
 
                 if (isAutoSales) {
                     const customerInvoices = allCarInvoices.filter(inv => 
@@ -266,6 +295,122 @@ export function RetailCustomerPortal({ currentUser, currentInstitution }: Retail
 
                         {activeTab === 'overview' && (
                             <>
+                                {layawayPlans.length > 0 && (
+                                    <section className="bg-white rounded-3xl border border-slate-100 p-6 sm:p-8 shadow-sm mb-8">
+                                        <div className="flex items-center justify-between mb-6">
+                                            <div className="flex items-center gap-3">
+                                                <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-600 border border-amber-100 flex items-center justify-center">
+                                                    <Clock className="w-5 h-5" />
+                                                </div>
+                                                <div>
+                                                    <h2 className="text-lg font-black text-slate-800">Installment Plans (Lipa Pole Pole)</h2>
+                                                    <p className="text-xs text-slate-500 font-medium">Products are reserved for you and released upon 100% completion.</p>
+                                                </div>
+                                            </div>
+                                            <span className="px-3 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-black uppercase tracking-wider">
+                                                {layawayPlans.length} {layawayPlans.length === 1 ? 'Plan' : 'Plans'}
+                                            </span>
+                                        </div>
+
+                                        <div className="space-y-4">
+                                            {layawayPlans.map(plan => {
+                                                const progress = computeLayawayProgress(plan.totalAmount, plan.amountPaid);
+                                                const planReceipts = layawayPayments.filter(pay => pay.planId === plan.id);
+                                                const isExpanded = expandedLayawayId === plan.id;
+                                                const statusInfo =
+                                                    plan.status === 'ready_for_pickup'
+                                                        ? { label: 'Ready for Pickup — Visit Store to Collect', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
+                                                        : plan.status === 'handed_over'
+                                                        ? { label: 'Handed Over', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' }
+                                                        : plan.status === 'active'
+                                                        ? { label: 'Paying', cls: 'bg-amber-50 text-amber-700 border-amber-200' }
+                                                        : { label: plan.status.toUpperCase(), cls: 'bg-slate-100 text-slate-600 border-slate-200' };
+
+                                                return (
+                                                    <div key={plan.id} className="p-5 rounded-2xl bg-slate-50 border border-slate-100 space-y-3">
+                                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                                            <div className="flex items-center gap-2.5">
+                                                                <span className="font-mono text-xs font-black text-slate-800 bg-white px-2.5 py-1 rounded-lg border border-slate-200">
+                                                                    {plan.planNumber}
+                                                                </span>
+                                                                <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${statusInfo.cls}`}>
+                                                                    {statusInfo.label}
+                                                                </span>
+                                                            </div>
+                                                            <button
+                                                                onClick={() => setExpandedLayawayId(isExpanded ? null : plan.id)}
+                                                                className="text-xs font-bold text-indigo-600 hover:underline flex items-center gap-1"
+                                                            >
+                                                                <FileText className="w-3.5 h-3.5" />
+                                                                {isExpanded ? 'Hide Receipts' : `Receipts (${planReceipts.length})`}
+                                                            </button>
+                                                        </div>
+
+                                                        <div className="flex flex-wrap gap-2">
+                                                            {plan.items.map((it, idx) => (
+                                                                <span key={idx} className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700">
+                                                                    {it.quantity}x {it.name} (KES {(it.unitPrice * it.quantity).toLocaleString()})
+                                                                </span>
+                                                            ))}
+                                                        </div>
+
+                                                        <div className="space-y-1.5">
+                                                            <div className="flex items-center justify-between text-xs font-bold">
+                                                                <span className="text-emerald-600">
+                                                                    Paid: KES {plan.amountPaid.toLocaleString()} ({progress.percentPaid}%)
+                                                                </span>
+                                                                <span className="text-slate-600">
+                                                                    Balance:{' '}
+                                                                    <strong className={plan.balanceRemaining > 0 ? 'text-rose-600' : 'text-emerald-600'}>
+                                                                        KES {plan.balanceRemaining.toLocaleString()}
+                                                                    </strong>{' '}
+                                                                    / Total KES {plan.totalAmount.toLocaleString()}
+                                                                </span>
+                                                            </div>
+                                                            <div className="w-full h-2.5 bg-white rounded-full overflow-hidden border border-slate-200">
+                                                                <div
+                                                                    className={`h-full rounded-full transition-all ${progress.isFullyPaid ? 'bg-emerald-500' : 'bg-amber-500'}`}
+                                                                    style={{ width: `${progress.percentPaid}%` }}
+                                                                />
+                                                            </div>
+                                                        </div>
+
+                                                        {isExpanded && (
+                                                            <div className="pt-2 overflow-x-auto">
+                                                                <table className="w-full text-left text-xs bg-white rounded-xl overflow-hidden border border-slate-200">
+                                                                    <thead className="bg-slate-100 text-[10px] font-black uppercase text-slate-500">
+                                                                        <tr>
+                                                                            <th className="px-3 py-2">Date</th>
+                                                                            <th className="px-3 py-2">Method / Ref</th>
+                                                                            <th className="px-3 py-2 text-right">Amount</th>
+                                                                            <th className="px-3 py-2 text-right">Balance After</th>
+                                                                        </tr>
+                                                                    </thead>
+                                                                    <tbody className="divide-y divide-slate-100">
+                                                                        {planReceipts.map(r => (
+                                                                            <tr key={r.id}>
+                                                                                <td className="px-3 py-2 text-slate-600">{new Date(r.paidAt).toLocaleDateString()}</td>
+                                                                                <td className="px-3 py-2 font-semibold uppercase">{r.paymentMethod}{r.referenceCode ? ` #${r.referenceCode}` : ''}</td>
+                                                                                <td className="px-3 py-2 text-right font-black text-emerald-600">KES {r.amount.toLocaleString()}</td>
+                                                                                <td className="px-3 py-2 text-right font-bold text-slate-700">KES {r.balanceAfter.toLocaleString()}</td>
+                                                                            </tr>
+                                                                        ))}
+                                                                        {planReceipts.length === 0 && (
+                                                                            <tr>
+                                                                                <td colSpan={4} className="px-3 py-4 text-center text-slate-400 italic">No installment receipts yet.</td>
+                                                                            </tr>
+                                                                        )}
+                                                                    </tbody>
+                                                                </table>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </section>
+                                )}
+
                                 {/* Live Tracker (Simulated - Only for Car Wash) */}
                                 {isCarWash && (
                             <section className="bg-indigo-900 rounded-[2.5rem] p-8 text-white relative overflow-hidden shadow-2xl shadow-indigo-200 mb-8">
