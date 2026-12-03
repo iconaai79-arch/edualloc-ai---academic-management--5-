@@ -8362,6 +8362,8 @@ export const apiService = {
                     amount, 
                     accountReference: config?.accountNumber || config?.account_number || metadata?.accountReference,
                     accountNumber: config?.accountNumber || config?.account_number || metadata?.accountNumber,
+                    institutionId: metadata?.institutionId,
+                    transactionDesc: metadata?.transactionDesc || metadata?.description,
                     config, 
                     metadata, 
                     provider 
@@ -8752,7 +8754,7 @@ export const apiService = {
     async initiateMpesaPayment(amount: number, phoneNumber: string, metadata?: any, config?: MpesaConfig) {
         return apiService.initiatePayment('mpesa', amount, phoneNumber, metadata, config);
     },
-    async checkMpesaStatus(checkoutRequestId: string, config?: MpesaConfig) {
+    async checkMpesaStatus(checkoutRequestId: string, config?: MpesaConfig, institutionId?: string) {
         try {
             const token = await apiService.getAuthToken();
             const response = await fetch('/api/integrations', {
@@ -8764,7 +8766,8 @@ export const apiService = {
                 body: JSON.stringify({
                     action: 'queryStkStatus',
                     checkoutRequestId,
-                    config
+                    config,
+                    institutionId
                 })
             });
             if (!response.ok) throw new Error('Network response was not ok');
@@ -8773,6 +8776,54 @@ export const apiService = {
             console.error("Mpesa Status Check Error:", e);
             return { status: 'pending' };
         }
+    },
+    async checkMpesaStkStatus(checkoutRequestId: string, config?: any, institutionId?: string) {
+        const validConfig = config && (config.consumerKey || config.consumer_key) ? config : undefined;
+        return apiService.checkMpesaStatus(checkoutRequestId, validConfig, institutionId);
+    },
+    async initiateMpesaStkPush(params: {
+        phoneNumber: string;
+        amount: number;
+        accountReference?: string;
+        reference?: string;
+        transactionDesc?: string;
+        description?: string;
+        institutionId?: string;
+        config?: any;
+        metadata?: any;
+    }) {
+        const validConfig = params.config && (params.config.consumerKey || params.config.consumer_key)
+            ? params.config
+            : undefined;
+        const ref = params.accountReference || params.reference;
+        const desc = params.transactionDesc || params.description;
+        const result: any = await apiService.initiatePayment(
+            'mpesa',
+            params.amount,
+            params.phoneNumber,
+            {
+                ...(params.metadata || {}),
+                institutionId: params.institutionId,
+                accountReference: ref,
+                accountNumber: ref,
+                description: desc,
+                transactionDesc: desc,
+            },
+            validConfig
+        );
+        const resolvedCheckoutId =
+            result?.CheckoutRequestID ||
+            result?.checkoutRequestId ||
+            result?.data?.CheckoutRequestID ||
+            result?.data?.checkoutRequestId;
+        if (resolvedCheckoutId && result && typeof result === 'object') {
+            return {
+                ...result,
+                CheckoutRequestID: resolvedCheckoutId,
+                checkoutRequestId: resolvedCheckoutId,
+            };
+        }
+        return result;
     },
     async initiateNcbaPayment(amount: number, phoneNumber: string, metadata?: any, config?: any) {
         return apiService.initiatePayment('ncba', amount, phoneNumber, metadata, config);

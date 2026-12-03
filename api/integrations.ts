@@ -6420,7 +6420,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const instData = parseCfg(instRow?.data) || {};
             let instMpesa = parseCfg(instRow?.mpesa_config || instRow?.mpesaConfig || instData?.mpesa_config || instData?.mpesaConfig);
             const sysMpesa = parseCfg(settings?.mpesa_config || settings?.mpesaConfig);
-            let mpesa: any = parseCfg(bodyConfig) || (instMpesa && (instMpesa.consumerKey || instMpesa.consumer_key) ? instMpesa : null) || (sysMpesa && (sysMpesa.consumerKey || sysMpesa.consumer_key) ? sysMpesa : null) || instMpesa || sysMpesa || {};
+            const parsedBodyCfg = parseCfg(bodyConfig);
+            let mpesa: any = (parsedBodyCfg && (parsedBodyCfg.consumerKey || parsedBodyCfg.consumer_key) ? parsedBodyCfg : null)
+                || (instMpesa && (instMpesa.consumerKey || instMpesa.consumer_key) ? instMpesa : null)
+                || (sysMpesa && (sysMpesa.consumerKey || sysMpesa.consumer_key) ? sysMpesa : null)
+                || parsedBodyCfg || instMpesa || sysMpesa || {};
 
             let instKcb = parseCfg(instRow?.kcb_config || instRow?.kcbConfig || instData?.kcb_config || instData?.kcbConfig);
             const sysKcb = parseCfg(settings?.kcb_config || settings?.kcbConfig);

@@ -156,7 +156,8 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
         setLogoLoadFailed(false);
     }, [schoolLogoUrl]);
     const showSchoolLogo = Boolean(schoolLogoUrl && !logoLoadFailed);
-    const mpesaConfig = (institution as any)?.mpesaConfig || (companyDetails as any)?.mpesaConfig || { paybillNumber: '4086655', environment: 'sandbox' };
+    const rawMpesaConfig = (institution as any)?.mpesaConfig || (institution as any)?.mpesa_config || (companyDetails as any)?.mpesaConfig || (companyDetails as any)?.mpesa_config || null;
+    const mpesaConfig = rawMpesaConfig && (rawMpesaConfig.consumerKey || rawMpesaConfig.consumer_key) ? rawMpesaConfig : undefined;
 
     // Wizard navigation
     const [step, setStep] = useState<number>(0);
@@ -432,13 +433,14 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
         if (stkStatus !== 'polling' || !checkoutId) return;
         const interval = setInterval(async () => {
             try {
-                const result = await apiService.checkMpesaStkStatus(checkoutId, mpesaConfig);
-                if (result?.status === 'completed' || result?.ResultCode === '0') {
+                const result = await apiService.checkMpesaStkStatus(checkoutId, mpesaConfig, instId);
+                const resCode = result?.ResultCode ?? result?.data?.ResultCode;
+                if (result?.status === 'completed' || String(resCode) === '0') {
                     clearInterval(interval);
                     setStkStatus('paid');
                     setStkMessage('Payment confirmed!');
                     setStep(4);
-                } else if (result?.status === 'failed' || (result?.ResultCode && result.ResultCode !== '0')) {
+                } else if (result?.status === 'failed' || (resCode !== undefined && resCode !== null && String(resCode) !== '0')) {
                     clearInterval(interval);
                     setStkStatus('failed');
                     setStkMessage(result?.ResultDesc || 'Payment failed or cancelled.');
@@ -446,7 +448,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
             } catch {}
         }, 3000);
         return () => clearInterval(interval);
-    }, [stkStatus, checkoutId, mpesaConfig]);
+    }, [stkStatus, checkoutId, mpesaConfig, instId]);
 
     // Step 4: Load Statement & Auto-Generate PDF
     const triggerPdfDownload = useCallback((uri: string, studentName: string) => {
@@ -841,12 +843,13 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                 institutionId: instId,
                 config: mpesaConfig,
             });
-            if (res?.CheckoutRequestID || res?.checkoutRequestId) {
-                setCheckoutId(res.CheckoutRequestID || res.checkoutRequestId);
+            const reqCheckoutId = res?.CheckoutRequestID || res?.checkoutRequestId || res?.data?.CheckoutRequestID || res?.data?.checkoutRequestId;
+            if (res?.success !== false && reqCheckoutId) {
+                setCheckoutId(reqCheckoutId);
                 setStkStatus('polling');
                 await saveSubscriptions('mpesa_now', 'pending');
             } else {
-                throw new Error(res?.CustomerMessage || res?.message || 'STK Push failed');
+                throw new Error(res?.CustomerMessage || res?.message || res?.error || 'STK Push failed');
             }
         } catch (e: any) {
             setStkStatus('failed');
