@@ -6,7 +6,7 @@ import { Upload, Image as ImageIcon, Trash2, CheckCircle2, Palette } from 'lucid
 interface EditInstitutionModalProps {
   institution: Institution;
   onClose: () => void;
-  onSave: (institutionId: string, data: Partial<Omit<Institution, 'id'>>) => void;
+  onSave: (institutionId: string, data: Partial<Omit<Institution, 'id'>>) => Promise<void> | void;
   defaultPrices: SubscriptionConfig;
   counties: County[];
   initialTab?: 'identity' | 'financials' | 'modules';
@@ -71,6 +71,7 @@ export const EditInstitutionModal: React.FC<EditInstitutionModalProps> = ({ inst
   const [activeTab, setActiveTab] = useState<'identity' | 'financials' | 'modules'>(initialTab);
   const [moduleStates, setModuleStates] = useState<InstitutionModuleState[]>(institution.moduleStates || []);
   const [isExtendingModule, setIsExtendingModule] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [customDaysMap, setCustomDaysMap] = useState<Record<string, number>>({});
   const [moduleStatusMap, setModuleStatusMap] = useState<Record<string, 'active' | 'trial'>>({});
 
@@ -222,38 +223,64 @@ export const EditInstitutionModal: React.FC<EditInstitutionModalProps> = ({ inst
     }));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
     const isReseller = formData.institutionType === 'Reseller';
+    const parseOptNum = (raw: string): number | undefined => {
+      const trimmed = String(raw ?? '').trim();
+      if (!trimmed) return undefined;
+      const n = parseFloat(trimmed);
+      return Number.isNaN(n) ? undefined : n;
+    };
+    const customMonthly = parseOptNum(formData.customSubscriptionPrice.monthly);
+    const customQuarterly = parseOptNum(formData.customSubscriptionPrice.quarterly);
+    const customYearly = parseOptNum(formData.customSubscriptionPrice.yearly);
+    const cleanedCustomPrices =
+      !isReseller && (customMonthly !== undefined || customQuarterly !== undefined || customYearly !== undefined)
+        ? {
+            ...(customMonthly !== undefined ? { monthly: customMonthly } : {}),
+            ...(customQuarterly !== undefined ? { quarterly: customQuarterly } : {}),
+            ...(customYearly !== undefined ? { yearly: customYearly } : {}),
+          }
+        : null;
+    const resolvedSubEndsAt = isReseller
+      ? null
+      : (formData.subscriptionEndsAt ? new Date(`${formData.subscriptionEndsAt}T23:59:59.999Z`).toISOString() : null);
+    const parsedSms = parseOptNum(formData.customSmsPrice);
+    const cleanSmsPrice = parsedSms !== undefined ? parsedSms : null;
+    const resolvedRatePerStudent = isReseller ? 0 : (parseOptNum(formData.ratePerStudent) ?? 0);
+
     const saveData: Partial<Omit<Institution, 'id'>> = {
       name: formData.name,
       email: (formData.email && formData.email.trim()) ? formData.email.trim() : undefined,
       phoneNumber: formData.phoneNumber,
+      phone_number: formData.phoneNumber,
       institutionType: formData.institutionType as Institution['institutionType'],
-      countyId: formData.countyId || undefined,
+      institution_type: formData.institutionType,
+      countyId: (formData.countyId || null) as any,
+      county_id: formData.countyId || null,
       status: isReseller ? 'active' : (formData.status as any),
-      trialEndsAt: isReseller ? undefined : institution.trialEndsAt,
-      subscriptionEndsAt: isReseller 
-        ? undefined 
-        : (formData.subscriptionEndsAt ? new Date(`${formData.subscriptionEndsAt}T23:59:59.999Z`).toISOString() : undefined),
+      trialEndsAt: isReseller ? (null as any) : institution.trialEndsAt,
+      subscriptionEndsAt: resolvedSubEndsAt as any,
+      subscription_ends_at: resolvedSubEndsAt,
       isSuspendedForBilling: isReseller ? false : formData.isSuspendedForBilling,
-      ...(isReseller ? {} : { is_suspended_for_billing: formData.isSuspendedForBilling } as any),
-      customSubscriptionPrice: isReseller ? undefined : {
-        monthly: formData.customSubscriptionPrice.monthly ? parseFloat(formData.customSubscriptionPrice.monthly) : undefined,
-        quarterly: formData.customSubscriptionPrice.quarterly ? parseFloat(formData.customSubscriptionPrice.quarterly) : undefined,
-        yearly: formData.customSubscriptionPrice.yearly ? parseFloat(formData.customSubscriptionPrice.yearly) : undefined,
-      },
+      is_suspended_for_billing: isReseller ? false : formData.isSuspendedForBilling,
+      customSubscriptionPrice: cleanedCustomPrices as any,
+      custom_subscription_price: cleanedCustomPrices,
       isOtpEnabled: formData.isOtpEnabled,
       is_otp_enabled: formData.isOtpEnabled,
-      customSmsPrice: formData.customSmsPrice ? parseFloat(formData.customSmsPrice) : null,
+      customSmsPrice: cleanSmsPrice,
+      custom_sms_price: cleanSmsPrice,
       category: formData.category || undefined,
       businessSubType: formData.category || formData.businessSubType || undefined,
+      business_sub_type: formData.category || formData.businessSubType || null,
       billingModel: isReseller ? 'fixed' : (formData.billingModel as any),
       billing_model: isReseller ? 'fixed' : (formData.billingModel as any),
-      ratePerStudent: isReseller ? 0 : (parseFloat(formData.ratePerStudent) || 0),
-      rate_per_student: isReseller ? 0 : (parseFloat(formData.ratePerStudent) || 0),
-      resellerId: isReseller ? undefined : (formData.resellerId || null as any),
-      reseller_id: isReseller ? undefined : (formData.resellerId || null as any),
+      ratePerStudent: resolvedRatePerStudent,
+      rate_per_student: resolvedRatePerStudent,
+      resellerId: isReseller ? (null as any) : (formData.resellerId || null as any),
+      reseller_id: isReseller ? null : (formData.resellerId || null as any),
       logoUrl: formData.logoUrl || null,
       logo_url: formData.logoUrl || null,
       logo: formData.logoUrl || null,
@@ -282,7 +309,12 @@ export const EditInstitutionModal: React.FC<EditInstitutionModalProps> = ({ inst
         },
       } as any),
     };
-    onSave(institution.id, saveData);
+    setIsSaving(true);
+    try {
+      await onSave(institution.id, saveData);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   if (!institution) return null;
@@ -1117,8 +1149,8 @@ export const EditInstitutionModal: React.FC<EditInstitutionModalProps> = ({ inst
           </div>
 
           <div className="bg-slate-50 dark:bg-slate-900/50 px-8 py-6 flex justify-end items-center gap-3 border-t border-slate-100 dark:border-slate-800">
-            <button type="button" onClick={onClose} className="btn-secondary h-12 px-8">Discard</button>
-            <button type="submit" className="btn-primary h-12 px-10 shadow-lg shadow-indigo-100 dark:shadow-none">Save Changes</button>
+            <button type="button" onClick={onClose} disabled={isSaving} className="btn-secondary h-12 px-8">Discard</button>
+            <button type="submit" disabled={isSaving} className="btn-primary h-12 px-10 shadow-lg shadow-indigo-100 dark:shadow-none disabled:opacity-60">{isSaving ? 'Saving...' : 'Save Changes'}</button>
           </div>
         </form>
       </div>

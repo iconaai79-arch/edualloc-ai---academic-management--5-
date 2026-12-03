@@ -8347,7 +8347,18 @@ Please change it after login.`;
                 <EditInstitutionModal
                     institution={editingInstitution}
                     onClose={() => setEditingInstitution(null)}
-                    onSave={async (id, data) => { if (props.onUpdateInstitution) await props.onUpdateInstitution(id, data); setEditingInstitution(null); }}
+                    onSave={async (id, data) => {
+                        try {
+                            if (props.onUpdateInstitution) {
+                                await props.onUpdateInstitution(id, data);
+                            }
+                            success?.('Tenant settings updated successfully.');
+                            setEditingInstitution(null);
+                        } catch (err: any) {
+                            console.error('Failed to save tenant settings:', err);
+                            toastError?.(`Failed to save tenant settings: ${err?.message || 'Unknown error'}`);
+                        }
+                    }}
                     defaultPrices={companyDetails.subscriptionConfig}
                     counties={counties}
                     onRefreshData={onRefreshData}

@@ -141,6 +141,105 @@ const syncLegacyInvoiceCamelCols = (target: any, validCols: Set<string> | null) 
   }
 };
 
+let _institutionColsEnsured = false;
+const ensureInstitutionColumnsPg = async (pool: any): Promise<void> => {
+  if (_institutionColsEnsured) return;
+  _institutionColsEnsured = true;
+  await pool.query(`
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS custom_subscription_price JSONB;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "customSubscriptionPrice" JSONB;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS custom_module_pricing JSONB;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "customModulePricing" JSONB;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS custom_sms_price NUMERIC;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "customSmsPrice" NUMERIC;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS sms_balance NUMERIC DEFAULT 0;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "smsBalance" NUMERIC DEFAULT 0;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS subscription_ends_at TIMESTAMPTZ;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "subscriptionEndsAt" TIMESTAMPTZ;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS trial_ends_at TIMESTAMPTZ;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "trialEndsAt" TIMESTAMPTZ;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS is_suspended_for_billing BOOLEAN DEFAULT FALSE;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "isSuspendedForBilling" BOOLEAN DEFAULT FALSE;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS billing_model TEXT DEFAULT 'fixed';
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "billingModel" TEXT DEFAULT 'fixed';
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS rate_per_student NUMERIC DEFAULT 0;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "ratePerStudent" NUMERIC DEFAULT 0;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS is_otp_enabled BOOLEAN DEFAULT FALSE;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "isOtpEnabled" BOOLEAN DEFAULT FALSE;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS school_ownership TEXT;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "schoolOwnership" TEXT;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS phone_number TEXT;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "phoneNumber" TEXT;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS business_sub_type TEXT;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "businessSubType" TEXT;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS category TEXT;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS institution_type TEXT;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "institutionType" TEXT;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS reseller_id TEXT;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "resellerId" TEXT;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS county_id TEXT;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "countyId" TEXT;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'active';
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS metadata JSONB DEFAULT '{}'::jsonb;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS logo_url TEXT;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "logoUrl" TEXT;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS header_image_url TEXT;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "headerImageUrl" TEXT;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS footer_image_url TEXT;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "footerImageUrl" TEXT;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS stamp_url TEXT;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "stampUrl" TEXT;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS letterhead_url TEXT;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "letterheadUrl" TEXT;
+    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS letterhead_config JSONB DEFAULT '{}'::jsonb;
+  `).catch(() => { _institutionColsEnsured = false; });
+};
+
+const INSTITUTION_SNAKE_TO_CAMEL_MAP: ReadonlyArray<[string, string]> = [
+  ['subscription_ends_at', 'subscriptionEndsAt'],
+  ['trial_ends_at', 'trialEndsAt'],
+  ['is_suspended_for_billing', 'isSuspendedForBilling'],
+  ['custom_subscription_price', 'customSubscriptionPrice'],
+  ['custom_module_pricing', 'customModulePricing'],
+  ['custom_sms_price', 'customSmsPrice'],
+  ['sms_balance', 'smsBalance'],
+  ['billing_model', 'billingModel'],
+  ['rate_per_student', 'ratePerStudent'],
+  ['billing_cycle_anchor', 'billingCycleAnchor'],
+  ['student_rate_monthly', 'studentRateMonthly'],
+  ['base_monthly_rate', 'baseMonthlyRate'],
+  ['billing_currency', 'billingCurrency'],
+  ['billing_cycle_day', 'billingCycleDay'],
+  ['reseller_id', 'resellerId'],
+  ['county_id', 'countyId'],
+  ['institution_type', 'institutionType'],
+  ['business_sub_type', 'businessSubType'],
+  ['phone_number', 'phoneNumber'],
+  ['is_otp_enabled', 'isOtpEnabled'],
+  ['school_ownership', 'schoolOwnership'],
+  ['logo_url', 'logoUrl'],
+  ['header_image_url', 'headerImageUrl'],
+  ['footer_image_url', 'footerImageUrl'],
+  ['stamp_url', 'stampUrl'],
+  ['letterhead_url', 'letterheadUrl'],
+  ['letterhead_config', 'letterheadConfig'],
+  ['visitor_auto_finalize_enabled', 'visitorAutoFinalizeEnabled'],
+  ['visitor_auto_finalize_time', 'visitorAutoFinalizeTime'],
+  ['notify_host_on_visitor_arrival', 'notifyHostOnVisitorArrival'],
+  ['visitor_arrival_sms_template', 'visitorArrivalSmsTemplate'],
+];
+
+const syncInstitutionDualCols = (target: any, validCols: Set<string> | null) => {
+  if (!target || !validCols || validCols.size === 0) return;
+  for (const [sn, cm] of INSTITUTION_SNAKE_TO_CAMEL_MAP) {
+    if (target[sn] !== undefined && validCols.has(cm)) {
+      target[cm] = target[sn];
+    } else if (target[cm] !== undefined && validCols.has(sn)) {
+      target[sn] = target[cm];
+    }
+  }
+};
+
 const INVOICE_WRITE_CAMEL_TO_SNAKE: ReadonlyArray<[string, string]> = [
   ['invoiceNumber', 'invoice_number'],
   ['issueDate', 'issue_date'],
@@ -1704,6 +1803,26 @@ const ensureEssentialSchema = async (pool: any) => {
                 ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "smsBalance" NUMERIC DEFAULT 0;
                 ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS custom_sms_price NUMERIC;
                 ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "customSmsPrice" NUMERIC;
+                ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS custom_subscription_price JSONB;
+                ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "customSubscriptionPrice" JSONB;
+                ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS custom_module_pricing JSONB;
+                ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "customModulePricing" JSONB;
+                ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS billing_model TEXT DEFAULT 'fixed';
+                ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "billingModel" TEXT DEFAULT 'fixed';
+                ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS rate_per_student NUMERIC DEFAULT 0;
+                ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "ratePerStudent" NUMERIC DEFAULT 0;
+                ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS is_otp_enabled BOOLEAN DEFAULT FALSE;
+                ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "isOtpEnabled" BOOLEAN DEFAULT FALSE;
+                ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS school_ownership TEXT;
+                ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "schoolOwnership" TEXT;
+                ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS phone_number TEXT;
+                ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "phoneNumber" TEXT;
+                ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS business_sub_type TEXT;
+                ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "businessSubType" TEXT;
+                ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS category TEXT;
+                ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS institution_type TEXT;
+                ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "institutionType" TEXT;
+                ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS metadata JSONB DEFAULT '{}'::jsonb;
                 UPDATE public.institutions SET sms_balance = COALESCE(sms_balance, "smsBalance", 0), "smsBalance" = COALESCE("smsBalance", sms_balance, 0) WHERE sms_balance IS NULL OR "smsBalance" IS NULL;
                 BEGIN
                     ALTER TABLE public.institutions ALTER COLUMN email DROP NOT NULL;
@@ -11072,108 +11191,124 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                         c.email = rawEmail && rawEmail.toLowerCase() !== 'null' && rawEmail.toLowerCase() !== 'undefined' ? rawEmail : null;
                     }
                     if (c.isSuspendedForBilling !== undefined) {
-                        if (c.is_suspended_for_billing === undefined) c.is_suspended_for_billing = Boolean(c.isSuspendedForBilling);
+                        c.is_suspended_for_billing = Boolean(c.isSuspendedForBilling);
                         delete c.isSuspendedForBilling;
                     }
                     if (c.resellerId !== undefined) {
-                        if (c.reseller_id === undefined) c.reseller_id = c.resellerId;
+                        c.reseller_id = c.resellerId;
                         delete c.resellerId;
                     }
                     if (c.subscriptionEndsAt !== undefined) {
-                        if (c.subscription_ends_at === undefined) c.subscription_ends_at = c.subscriptionEndsAt;
+                        c.subscription_ends_at = c.subscriptionEndsAt;
                         delete c.subscriptionEndsAt;
                     }
                     if (c.trialEndsAt !== undefined) {
-                        if (c.trial_ends_at === undefined) c.trial_ends_at = c.trialEndsAt;
+                        c.trial_ends_at = c.trialEndsAt;
                         delete c.trialEndsAt;
                     }
+                    if (c.customSubscriptionPrice !== undefined) {
+                        c.custom_subscription_price = c.customSubscriptionPrice;
+                        delete c.customSubscriptionPrice;
+                    }
+                    if (c.customModulePricing !== undefined) {
+                        c.custom_module_pricing = c.customModulePricing;
+                        delete c.customModulePricing;
+                    }
                     if (c.billingModel !== undefined) {
-                        if (c.billing_model === undefined) c.billing_model = c.billingModel;
+                        c.billing_model = c.billingModel;
                         delete c.billingModel;
                     }
                     if (c.ratePerStudent !== undefined) {
-                        if (c.rate_per_student === undefined) c.rate_per_student = c.ratePerStudent;
+                        c.rate_per_student = c.ratePerStudent;
                         delete c.ratePerStudent;
                     }
                     if (c.billingCycleAnchor !== undefined) {
-                        if (c.billing_cycle_anchor === undefined) c.billing_cycle_anchor = c.billingCycleAnchor;
+                        c.billing_cycle_anchor = c.billingCycleAnchor;
                         delete c.billingCycleAnchor;
                     }
                     if (c.studentRateMonthly !== undefined) {
-                        if (c.student_rate_monthly === undefined) c.student_rate_monthly = c.studentRateMonthly;
+                        c.student_rate_monthly = c.studentRateMonthly;
                         delete c.studentRateMonthly;
                     }
                     if (c.baseMonthlyRate !== undefined) {
-                        if (c.base_monthly_rate === undefined) c.base_monthly_rate = c.baseMonthlyRate;
+                        c.base_monthly_rate = c.baseMonthlyRate;
                         delete c.baseMonthlyRate;
                     }
                     if (c.billingCurrency !== undefined) {
-                        if (c.billing_currency === undefined) c.billing_currency = c.billingCurrency;
+                        c.billing_currency = c.billingCurrency;
                         delete c.billingCurrency;
                     }
                     if (c.billingCycleDay !== undefined) {
-                        if (c.billing_cycle_day === undefined) c.billing_cycle_day = c.billingCycleDay;
+                        c.billing_cycle_day = c.billingCycleDay;
                         delete c.billingCycleDay;
                     }
                     if (c.visitorAutoFinalizeEnabled !== undefined) {
-                        if (c.visitor_auto_finalize_enabled === undefined) c.visitor_auto_finalize_enabled = c.visitorAutoFinalizeEnabled;
+                        c.visitor_auto_finalize_enabled = c.visitorAutoFinalizeEnabled;
                         delete c.visitorAutoFinalizeEnabled;
                     }
                     if (c.visitorAutoFinalizeTime !== undefined) {
-                        if (c.visitor_auto_finalize_time === undefined) c.visitor_auto_finalize_time = c.visitorAutoFinalizeTime;
+                        c.visitor_auto_finalize_time = c.visitorAutoFinalizeTime;
                         delete c.visitorAutoFinalizeTime;
                     }
                     if (c.notifyHostOnVisitorArrival !== undefined) {
-                        if (c.notify_host_on_visitor_arrival === undefined) c.notify_host_on_visitor_arrival = c.notifyHostOnVisitorArrival;
+                        c.notify_host_on_visitor_arrival = c.notifyHostOnVisitorArrival;
                         delete c.notifyHostOnVisitorArrival;
                     }
                     if (c.visitorArrivalSmsTemplate !== undefined) {
-                        if (c.visitor_arrival_sms_template === undefined) c.visitor_arrival_sms_template = c.visitorArrivalSmsTemplate;
+                        c.visitor_arrival_sms_template = c.visitorArrivalSmsTemplate;
                         delete c.visitorArrivalSmsTemplate;
                     }
                     if (c.institutionType !== undefined) {
-                        if (c.institution_type === undefined) c.institution_type = c.institutionType;
+                        c.institution_type = c.institutionType;
                         delete c.institutionType;
                     }
                     if (c.countyId !== undefined) {
-                        if (c.county_id === undefined) c.county_id = c.countyId;
+                        c.county_id = c.countyId;
                         delete c.countyId;
                     }
                     if (c.treeGradingNodes !== undefined) {
-                        if (c.tree_grading_nodes === undefined) c.tree_grading_nodes = c.treeGradingNodes;
+                        c.tree_grading_nodes = c.treeGradingNodes;
                         delete c.treeGradingNodes;
                     }
                     if (c.classExamConfigs !== undefined) {
-                        if (c.class_exam_configs === undefined) c.class_exam_configs = c.classExamConfigs;
+                        c.class_exam_configs = c.classExamConfigs;
                         delete c.classExamConfigs;
                     }
                     if (c.classTeacherCommentsConfig !== undefined) {
-                        if (c.class_teacher_comments_config === undefined) c.class_teacher_comments_config = c.classTeacherCommentsConfig;
+                        c.class_teacher_comments_config = c.classTeacherCommentsConfig;
                         delete c.classTeacherCommentsConfig;
                     }
                     if (c.classRankingConfigs !== undefined) {
-                        if (c.class_ranking_configs === undefined) c.class_ranking_configs = c.classRankingConfigs;
+                        c.class_ranking_configs = c.classRankingConfigs;
                         delete c.classRankingConfigs;
                     }
                     if (c.othersExamSettings !== undefined) {
-                        if (c.others_exam_settings === undefined) c.others_exam_settings = c.othersExamSettings;
+                        c.others_exam_settings = c.othersExamSettings;
                         delete c.othersExamSettings;
                     }
                     if (c.isOtpEnabled !== undefined) {
-                        if (c.is_otp_enabled === undefined) c.is_otp_enabled = c.isOtpEnabled;
+                        c.is_otp_enabled = c.isOtpEnabled;
                         delete c.isOtpEnabled;
                     }
                     if (c.customSmsPrice !== undefined) {
-                        if (c.custom_sms_price === undefined) c.custom_sms_price = c.customSmsPrice;
+                        c.custom_sms_price = c.customSmsPrice;
                         delete c.customSmsPrice;
                     }
                     if (c.smsBalance !== undefined) {
-                        if (c.sms_balance === undefined) c.sms_balance = c.smsBalance;
+                        c.sms_balance = c.smsBalance;
                         delete c.smsBalance;
                     }
                     if (c.businessSubType !== undefined) {
-                        if (c.business_sub_type === undefined) c.business_sub_type = c.businessSubType;
+                        c.business_sub_type = c.businessSubType;
                         delete c.businessSubType;
+                    }
+                    if (c.phoneNumber !== undefined) {
+                        c.phone_number = c.phoneNumber;
+                        delete c.phoneNumber;
+                    }
+                    if (c.schoolOwnership !== undefined) {
+                        c.school_ownership = c.schoolOwnership;
+                        delete c.schoolOwnership;
                     }
                     delete c.createdAt;
                     delete c.updatedAt;
@@ -11940,15 +12075,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     try {
                         const pool = await getPgPool();
                         if (pool && currentPayload) {
-                            // Ensure institutions branding columns exist before column discovery
+                            // Ensure institutions columns exist before column discovery
                             if (targetDbTable === 'institutions') {
-                                await pool.query(`
-                                    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS logo_url TEXT;
-                                    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS header_image_url TEXT;
-                                    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS footer_image_url TEXT;
-                                    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS stamp_url TEXT;
-                                    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS letterhead_config JSONB DEFAULT '{}'::jsonb;
-                                `).catch(() => {});
+                                await ensureInstitutionColumnsPg(pool);
                             } else if (targetDbTable === 'invoices') {
                                 await ensureInvoiceColumnsPg(pool);
                             } else if (targetDbTable === 'recurring_invoices') {
@@ -11989,6 +12118,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                         });
                                         if (targetDbTable === 'invoices') {
                                             syncLegacyInvoiceCamelCols(item, validDbCols);
+                                        } else if (targetDbTable === 'institutions') {
+                                            syncInstitutionDualCols(item, validDbCols);
                                         }
                                     }
                                     const keys = Object.keys(item).filter(k =>
@@ -12396,28 +12527,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                             const isResellerCol = offendingCol === 'reseller_id' || offendingCol === 'resellerId';
                             const isBrandingCol = ['header_image_url', 'headerImageUrl', 'letterhead_url', 'letterheadUrl', 'stamp_url', 'stampUrl', 'footer_image_url', 'footerImageUrl', 'logo_url', 'logoUrl'].includes(offendingCol);
                             const isSmsCol = ['sms_balance', 'smsBalance', 'custom_sms_price', 'customSmsPrice'].includes(offendingCol);
-                            if (pool && (isResellerCol || isBrandingCol || isSmsCol)) {
+                            const isBillingOrSubCol = ['custom_subscription_price', 'customSubscriptionPrice', 'custom_module_pricing', 'customModulePricing', 'subscription_ends_at', 'subscriptionEndsAt', 'trial_ends_at', 'trialEndsAt', 'is_suspended_for_billing', 'isSuspendedForBilling', 'billing_model', 'billingModel', 'rate_per_student', 'ratePerStudent', 'school_ownership', 'schoolOwnership', 'is_otp_enabled', 'isOtpEnabled', 'phone_number', 'phoneNumber', 'business_sub_type', 'businessSubType', 'institution_type', 'institutionType', 'category'].includes(offendingCol);
+                            if (pool && (isResellerCol || isBrandingCol || isSmsCol || isBillingOrSubCol)) {
+                                _institutionColsEnsured = false;
                                 await executeWithTimeout(
-                                    pool.query(`
-                                        ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS reseller_id TEXT;
-                                        ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "resellerId" TEXT;
-                                        ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS header_image_url TEXT;
-                                        ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "headerImageUrl" TEXT;
-                                        ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS letterhead_url TEXT;
-                                        ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "letterheadUrl" TEXT;
-                                        ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS stamp_url TEXT;
-                                        ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "stampUrl" TEXT;
-                                        ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS footer_image_url TEXT;
-                                        ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "footerImageUrl" TEXT;
-                                        ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS logo_url TEXT;
-                                        ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "logoUrl" TEXT;
-                                        ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS letterhead_config JSONB DEFAULT '{}'::jsonb;
-                                        ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS sms_balance NUMERIC DEFAULT 0;
-                                        ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "smsBalance" NUMERIC DEFAULT 0;
-                                        ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS custom_sms_price NUMERIC;
-                                        ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "customSmsPrice" NUMERIC;
-                                        NOTIFY pgrst, 'reload schema';
-                                    `),
+                                    ensureInstitutionColumnsPg(pool).then(() => pool.query(`NOTIFY pgrst, 'reload schema';`)),
                                     2500
                                 ).catch(() => {});
                             }
@@ -12480,7 +12594,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                 isOtpEnabled: 'is_otp_enabled',
                                 smsBalance: 'sms_balance',
                                 customSmsPrice: 'custom_sms_price',
+                                customSubscriptionPrice: 'custom_subscription_price',
+                                customModulePricing: 'custom_module_pricing',
                                 businessSubType: 'business_sub_type',
+                                phoneNumber: 'phone_number',
+                                schoolOwnership: 'school_ownership',
                         logoUrl: 'logo_url',
                         footerImageUrl: 'footer_image_url',
                         letterheadConfig: 'letterhead_config',
@@ -12490,7 +12608,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                             };
                             Object.entries(camelMap).forEach(([camelKey, snakeKey]) => {
                                 if (copy[camelKey] !== undefined) {
-                                    if (copy[snakeKey] === undefined) copy[snakeKey] = copy[camelKey];
+                                    copy[snakeKey] = camelKey === 'isSuspendedForBilling' ? Boolean(copy[camelKey]) : copy[camelKey];
                                     delete copy[camelKey];
                                 }
                             });
@@ -14816,7 +14934,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                         isOtpEnabled: 'is_otp_enabled',
                         smsBalance: 'sms_balance',
                         customSmsPrice: 'custom_sms_price',
+                        customSubscriptionPrice: 'custom_subscription_price',
+                        customModulePricing: 'custom_module_pricing',
                         businessSubType: 'business_sub_type',
+                        phoneNumber: 'phone_number',
+                        schoolOwnership: 'school_ownership',
                         logoUrl: 'logo_url',
                         footerImageUrl: 'footer_image_url',
                         letterheadConfig: 'letterhead_config',
@@ -14826,7 +14948,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     };
                     Object.entries(camelMap).forEach(([camelKey, snakeKey]) => {
                         if (copy[camelKey] !== undefined) {
-                            if (copy[snakeKey] === undefined) copy[snakeKey] = copy[camelKey];
+                            copy[snakeKey] = camelKey === 'isSuspendedForBilling' ? Boolean(copy[camelKey]) : copy[camelKey];
                             delete copy[camelKey];
                         }
                     });
@@ -15043,13 +15165,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                         const pool = await getPgPool();
                         if (pool && currentUpdateData) {
                             if (targetDbTable === 'institutions') {
-                                await pool.query(`
-                                    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS logo_url TEXT;
-                                    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS header_image_url TEXT;
-                                    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS footer_image_url TEXT;
-                                    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS stamp_url TEXT;
-                                    ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS letterhead_config JSONB DEFAULT '{}'::jsonb;
-                                `).catch(() => {});
+                                await ensureInstitutionColumnsPg(pool);
                             } else if (targetDbTable === 'invoices') {
                                 await ensureInvoiceColumnsPg(pool);
                             } else if (targetDbTable === 'recurring_invoices') {
@@ -15082,6 +15198,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                 });
                                 if (targetDbTable === 'invoices') {
                                     syncLegacyInvoiceCamelCols(patchPayload, validPatchCols);
+                                } else if (targetDbTable === 'institutions') {
+                                    syncInstitutionDualCols(patchPayload, validPatchCols);
                                 }
                             }
 
@@ -15295,28 +15413,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                 const isResellerCol = offendingCol === 'reseller_id' || offendingCol === 'resellerId';
                                 const isBrandingCol = ['header_image_url', 'headerImageUrl', 'letterhead_url', 'letterheadUrl', 'stamp_url', 'stampUrl', 'footer_image_url', 'footerImageUrl', 'logo_url', 'logoUrl'].includes(offendingCol);
                                 const isSmsCol = ['sms_balance', 'smsBalance', 'custom_sms_price', 'customSmsPrice'].includes(offendingCol);
-                                if (pool && (isResellerCol || isBrandingCol || isSmsCol)) {
+                                const isBillingOrSubCol = ['custom_subscription_price', 'customSubscriptionPrice', 'custom_module_pricing', 'customModulePricing', 'subscription_ends_at', 'subscriptionEndsAt', 'trial_ends_at', 'trialEndsAt', 'is_suspended_for_billing', 'isSuspendedForBilling', 'billing_model', 'billingModel', 'rate_per_student', 'ratePerStudent', 'school_ownership', 'schoolOwnership', 'is_otp_enabled', 'isOtpEnabled', 'phone_number', 'phoneNumber', 'business_sub_type', 'businessSubType', 'institution_type', 'institutionType', 'category'].includes(offendingCol);
+                                if (pool && (isResellerCol || isBrandingCol || isSmsCol || isBillingOrSubCol)) {
+                                    _institutionColsEnsured = false;
                                     await executeWithTimeout(
-                                        pool.query(`
-                                            ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS reseller_id TEXT;
-                                            ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "resellerId" TEXT;
-                                            ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS header_image_url TEXT;
-                                            ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "headerImageUrl" TEXT;
-                                            ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS letterhead_url TEXT;
-                                            ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "letterheadUrl" TEXT;
-                                            ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS stamp_url TEXT;
-                                            ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "stampUrl" TEXT;
-                                            ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS footer_image_url TEXT;
-                                            ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "footerImageUrl" TEXT;
-                                            ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS logo_url TEXT;
-                                            ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "logoUrl" TEXT;
-                                            ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS letterhead_config JSONB DEFAULT '{}'::jsonb;
-                                            ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS sms_balance NUMERIC DEFAULT 0;
-                                            ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "smsBalance" NUMERIC DEFAULT 0;
-                                            ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS custom_sms_price NUMERIC;
-                                            ALTER TABLE public.institutions ADD COLUMN IF NOT EXISTS "customSmsPrice" NUMERIC;
-                                            NOTIFY pgrst, 'reload schema';
-                                        `),
+                                        ensureInstitutionColumnsPg(pool).then(() => pool.query(`NOTIFY pgrst, 'reload schema';`)),
                                         2500
                                     ).catch(() => {});
                                 }
@@ -15376,7 +15477,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                 isOtpEnabled: 'is_otp_enabled',
                                 smsBalance: 'sms_balance',
                                 customSmsPrice: 'custom_sms_price',
+                                customSubscriptionPrice: 'custom_subscription_price',
+                                customModulePricing: 'custom_module_pricing',
                                 businessSubType: 'business_sub_type',
+                                phoneNumber: 'phone_number',
+                                schoolOwnership: 'school_ownership',
                         logoUrl: 'logo_url',
                         footerImageUrl: 'footer_image_url',
                         letterheadConfig: 'letterhead_config',
@@ -15386,7 +15491,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                             };
                             Object.entries(camelMap).forEach(([camelKey, snakeKey]) => {
                                 if (currentUpdateData[camelKey] !== undefined) {
-                                    if (currentUpdateData[snakeKey] === undefined) currentUpdateData[snakeKey] = currentUpdateData[camelKey];
+                                    currentUpdateData[snakeKey] = camelKey === 'isSuspendedForBilling' ? Boolean(currentUpdateData[camelKey]) : currentUpdateData[camelKey];
                                     delete currentUpdateData[camelKey];
                                 }
                             });

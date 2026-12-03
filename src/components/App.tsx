@@ -2068,7 +2068,7 @@ NOTIFY pgrst, 'reload schema';
                 const identityTimeout = isSuperAdmin ? 30000 : 15000;
 
                 const results = await Promise.all([
-                    withTimeout(apiService.fetchInstitutions().catch(() => []), identityTimeout, []),
+                    withTimeout(apiService.fetchInstitutions(undefined, force).catch(() => []), identityTimeout, []),
                     (isGuestMode || (isAlumnaeMode && !currentUser)) ? Promise.resolve([]) : withTimeout(apiService.fetchModuleRecords<County>('counties', undefined, undefined, { limit: 10000 }).catch(() => []), identityTimeout, []),
                     withTimeout(apiService.fetchCompanySettings().catch(() => null), identityTimeout, null),
                     (isGuestMode || (isAlumnaeMode && !currentUser)) ? Promise.resolve([]) : (isSuperAdmin || currentUser?.role === 'super_admin' || currentUser?.role?.startsWith('county_')) ? withTimeout(apiService.fetchModuleRecords<User>('users', undefined, undefined, { limit: 100000 }).catch(() => []), identityTimeout, []) : withTimeout(apiService.fetchUsers(currentUser?.institutionId).catch(() => []), identityTimeout, []),
@@ -4674,7 +4674,32 @@ NOTIFY pgrst, 'reload schema';
             const cleanBal = Math.max(0, Number(rawBal) || 0);
             data = { ...data, smsBalance: cleanBal, sms_balance: cleanBal };
         }
-        const updated = { ...(inst || { id, name: 'Academic Institution' }), ...data };
+        const normalizedData: any = { ...data };
+        const dualMirrorPairs: Array<[string, string]> = [
+            ['subscriptionEndsAt', 'subscription_ends_at'],
+            ['trialEndsAt', 'trial_ends_at'],
+            ['isSuspendedForBilling', 'is_suspended_for_billing'],
+            ['customSubscriptionPrice', 'custom_subscription_price'],
+            ['customModulePricing', 'custom_module_pricing'],
+            ['customSmsPrice', 'custom_sms_price'],
+            ['billingModel', 'billing_model'],
+            ['ratePerStudent', 'rate_per_student'],
+            ['resellerId', 'reseller_id'],
+            ['countyId', 'county_id'],
+            ['institutionType', 'institution_type'],
+            ['businessSubType', 'business_sub_type'],
+            ['phoneNumber', 'phone_number'],
+            ['isOtpEnabled', 'is_otp_enabled'],
+            ['schoolOwnership', 'school_ownership'],
+        ];
+        dualMirrorPairs.forEach(([cm, sn]) => {
+            if (normalizedData[cm] !== undefined && normalizedData[sn] === undefined) {
+                normalizedData[sn] = normalizedData[cm];
+            } else if (normalizedData[sn] !== undefined && normalizedData[cm] === undefined) {
+                normalizedData[cm] = normalizedData[sn];
+            }
+        });
+        const updated = { ...(inst || { id, name: 'Academic Institution' }), ...normalizedData };
         if (data.visitorAutoFinalizeTime !== undefined || data.visitor_auto_finalize_time !== undefined || data.visitorAutoFinalizeEnabled !== undefined || data.visitor_auto_finalize_enabled !== undefined) {
             try {
                 const vTime = data.visitorAutoFinalizeTime || data.visitor_auto_finalize_time || inst?.visitorAutoFinalizeTime || (inst as any)?.visitor_auto_finalize_time || '18:00';
@@ -4700,7 +4725,7 @@ NOTIFY pgrst, 'reload schema';
             return exists ? prev.map(i => i.id === id ? updated : i) : [...prev, updated];
         });
         await apiService.saveInstitution(updated);
-        loadData();
+        await loadData(false, true);
     }, [institutions, activeInstitution, loadData]);
 
     const handleLogGateAction = useCallback(async (vehicleId: string, eventType: 'entry' | 'exit', notes?: string) => {

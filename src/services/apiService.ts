@@ -4430,54 +4430,44 @@ export const apiService = {
                 delete item.conversationTranscript;
             }
 
-            // Institutions normalization - map camelCase to snake_case and delete camelCase keys to avoid PGRST204 schema cache stale errors
+            // Institutions normalization - unconditionally overwrite snake_case from camelCase (even when null/false/0) and delete camelCase keys to avoid PGRST204 schema cache stale errors
             if (module === 'institutions') {
-                if (item.resellerId && !item.reseller_id) item.reseller_id = item.resellerId;
-                delete item.resellerId;
-
-                if (item.subscriptionEndsAt && !item.subscription_ends_at) item.subscription_ends_at = item.subscriptionEndsAt;
-                delete item.subscriptionEndsAt;
-
-                if (item.trialEndsAt && !item.trial_ends_at) item.trial_ends_at = item.trialEndsAt;
-                delete item.trialEndsAt;
-
+                const instCamelToSnake: Array<[string, string]> = [
+                    ['resellerId', 'reseller_id'],
+                    ['countyId', 'county_id'],
+                    ['subscriptionEndsAt', 'subscription_ends_at'],
+                    ['trialEndsAt', 'trial_ends_at'],
+                    ['billingModel', 'billing_model'],
+                    ['ratePerStudent', 'rate_per_student'],
+                    ['billingCycleAnchor', 'billing_cycle_anchor'],
+                    ['studentRateMonthly', 'student_rate_monthly'],
+                    ['baseMonthlyRate', 'base_monthly_rate'],
+                    ['billingCurrency', 'billing_currency'],
+                    ['billingCycleDay', 'billing_cycle_day'],
+                    ['visitorAutoFinalizeEnabled', 'visitor_auto_finalize_enabled'],
+                    ['visitorAutoFinalizeTime', 'visitor_auto_finalize_time'],
+                    ['notifyHostOnVisitorArrival', 'notify_host_on_visitor_arrival'],
+                    ['visitorArrivalSmsTemplate', 'visitor_arrival_sms_template'],
+                    ['customSubscriptionPrice', 'custom_subscription_price'],
+                    ['customModulePricing', 'custom_module_pricing'],
+                    ['customSmsPrice', 'custom_sms_price'],
+                    ['smsBalance', 'sms_balance'],
+                    ['schoolOwnership', 'school_ownership'],
+                    ['phoneNumber', 'phone_number'],
+                    ['institutionType', 'institution_type'],
+                    ['businessSubType', 'business_sub_type'],
+                    ['isOtpEnabled', 'is_otp_enabled'],
+                ];
+                instCamelToSnake.forEach(([cm, sn]) => {
+                    if (item[cm] !== undefined) {
+                        item[sn] = item[cm];
+                        delete item[cm];
+                    }
+                });
                 if (item.isSuspendedForBilling !== undefined) {
-                    if (item.is_suspended_for_billing === undefined) item.is_suspended_for_billing = Boolean(item.isSuspendedForBilling);
+                    item.is_suspended_for_billing = Boolean(item.isSuspendedForBilling);
                     delete item.isSuspendedForBilling;
                 }
-
-                if (item.billingModel && !item.billing_model) item.billing_model = item.billingModel;
-                delete item.billingModel;
-
-                if (item.ratePerStudent !== undefined && item.rate_per_student === undefined) item.rate_per_student = item.ratePerStudent;
-                delete item.ratePerStudent;
-
-                if (item.billingCycleAnchor && !item.billing_cycle_anchor) item.billing_cycle_anchor = item.billingCycleAnchor;
-                delete item.billingCycleAnchor;
-
-                if (item.studentRateMonthly !== undefined && item.student_rate_monthly === undefined) item.student_rate_monthly = item.studentRateMonthly;
-                delete item.studentRateMonthly;
-
-                if (item.baseMonthlyRate !== undefined && item.base_monthly_rate === undefined) item.base_monthly_rate = item.baseMonthlyRate;
-                delete item.baseMonthlyRate;
-
-                if (item.billingCurrency && !item.billing_currency) item.billing_currency = item.billingCurrency;
-                delete item.billingCurrency;
-
-                if (item.billingCycleDay !== undefined && item.billing_cycle_day === undefined) item.billing_cycle_day = item.billingCycleDay;
-                delete item.billingCycleDay;
-
-                if (item.visitorAutoFinalizeEnabled !== undefined && item.visitor_auto_finalize_enabled === undefined) item.visitor_auto_finalize_enabled = item.visitorAutoFinalizeEnabled;
-                delete item.visitorAutoFinalizeEnabled;
-
-                if (item.visitorAutoFinalizeTime && !item.visitor_auto_finalize_time) item.visitor_auto_finalize_time = item.visitorAutoFinalizeTime;
-                delete item.visitorAutoFinalizeTime;
-
-                if (item.notifyHostOnVisitorArrival !== undefined && item.notify_host_on_visitor_arrival === undefined) item.notify_host_on_visitor_arrival = item.notifyHostOnVisitorArrival;
-                delete item.notifyHostOnVisitorArrival;
-
-                if (item.visitorArrivalSmsTemplate && !item.visitor_arrival_sms_template) item.visitor_arrival_sms_template = item.visitorArrivalSmsTemplate;
-                delete item.visitorArrivalSmsTemplate;
             }
 
             // Commission withdrawal requests normalization
@@ -7148,17 +7138,48 @@ export const apiService = {
             } else {
                 inst.name = rawName;
             }
-            inst.institutionType = inst.institutionType || inst.institution_type || 'Education';
-            inst.institutionCode = inst.institutionCode || inst.institution_code || inst.code || '';
-            inst.countyId = inst.countyId || inst.county_id || '';
-            inst.resellerId = inst.resellerId || inst.reseller_id || '';
+            inst.institutionType = inst.institution_type ?? inst.institutionType ?? 'Education';
+            inst.institution_type = inst.institutionType;
+            inst.institutionCode = inst.institution_code ?? inst.institutionCode ?? inst.code ?? '';
+            inst.countyId = inst.county_id ?? inst.countyId ?? '';
+            inst.county_id = inst.countyId;
+            inst.resellerId = inst.reseller_id ?? inst.resellerId ?? '';
             inst.reseller_id = inst.resellerId;
-            inst.createdAt = inst.createdAt || inst.created_at || '';
+            inst.createdAt = inst.created_at ?? inst.createdAt ?? '';
             inst.created_at = inst.createdAt;
             inst.status = (inst.status || 'active').toLowerCase();
-            inst.trialEndsAt = inst.trialEndsAt || inst.trial_ends_at;
-            inst.subscriptionEndsAt = inst.subscriptionEndsAt || inst.subscription_ends_at;
-            inst.businessSubType = inst.businessSubType || inst.business_sub_type || '';
+            inst.trialEndsAt = inst.trial_ends_at !== undefined ? inst.trial_ends_at : inst.trialEndsAt;
+            inst.trial_ends_at = inst.trialEndsAt;
+            inst.subscriptionEndsAt = inst.subscription_ends_at !== undefined ? inst.subscription_ends_at : inst.subscriptionEndsAt;
+            inst.subscription_ends_at = inst.subscriptionEndsAt;
+            inst.isSuspendedForBilling = inst.is_suspended_for_billing !== undefined ? Boolean(inst.is_suspended_for_billing) : Boolean(inst.isSuspendedForBilling);
+            inst.is_suspended_for_billing = inst.isSuspendedForBilling;
+            inst.billingModel = inst.billing_model ?? inst.billingModel ?? 'fixed';
+            inst.billing_model = inst.billingModel;
+            const rawRatePerStudent = inst.rate_per_student !== undefined ? inst.rate_per_student : inst.ratePerStudent;
+            inst.ratePerStudent = rawRatePerStudent !== undefined && rawRatePerStudent !== null ? (Number(rawRatePerStudent) || 0) : 0;
+            inst.rate_per_student = inst.ratePerStudent;
+            inst.isOtpEnabled = inst.is_otp_enabled !== undefined ? Boolean(inst.is_otp_enabled) : Boolean(inst.isOtpEnabled);
+            inst.is_otp_enabled = inst.isOtpEnabled;
+            const parseJsonField = (val: any) => {
+                if (typeof val === 'string') {
+                    try { return JSON.parse(val); } catch { return val; }
+                }
+                return val;
+            };
+            const rawCustomSub = inst.custom_subscription_price !== undefined ? inst.custom_subscription_price : inst.customSubscriptionPrice;
+            if (rawCustomSub !== undefined) {
+                const parsedCustomSub = parseJsonField(rawCustomSub);
+                inst.customSubscriptionPrice = parsedCustomSub;
+                inst.custom_subscription_price = parsedCustomSub;
+            }
+            const rawCustomMod = inst.custom_module_pricing !== undefined ? inst.custom_module_pricing : inst.customModulePricing;
+            if (rawCustomMod !== undefined) {
+                const parsedCustomMod = parseJsonField(rawCustomMod);
+                inst.customModulePricing = parsedCustomMod;
+                inst.custom_module_pricing = parsedCustomMod;
+            }
+            inst.businessSubType = inst.business_sub_type ?? inst.businessSubType ?? '';
             inst.business_sub_type = inst.businessSubType;
             inst.category = inst.category || inst.institution_category || '';
 
@@ -7176,7 +7197,8 @@ export const apiService = {
                 if (!inst.businessSubType) inst.businessSubType = 'Driving School';
             }
 
-            inst.phoneNumber = inst.phoneNumber || inst.phone_number || inst.phone || '';
+            inst.phoneNumber = inst.phone_number ?? inst.phoneNumber ?? inst.phone ?? '';
+            inst.phone_number = inst.phoneNumber;
 
             // Robust branding resolution (supports camelCase, snake_case, nested config, and local cache)
             let cachedBranding: any = null;
@@ -7222,12 +7244,15 @@ export const apiService = {
             inst.smsBalance = isNaN(numSmsBalance) ? 0 : Math.max(0, numSmsBalance);
             inst.sms_balance = inst.smsBalance;
 
-            const rawCustomPrice = inst.customSmsPrice !== undefined
-                ? inst.customSmsPrice
-                : (inst.custom_sms_price !== undefined
-                    ? inst.custom_sms_price
+            const rawCustomPrice = inst.custom_sms_price !== undefined
+                ? inst.custom_sms_price
+                : (inst.customSmsPrice !== undefined
+                    ? inst.customSmsPrice
                     : (inst.data?.customSmsPrice ?? inst.data?.custom_sms_price));
-            if (rawCustomPrice !== undefined && rawCustomPrice !== null) {
+            if (rawCustomPrice === null) {
+                inst.customSmsPrice = null;
+                inst.custom_sms_price = null;
+            } else if (rawCustomPrice !== undefined && rawCustomPrice !== '') {
                 const numCustomPrice = Number(rawCustomPrice);
                 if (!isNaN(numCustomPrice)) {
                     inst.customSmsPrice = numCustomPrice;
@@ -7489,7 +7514,20 @@ export const apiService = {
         const rawSmsBal = inst.smsBalance !== undefined ? inst.smsBalance : (inst as any).sms_balance;
         const cleanSmsBal = rawSmsBal !== undefined ? (Number(rawSmsBal) || 0) : undefined;
         const rawCustomPrice = inst.customSmsPrice !== undefined ? inst.customSmsPrice : (inst as any).custom_sms_price;
-        const cleanCustomPrice = rawCustomPrice !== undefined ? (Number(rawCustomPrice) || null) : undefined;
+        const cleanCustomPrice = rawCustomPrice === undefined
+            ? undefined
+            : (rawCustomPrice === null || rawCustomPrice === '' ? null : (Number.isNaN(Number(rawCustomPrice)) ? null : Number(rawCustomPrice)));
+
+        const resolvedSubEndsAt = (inst as any).subscriptionEndsAt !== undefined ? (inst as any).subscriptionEndsAt : (inst as any).subscription_ends_at;
+        const resolvedTrialEndsAt = (inst as any).trialEndsAt !== undefined ? (inst as any).trialEndsAt : (inst as any).trial_ends_at;
+        const resolvedSuspendedForBilling = (inst as any).isSuspendedForBilling !== undefined ? Boolean((inst as any).isSuspendedForBilling) : ((inst as any).is_suspended_for_billing !== undefined ? Boolean((inst as any).is_suspended_for_billing) : undefined);
+        const resolvedCustomSubPrice = (inst as any).customSubscriptionPrice !== undefined ? (inst as any).customSubscriptionPrice : (inst as any).custom_subscription_price;
+        const resolvedCustomModPrice = (inst as any).customModulePricing !== undefined ? (inst as any).customModulePricing : (inst as any).custom_module_pricing;
+        const resolvedBillingModel = (inst as any).billingModel !== undefined ? (inst as any).billingModel : (inst as any).billing_model;
+        const resolvedRatePerStudent = (inst as any).ratePerStudent !== undefined ? (inst as any).ratePerStudent : (inst as any).rate_per_student;
+        const resolvedPhone = (inst as any).phoneNumber !== undefined ? (inst as any).phoneNumber : (inst as any).phone_number;
+        const resolvedInstType = (inst as any).institutionType !== undefined ? (inst as any).institutionType : (inst as any).institution_type;
+        const resolvedBizSubType = (inst as any).businessSubType !== undefined ? (inst as any).businessSubType : (inst as any).business_sub_type;
 
         const lhConfig = inst.letterheadConfig || (inst as any).letterhead_config || undefined;
         const resolvedHeaderUrl = lhConfig?.headerImageUrl ?? (inst as any).headerImageUrl ?? (inst as any).header_image_url ?? undefined;
@@ -7500,13 +7538,24 @@ export const apiService = {
         const rawOwnership = inst.schoolOwnership || (inst as any).school_ownership || (inst as any).data?.schoolOwnership || (inst as any).metadata?.schoolOwnership;
         const cleanOwnership = (rawOwnership === 'Public' || rawOwnership === 'Private') ? rawOwnership : undefined;
 
-        return await apiService.saveModuleRecord('institutions', { 
+        const savedRes = await apiService.saveModuleRecord('institutions', { 
             ...rest, 
             email: cleanEmail, 
             isOtpEnabled: isOtpOn,
             is_otp_enabled: isOtpOn,
             reseller_id: resId,
             resellerId: resId,
+            ...(countyId !== undefined ? { county_id: countyId || null, countyId: countyId || null } : {}),
+            ...(resolvedSubEndsAt !== undefined ? { subscription_ends_at: resolvedSubEndsAt, subscriptionEndsAt: resolvedSubEndsAt } : {}),
+            ...(resolvedTrialEndsAt !== undefined ? { trial_ends_at: resolvedTrialEndsAt, trialEndsAt: resolvedTrialEndsAt } : {}),
+            ...(resolvedSuspendedForBilling !== undefined ? { is_suspended_for_billing: resolvedSuspendedForBilling, isSuspendedForBilling: resolvedSuspendedForBilling } : {}),
+            ...(resolvedCustomSubPrice !== undefined ? { custom_subscription_price: resolvedCustomSubPrice, customSubscriptionPrice: resolvedCustomSubPrice } : {}),
+            ...(resolvedCustomModPrice !== undefined ? { custom_module_pricing: resolvedCustomModPrice, customModulePricing: resolvedCustomModPrice } : {}),
+            ...(resolvedBillingModel !== undefined ? { billing_model: resolvedBillingModel, billingModel: resolvedBillingModel } : {}),
+            ...(resolvedRatePerStudent !== undefined ? { rate_per_student: resolvedRatePerStudent, ratePerStudent: resolvedRatePerStudent } : {}),
+            ...(resolvedPhone !== undefined ? { phone_number: resolvedPhone, phoneNumber: resolvedPhone } : {}),
+            ...(resolvedInstType !== undefined ? { institution_type: resolvedInstType, institutionType: resolvedInstType } : {}),
+            ...(resolvedBizSubType !== undefined ? { business_sub_type: resolvedBizSubType, businessSubType: resolvedBizSubType } : {}),
             ...(cleanOwnership ? { schoolOwnership: cleanOwnership, school_ownership: cleanOwnership } : {}),
             ...(lhConfig !== undefined ? { letterhead_config: lhConfig, letterheadConfig: lhConfig } : {}),
             ...(resolvedHeaderUrl !== undefined ? { header_image_url: resolvedHeaderUrl, headerImageUrl: resolvedHeaderUrl } : {}),
@@ -7527,7 +7576,6 @@ export const apiService = {
             others_exam_settings: finalOthersSettings,
             othersExamSettings: finalOthersSettings,
             im_config: finalImConfig,
-            county_id: countyId,
             visitor_auto_finalize_enabled: visitorAutoFinalizeEnabled,
             visitorAutoFinalizeEnabled: visitorAutoFinalizeEnabled,
             visitor_auto_finalize_time: visitorAutoFinalizeTime,
@@ -7536,7 +7584,9 @@ export const apiService = {
             notifyHostOnVisitorArrival: notifyHostOnVisitorArrival,
             visitor_arrival_sms_template: visitorArrivalSmsTemplate,
             visitorArrivalSmsTemplate: visitorArrivalSmsTemplate
-        }, options); 
+        }, options);
+        invalidateModuleCache('institutions');
+        return savedRes;
     },
     async fetchUsers(institutionId?: string, options?: { limit?: number; offset?: number; filter?: Record<string, any>; order?: string }): Promise<User[]> { 
         const session = apiService.getSession();
