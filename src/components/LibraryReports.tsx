@@ -26,6 +26,8 @@ import { ArrowsPointingOutIcon } from './icons/ArrowsPointingOutIcon';
 import { apiService } from '../services/apiService';
 import { generateLibraryUnreturnedReportPdf, generateMemberLibraryHistoryPdf } from '../services/pdfService';
 import { PdfPreviewModal } from './PdfPreviewModal';
+import { resolveLibraryPatronId, parseLibraryNumber } from '../utils/libraryUtils';
+import { KenyanOfficialStamp } from './common/KenyanOfficialStamp';
 
 interface LibraryReportsProps {
     institution: Institution;
@@ -353,8 +355,8 @@ export const LibraryReports: React.FC<LibraryReportsProps> = ({
                 candidateName = e.name;
             }
 
-            const cleanAdm = eAdm || matchedUser?.admissionNumber || (matchedUser as any)?.admission_number || `ADM-${e.id.slice(-4).toUpperCase()}`;
-            const cleanName = candidateName || cleanAdm.toUpperCase();
+            const cleanAdm = resolveLibraryPatronId({ ...e, admissionNumber: eAdm || matchedUser?.admissionNumber || (matchedUser as any)?.admission_number }, '—');
+            const cleanName = candidateName || (cleanAdm !== '—' ? cleanAdm.toUpperCase() : 'Student Member');
 
             const userCourse = courses.find(c => c.id === e.courseId || c.id === matchedUser?.courseId);
             const userLevel = userCourse?.levels?.find((l: any) => l.id === e.courseLevelId || l.id === matchedUser?.courseLevelId);
@@ -421,9 +423,10 @@ export const LibraryReports: React.FC<LibraryReportsProps> = ({
         });
 
         // 2. Add student users from pool who were not in enrollments
-        const seenStudentKeys = new Set(mappedStudents.map(s => s.admissionNumber ? s.admissionNumber.toLowerCase() : s.id.toLowerCase()));
+        const seenStudentKeys = new Set(mappedStudents.map(s => (s.admissionNumber && s.admissionNumber !== '—') ? s.admissionNumber.toLowerCase() : s.id.toLowerCase()));
         pool.filter(u => (u.role as string)?.toLowerCase() === 'student').forEach(u => {
-            const uAdm = (u.admissionNumber || (u as any).admission_number || (u as any).admNo || '').toString().trim().toLowerCase();
+            const resolvedUAdm = resolveLibraryPatronId(u, '');
+            const uAdm = resolvedUAdm.toLowerCase();
             const key = uAdm || u.id.toLowerCase();
             if (!seenStudentKeys.has(key)) {
                 seenStudentKeys.add(key);
@@ -457,7 +460,7 @@ export const LibraryReports: React.FC<LibraryReportsProps> = ({
                     name: sName,
                     email: u.email || '',
                     role: 'Student',
-                    admissionNumber: uAdm || u.id,
+                    admissionNumber: resolvedUAdm || '—',
                     gradeLevel: uGrade,
                     stream: uStream,
                     classDisplay: uClassDisplay,
@@ -478,7 +481,7 @@ export const LibraryReports: React.FC<LibraryReportsProps> = ({
                     name: sName,
                     email: u.email || '',
                     role: u.role || 'Teacher',
-                    staffId: u.staffId || (u as any).employeeNumber || `STF-${u.id.slice(-4).toUpperCase()}`,
+                    staffId: resolveLibraryPatronId(u, '—'),
                     gradeLevel: '',
                     stream: '',
                     classDisplay: u.role || 'Staff Member',
@@ -793,7 +796,8 @@ export const LibraryReports: React.FC<LibraryReportsProps> = ({
                 `Unreturned Books Report: ${className} - ${streamName}`,
                 institution.letterheadConfig,
                 institution.footerImageUrl || null,
-                getBookTitle
+                getBookTitle,
+                institution
             );
             setPdfPreviewData({
                 uri: dataUri,
@@ -1155,9 +1159,9 @@ export const LibraryReports: React.FC<LibraryReportsProps> = ({
 
                                 const userActiveLoans = userTransList.filter(t => t.status === 'issued' || t.status === 'overdue').length;
                                 const userReturns = userTransList.filter(t => t.status === 'returned').length;
-                                const userPenaltyTotal = userFinesList.reduce((acc, f) => acc + (f.amount - (f.paidAmount || 0)), 0);
+                                const userPenaltyTotal = userFinesList.reduce((acc, f) => acc + Math.max(0, parseLibraryNumber(f.amount) - parseLibraryNumber(f.paidAmount)), 0);
 
-                                const adm = selectedStatementUser.admissionNumber || selectedStatementUser.staffId || 'No ID';
+                                const adm = resolveLibraryPatronId(selectedStatementUser, '—');
                                 const cl = selectedStatementUser.classDisplay || selectedStatementUser.classStr || '';
 
                                 return (
@@ -1331,6 +1335,19 @@ export const LibraryReports: React.FC<LibraryReportsProps> = ({
                                                 </div>
                                             </div>
                                         )}
+                                        {/* Official Sign-Off & Digital Stamp */}
+                                        <div className="pt-4 border-t border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row items-center justify-between gap-4">
+                                            <div className="text-[10px] text-slate-400 uppercase font-bold tracking-widest space-y-1">
+                                                <p className="text-slate-600 dark:text-slate-300 font-black">Librarian Verification &amp; Clearance</p>
+                                                <p>Issued electronically via EduAI Library Registry</p>
+                                            </div>
+                                            <KenyanOfficialStamp
+                                                institution={institution}
+                                                departmentOverride="LIBRARY & RESOURCES"
+                                                size={115}
+                                                showDate={true}
+                                            />
+                                        </div>
                                     </div>
                                 );
                             })()}

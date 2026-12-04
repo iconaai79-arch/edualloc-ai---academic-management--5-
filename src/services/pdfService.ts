@@ -314,7 +314,7 @@ const getPastelRgb = (seed: string): [number, number, number] => {
     ];
 };
 
-const resolvePdfStampImage = async (
+export const resolvePdfStampImage = async (
     letterConfig: LetterheadConfig | undefined,
     fallbackStampUrl: string | null | undefined,
     dateToStamp: string | Date | null | undefined,
@@ -342,7 +342,7 @@ const resolvePdfStampImage = async (
     return null;
 };
 
-const drawPdfStampImage = (
+export const drawPdfStampImage = (
     doc: any,
     stampImg: HTMLImageElement | null,
     centerX: number,
@@ -4157,14 +4157,26 @@ export const generateLibraryUnreturnedReportPdf = async (
     title: string,
     letterheadConfig: LetterheadConfig | undefined,
     footerImageUrl: string | null,
-    getBookTitle: (id: string) => string
+    getBookTitle: (id: string) => string,
+    institution?: Institution | null
 ): Promise<string> => {
     const lib = getJsPdf();
     if (!lib) throw new Error("jsPDF library not available.");
     const doc = new lib.jsPDF();
-    const [headerImg, footerImg] = await Promise.all([
+    const effectiveStampLetterConfig: LetterheadConfig = {
+        ...(letterheadConfig || institution?.letterheadConfig || {}),
+        headerImageUrl: letterheadConfig?.headerImageUrl ?? institution?.letterheadConfig?.headerImageUrl ?? null,
+        stampImageUrl: letterheadConfig?.stampImageUrl ?? institution?.letterheadConfig?.stampImageUrl ?? null,
+        stampConfig: {
+            ...(letterheadConfig?.stampConfig || institution?.letterheadConfig?.stampConfig || {}),
+            mode: letterheadConfig?.stampConfig?.mode || institution?.letterheadConfig?.stampConfig?.mode || 'system_generated',
+            department: 'LIBRARY & RESOURCES',
+        } as OfficialStampConfig,
+    };
+    const [headerImg, footerImg, stampImg] = await Promise.all([
         loadImage(letterheadConfig?.headerImageUrl),
-        loadImage(footerImageUrl)
+        loadImage(footerImageUrl),
+        resolvePdfStampImage(effectiveStampLetterConfig, effectiveStampLetterConfig.stampImageUrl, new Date(), institution)
     ]);
 
     let yPos = setupPdfHeader(doc, headerImg);
@@ -4175,12 +4187,16 @@ export const generateLibraryUnreturnedReportPdf = async (
     doc.text(title, margin, yPos);
     yPos += 10;
 
-    const head = [['Recipient', 'ID', 'Item Borrowed', 'Due Date', 'Status']];
+    const head = [['Recipient', 'ID / Adm No', 'Item Borrowed', 'Due Date', 'Status']];
     const body = data.map(item => {
         const isOverdue = new Date(item.dueDate) < new Date();
+        const canonicalAdm = resolveStudentAdmissionNo(item.memberDetails || item.user || item);
+        const patronId = canonicalAdm && canonicalAdm !== '—'
+            ? canonicalAdm
+            : (item.user?.staffId || '—');
         return [
             item.user?.name || 'Unknown',
-            item.user?.staffId || '-',
+            patronId,
             getBookTitle(item.bookId),
             new Date(item.dueDate).toLocaleDateString(),
             isOverdue ? 'OVERDUE' : 'Active'
@@ -4203,6 +4219,18 @@ export const generateLibraryUnreturnedReportPdf = async (
             }
         }
     });
+
+    const tableFinalY = (doc as any).lastAutoTable?.finalY || (yPos + 20);
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const pageWidth = doc.internal.pageSize.getWidth();
+    if (stampImg) {
+        let stampY = tableFinalY + 22;
+        if (stampY + 22 > pageHeight - 25) {
+            doc.addPage();
+            stampY = 45;
+        }
+        drawPdfStampImage(doc, stampImg, pageWidth - margin - 24, stampY, 34, 34);
+    }
 
     setupPdfFooter(doc, footerImg);
     return doc.output('datauristring');
@@ -4937,9 +4965,20 @@ export const generateMemberLibraryHistoryPdf = async (
     const lib = getJsPdf();
     if (!lib) throw new Error("jsPDF library not available.");
     const doc = new lib.jsPDF();
-    const [logoImg, footerImg] = await Promise.all([
+    const effectiveStampLetterConfig: LetterheadConfig = {
+        ...(institution?.letterheadConfig || {}),
+        headerImageUrl: institution?.letterheadConfig?.headerImageUrl ?? null,
+        stampImageUrl: institution?.letterheadConfig?.stampImageUrl ?? null,
+        stampConfig: {
+            ...(institution?.letterheadConfig?.stampConfig || {}),
+            mode: institution?.letterheadConfig?.stampConfig?.mode || 'system_generated',
+            department: 'LIBRARY & RESOURCES',
+        } as OfficialStampConfig,
+    };
+    const [logoImg, footerImg, stampImg] = await Promise.all([
         loadImage(logoUrl),
-        loadImage(footerImageUrl)
+        loadImage(footerImageUrl),
+        resolvePdfStampImage(effectiveStampLetterConfig, effectiveStampLetterConfig.stampImageUrl, new Date(), institution)
     ]);
 
     const tableStartY = createPdfWithLetterhead(doc, 'LIBRARY MEMBER STATEMENT', companyDetails, institution, logoImg);
@@ -4952,7 +4991,10 @@ export const generateMemberLibraryHistoryPdf = async (
     doc.text('MEMBER DETAILS', margin, tableStartY - 15);
     doc.line(margin, tableStartY - 12, pageWidth - margin, tableStartY - 12);
 
-    const memberIdDisplay = (member as any).admissionNumber || member.admissionNumber || (member as any).admission_number || (member as any).admNo || member.staffId || (member as any).userId || (member as any).studentId || 'N/A';
+    const canonicalAdmNo = resolveStudentAdmissionNo(member);
+    const memberIdDisplay = (canonicalAdmNo && canonicalAdmNo !== '—')
+        ? canonicalAdmNo
+        : (member.staffId || (member as any).employeeNumber || '—');
     
     const gradeLevel = (
         (member as any).gradeLevel || 
@@ -5125,6 +5167,16 @@ export const generateMemberLibraryHistoryPdf = async (
         doc.setTextColor(0, 128, 0);
     }
     doc.text(valText, pageWidth - margin, finalY + 10, { align: 'right' });
+
+    if (stampImg) {
+        const pageHeight = doc.internal.pageSize.getHeight();
+        let stampY = finalY + 28;
+        if (stampY + 20 > pageHeight - 25) {
+            doc.addPage();
+            stampY = 45;
+        }
+        drawPdfStampImage(doc, stampImg, pageWidth - margin - 24, stampY, 34, 34);
+    }
 
     setupPdfFooter(doc, footerImg);
     return doc.output('datauristring');

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import type { Book } from '../types';
+import type { Book, Institution, LetterheadConfig, OfficialStampConfig } from '../types';
+import { resolvePdfStampImage, drawPdfStampImage } from '../services/pdfService';
 import { XIcon } from './icons/XIcon';
 import { PrinterIcon } from './icons/PrinterIcon';
 import { DownloadIcon } from './icons/DownloadIcon';
@@ -11,6 +12,7 @@ interface BookPdfPreviewModalProps {
     book?: Book | null;
     allBooks?: Book[];
     institutionName?: string;
+    institution?: Institution | null;
     onClose: () => void;
 }
 
@@ -18,6 +20,7 @@ export const BookPdfPreviewModal: React.FC<BookPdfPreviewModalProps> = ({
     book,
     allBooks,
     institutionName = 'Institutional Library Management System',
+    institution,
     onClose
 }) => {
     const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
@@ -54,6 +57,27 @@ export const BookPdfPreviewModal: React.FC<BookPdfPreviewModalProps> = ({
                 const now = new Date();
                 const formattedDate = now.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
                 const formattedTime = now.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+
+                const effectiveInst: Institution = institution || ({
+                    id: 'library_inst',
+                    name: institutionName || 'EDUAI ACADEMIC ECOSYSTEM',
+                } as Institution);
+                const stampLetterConfig: LetterheadConfig = {
+                    ...(institution?.letterheadConfig || {}),
+                    headerImageUrl: institution?.letterheadConfig?.headerImageUrl ?? null,
+                    stampImageUrl: institution?.letterheadConfig?.stampImageUrl ?? null,
+                    stampConfig: {
+                        ...(institution?.letterheadConfig?.stampConfig || {}),
+                        mode: institution?.letterheadConfig?.stampConfig?.mode || 'system_generated',
+                        department: 'LIBRARY & RESOURCES',
+                    } as OfficialStampConfig,
+                };
+                const stampImg = await resolvePdfStampImage(
+                    stampLetterConfig,
+                    stampLetterConfig.stampImageUrl,
+                    now,
+                    effectiveInst
+                );
 
                 if (isCatalogReport && allBooks) {
                     // ── Multi-Page Catalog Inventory Register ──
@@ -127,6 +151,16 @@ export const BookPdfPreviewModal: React.FC<BookPdfPreviewModalProps> = ({
                             doc.text(`Page ${data.pageNumber} of ${pageCount} • Official Central Library Registry Record`, 14, 204);
                         }
                     });
+
+                    if (stampImg) {
+                        const finalY = (doc as any).lastAutoTable?.finalY || 160;
+                        let stampY = finalY + 20;
+                        if (stampY + 18 > 200) {
+                            doc.addPage();
+                            stampY = 40;
+                        }
+                        drawPdfStampImage(doc, stampImg, 265, stampY, 32, 32);
+                    }
                 } else if (book) {
                     // ── Individual Resource Accession Slip & Barcode Card ──
                     doc.setFillColor(30, 41, 59); // slate-800
@@ -240,7 +274,10 @@ export const BookPdfPreviewModal: React.FC<BookPdfPreviewModalProps> = ({
                     doc.text('3. This slip serves as official verification of asset registration in the institutional database.', 20, 212);
                     doc.text(`Generated on ${formattedDate} at ${formattedTime} • Verified by Central Repository Controller.`, 20, 220);
 
-                    // Sign-off signature line
+                    // Sign-off signature line & Official Digital Stamp
+                    if (stampImg) {
+                        drawPdfStampImage(doc, stampImg, 160, 240, 32, 32);
+                    }
                     doc.setDrawColor(203, 213, 225);
                     doc.line(20, 255, 80, 255);
                     doc.line(130, 255, 190, 255);
@@ -273,7 +310,7 @@ export const BookPdfPreviewModal: React.FC<BookPdfPreviewModalProps> = ({
             isMounted = false;
             if (objectUrl) URL.revokeObjectURL(objectUrl);
         };
-    }, [book, allBooks, isCatalogReport, institutionName]);
+    }, [book, allBooks, isCatalogReport, institutionName, institution]);
 
     const handlePrint = () => {
         if (!pdfBlobUrl) return;

@@ -15,6 +15,11 @@ import { ActivityLogPanel } from './common/ActivityLogPanel';
 import { SubscriptionExpiryBanner } from './common/SubscriptionExpiryBanner';
 import { apiService } from '../services/apiService';
 import { localDb } from '../services/localDb';
+import {
+    mergeServerAndCachedBooks,
+    parseLibraryNumber,
+    clampAvailableCopies,
+} from '../utils/libraryUtils';
 
 // Sub-components
 import { BookInventoryManager } from './BookInventoryManager';
@@ -107,23 +112,22 @@ export const LibraryMasterView: React.FC<LibraryMasterViewProps> = ({
                 try { cachedBooks = JSON.parse(cachedBooksRaw); } catch(_) {}
             }
 
-            const bookMap = new Map<string, Book>();
-            (booksData || []).forEach((b: any) => { if (b && b.id) bookMap.set(b.id, b); });
-            (idbBooks || []).forEach((b: any) => {
-                if (b && b.id && (!b.institution_id || b.institution_id === currentInstitution.id || b.institutionId === currentInstitution.id)) {
-                    bookMap.set(b.id, { ...(bookMap.get(b.id) || {}), ...b });
-                }
-            });
-            cachedBooks.forEach((b: any) => {
-                if (b && b.id && (!b.institution_id || b.institution_id === currentInstitution.id || b.institutionId === currentInstitution.id)) {
-                    bookMap.set(b.id, { ...(bookMap.get(b.id) || {}), ...b });
-                }
-            });
-
-            const allResolvedBooks = Array.from(bookMap.values());
+            // Server-wins catalog merge so stale local/IDB stock never overwrites live DB counts
+            const allResolvedBooks = mergeServerAndCachedBooks(
+                booksData || [],
+                [idbBooks || [], cachedBooks],
+                currentInstitution.id
+            );
             const computedTotalTitles = allResolvedBooks.length;
-            const computedTotalCopies = allResolvedBooks.reduce((sum, b: any) => sum + Number(b.quantity || b.total_copies || 1), 0);
-            const computedAvailableCopies = allResolvedBooks.reduce((sum, b: any) => sum + Number(b.available ?? b.available_copies ?? b.quantity ?? 1), 0);
+            const computedTotalCopies = allResolvedBooks.reduce(
+                (sum, b: any) => sum + parseLibraryNumber(b.quantity ?? b.total_copies, 1, 0),
+                0
+            );
+            const computedAvailableCopies = allResolvedBooks.reduce((sum, b: any) => {
+                const totalQ = parseLibraryNumber(b.quantity ?? b.total_copies, 1, 0);
+                const availRaw = b.available ?? b.available_copies ?? totalQ;
+                return sum + clampAvailableCopies(availRaw, totalQ);
+            }, 0);
             const activeLoansCount = (transData || []).filter(t => t.status === 'issued' || t.status === 'overdue').length;
             const overdueLoansCount = (transData || []).filter(t => (t.status === 'issued' || t.status === 'overdue') && new Date(t.dueDate) < new Date()).length;
             const pendingResCount = (resData || []).filter(r => r.status === 'pending').length;
