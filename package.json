@@ -37,6 +37,7 @@
     "test:edupulse": "node --test src/utils/edupulseUtils.test.ts",
     "typecheck:edupulse": "node --max-old-space-size=4096 scripts/typecheck_edupulse.cjs",
     "verify:edupulse": "npm run test:edupulse && npm run typecheck:edupulse",
+    "verify:all": "npm run verify:finance && npm run verify:academics && npm run verify:library && npm run verify:transport && npm run verify:hr && npm run verify:remedial && npm run verify:inventory && npm run verify:security && npm run verify:edupulse",
     "seed:counties": "node database/seed_kenyan_admin_units.js",
     "migrate": "node database/run_migration_direct.js",
     "migrate:master": "node database/run_migration_direct.js eduai_master_schema.sql",
