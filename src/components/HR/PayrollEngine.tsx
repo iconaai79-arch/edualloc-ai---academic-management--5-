@@ -196,8 +196,8 @@ export const PayrollEngine: React.FC<PayrollEngineProps> = ({
         const instId = institution.id || 'default_inst';
         let active = true;
         Promise.all([
-            apiService.fetchModuleRecords('edu_sacco_members', instId, { bypassCache: true }).catch(() => null),
-            apiService.fetchModuleRecords('edu_sacco_loans', instId, { bypassCache: true }).catch(() => null),
+            apiService.fetchModuleRecords('edu_sacco_members', instId, undefined, { bypassCache: true }).catch(() => null),
+            apiService.fetchModuleRecords('edu_sacco_loans', instId, undefined, { bypassCache: true }).catch(() => null),
         ]).then(([mRecs, lRecs]) => {
             if (!active) return;
             if (Array.isArray(mRecs)) {

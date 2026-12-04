@@ -13280,7 +13280,7 @@ export const RemedialLessonsManager: React.FC<RemedialLessonsManagerProps> = ({
             {/* TAB: CLASSROOM GEOFENCES & GPS CALIBRATION */}
             {activeTab === 'geofences' && (
                 <ClassGeofenceManager
-                    institution={currentInstitution || (institution as any)}
+                    institution={currentInstitution}
                     courses={courses}
                     currentUser={currentUser}
                     onLogAction={onLogAction}
@@ -15347,7 +15347,7 @@ export const RemedialLessonsManager: React.FC<RemedialLessonsManagerProps> = ({
                                                             };
                                                             await (apiService as any).saveRemedialAllocation(updated);
                                                             setSelectedCellAlloc(null);
-                                                            loadRemedialData();
+                                                            loadData();
                                                         }}
                                                         className="w-full mt-2 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer"
                                                     >

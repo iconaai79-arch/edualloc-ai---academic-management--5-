@@ -1,4 +1,4 @@
-import { RemedialAllocation, TeacherDayPreference, User } from '../types';
+import type { RemedialAllocation, TeacherDayPreference, User } from '../types';
 
 export interface CutoffCheckResult {
     canCancel: boolean;

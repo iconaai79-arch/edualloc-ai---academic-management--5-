@@ -1,6 +1,8 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import * as XLSX from 'xlsx';
+import { resolvePdfStampImage, drawPdfStampImage } from '../services/pdfService';
+import type { OfficialStampConfig } from '../types';
 import {
     X,
     UploadCloud,
@@ -682,6 +684,36 @@ export const TransportOpeningBalancesModal: React.FC<TransportOpeningBalancesMod
                     bodyStyles: { fontSize: 8 },
                     styles: { cellPadding: 2 }
                 });
+            }
+
+            try {
+                const stampLetterConfig = {
+                    ...(currentInstitution?.letterheadConfig || {}),
+                    headerImageUrl: currentInstitution?.letterheadConfig?.headerImageUrl ?? null,
+                    stampImageUrl: currentInstitution?.letterheadConfig?.stampImageUrl ?? null,
+                    stampConfig: {
+                        ...(currentInstitution?.letterheadConfig?.stampConfig || {}),
+                        mode: currentInstitution?.letterheadConfig?.stampConfig?.mode || 'system_generated',
+                        department: 'TRANSPORT DESK',
+                    } as OfficialStampConfig,
+                };
+                const stampImg = await resolvePdfStampImage(
+                    stampLetterConfig,
+                    stampLetterConfig.stampImageUrl,
+                    new Date().toLocaleDateString('en-KE'),
+                    currentInstitution
+                );
+                if (stampImg) {
+                    const lastY = (doc as any).lastAutoTable?.finalY ? (doc as any).lastAutoTable.finalY + 12 : finalY + 14;
+                    let stampY = lastY;
+                    if (stampY + 34 > 282) {
+                        doc.addPage();
+                        stampY = 24;
+                    }
+                    drawPdfStampImage(doc, stampImg, 160, stampY, 32, 32);
+                }
+            } catch {
+                // Non-fatal if stamp generation fails
             }
 
             doc.save(`Transport_Opening_Balances_${new Date().toISOString().split('T')[0]}.pdf`);

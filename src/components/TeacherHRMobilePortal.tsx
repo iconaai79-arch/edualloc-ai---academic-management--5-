@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import type { User, Institution, PayrollRecord, LeaveRequest } from '../types';
 import { apiService } from '../services/apiService';
 import { generateStaffPayslipPdf, generateStaffP9Pdf } from '../services/pdfService';
+import { computePayslipSummary } from '../utils/hrPayrollUtils';
 import TeacherCheckInView from './TeacherCheckInView';
 import { TeacherWalletCard } from './TeacherWalletCard';
 import {
@@ -73,7 +74,7 @@ export const TeacherHRMobilePortal: React.FC<TeacherHRMobilePortalProps> = ({
     const [leaveEndDate, setLeaveEndDate] = useState('');
     const [leaveReason, setLeaveReason] = useState('');
     const [leaveHandoverTeacherId, setLeaveHandoverTeacherId] = useState('');
-    const [leavePhone, setLeavePhone] = useState(currentUser.phoneNumber || currentUser.phone || '');
+    const [leavePhone, setLeavePhone] = useState(currentUser.phoneNumber || (currentUser as any).phone || '');
     const [isSubmittingLeave, setIsSubmittingLeave] = useState(false);
 
     // Payroll States
@@ -324,11 +325,13 @@ export const TeacherHRMobilePortal: React.FC<TeacherHRMobilePortalProps> = ({
             grossSalary: 70500,
             deductions: 14200, // PAYE + NSSF + SHIF + Housing Levy
             netSalary: 56300,
-            status: 'Paid',
+            status: 'paid',
             paymentDate: new Date().toISOString().split('T')[0],
             paymentMethod: 'Bank Transfer'
         };
     }, [payrollRecords, institutionId, userId, currentUser]);
+
+    const latestPayslipSummary = useMemo(() => computePayslipSummary(latestPayslip), [latestPayslip]);
 
     // Download Payslip PDF
     const handleDownloadPayslip = async (rec: PayrollRecord) => {
@@ -395,8 +398,8 @@ export const TeacherHRMobilePortal: React.FC<TeacherHRMobilePortalProps> = ({
                     <div className="flex items-center gap-4">
                         <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-tr from-indigo-600 to-teal-400 p-0.5 shadow-lg shadow-indigo-500/30 shrink-0">
                             <div className="w-full h-full bg-slate-900 rounded-[14px] flex items-center justify-center overflow-hidden">
-                                {currentUser.avatarUrl || (currentUser as any).avatar ? (
-                                    <img src={currentUser.avatarUrl || (currentUser as any).avatar} alt="" className="w-full h-full object-cover" />
+                                {(currentUser as any).avatarUrl || (currentUser as any).avatar ? (
+                                    <img src={(currentUser as any).avatarUrl || (currentUser as any).avatar} alt="" className="w-full h-full object-cover" />
                                 ) : (
                                     <span className="text-2xl sm:text-3xl font-black text-indigo-400">
                                         {(currentUser.name || 'T').charAt(0)}
@@ -682,19 +685,24 @@ export const TeacherHRMobilePortal: React.FC<TeacherHRMobilePortalProps> = ({
                                 <div className="space-y-2 text-xs">
                                     <div className="flex justify-between text-slate-600 dark:text-slate-300">
                                         <span>Basic Teaching Salary</span>
-                                        <span className="font-bold">KES {(latestPayslip.basicSalary || 0).toLocaleString()}</span>
+                                        <span className="font-bold">KES {latestPayslipSummary.basicSalary.toLocaleString()}</span>
                                     </div>
-                                    <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                                        <span>House Allowance</span>
-                                        <span className="font-bold">KES {((latestPayslip.allowances || 0) * 0.65).toFixed(0)}</span>
-                                    </div>
-                                    <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                                        <span>Commuter Allowance</span>
-                                        <span className="font-bold">KES {((latestPayslip.allowances || 0) * 0.35).toFixed(0)}</span>
-                                    </div>
+                                    {latestPayslipSummary.allowancesItems.length > 0 ? (
+                                        latestPayslipSummary.allowancesItems.map((al, idx) => (
+                                            <div key={idx} className="flex justify-between text-slate-600 dark:text-slate-300">
+                                                <span>{al.name}</span>
+                                                <span className="font-bold">KES {al.amount.toLocaleString()}</span>
+                                            </div>
+                                        ))
+                                    ) : (
+                                        <div className="flex justify-between text-slate-600 dark:text-slate-300">
+                                            <span>Allowances</span>
+                                            <span className="font-bold">KES {latestPayslipSummary.allowancesTotal.toLocaleString()}</span>
+                                        </div>
+                                    )}
                                     <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex justify-between font-black text-slate-900 dark:text-white">
                                         <span>Gross Earnings</span>
-                                        <span className="text-indigo-600 dark:text-indigo-400">KES {(latestPayslip.grossSalary || 0).toLocaleString()}</span>
+                                        <span className="text-indigo-600 dark:text-indigo-400">KES {latestPayslipSummary.grossSalary.toLocaleString()}</span>
                                     </div>
                                 </div>
                             </div>
@@ -705,25 +713,22 @@ export const TeacherHRMobilePortal: React.FC<TeacherHRMobilePortalProps> = ({
                                     <Shield className="w-3.5 h-3.5 text-rose-500" /> Statutory Deductions
                                 </h5>
                                 <div className="space-y-2 text-xs">
-                                    <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                                        <span>PAYE Income Tax</span>
-                                        <span className="font-bold">KES {((latestPayslip.deductions || 0) * 0.60).toFixed(0)}</span>
-                                    </div>
-                                    <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                                        <span>NSSF Tier I & II</span>
-                                        <span className="font-bold">KES {((latestPayslip.deductions || 0) * 0.15).toFixed(0)}</span>
-                                    </div>
-                                    <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                                        <span>SHIF (Health Insurance)</span>
-                                        <span className="font-bold">KES {((latestPayslip.deductions || 0) * 0.15).toFixed(0)}</span>
-                                    </div>
-                                    <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                                        <span>Housing Levy (1.5%)</span>
-                                        <span className="font-bold">KES {((latestPayslip.deductions || 0) * 0.10).toFixed(0)}</span>
-                                    </div>
+                                    {latestPayslipSummary.deductionsItems.length > 0 ? (
+                                        latestPayslipSummary.deductionsItems.map((ded, idx) => (
+                                            <div key={idx} className="flex justify-between text-slate-600 dark:text-slate-300">
+                                                <span>{ded.name}</span>
+                                                <span className="font-bold">KES {ded.amount.toLocaleString()}</span>
+                                            </div>
+                                        ))
+                                    ) : (
+                                        <div className="flex justify-between text-slate-600 dark:text-slate-300">
+                                            <span>Statutory & Other Deductions</span>
+                                            <span className="font-bold">KES {latestPayslipSummary.deductionsTotal.toLocaleString()}</span>
+                                        </div>
+                                    )}
                                     <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex justify-between font-black text-rose-600 dark:text-rose-400">
                                         <span>Total Deductions</span>
-                                        <span>- KES {(latestPayslip.deductions || 0).toLocaleString()}</span>
+                                        <span>- KES {latestPayslipSummary.deductionsTotal.toLocaleString()}</span>
                                     </div>
                                 </div>
                             </div>
@@ -805,7 +810,7 @@ export const TeacherHRMobilePortal: React.FC<TeacherHRMobilePortalProps> = ({
                             teacherId={userId}
                             institutionId={institutionId}
                             teacherName={currentUser.name || 'Teacher'}
-                            defaultPhone={currentUser.phone || currentUser.phoneNumber || ''}
+                            defaultPhone={(currentUser as any).phone || currentUser.phoneNumber || ''}
                             onBalanceChange={() => {
                                 onRefreshData?.();
                             }}
@@ -850,8 +855,8 @@ export const TeacherHRMobilePortal: React.FC<TeacherHRMobilePortalProps> = ({
                                     <div className="flex flex-col items-center text-center my-4">
                                         <div className="w-24 h-24 rounded-2xl bg-gradient-to-tr from-indigo-500 to-teal-400 p-0.5 shadow-xl shadow-indigo-500/40 mb-3">
                                             <div className="w-full h-full bg-slate-900 rounded-[14px] flex items-center justify-center overflow-hidden">
-                                                {currentUser.avatarUrl || (currentUser as any).avatar ? (
-                                                    <img src={currentUser.avatarUrl || (currentUser as any).avatar} alt="" className="w-full h-full object-cover" />
+                                                {(currentUser as any).avatarUrl || (currentUser as any).avatar ? (
+                                                    <img src={(currentUser as any).avatarUrl || (currentUser as any).avatar} alt="" className="w-full h-full object-cover" />
                                                 ) : (
                                                     <span className="text-3xl font-black text-indigo-400">
                                                         {(currentUser.name || 'T').charAt(0)}

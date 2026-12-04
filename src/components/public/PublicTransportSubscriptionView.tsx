@@ -935,7 +935,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
             };
 
             try {
-                await apiService.saveModuleRecord('transport_subscription_requests', payload, instId);
+                await apiService.saveModuleRecord('transport_subscription_requests', payload);
             } catch (e: any) {
                 const msg = String(e?.message || e || '');
                 if (/already enrolled|ALREADY_ENROLLED_FOR_TERM|409/i.test(msg)) {
@@ -967,7 +967,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                     parentPhone: payload.parentPhone,
                     institutionId: instId,
                     metadata: { termKey, subscriptionId: subId },
-                }, instId);
+                });
             } catch (e) {
                 console.warn('Transport invoice save non-fatal:', e);
             }

@@ -702,7 +702,9 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                                         <h1 className="text-xl sm:text-2xl font-black tracking-tight leading-none text-white drop-shadow-sm truncate max-w-[280px]">
                                             {tenant.name}
                                         </h1>
-                                        <CheckBadgeIcon className="w-5 h-5 text-amber-200 shrink-0" title="Verified Supplier" />
+                                        <span title="Verified Supplier" className="inline-flex">
+                                            <CheckBadgeIcon className="w-5 h-5 text-amber-200 shrink-0" />
+                                        </span>
                                     </div>
                                     <p className="text-[10px] text-white/90 font-medium tracking-wide mt-0.5 flex items-center gap-2">
                                         <span>{tenant.category || tenant.institutionType || 'Retail & Agency'}</span>

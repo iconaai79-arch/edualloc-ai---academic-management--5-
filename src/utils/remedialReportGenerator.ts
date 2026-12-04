@@ -2,6 +2,8 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import { apiService } from '../services/apiService';
+import { resolvePdfStampImage, drawPdfStampImage } from '../services/pdfService';
+import type { OfficialStampConfig } from '../types';
 
 // Helper to safely load image for letterhead
 const loadImage = (url: string | null | undefined): Promise<HTMLImageElement | null> => {
@@ -177,6 +179,37 @@ const renderReportFooter = (doc: any, currentY: number, needSignOff: boolean = t
     }
 };
 
+const stampRemedialPdf = async (doc: any, currentY: number, institution: any) => {
+    try {
+        const stampLetterConfig = {
+            ...(institution?.letterheadConfig || {}),
+            headerImageUrl: institution?.letterheadConfig?.headerImageUrl ?? null,
+            stampImageUrl: institution?.letterheadConfig?.stampImageUrl ?? null,
+            stampConfig: {
+                ...(institution?.letterheadConfig?.stampConfig || {}),
+                mode: institution?.letterheadConfig?.stampConfig?.mode || 'system_generated',
+                department: 'DIRECTOR OF STUDIES',
+            } as OfficialStampConfig,
+        };
+        const stampImg = await resolvePdfStampImage(
+            stampLetterConfig,
+            stampLetterConfig.stampImageUrl,
+            new Date().toLocaleDateString('en-KE'),
+            institution
+        );
+        if (stampImg) {
+            const pageCount = doc.internal.getNumberOfPages();
+            doc.setPage(pageCount);
+            const pageWidth = doc.internal.pageSize.getWidth();
+            const pageHeight = doc.internal.pageSize.getHeight();
+            const sigY = Math.min(Math.max(currentY + 15, pageHeight - 38), pageHeight - 25);
+            drawPdfStampImage(doc, stampImg, pageWidth - 46, Math.max(20, sigY - 24), 30, 30);
+        }
+    } catch {
+        // Non-fatal if stamp generation fails
+    }
+};
+
 /**
  * 1. TEACHER PAYOUT & CLAIMS LEDGER PDF
  */
@@ -344,6 +377,7 @@ export const generateTeacherPayoutLedgerPdf = async ({
 
     const finalY = (doc as any).lastAutoTable?.finalY || currentY + 50;
     renderReportFooter(doc, finalY, true);
+    await stampRemedialPdf(doc, finalY, institution);
 
     return doc;
 };
@@ -459,6 +493,7 @@ export const generatePrefectAuditReportPdf = async ({
 
     const finalY = (doc as any).lastAutoTable?.finalY || currentY + 50;
     renderReportFooter(doc, finalY, true);
+    await stampRemedialPdf(doc, finalY, institution);
 
     return doc;
 };
@@ -590,6 +625,7 @@ export const generateStudentBillingReportPdf = async ({
 
     const finalY = (doc as any).lastAutoTable?.finalY || currentY + 50;
     renderReportFooter(doc, finalY, true);
+    await stampRemedialPdf(doc, finalY, institution);
 
     return doc;
 };

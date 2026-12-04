@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { RetailInventoryItem, RetailStore, StockReceipt, StockIssue, StockReceiptItem, StockIssueItem, User } from '../../types';
+import { RetailInventoryItem, RetailStore, StockReceipt, StockIssue, StockReceiptItem, StockIssueItem, User, OfficialStampConfig } from '../../types';
 import { apiService } from '../../services/apiService';
+import { resolvePdfStampImage, drawPdfStampImage } from '../../services/pdfService';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { 
@@ -585,7 +586,7 @@ export function RetailStockActionHistory({
     };
 
     // Export PDF Ledger
-    const handleExportPdf = () => {
+    const handleExportPdf = async () => {
         try {
             const doc = new jsPDF({ orientation: 'landscape' });
             
@@ -630,6 +631,36 @@ export function RetailStockActionHistory({
                     2: { fontStyle: 'bold' }
                 }
             });
+
+            try {
+                const stampLetterConfig = {
+                    headerImageUrl: null,
+                    stampImageUrl: null,
+                    stampConfig: {
+                        mode: 'system_generated',
+                        department: 'STORES & INVENTORY',
+                    } as OfficialStampConfig,
+                };
+                const stampImg = await resolvePdfStampImage(
+                    stampLetterConfig,
+                    null,
+                    new Date().toLocaleDateString('en-KE'),
+                    { id: institutionId, name: 'INSTITUTION' } as any
+                );
+                if (stampImg) {
+                    const lastY = (doc as any).lastAutoTable?.finalY ? (doc as any).lastAutoTable.finalY + 8 : 160;
+                    const pageW = doc.internal.pageSize.getWidth();
+                    const pageH = doc.internal.pageSize.getHeight();
+                    let stampY = lastY;
+                    if (stampY + 34 > pageH - 10) {
+                        doc.addPage();
+                        stampY = 24;
+                    }
+                    drawPdfStampImage(doc, stampImg, pageW - 48, stampY, 30, 30);
+                }
+            } catch {
+                // Non-fatal if stamp generation fails
+            }
 
             doc.save(`Stock_Action_History_${new Date().toISOString().split('T')[0]}.pdf`);
         } catch (error) {

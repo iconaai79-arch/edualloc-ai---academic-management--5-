@@ -1,5 +1,8 @@
 import { apiService } from '../services/apiService';
-import { RetailInventoryItem } from '../types';
+import type { RetailInventoryItem } from '../types';
+import { readLocalFallbackInventory } from './inventoryPureUtils';
+
+export { readLocalFallbackInventory };
 
 export interface ReceivedItemPayload {
     itemId?: string;
@@ -46,7 +49,7 @@ export async function syncInventoryWithReceipt(
         }
 
         // Also merge from local storage fallback if remote returned empty
-        const localItems: RetailInventoryItem[] = JSON.parse(localStorage.getItem('eduai_fallback_retail_inventory') || '[]');
+        const localItems = readLocalFallbackInventory();
         if (inventory.length === 0 && localItems.length > 0) {
             inventory = localItems.filter(i => !i.institutionId || i.institutionId === institutionId);
         }
@@ -161,7 +164,7 @@ export async function syncInventoryWithIssue(
             console.warn('[inventorySync] Failed to fetch remote retail inventory for issue:', fetchErr);
         }
 
-        const localItems: RetailInventoryItem[] = JSON.parse(localStorage.getItem('eduai_fallback_retail_inventory') || '[]');
+        const localItems = readLocalFallbackInventory();
         if (inventory.length === 0 && localItems.length > 0) {
             inventory = localItems.filter(i => !i.institutionId || i.institutionId === institutionId);
         }

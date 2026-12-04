@@ -10487,7 +10487,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                         name: cleanName,
                                         code: sId.substring(0, 10).toUpperCase(),
                                         institution_id: instId
-                                    }).catch(() => {});
+                                    });
                                 }
                             }
                         } catch (_) {}
@@ -13384,7 +13384,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                         { id: curInstId, name: 'Academic Institution', status: 'active' },
                                         { id: clean, name: 'Academic Institution', status: 'active' },
                                         { id: prefixed, name: 'Academic Institution', status: 'active' }
-                                    ], { onConflict: 'id', ignoreDuplicates: true }).catch(() => {});
+                                    ], { onConflict: 'id', ignoreDuplicates: true });
                                 }
                             } catch (_) {}
 
@@ -14099,7 +14099,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                 status: 'active',
                                 data: currentList,
                                 updated_at: new Date().toISOString()
-                            }, { onConflict: 'id' }).catch(() => {});
+                            }, { onConflict: 'id' });
                         }
                     } catch (_) {}
                 }
@@ -14991,7 +14991,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                         name: cleanName,
                                         code: sId.substring(0, 10).toUpperCase(),
                                         institution_id: instId
-                                    }).catch(() => {});
+                                    });
                                 }
                             }
                         } catch (_) {}

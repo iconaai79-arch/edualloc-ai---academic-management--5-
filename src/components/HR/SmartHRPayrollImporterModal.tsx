@@ -554,7 +554,7 @@ export const SmartHRPayrollImporterModal: React.FC<SmartHRPayrollImporterModalPr
             // Delete payroll records
             if (batch.payrollRecordIds && batch.payrollRecordIds.length > 0) {
                 try {
-                    await apiService.deleteModuleRecord('payroll_records', batch.payrollRecordIds);
+                    await apiService.deleteModuleRecord('payroll_records', batch.payrollRecordIds.join(','));
                 } catch (_) {}
             }
 
@@ -616,7 +616,7 @@ export const SmartHRPayrollImporterModal: React.FC<SmartHRPayrollImporterModalPr
             // 3. Delete payroll records
             if (batch.payrollRecordIds && batch.payrollRecordIds.length > 0) {
                 try {
-                    await apiService.deleteModuleRecord('payroll_records', batch.payrollRecordIds);
+                    await apiService.deleteModuleRecord('payroll_records', batch.payrollRecordIds.join(','));
                 } catch (err) {
                     console.warn(`[Rollback] Failed to delete payroll records:`, err);
                 }

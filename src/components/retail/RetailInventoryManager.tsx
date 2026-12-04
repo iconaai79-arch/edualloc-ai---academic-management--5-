@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { RetailInventoryItem, RetailStore, VoteHead, HISPharmacyInventory } from '../../types';
+import { RetailInventoryItem, RetailStore, VoteHead, HISPharmacyInventory, OfficialStampConfig } from '../../types';
+import { resolvePdfStampImage, drawPdfStampImage } from '../../services/pdfService';
 import { ArchiveBoxIcon as Package } from '../icons/ArchiveBoxIcon';
 import { PlusIcon as Plus } from '../icons/PlusIcon';
 import { MagnifyingGlassIcon as Search } from '../icons/MagnifyingGlassIcon';
@@ -447,6 +448,38 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                     );
                 }
             });
+
+            try {
+                const stampLetterConfig = {
+                    ...(currentInstitution?.letterheadConfig || {}),
+                    headerImageUrl: currentInstitution?.letterheadConfig?.headerImageUrl ?? null,
+                    stampImageUrl: currentInstitution?.letterheadConfig?.stampImageUrl ?? null,
+                    stampConfig: {
+                        ...(currentInstitution?.letterheadConfig?.stampConfig || {}),
+                        mode: currentInstitution?.letterheadConfig?.stampConfig?.mode || 'system_generated',
+                        department: 'STORES & INVENTORY',
+                    } as OfficialStampConfig,
+                };
+                const stampImg = await resolvePdfStampImage(
+                    stampLetterConfig,
+                    stampLetterConfig.stampImageUrl,
+                    new Date().toLocaleDateString('en-KE'),
+                    currentInstitution || { id: institutionId, name: 'INSTITUTION' }
+                );
+                if (stampImg) {
+                    const lastY = (doc as any).lastAutoTable?.finalY ? (doc as any).lastAutoTable.finalY + 10 : 220;
+                    const pageW = doc.internal.pageSize.getWidth();
+                    const pageH = doc.internal.pageSize.getHeight();
+                    let stampY = lastY;
+                    if (stampY + 34 > pageH - 12) {
+                        doc.addPage();
+                        stampY = 24;
+                    }
+                    drawPdfStampImage(doc, stampImg, pageW - 48, stampY, 32, 32);
+                }
+            } catch {
+                // Non-fatal if stamp generation fails
+            }
 
             // Convert to Blob URL
             const pdfBlob = doc.output('blob');

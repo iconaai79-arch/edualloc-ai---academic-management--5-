@@ -199,7 +199,8 @@ export const EmployeeDocumentsModal: React.FC<EmployeeDocumentsModalProps> = ({
         if (e.target.files && e.target.files[0]) {
             const file = e.target.files[0];
             setSelectedFile(file);
-            if (!uploadTitle.trim()) {
+            if (!staffMember) return;
+        if (!uploadTitle.trim()) {
                 // Auto-generate clean title from filename
                 const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]/g, ' ');
                 const capitalized = cleanName.charAt(0).toUpperCase() + cleanName.slice(1);
@@ -222,6 +223,7 @@ export const EmployeeDocumentsModal: React.FC<EmployeeDocumentsModalProps> = ({
             alert('Please select a file to upload.');
             return;
         }
+        if (!staffMember) return;
         if (!uploadTitle.trim()) {
             alert('Please provide a document title.');
             return;
@@ -322,6 +324,7 @@ export const EmployeeDocumentsModal: React.FC<EmployeeDocumentsModalProps> = ({
     };
 
     const handleDeleteDocument = async (doc: EmployeeDocument) => {
+        if (!staffMember) return;
         if (!window.confirm(`Are you sure you want to remove the document "${doc.name}"?`)) {
             return;
         }

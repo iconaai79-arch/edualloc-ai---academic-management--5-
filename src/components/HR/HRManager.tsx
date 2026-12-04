@@ -56,6 +56,7 @@ import {
     type StatutoryReportType,
     downloadBankAdvicePdf
 } from '../../services/pdfService';
+import { sumPayrollLineItems, normalizePayrollLineItems } from '../../utils/hrPayrollUtils';
 import { 
     isHISInstitution, 
     isHigherEdInstitution, 
@@ -164,8 +165,8 @@ export const HRManager: React.FC<HRManagerProps> = ({
     const refreshSaccoData = useCallback(async () => {
         const instId = institution.id || 'default_inst';
         const [mRecs, lRecs] = await Promise.all([
-            apiService.fetchModuleRecords('edu_sacco_members', instId, { bypassCache: true }).catch(() => null),
-            apiService.fetchModuleRecords('edu_sacco_loans', instId, { bypassCache: true }).catch(() => null),
+            apiService.fetchModuleRecords('edu_sacco_members', instId, undefined, { bypassCache: true }).catch(() => null),
+            apiService.fetchModuleRecords('edu_sacco_loans', instId, undefined, { bypassCache: true }).catch(() => null),
         ]);
         if (Array.isArray(mRecs)) {
             const filtered = mRecs.filter((r: any) => !r.institutionId || r.institutionId === instId);
@@ -1426,12 +1427,12 @@ export const HRManager: React.FC<HRManagerProps> = ({
             let totalGross = 0, totalNet = 0, totalPaye = 0, totalShif = 0, totalNssf = 0, totalLevy = 0;
             records.forEach(r => {
                 const b = Number(r.basicSalary) || 0;
-                const alw = (r.allowances || []).reduce((s: number, a: any) => s + (Number(a.amount) || 0), 0);
+                const alw = sumPayrollLineItems(r.allowances);
                 totalGross += b + alw;
                 totalNet += (Number(r.netSalary) || 0);
-                (r.deductions || []).forEach((d: any) => {
-                    const name = (d.name || '').toLowerCase();
-                    const amt = Number(d.amount) || 0;
+                normalizePayrollLineItems(r.deductions).forEach(d => {
+                    const name = d.name.toLowerCase();
+                    const amt = d.amount;
                     if (name.includes('paye')) totalPaye += amt;
                     else if (name.includes('shif') || name.includes('nhif')) totalShif += amt;
                     else if (name.includes('nssf')) totalNssf += amt;
@@ -1567,6 +1568,7 @@ export const HRManager: React.FC<HRManagerProps> = ({
                                 password: '',
                                 employmentDate: new Date().toISOString().split('T')[0],
                                 nationalId: '',
+                                pf: '',
                                 employmentTerms: 'Permanent & Pensionable',
                                 basicSalary: 0,
                                 kraPin: '',
@@ -2941,7 +2943,7 @@ export const HRManager: React.FC<HRManagerProps> = ({
                     </div>
                 )}
 
-                {activeTab === 'eduflow' && (
+                {activeTab === 'eduflow' && currentUser && (
                     <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] border border-slate-100 dark:border-slate-700 shadow-sm p-6 sm:p-8 animate-in fade-in slide-in-from-bottom-4">
                         <React.Suspense fallback={<div className="h-96 flex items-center justify-center"><div className="w-8 h-8 animate-spin text-slate-350 border-4 border-indigo-500 border-t-transparent rounded-full" /></div>}>
                             <EduFlowManager 

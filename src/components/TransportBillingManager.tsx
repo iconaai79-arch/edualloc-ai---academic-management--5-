@@ -8,8 +8,9 @@ import {
     ShieldCheck, Sparkles, Phone, QrCode, UploadCloud, Share2
 } from 'lucide-react';
 import { apiService } from '../services/apiService';
-import type { Institution, User as UserType } from '../types';
+import type { Institution, User as UserType, OfficialStampConfig } from '../types';
 import { KenyanOfficialStamp } from './common/KenyanOfficialStamp';
+import { resolvePdfStampImage, drawPdfStampImage } from '../services/pdfService';
 import { TransportOpeningBalancesModal } from './TransportOpeningBalancesModal';
 import { TransportSubscriptionsAdminTab } from './TransportSubscriptionsAdminTab';
 
@@ -958,6 +959,36 @@ const InvoiceTable: React.FC<{
                     bodyStyles: { fontSize: 8 },
                     styles: { cellPadding: 2 }
                 });
+            }
+
+            try {
+                const stampLetterConfig = {
+                    ...(institution?.letterheadConfig || {}),
+                    headerImageUrl: institution?.letterheadConfig?.headerImageUrl ?? null,
+                    stampImageUrl: institution?.letterheadConfig?.stampImageUrl ?? null,
+                    stampConfig: {
+                        ...(institution?.letterheadConfig?.stampConfig || {}),
+                        mode: institution?.letterheadConfig?.stampConfig?.mode || 'system_generated',
+                        department: 'TRANSPORT DESK',
+                    } as OfficialStampConfig,
+                };
+                const stampImg = await resolvePdfStampImage(
+                    stampLetterConfig,
+                    stampLetterConfig.stampImageUrl,
+                    new Date().toLocaleDateString('en-KE'),
+                    institution
+                );
+                if (stampImg) {
+                    const lastY = (doc as any).lastAutoTable?.finalY ? (doc as any).lastAutoTable.finalY + 12 : finalY + 14;
+                    let stampY = lastY;
+                    if (stampY + 34 > 282) {
+                        doc.addPage();
+                        stampY = 24;
+                    }
+                    drawPdfStampImage(doc, stampImg, 160, stampY, 32, 32);
+                }
+            } catch {
+                // Non-fatal if stamp generation fails
             }
 
             doc.save(`Transport_Balances_${(filterVehicle !== 'all' ? filterVehicle : 'fleet').replace(/\s+/g, '_')}_${new Date().toISOString().split('T')[0]}.pdf`);

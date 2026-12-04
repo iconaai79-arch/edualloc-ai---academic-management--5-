@@ -15,6 +15,7 @@ import { EnvelopeIcon } from './icons/EnvelopeIcon';
 
 import type { TransportVehicle, User, Institution, UserUpdateData, StudentEnrollment, Course } from '../types';
 import { apiService } from '../services/apiService';
+import { KenyanOfficialStamp } from './common/KenyanOfficialStamp';
 
 interface TransportManagerProps {
     vehicles: TransportVehicle[];
@@ -1107,6 +1108,15 @@ export const TransportManager: React.FC<TransportManagerProps> = ({
                                     </p>
                                     <p className="text-[10px] text-slate-400 mt-2 uppercase tracking-[0.3em] font-black">Official Transport QR</p>
                                 </div>
+                                {currentInstitution && (
+                                    <div className="mt-4 flex justify-center">
+                                        <KenyanOfficialStamp
+                                            institution={currentInstitution}
+                                            departmentOverride="TRANSPORT OFFICE"
+                                            size={96}
+                                        />
+                                    </div>
+                                )}
                             </div>
 
                             <div className="space-y-4">

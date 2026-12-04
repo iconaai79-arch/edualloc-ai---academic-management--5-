@@ -115,8 +115,7 @@ export const TransportSubscriptionsAdminTab: React.FC<TransportSubscriptionsAdmi
                 status: 'active',
                 data: { requireOtp: nextOtp, shortCode: nextShortCode },
                 updatedAt: new Date().toISOString(),
-            },
-            institution.id
+            }
         );
         setShortCodePersisted(true);
     };
@@ -219,13 +218,14 @@ export const TransportSubscriptionsAdminTab: React.FC<TransportSubscriptionsAdmi
         try {
             const updated: SubscriptionRequest = {
                 ...req,
+                institutionId: req.institutionId || institution.id,
                 approvalStatus: 'approved',
                 approvedAt: new Date().toISOString(),
                 approvedBy: currentUser?.name || 'Transport Administrator',
             };
 
             // Save updated subscription request
-            await apiService.saveModuleRecord('transport_subscription_requests', updated, institution.id);
+            await apiService.saveModuleRecord('transport_subscription_requests', updated);
 
             // Optimistically update local state
             setRequests(prev => prev.map(r => r.id === req.id ? updated : r));
@@ -247,6 +247,7 @@ export const TransportSubscriptionsAdminTab: React.FC<TransportSubscriptionsAdmi
                 try {
                     const studentUpdate = {
                         ...matchedStudent,
+                        institutionId: matchedStudent.institutionId || institution.id,
                         assignedRouteId: req.routeId,
                         routeId: req.routeId,
                         transportPreference: req.tripPreference,
@@ -257,7 +258,7 @@ export const TransportSubscriptionsAdminTab: React.FC<TransportSubscriptionsAdmi
                             transportSubscriptionId: req.id,
                         }
                     };
-                    await apiService.saveModuleRecord('users', studentUpdate, institution.id);
+                    await apiService.saveModuleRecord('users', studentUpdate);
                 } catch (assignErr) {
                     console.warn('Student route link update non-fatal error:', assignErr);
                 }
@@ -269,7 +270,7 @@ export const TransportSubscriptionsAdminTab: React.FC<TransportSubscriptionsAdmi
                 const prefLabel = PREFERENCE_META[req.tripPreference]?.label || req.tripPreference;
                 const smsText = `Dear Parent, ${req.studentName}'s transport subscription for ${req.routeName} (${prefLabel}) has been APPROVED by ${schoolName}. Bus pickup details will be shared shortly. Welcome aboard! - EduAI Transport`;
                 try {
-                    await apiService.sendSms(req.parentPhone, smsText, institution.id);
+                    await apiService.sendSms(req.parentPhone, smsText, undefined, undefined, institution.id);
                 } catch (smsErr) {
                     console.warn('Approval SMS delivery skipped:', smsErr);
                 }
@@ -292,11 +293,12 @@ export const TransportSubscriptionsAdminTab: React.FC<TransportSubscriptionsAdmi
         try {
             const updated: SubscriptionRequest = {
                 ...rejectionModalTarget,
+                institutionId: rejectionModalTarget.institutionId || institution.id,
                 approvalStatus: 'rejected',
                 rejectionReason: reason,
             };
 
-            await apiService.saveModuleRecord('transport_subscription_requests', updated, institution.id);
+            await apiService.saveModuleRecord('transport_subscription_requests', updated);
 
             // Optimistically update
             setRequests(prev => prev.map(r => r.id === rejectionModalTarget.id ? updated : r));
@@ -306,7 +308,7 @@ export const TransportSubscriptionsAdminTab: React.FC<TransportSubscriptionsAdmi
                 const schoolName = institution.name || 'School';
                 const smsText = `Dear Parent, ${rejectionModalTarget.studentName}'s transport subscription request for ${rejectionModalTarget.routeName} could not be approved at this time: ${reason}. Please contact the transport office for assistance. - ${schoolName}`;
                 try {
-                    await apiService.sendSms(rejectionModalTarget.parentPhone, smsText, institution.id);
+                    await apiService.sendSms(rejectionModalTarget.parentPhone, smsText, undefined, undefined, institution.id);
                 } catch (smsErr) {
                     console.warn('Rejection SMS delivery skipped:', smsErr);
                 }
@@ -332,16 +334,17 @@ export const TransportSubscriptionsAdminTab: React.FC<TransportSubscriptionsAdmi
         try {
             const updated: SubscriptionRequest = {
                 ...req,
+                institutionId: req.institutionId || institution.id,
                 status: 'paid',
             };
-            await apiService.saveModuleRecord('transport_subscription_requests', updated, institution.id);
+            await apiService.saveModuleRecord('transport_subscription_requests', updated);
             setRequests(prev => prev.map(r => r.id === req.id ? updated : r));
 
             // Send SMS
             if (req.parentPhone) {
                 const schoolName = institution.name || 'School';
                 const smsText = `Dear Parent, payment of ${fmtKES(req.finalAmount)} for ${req.studentName}'s transport (${req.routeName}) has been confirmed. Thank you! - ${schoolName}`;
-                apiService.sendSms(req.parentPhone, smsText, institution.id).catch(() => {});
+                apiService.sendSms(req.parentPhone, smsText, undefined, undefined, institution.id).catch(() => {});
             }
         } catch (error: any) {
             alert(`Update failed: ${error.message || 'Unknown error'}`);
@@ -371,7 +374,7 @@ export const TransportSubscriptionsAdminTab: React.FC<TransportSubscriptionsAdmi
         if (!smsModalTarget || !smsMessage.trim() || !institution?.id) return;
         setIsSendingSms(true);
         try {
-            await apiService.sendSms(smsModalTarget.parentPhone, smsMessage.trim(), institution.id);
+            await apiService.sendSms(smsModalTarget.parentPhone, smsMessage.trim(), undefined, undefined, institution.id);
             alert(`SMS alert successfully dispatched to ${smsModalTarget.parentPhone}!`);
             setSmsModalTarget(null);
             setSmsMessage('');
@@ -439,14 +442,15 @@ export const TransportSubscriptionsAdminTab: React.FC<TransportSubscriptionsAdmi
                         approvedBy: currentUser?.name || 'Admin',
                     },
                 };
-                await apiService.saveModuleRecord('users', { ...matchedStudent, name: nextName, metadata: nextMeta }, institution.id);
+                await apiService.saveModuleRecord('users', { ...matchedStudent, institutionId: matchedStudent.institutionId || institution.id, name: nextName, metadata: nextMeta });
             }
             const updatedReq: SubscriptionRequest = {
                 ...req,
+                institutionId: req.institutionId || institution.id,
                 studentName: nextName,
                 nameRecommendationStatus: 'approved',
             };
-            await apiService.saveModuleRecord('transport_subscription_requests', updatedReq, institution.id);
+            await apiService.saveModuleRecord('transport_subscription_requests', updatedReq);
             setRequests(prev => prev.map(r => (r.id === req.id ? updatedReq : r)));
             if (onRefreshParent) onRefreshParent();
         } catch (err: any) {
@@ -460,8 +464,8 @@ export const TransportSubscriptionsAdminTab: React.FC<TransportSubscriptionsAdmi
         if (!req.id || !institution?.id) return;
         setActionLoadingId(req.id);
         try {
-            const updatedReq: SubscriptionRequest = { ...req, nameRecommendationStatus: 'dismissed' };
-            await apiService.saveModuleRecord('transport_subscription_requests', updatedReq, institution.id);
+            const updatedReq: SubscriptionRequest = { ...req, institutionId: req.institutionId || institution.id, nameRecommendationStatus: 'dismissed' };
+            await apiService.saveModuleRecord('transport_subscription_requests', updatedReq);
             setRequests(prev => prev.map(r => (r.id === req.id ? updatedReq : r)));
         } catch (err: any) {
             alert(`Failed to dismiss recommendation: ${err?.message || 'Unknown error'}`);

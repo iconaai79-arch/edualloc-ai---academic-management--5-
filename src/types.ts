@@ -172,11 +172,13 @@ export interface PayrollRecord {
     id: string;
     institutionId: string;
     staffId: string;
+    userId?: string;
     staffName?: string;
     month: string;
     year?: number;
     basicPay?: number;
     basicSalary?: number;
+    grossSalary?: number;
     allowances: number | { name: string; amount: number }[];
     deductions: number | { name: string; amount: number }[];
     netPay?: number;
@@ -281,6 +283,7 @@ export interface BiometricDevice {
     deviceName: string;
     deviceModel?: string;
     ipAddress?: string;
+    port?: number | string;
     locationDescription?: string;
     protocol: 'adms' | 'pull' | 'biotime' | 'dahua' | 'dahua_cgi' | 'http_push';
     pushUrl?: string;

@@ -473,7 +473,7 @@ export const BiometricAttendanceDashboard: React.FC<BiometricAttendanceDashboard
         } catch (err) {
             console.warn('[BiometricAttendance] server daily_records fallback:', err);
         }
-        const fallback = await apiService.fetchModuleRecords<any>('staff_attendance_daily', institution.id, { bypassCache: true }).catch(() => []);
+        const fallback = await apiService.fetchModuleRecords<any>('staff_attendance_daily', institution.id, undefined, { bypassCache: true }).catch(() => []);
         return (fallback || []).filter(r => {
             const d = normalizeAttendanceDate(r.attendanceDate || r.attendance_date);
             if (!d) return false;
@@ -1147,7 +1147,7 @@ export const BiometricAttendanceDashboard: React.FC<BiometricAttendanceDashboard
 
             // Backfill any unlinked attendance logs with this device_pin
             try {
-                const rawLogs = await apiService.fetchModuleRecords<any>('staff_attendance_logs', institution.id, { bypassCache: true });
+                const rawLogs = await apiService.fetchModuleRecords<any>('staff_attendance_logs', institution.id, undefined, { bypassCache: true });
                 const unlinkedForThisPin = (rawLogs || []).filter(l => 
                     (String(l.device_pin || l.devicePin || l.card_no || l.cardNo || '') === cleanPin)
                 );
@@ -1905,7 +1905,7 @@ export const BiometricAttendanceDashboard: React.FC<BiometricAttendanceDashboard
                                     {showMatchedPersons ? 'Show unmatched only' : 'Show all'}
                                 </button>
                                 <button
-                                    onClick={loadDevicePersons}
+                                    onClick={() => loadDevicePersons()}
                                     disabled={loadingPersons}
                                     className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-[10px] font-black uppercase tracking-widest rounded-xl"
                                 >
