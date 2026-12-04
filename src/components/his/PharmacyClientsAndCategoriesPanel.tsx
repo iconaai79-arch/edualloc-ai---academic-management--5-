@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { resolvePdfStampImage, drawPdfStampImage } from '../../services/pdfService';
+import type { OfficialStampConfig } from '../../types';
 import { apiService } from '../../services/apiService';
 import type { HISPatient, HISPharmacyInventory, PharmacySale, User } from '../../types';
 import {
@@ -298,7 +300,35 @@ export const PharmacyClientsAndCategoriesPanel: React.FC<Props> = ({
         }
     };
 
-    const handleExportClientsPdf = () => {
+    const stampPharmacyPdf = async (doc: jsPDF) => {
+        try {
+            const stampImg = await resolvePdfStampImage(
+                {
+                    headerImageUrl: null,
+                    stampImageUrl: null,
+                    stampConfig: { mode: 'system_generated', department: 'PHARMACY DESK' } as OfficialStampConfig,
+                },
+                null,
+                new Date().toLocaleDateString('en-KE'),
+                { id: institutionId, name: pharmacyName } as any
+            );
+            if (stampImg) {
+                const lastY = (doc as any).lastAutoTable?.finalY ? (doc as any).lastAutoTable.finalY + 8 : 200;
+                const pageW = doc.internal.pageSize.getWidth();
+                const pageH = doc.internal.pageSize.getHeight();
+                let stampY = lastY;
+                if (stampY + 34 > pageH - 10) {
+                    doc.addPage();
+                    stampY = 24;
+                }
+                drawPdfStampImage(doc, stampImg, pageW - 46, stampY, 30, 30);
+            }
+        } catch {
+            // Non-fatal if stamp generation fails
+        }
+    };
+
+    const handleExportClientsPdf = async () => {
         const doc = new jsPDF();
         doc.setFontSize(15);
         doc.setFont('helvetica', 'bold');
@@ -325,6 +355,7 @@ export const PharmacyClientsAndCategoriesPanel: React.FC<Props> = ({
             styles: { fontSize: 8.5, cellPadding: 2.5 },
             headStyles: { fillColor: [5, 150, 105], textColor: 255 },
         });
+        await stampPharmacyPdf(doc);
         doc.save(`Pharmacy_Clients_${new Date().toISOString().split('T')[0]}.pdf`);
     };
 
@@ -453,7 +484,7 @@ export const PharmacyClientsAndCategoriesPanel: React.FC<Props> = ({
         }
     };
 
-    const handleExportCategoriesPdf = () => {
+    const handleExportCategoriesPdf = async () => {
         const doc = new jsPDF();
         doc.setFontSize(15);
         doc.setFont('helvetica', 'bold');
@@ -479,6 +510,7 @@ export const PharmacyClientsAndCategoriesPanel: React.FC<Props> = ({
             styles: { fontSize: 8.5, cellPadding: 2.5 },
             headStyles: { fillColor: [5, 150, 105], textColor: 255 },
         });
+        await stampPharmacyPdf(doc);
         doc.save(`Pharmacy_Categories_${new Date().toISOString().split('T')[0]}.pdf`);
     };
 

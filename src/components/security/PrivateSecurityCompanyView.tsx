@@ -16,6 +16,7 @@ import { XIcon } from '../icons/XIcon';
 import { ClockIcon } from '../icons/ClockIcon';
 import { apiService } from '../../services/apiService';
 import { escapeHtml } from '../../utils/securityUtils';
+import { generateKenyanStampSvgString } from '../../utils/stampGenerator';
 
 interface PrivateSecurityCompanyViewProps {
     currentUser: User;
@@ -298,8 +299,8 @@ export const PrivateSecurityCompanyView: React.FC<PrivateSecurityCompanyViewProp
                 <div class="sig-section">
                     <div class="sig-box">Duty Officer / Guard Signature</div>
                     <div class="sig-box">Security Operations Director</div>
-                    <div style="border: 2px dashed #94a3b8; width: 90px; height: 90px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: bold; color: #94a3b8;">
-                        OFFICIAL SECURITY STAMP
+                    <div style="width: 100px; height: 100px; display: flex; align-items: center; justify-content: center;">
+                        ${generateKenyanStampSvgString({ mode: 'system_generated', department: 'SECURITY OFFICE' }, new Date(), currentInstitution)}
                     </div>
                 </div>
 

@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { resolvePdfStampImage, drawPdfStampImage } from '../../services/pdfService';
+import type { OfficialStampConfig } from '../../types';
 import type { HISPharmacyInventory, User } from '../../types';
 import { apiService } from '../../services/apiService';
 
@@ -374,7 +376,34 @@ export const PharmacyProcurementAndExpensesPanel: React.FC<PharmacyProcurementAn
     }
   };
 
-  const handlePrintGrnPdf = (grn: PharmacyStockReceipt) => {
+  const stampProcurementPdf = async (doc: jsPDF, baseY: number) => {
+    try {
+      const stampImg = await resolvePdfStampImage(
+        {
+          headerImageUrl: null,
+          stampImageUrl: null,
+          stampConfig: { mode: 'system_generated', department: 'PHARMACY DESK' } as OfficialStampConfig,
+        },
+        null,
+        new Date().toLocaleDateString('en-KE'),
+        { id: institutionId, name: pharmacyName } as any
+      );
+      if (stampImg) {
+        const pageW = doc.internal.pageSize.getWidth();
+        const pageH = doc.internal.pageSize.getHeight();
+        let stampY = baseY;
+        if (stampY + 34 > pageH - 10) {
+          doc.addPage();
+          stampY = 24;
+        }
+        drawPdfStampImage(doc, stampImg, pageW - 46, stampY, 30, 30);
+      }
+    } catch {
+      // Non-fatal if stamp generation fails
+    }
+  };
+
+  const handlePrintGrnPdf = async (grn: PharmacyStockReceipt) => {
     const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
     doc.setFontSize(14);
     doc.setFont('helvetica', 'bold');
@@ -404,6 +433,7 @@ export const PharmacyProcurementAndExpensesPanel: React.FC<PharmacyProcurementAn
     doc.setFontSize(11);
     doc.setFont('helvetica', 'bold');
     doc.text(`TOTAL GRN VALUE: KES ${grn.totalCost.toLocaleString()}`, 196, y + 10, { align: 'right' });
+    await stampProcurementPdf(doc, y + 16);
     doc.save(`${grn.grnNumber}.pdf`);
   };
 
@@ -485,7 +515,7 @@ export const PharmacyProcurementAndExpensesPanel: React.FC<PharmacyProcurementAn
     return { total, paid, pending };
   }, [filteredExpenses]);
 
-  const handleExportExpensesPdf = () => {
+  const handleExportExpensesPdf = async () => {
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
     doc.setFontSize(14);
     doc.setFont('helvetica', 'bold');
@@ -510,6 +540,8 @@ export const PharmacyProcurementAndExpensesPanel: React.FC<PharmacyProcurementAn
       headStyles: { fillColor: [5, 150, 105], textColor: 255, fontStyle: 'bold' },
       styles: { fontSize: 8.5, cellPadding: 2.5 },
     });
+    const lastY = (doc as any).lastAutoTable?.finalY ? (doc as any).lastAutoTable.finalY + 8 : 160;
+    await stampProcurementPdf(doc, lastY);
     doc.save(`Pharmacy_Expenses_${new Date().toISOString().split('T')[0]}.pdf`);
   };
 
