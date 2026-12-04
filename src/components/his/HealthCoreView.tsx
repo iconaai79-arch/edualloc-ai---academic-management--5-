@@ -19,16 +19,16 @@ import { XIcon } from '../icons/XIcon';
 import { BeakerIcon } from '../icons/BeakerIcon';
 import { HeartIcon, ActivityIcon, ScissorsIcon, CalendarIcon, GlobeAltIcon, PhotoIcon, ChartLineIcon, ClockIcon, SignalIcon } from './HealthIcons';
 
-import { InpatientView } from './InpatientView';
-import { DentalView } from './DentalView';
-import { OphthalmologyView } from './OphthalmologyView';
-import { HISBillingView } from './HISBillingView';
+const InpatientView = React.lazy(() => import('./InpatientView').then(m => ({ default: m.InpatientView })));
+const DentalView = React.lazy(() => import('./DentalView').then(m => ({ default: m.DentalView })));
+const OphthalmologyView = React.lazy(() => import('./OphthalmologyView').then(m => ({ default: m.OphthalmologyView })));
+const HISBillingView = React.lazy(() => import('./HISBillingView').then(m => ({ default: m.HISBillingView })));
 import { SubscriptionExpiryBanner } from '../common/SubscriptionExpiryBanner';
-import { HISBroadcasterView } from './HISBroadcasterView';
-import { AppointmentsView } from './AppointmentsView';
-import { HISConfigView } from './HISConfigView';
-import { HISReportsView } from './HISReportsView';
-import { StaffAttendanceView } from './StaffAttendanceView';
+const HISBroadcasterView = React.lazy(() => import('./HISBroadcasterView').then(m => ({ default: m.HISBroadcasterView })));
+const AppointmentsView = React.lazy(() => import('./AppointmentsView').then(m => ({ default: m.AppointmentsView })));
+const HISConfigView = React.lazy(() => import('./HISConfigView').then(m => ({ default: m.HISConfigView })));
+const HISReportsView = React.lazy(() => import('./HISReportsView').then(m => ({ default: m.HISReportsView })));
+const StaffAttendanceView = React.lazy(() => import('./StaffAttendanceView').then(m => ({ default: m.StaffAttendanceView })));
 import { RegisterPatientModal } from './RegisterPatientModal';
 import { generateNextPatientId, advancePatientIdSequence } from '../../utils/hisPatientIdGenerator';
 import { UpdateVitalsModal } from './UpdateVitalsModal';
@@ -36,26 +36,25 @@ import { AddWardModal } from './AddWardModal';
 import { AddVisitModal } from './AddVisitModal';
 import { AddPrescriptionModal } from './AddPrescriptionModal';
 import { EmergencyTransferModal } from './EmergencyTransferModal';
-import { LabDiagnosticsView } from './LabDiagnosticsView';
-import { ModernPharmacyManager } from './ModernPharmacyManager';
-import { PharmacyView } from './PharmacyView';
+const LabDiagnosticsView = React.lazy(() => import('./LabDiagnosticsView').then(m => ({ default: m.LabDiagnosticsView })));
+const PharmacyView = React.lazy(() => import('./PharmacyView').then(m => ({ default: m.PharmacyView })));
 import { EduPulseHomeDashboard } from './EduPulseHomeDashboard';
 import { EduPulsePatientsList, getPatientAdmNo, getPatientContact } from './EduPulsePatientsList';
 import { isSyntheticAdmNo, isPlaceholderEmail } from '../../utils/academicUtils';
-import { ReceptionistView } from './ReceptionistView';
-import { DoctorDashboard } from './DoctorDashboard';
-import { HISQueueManagerView } from './HISQueueManagerView';
+const ReceptionistView = React.lazy(() => import('./ReceptionistView').then(m => ({ default: m.ReceptionistView })));
+const DoctorDashboard = React.lazy(() => import('./DoctorDashboard').then(m => ({ default: m.DoctorDashboard })));
+const HISQueueManagerView = React.lazy(() => import('./HISQueueManagerView').then(m => ({ default: m.HISQueueManagerView })));
 import { HISOverviewView } from './HISOverviewView';
-import { ReferenceLabPortalView } from './ReferenceLabPortalView';
-import { NursePortalView } from './NursePortalView';
-import { MCHMaternityCWCView } from './MCHMaternityCWCView';
+const ReferenceLabPortalView = React.lazy(() => import('./ReferenceLabPortalView').then(m => ({ default: m.ReferenceLabPortalView })));
+const NursePortalView = React.lazy(() => import('./NursePortalView').then(m => ({ default: m.NursePortalView })));
+const MCHMaternityCWCView = React.lazy(() => import('./MCHMaternityCWCView').then(m => ({ default: m.MCHMaternityCWCView })));
 import { generateInstitutionalDemoData } from '../../utils/demoData';
 import { apiService } from '../../services/apiService';
 import { generateOphthalPrescriptionPdf, generateTransferLetterPdf } from '../../services/pdfService';
 import { PdfViewer } from '../PdfViewer';
 
-import { HRManager } from '../HR/HRManager';
-import { BiometricAttendanceDashboard } from '../HR/BiometricAttendanceDashboard';
+const HRManager = React.lazy(() => import('../HR/HRManager').then(m => ({ default: m.HRManager })));
+const BiometricAttendanceDashboard = React.lazy(() => import('../HR/BiometricAttendanceDashboard').then(m => ({ default: m.BiometricAttendanceDashboard })));
 import { PayrollRecord, LeaveRequest, Institution } from '../../types';
 
 type HISModule = 'overview' | 'general' | 'inpatient' | 'dental' | 'eye' | 'ear' | 'billing' | 'broadcaster' | 'appointments' | 'config' | 'reports' | 'attendance' | 'diagnostics' | 'pharmacy' | 'hr' | 'biometrics' | 'receptionist' | 'patients' | 'doctor' | 'queuing' | 'reflab' | 'nurse' | 'mch';
@@ -1258,6 +1257,7 @@ export function HealthCoreView({ activeRole, userName, institutionId, users = []
             <main className="p-8 pt-0">
                 <div className="glass-morphism dark:bg-white/5 rounded-[3rem] border border-slate-200 dark:border-white/5 p-10 min-h-[70vh] shadow-2xl relative overflow-hidden backdrop-blur-3xl">
                     <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-indigo-500/5 blur-[120px] rounded-full -mr-64 -mt-64"></div>
+                    <React.Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400 animate-pulse">Loading clinical module...</div>}>
                     {(() => {
                         switch (activeModule) {
                             case 'overview': return <HISOverviewView institutionId={institutionId} userName={userName} activeRole={typeof activeRole === 'object' ? (activeRole as any)?.name : String(activeRole || '')} patients={patients} />;
@@ -1374,6 +1374,7 @@ export function HealthCoreView({ activeRole, userName, institutionId, users = []
                             default: return <GeneralMedicineView activePatient={activePatient} vitals={activePatientVitals} events={activePatientEvents} onOpenVitals={() => setIsUpdateVitalsOpen(true)} onOpenRegister={() => setIsRegisterModalOpen(true)} onAddVisit={() => setIsAddVisitOpen(true)} onAddPrescription={() => setIsPrescriptionModalOpen(true)} onOpenTransferLetter={() => setIsTransferModalOpen(true)} />;
                         }
                     })()}
+                    </React.Suspense>
                 </div>
             </main>
 

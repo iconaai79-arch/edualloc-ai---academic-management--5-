@@ -92,7 +92,7 @@ const AscTimetableLessonAttendanceManager = lazy(() => import('./AscTimetableLes
 
 
 import { ModuleAccessGuard } from './ModuleAccessGuard';
-import { RemedialLessonsManager } from './RemedialLessonsManager';
+const RemedialLessonsManager = lazy(() => import('./RemedialLessonsManager').then(m => ({ default: m.RemedialLessonsManager })));
 import { EduStaffSaccoManager, getLocalStaffSaccoAdmins, fetchStaffSaccoAdmins, EduSaccoAdminAssignment } from './Finance/EduStaffSaccoManager';
 import { ChurchDenominationProvider } from './church/ChurchDenominationProvider';
 
@@ -3473,14 +3473,16 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
 
                     return (
                         <div className="animate-fade-in-up">
-                            <RemedialLessonsManager
-                                currentUser={props.currentUser!}
-                                users={tenantScopedUsers}
-                                courses={tenantScopedCourses}
-                                subjects={tenantScopedSubjects}
-                                currentInstitution={props.currentInstitution}
-                                onLogAction={props.onLogAction}
-                            />
+                            <Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400 animate-pulse">Loading Remedial Manager...</div>}>
+                                <RemedialLessonsManager
+                                    currentUser={props.currentUser!}
+                                    users={tenantScopedUsers}
+                                    courses={tenantScopedCourses}
+                                    subjects={tenantScopedSubjects}
+                                    currentInstitution={props.currentInstitution}
+                                    onLogAction={props.onLogAction}
+                                />
+                            </Suspense>
                         </div>
                     );
                 })()}

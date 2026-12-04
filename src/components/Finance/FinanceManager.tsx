@@ -37,15 +37,15 @@ import { ShieldCheckIcon } from '../icons/ShieldCheckIcon';
 import { PhotoIcon } from '../icons/PhotoIcon';
 import { WalletIcon } from '../icons/WalletIcon';
 import { RetailRequisitions } from '../retail/RetailRequisitions';
-import { ProcurementHub } from './ProcurementHub';
+const ProcurementHub = React.lazy(() => import('./ProcurementHub').then(m => ({ default: m.ProcurementHub })));
 import { apiService, safeLocalStorage } from '../../services/apiService';
 import { localDb } from '../../services/localDb';
-import { FinancialAuditDashboard } from './FinancialAuditDashboard';
-import { AnnualReportWizard } from './AnnualReportWizard';
+const FinancialAuditDashboard = React.lazy(() => import('./FinancialAuditDashboard').then(m => ({ default: m.FinancialAuditDashboard })));
+const AnnualReportWizard = React.lazy(() => import('./AnnualReportWizard').then(m => ({ default: m.AnnualReportWizard })));
 import { FinancialYearReportsView, ReportFinancialYearOption } from './FinancialYearReportsView';
-import { ServerLedgerExplorer } from './ServerLedgerExplorer';
-import { BankReconciliationView } from './BankReconciliationView';
-import { TrialBalanceCoaView } from './TrialBalanceCoaView';
+const ServerLedgerExplorer = React.lazy(() => import('./ServerLedgerExplorer').then(m => ({ default: m.ServerLedgerExplorer })));
+const BankReconciliationView = React.lazy(() => import('./BankReconciliationView').then(m => ({ default: m.BankReconciliationView })));
+const TrialBalanceCoaView = React.lazy(() => import('./TrialBalanceCoaView').then(m => ({ default: m.TrialBalanceCoaView })));
 import { YearEndRollForwardModal } from './YearEndRollForwardModal';
 import { checkSingleDateClosedFyGuard, FinancialYearPeriod } from '../../utils/financialYearLock';
 import { resolveCalendarOpeningBalance, resolveFinancialYearOpeningBalance } from '../../utils/openingBalanceUtils';
@@ -57,10 +57,10 @@ import {
     computeFeeBuilderTermTotal,
     computeFeeBuilderYearlyTotal,
 } from '../../utils/feeStructureBuilderUtils.ts';
-import { CpaReportingDashboard } from './CpaReportingDashboard';
-import { BankFeedsManager } from './BankFeedsManager';
+const CpaReportingDashboard = React.lazy(() => import('./CpaReportingDashboard').then(m => ({ default: m.CpaReportingDashboard })));
+const BankFeedsManager = React.lazy(() => import('./BankFeedsManager').then(m => ({ default: m.BankFeedsManager })));
 import { ParentLedgerPortal } from './ParentLedgerPortal';
-import { AiFinancialIntelligence } from './AiFinancialIntelligence';
+const AiFinancialIntelligence = React.lazy(() => import('./AiFinancialIntelligence').then(m => ({ default: m.AiFinancialIntelligence })));
 import { isEduInstitution, isSchoolInstitution } from '../../utils/roleUtils';
 import { KenyanOfficialStamp } from '../common/KenyanOfficialStamp';
 import { generateKenyanStampSvgString } from '../../utils/stampGenerator';
@@ -13899,19 +13899,21 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
 
                 {/* Dedicated Full-Page Bank & M-Pesa Feed Management Sub-Tab */}
                 {activeTab === 'receipts' && receiptsMainTab === 'bank_feed' && (
-                    <BankFeedsManager
-                        institution={props.institution}
-                        students={mergedStudents.length > 0 ? mergedStudents : (props.students || [])}
-                        receipts={mergedReceipts.length > 0 ? mergedReceipts : (props.receipts || [])}
-                        expenses={mappedExpenses}
-                        companyDetails={props.companyDetails}
-                        onReceiptCreated={(newRec) => {
-                            setAllBranchReceipts((prev: any[]) => [newRec, ...prev]);
-                            if ((props as any).onReceiptCreated) (props as any).onReceiptCreated(newRec);
-                            if (props.onRefreshData) props.onRefreshData();
-                        }}
-                        onLogAction={props.onLogAction}
-                    />
+                    <React.Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400 animate-pulse">Loading Bank Feeds...</div>}>
+                        <BankFeedsManager
+                            institution={props.institution}
+                            students={mergedStudents.length > 0 ? mergedStudents : (props.students || [])}
+                            receipts={mergedReceipts.length > 0 ? mergedReceipts : (props.receipts || [])}
+                            expenses={mappedExpenses}
+                            companyDetails={props.companyDetails}
+                            onReceiptCreated={(newRec) => {
+                                setAllBranchReceipts((prev: any[]) => [newRec, ...prev]);
+                                if ((props as any).onReceiptCreated) (props as any).onReceiptCreated(newRec);
+                                if (props.onRefreshData) props.onRefreshData();
+                            }}
+                            onLogAction={props.onLogAction}
+                        />
+                    </React.Suspense>
                 )}
 
                 {/* Receive Other Income Modal */}
@@ -15298,10 +15300,12 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
 
                 {activeTab === 'requisitions' && (
                     <div className="bg-white dark:bg-slate-900 p-8 rounded-[3.5rem] border border-slate-100 dark:border-slate-800 shadow-sm">
-                        <ProcurementHub
-                            institution={props.institution}
-                            currentUser={props.currentUser}
-                        />
+                        <React.Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400 animate-pulse">Loading Procurement Hub...</div>}>
+                            <ProcurementHub
+                                institution={props.institution}
+                                currentUser={props.currentUser}
+                            />
+                        </React.Suspense>
                     </div>
                 )}
 
@@ -15380,6 +15384,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                             </button>
                         </div>
 
+                        <React.Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400 animate-pulse">Loading Audit &amp; Reporting module...</div>}>
                         {auditSubTab === 'cpa_general_ledger' && (
                             <CpaReportingDashboard
                                 institution={props.institution}
@@ -15429,6 +15434,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                 />
                             </div>
                         )}
+                        </React.Suspense>
                     </div>
                 )}
 
@@ -17453,51 +17459,57 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
 
                             {/* Bank & M-Pesa Reconciliation Statement */}
                             {reportsSubTab === 'bank_recon' && (
-                                <BankReconciliationView
-                                    institution={props.institution}
-                                    selectedFy={selectedReportFy}
-                                    bankAccounts={bankAccounts}
-                                    allReceipts={mappedReceipts}
-                                    allExpenses={props.expenses || []}
-                                    letterheadUrl={resolvedFinanceLetterheadUrl}
-                                    logoUrl={resolvedFinanceLogoUrl}
-                                    loadLetterheadImageForPdf={loadLetterheadImageForPdf}
-                                    onExportCsv={exportCSV}
-                                    onLogAction={props.onLogAction}
-                                />
+                                <React.Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400 animate-pulse">Loading Bank Reconciliation...</div>}>
+                                    <BankReconciliationView
+                                        institution={props.institution}
+                                        selectedFy={selectedReportFy}
+                                        bankAccounts={bankAccounts}
+                                        allReceipts={mappedReceipts}
+                                        allExpenses={props.expenses || []}
+                                        letterheadUrl={resolvedFinanceLetterheadUrl}
+                                        logoUrl={resolvedFinanceLogoUrl}
+                                        loadLetterheadImageForPdf={loadLetterheadImageForPdf}
+                                        onExportCsv={exportCSV}
+                                        onLogAction={props.onLogAction}
+                                    />
+                                </React.Suspense>
                             )}
 
                             {/* Chart of Accounts & Balanced Double-Entry Trial Balance */}
                             {reportsSubTab === 'trial_balance' && (
-                                <TrialBalanceCoaView
-                                    institution={props.institution}
-                                    isPrivateSchool={isPrivateSchool}
-                                    selectedFy={selectedReportFy}
-                                    students={mergedStudents.length > 0 ? mergedStudents : (props.students || [])}
-                                    allInvoices={mappedInvoices}
-                                    allReceipts={mappedReceipts}
-                                    allExpenses={props.expenses || []}
-                                    allPayroll={props.payrollRecords || []}
-                                    allGokLogs={gokCapLogs || []}
-                                    allBursaries={bursaryRecords || []}
-                                    letterheadUrl={resolvedFinanceLetterheadUrl}
-                                    logoUrl={resolvedFinanceLogoUrl}
-                                    loadLetterheadImageForPdf={loadLetterheadImageForPdf}
-                                    onExportCsv={exportCSV}
-                                />
+                                <React.Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400 animate-pulse">Loading Trial Balance...</div>}>
+                                    <TrialBalanceCoaView
+                                        institution={props.institution}
+                                        isPrivateSchool={isPrivateSchool}
+                                        selectedFy={selectedReportFy}
+                                        students={mergedStudents.length > 0 ? mergedStudents : (props.students || [])}
+                                        allInvoices={mappedInvoices}
+                                        allReceipts={mappedReceipts}
+                                        allExpenses={props.expenses || []}
+                                        allPayroll={props.payrollRecords || []}
+                                        allGokLogs={gokCapLogs || []}
+                                        allBursaries={bursaryRecords || []}
+                                        letterheadUrl={resolvedFinanceLetterheadUrl}
+                                        logoUrl={resolvedFinanceLogoUrl}
+                                        loadLetterheadImageForPdf={loadLetterheadImageForPdf}
+                                        onExportCsv={exportCSV}
+                                    />
+                                </React.Suspense>
                             )}
 
                             {/* Server-Side SQL Ledger & Aggregations */}
                             {reportsSubTab === 'sql_ledger' && (
-                                <ServerLedgerExplorer
-                                    institution={props.institution}
-                                    selectedFy={selectedReportFy}
-                                    fallbackInvoices={mappedInvoices}
-                                    fallbackReceipts={mappedReceipts}
-                                    fallbackExpenses={props.expenses || []}
-                                    fallbackPayroll={props.payrollRecords || []}
-                                    onExportCsv={exportCSV}
-                                />
+                                <React.Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400 animate-pulse">Loading Server Ledger...</div>}>
+                                    <ServerLedgerExplorer
+                                        institution={props.institution}
+                                        selectedFy={selectedReportFy}
+                                        fallbackInvoices={mappedInvoices}
+                                        fallbackReceipts={mappedReceipts}
+                                        fallbackExpenses={props.expenses || []}
+                                        fallbackPayroll={props.payrollRecords || []}
+                                        onExportCsv={exportCSV}
+                                    />
+                                </React.Suspense>
                             )}
 
                             {/* Financial Year Reports Pack */}
@@ -17641,13 +17653,15 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                             {/* FY2025-26 Annual Template / Annual Report Wizard */}
                             {reportsSubTab === 'annual_wizard' && (
                                 <div className="animate-in fade-in duration-300">
-                                    <AnnualReportWizard
-                                        invoices={fyInvoices}
-                                        receipts={fyReceipts}
-                                        expenses={fyExpenses}
-                                        institution={props.institution}
-                                        companyDetails={props.companyDetails}
-                                    />
+                                    <React.Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400 animate-pulse">Loading Annual Report Wizard...</div>}>
+                                        <AnnualReportWizard
+                                            invoices={fyInvoices}
+                                            receipts={fyReceipts}
+                                            expenses={fyExpenses}
+                                            institution={props.institution}
+                                            companyDetails={props.companyDetails}
+                                        />
+                                    </React.Suspense>
                                 </div>
                             )}
 
