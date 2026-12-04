@@ -18,6 +18,7 @@ import { KenyanOfficialStamp } from '../common/KenyanOfficialStamp';
 import { generateStampDataUri, formatStampDate } from '../../utils/stampGenerator';
 import { PublicStampPaymentModal } from './PublicStampPaymentModal';
 import { PublicSmartTimetableSimulator } from './PublicSmartTimetableSimulator';
+import { PublicSchoolFinanceSimulator } from './PublicSchoolFinanceSimulator';
 import { EduAiAvatar } from '../common/EduAiAvatar';
 import { EduAiPromoVideoPlayer } from './EduAiPromoVideoPlayer';
 
@@ -293,7 +294,13 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // ── LIVE AUTOMATION PLAYGROUND STATES ──
-  const [playgroundTab, setPlaygroundTab] = useState<'timetable' | 'stamp' | 'mpesa'>('timetable');
+  const [playgroundTab, setPlaygroundTab] = useState<'timetable' | 'finance' | 'stamp' | 'mpesa'>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('fsim')) return 'finance';
+    } catch (_) {}
+    return 'timetable';
+  });
 
   // Stamp Playground
   const [stampShape, setStampShape] = useState<'circle' | 'oval'>('circle');
@@ -517,6 +524,15 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
           </a>
 
           <a
+            href="#playground"
+            onClick={() => setPlaygroundTab('finance')}
+            className="px-7 py-4 rounded-2xl bg-teal-600 hover:bg-teal-500 text-white font-black text-sm uppercase tracking-widest shadow-2xl shadow-teal-600/35 flex items-center gap-2.5 transition-all cursor-pointer hover:scale-105"
+          >
+            <DollarSign className="w-4 h-4 text-teal-100" />
+            <span>Try School Finance Simulator</span>
+          </a>
+
+          <a
             href="#promo-video"
             className="px-7 py-4 rounded-2xl bg-emerald-600/90 hover:bg-emerald-500 text-white font-black text-sm uppercase tracking-widest shadow-xl shadow-emerald-600/25 flex items-center gap-2.5 transition-all cursor-pointer hover:scale-105"
           >
@@ -720,6 +736,7 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
         <div className="flex flex-wrap justify-center gap-3 mb-10">
           {[
             { id: 'timetable', label: '🗂️ Smart Timetable Simulator (aSc Demo)', icon: Calendar },
+            { id: 'finance', label: '💰 School Finance & Bursar Simulator (7-Step Demo)', icon: DollarSign },
             { id: 'stamp', label: '⭕ Kenyan Official Stamp & Dater Generator', icon: Palette },
             { id: 'mpesa', label: '💳 M-Pesa STK & Instant Receipt Simulator', icon: CreditCard },
           ].map(tab => (
@@ -742,6 +759,13 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
         {playgroundTab === 'timetable' && (
           <div className="animate-fade-in">
             <PublicSmartTimetableSimulator onRegister={onRegister} onBookDemo={onBookDemo} />
+          </div>
+        )}
+
+        {/* ── PLAYGROUND 0B: SCHOOL FINANCE & BURSAR INTERACTIVE SIMULATOR ── */}
+        {playgroundTab === 'finance' && (
+          <div className="animate-fade-in">
+            <PublicSchoolFinanceSimulator onRegister={onRegister} onBookDemo={onBookDemo} />
           </div>
         )}
 

@@ -21,10 +21,18 @@ export const PerspectiveReturnButton: React.FC<{
         new URLSearchParams(window.location.search).get('view') === 'auto_market' ||
         new URLSearchParams(window.location.search).get('view') === 'showroom'
     );
+    const isShowcaseHost = typeof window !== 'undefined' && (
+        window.location.hostname === 'www.eduai.co.ke' ||
+        window.location.hostname === 'eduai.co.ke' ||
+        window.location.hostname === 'showcase.eduai.co.ke' ||
+        window.location.hostname.includes('showcase') ||
+        new URLSearchParams(window.location.search).get('view') === 'showcase' ||
+        new URLSearchParams(window.location.search).get('view') === 'marketing'
+    );
 
     if (!role && !isImpersonatedSession && hasCurrentUser) return null;
     if (!hasCurrentUser && !isPublicView) return null;
-    if (!hasCurrentUser && (hideReturnToLogin || isMarketplaceHost)) return null;
+    if (!hasCurrentUser && (hideReturnToLogin || isMarketplaceHost || isShowcaseHost)) return null;
 
     const isReseller = impersonatorType === 'reseller';
 

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import type { Invoice, InvoiceItem, InvoiceClient, CompanyInvoiceSettings, Receipt, Institution, User, CompanyDetails, MpesaTransaction, LetterheadConfig, OfficialStampConfig, RecurringInvoice } from '../../types';
 import { apiService } from '../../services/apiService';
-import { downloadInvoicePdf, downloadQuotePdf, downloadReceiptPdf } from '../../services/pdfService';
+import { downloadInvoicePdf, downloadQuotePdf, downloadReceiptPdf, downloadCorporateStatementPdf } from '../../services/pdfService';
 import { sendEmailNotification } from '../../services/emailService';
 import { RecurringInvoicesTab } from './RecurringInvoicesTab';
 
@@ -169,6 +169,36 @@ const normalizeInvoiceDoc = (inv: any): Invoice => {
     };
 };
 
+const normalizePersistedStampConfig = (raw: any): OfficialStampConfig | undefined => {
+    if (!raw || typeof raw !== 'object') return undefined;
+    const rawMode = raw.mode;
+    const mode: OfficialStampConfig['mode'] =
+        rawMode === 'uploaded' || rawMode === 'none' || rawMode === 'system_generated'
+            ? rawMode
+            : (raw.stampImageUrl || raw.stamp_image_url ? 'uploaded' : 'system_generated');
+    const rawShape = raw.shape;
+    const shape: OfficialStampConfig['shape'] =
+        rawShape === 'oval' || rawShape === 'rectangle' ? rawShape : 'circle';
+    return {
+        mode,
+        shape,
+        stampImageUrl: raw.stampImageUrl ?? raw.stamp_image_url ?? null,
+        inkColor: raw.inkColor ?? raw.ink_color ?? '#0047AB',
+        daterColor: raw.daterColor ?? raw.dater_color ?? '#DC2626',
+        institutionName: raw.institutionName ?? raw.institution_name,
+        addressLine: raw.addressLine ?? raw.address_line,
+        contactPhone: raw.contactPhone ?? raw.contact_phone,
+        department: raw.department,
+        customDatePrefix: raw.customDatePrefix ?? raw.custom_date_prefix,
+        dateFormat: raw.dateFormat ?? raw.date_format ?? 'DD MMM YYYY',
+        showSignatureLine: raw.showSignatureLine ?? raw.show_signature_line ?? true,
+        signatureLabel: raw.signatureLabel ?? raw.signature_label ?? 'Sign:...................',
+        showStars: raw.showStars ?? raw.show_stars ?? true,
+        showDate: raw.showDate ?? raw.show_date ?? true,
+        rotationAngle: raw.rotationAngle ?? raw.rotation_angle ?? -3,
+    };
+};
+
 export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps> = ({
     currentUser,
     currentInstitution,
@@ -328,7 +358,74 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
     const [formTermsTemplate, setFormTermsTemplate] = useState('Payment is due within 14 calendar days from issue date. Electronic copies are legally binding.');
     const [formLogoUrl, setFormLogoUrl] = useState('');
     const [formStampUrl, setFormStampUrl] = useState('');
+    const [customStampConfig, setCustomStampConfig] = useState<OfficialStampConfig | undefined>(() =>
+        normalizePersistedStampConfig(
+            currentInstitution?.letterheadConfig?.stampConfig ||
+            letterheadConfig?.stampConfig ||
+            companyDetails?.letterheadConfig?.stampConfig
+        )
+    );
+    const [showDigitalStamp, setShowDigitalStamp] = useState<boolean>(() => {
+        const initCfg = normalizePersistedStampConfig(
+            currentInstitution?.letterheadConfig?.stampConfig ||
+            letterheadConfig?.stampConfig ||
+            companyDetails?.letterheadConfig?.stampConfig
+        );
+        return (
+            currentInstitution?.letterheadConfig?.showStamp !== false &&
+            letterheadConfig?.showStamp !== false &&
+            initCfg?.mode !== 'none'
+        );
+    });
     const [isSavingSettings, setIsSavingSettings] = useState(false);
+
+    const buildEffectiveStampConfig = (departmentDefault: string, targetInst?: Institution | null): OfficialStampConfig => {
+        if (!showDigitalStamp) {
+            return { mode: 'none' };
+        }
+        const inst = targetInst || currentInstitution;
+        const resolvedUploadedUrl =
+            customStampConfig?.stampImageUrl ||
+            formStampUrl ||
+            inst?.letterheadConfig?.stampImageUrl ||
+            (inst as any)?.stampUrl ||
+            (inst as any)?.stamp_url ||
+            null;
+        if (customStampConfig) {
+            return {
+                ...customStampConfig,
+                stampImageUrl: resolvedUploadedUrl,
+                department: customStampConfig.department || departmentDefault,
+            };
+        }
+        return {
+            mode: resolvedUploadedUrl ? 'uploaded' : 'system_generated',
+            shape: 'circle',
+            inkColor: '#0047AB',
+            daterColor: '#DC2626',
+            department: departmentDefault,
+            institutionName: inst?.name || companyDetails?.name || 'COMMERCIAL ENTERPRISE',
+            addressLine: inst?.address || companyDetails?.address || 'P.O. BOX 1341-00100 NAIROBI',
+            contactPhone: inst?.phoneNumber || companyDetails?.phone || '0700000000',
+            stampImageUrl: resolvedUploadedUrl,
+            showStars: true,
+            showDate: true,
+            showSignatureLine: true,
+        };
+    };
+
+    const buildEffectiveLetterheadConfig = (departmentDefault: string, footerDefault: string, targetInst?: Institution | null): LetterheadConfig => {
+        const inst = targetInst || currentInstitution;
+        const effStampConfig = buildEffectiveStampConfig(departmentDefault, inst);
+        return {
+            headerImageUrl: formHeaderImageUrl || inst?.letterheadConfig?.headerImageUrl || (inst as any)?.headerImageUrl || letterheadConfig?.headerImageUrl || companyDetails?.letterheadConfig?.headerImageUrl || (companyDetails as any)?.headerImageUrl || null,
+            footerImageUrl: formFooterImageUrl || inst?.letterheadConfig?.footerImageUrl || inst?.footerImageUrl || letterheadConfig?.footerImageUrl || companyDetails?.letterheadConfig?.footerImageUrl || (companyDetails as any)?.footerImageUrl || null,
+            stampImageUrl: effStampConfig.stampImageUrl || formStampUrl || inst?.letterheadConfig?.stampImageUrl || (inst as any)?.stampUrl || letterheadConfig?.stampImageUrl || companyDetails?.letterheadConfig?.stampImageUrl || (companyDetails as any)?.stampUrl || null,
+            footerText: inst?.letterheadConfig?.footerText || letterheadConfig?.footerText || companyDetails?.letterheadConfig?.footerText || footerDefault,
+            showStamp: showDigitalStamp && effStampConfig.mode !== 'none',
+            stampConfig: effStampConfig,
+        };
+    };
 
     const institutionMap = useMemo(() => {
         const map = new Map<string, Institution>();
@@ -490,6 +587,22 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
                 if (s.termsTemplate) setFormTermsTemplate(s.termsTemplate);
                 if (s.logoUrl) setFormLogoUrl(s.logoUrl);
                 if (s.stampUrl) setFormStampUrl(s.stampUrl);
+                let parsedMeta: any = s.metadata;
+                if (typeof parsedMeta === 'string') {
+                    try { parsedMeta = JSON.parse(parsedMeta); } catch { parsedMeta = {}; }
+                }
+                if (parsedMeta && typeof parsedMeta === 'object') {
+                    const savedStampCfg = normalizePersistedStampConfig(parsedMeta.stampConfig || parsedMeta.stamp_config);
+                    if (savedStampCfg) {
+                        setCustomStampConfig(savedStampCfg);
+                    }
+                    const savedShowStamp = parsedMeta.showStamp ?? parsedMeta.show_stamp;
+                    if (typeof savedShowStamp === 'boolean') {
+                        setShowDigitalStamp(savedShowStamp);
+                    } else if (savedStampCfg) {
+                        setShowDigitalStamp(savedStampCfg.mode !== 'none');
+                    }
+                }
             }
 
             // Fallback letterhead defaults from institution / company details
@@ -1481,6 +1594,11 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
             termsTemplate: formTermsTemplate,
             logoUrl: formLogoUrl,
             stampUrl: formStampUrl,
+            metadata: {
+                ...(settings?.metadata && typeof settings.metadata === 'object' ? settings.metadata : {}),
+                stampConfig: buildEffectiveStampConfig('FINANCE & BILLING'),
+                showStamp: showDigitalStamp,
+            },
             updatedAt: new Date().toISOString()
         };
 
@@ -1537,29 +1655,11 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
     // Download PDF Invoice / Quote with Letterhead
     const handleDownloadDocument = async (doc: Invoice) => {
         try {
-            const effectiveStampConfig: OfficialStampConfig = currentInstitution?.letterheadConfig?.stampConfig || {
-                mode: (formStampUrl || currentInstitution?.letterheadConfig?.stampImageUrl) ? 'uploaded' : 'system_generated',
-                shape: 'circle',
-                inkColor: '#0047AB',
-                daterColor: '#DC2626',
-                department: doc.status === 'quote' ? 'ESTIMATES & QUOTES' : 'FINANCE & BILLING',
-                institutionName: currentInstitution?.name || companyDetails?.name || 'COMMERCIAL ENTERPRISE',
-                addressLine: currentInstitution?.address || companyDetails?.address || 'P.O. BOX 1341-00100 NAIROBI',
-                contactPhone: currentInstitution?.phoneNumber || companyDetails?.phone || '0700000000',
-                stampImageUrl: formStampUrl || currentInstitution?.letterheadConfig?.stampImageUrl || null,
-                showStars: true,
-                showDate: true,
-                showSignatureLine: true
-            };
-
-            const effectiveLetterheadConfig: LetterheadConfig = {
-                headerImageUrl: formHeaderImageUrl || currentInstitution?.letterheadConfig?.headerImageUrl || (currentInstitution as any)?.headerImageUrl || letterheadConfig?.headerImageUrl || companyDetails?.letterheadConfig?.headerImageUrl || (companyDetails as any)?.headerImageUrl || null,
-                footerImageUrl: formFooterImageUrl || currentInstitution?.letterheadConfig?.footerImageUrl || currentInstitution?.footerImageUrl || letterheadConfig?.footerImageUrl || companyDetails?.letterheadConfig?.footerImageUrl || (companyDetails as any)?.footerImageUrl || null,
-                stampImageUrl: formStampUrl || currentInstitution?.letterheadConfig?.stampImageUrl || (currentInstitution as any)?.stampUrl || letterheadConfig?.stampImageUrl || companyDetails?.letterheadConfig?.stampImageUrl || (companyDetails as any)?.stampUrl || null,
-                footerText: currentInstitution?.letterheadConfig?.footerText || letterheadConfig?.footerText || companyDetails?.letterheadConfig?.footerText || `${currentInstitution?.name || 'EduAI'} - Official Corporate Document`,
-                showStamp: true,
-                stampConfig: effectiveStampConfig
-            };
+            const deptDefault = doc.status === 'quote' ? 'ESTIMATES & QUOTES' : 'FINANCE & BILLING';
+            const effectiveLetterheadConfig = buildEffectiveLetterheadConfig(
+                deptDefault,
+                `${currentInstitution?.name || 'EduAI'} - Official Corporate Document`
+            );
 
             const effectiveInstitution: Institution = {
                 ...currentInstitution,
@@ -1604,29 +1704,11 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
             const targetInst = institutionMap.get(rec.institutionId || '') || currentInstitution;
             const matchingInv = invoices.find(i => i.id === rec.invoiceId);
             const client = clients.find(c => c.id === matchingInv?.clientId);
-            const effectiveReceiptStampConfig: OfficialStampConfig = targetInst?.letterheadConfig?.stampConfig || {
-                mode: (formStampUrl || targetInst?.letterheadConfig?.stampImageUrl) ? 'uploaded' : 'system_generated',
-                shape: 'circle',
-                inkColor: '#0047AB',
-                daterColor: '#DC2626',
-                department: 'OFFICIAL RECEIPT',
-                institutionName: targetInst?.name || companyDetails?.name || 'COMMERCIAL ENTERPRISE',
-                addressLine: targetInst?.address || companyDetails?.address || 'P.O. BOX 1341-00100 NAIROBI',
-                contactPhone: targetInst?.phoneNumber || companyDetails?.phone || '0700000000',
-                stampImageUrl: formStampUrl || targetInst?.letterheadConfig?.stampImageUrl || null,
-                showStars: true,
-                showDate: true,
-                showSignatureLine: true
-            };
-
-            const effectiveLetterheadConfig: LetterheadConfig = {
-                headerImageUrl: formHeaderImageUrl || targetInst?.letterheadConfig?.headerImageUrl || letterheadConfig?.headerImageUrl || companyDetails?.letterheadConfig?.headerImageUrl || (targetInst as any)?.headerImageUrl || null,
-                footerImageUrl: formFooterImageUrl || targetInst?.letterheadConfig?.footerImageUrl || letterheadConfig?.footerImageUrl || companyDetails?.letterheadConfig?.footerImageUrl || targetInst?.footerImageUrl || null,
-                stampImageUrl: formStampUrl || targetInst?.letterheadConfig?.stampImageUrl || letterheadConfig?.stampImageUrl || companyDetails?.letterheadConfig?.stampImageUrl || (targetInst as any)?.stampUrl || null,
-                footerText: targetInst?.letterheadConfig?.footerText || letterheadConfig?.footerText || companyDetails?.letterheadConfig?.footerText || `${targetInst?.name || 'EduAI'} - Official Receipt`,
-                showStamp: true,
-                stampConfig: effectiveReceiptStampConfig
-            };
+            const effectiveLetterheadConfig = buildEffectiveLetterheadConfig(
+                'OFFICIAL RECEIPT',
+                `${targetInst?.name || 'EduAI'} - Official Receipt`,
+                targetInst
+            );
 
             const targetInstWithLetterhead: Institution = {
                 ...targetInst,
@@ -1678,6 +1760,47 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
         } catch (err: any) {
             console.error("Failed to generate receipt PDF:", err);
             alert("Failed to generate receipt PDF: " + (err.message || err));
+        }
+    };
+
+    // Download PDF Customer Statement with Digital Stamp
+    const handleDownloadStatementPdf = async () => {
+        if (!statementClientId) return;
+        try {
+            const selClient = clients.find(c => c.id === statementClientId);
+            if (!selClient) return;
+            const effectiveLetterheadConfig = buildEffectiveLetterheadConfig(
+                'ACCOUNTS & STATEMENTS',
+                `${currentInstitution?.name || companyDetails?.name || 'EduAI'} - Official Client Statement`
+            );
+            const effectiveInstitution: Institution = {
+                ...currentInstitution,
+                letterheadConfig: effectiveLetterheadConfig,
+                logoUrl: formLogoUrl || currentInstitution?.logoUrl || logoUrl || companyDetails?.logoUrl || '',
+                footerImageUrl: effectiveLetterheadConfig.footerImageUrl || undefined,
+            };
+            const effectiveCompanyDetails: CompanyDetails = {
+                ...(companyDetails || {}),
+                name: currentInstitution?.name || companyDetails?.name || 'Corporate Invoicing Hub',
+                address: currentInstitution?.address || companyDetails?.address || 'P.O. Box 100, City',
+                phone: currentInstitution?.phoneNumber || companyDetails?.phone || '0700000000',
+                email: currentInstitution?.email || companyDetails?.email || 'billing@company.com',
+                website: currentInstitution?.website || companyDetails?.website || '',
+                letterheadConfig: effectiveLetterheadConfig,
+                logoUrl: effectiveInstitution.logoUrl ?? null,
+            } as CompanyDetails;
+            await downloadCorporateStatementPdf(
+                selClient,
+                statementLedger,
+                formCurrency,
+                effectiveInstitution,
+                effectiveCompanyDetails,
+                formLogoUrl || currentInstitution?.logoUrl || logoUrl || null,
+                currentUser?.name || 'Accounts Officer'
+            );
+        } catch (err: any) {
+            console.error('Failed to generate corporate statement PDF:', err);
+            alert('Failed to generate statement PDF: ' + (err.message || err));
         }
     };
 
@@ -1796,6 +1919,13 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
                         className="px-4 py-3 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-2xl text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-2"
                     >
                         <BuildingOfficeIcon className="w-4 h-4" /> Add Client
+                    </button>
+                    <button
+                        onClick={() => setShowStampCustomizer(true)}
+                        className="px-4 py-3 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-200 border border-emerald-400/30 rounded-2xl text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-2"
+                        title="Configure Official Digital Stamp for Corporate Invoices, Quotes, Receipts & Statements"
+                    >
+                        <span>🔏</span> Digital Stamp
                     </button>
                 </div>
             </div>
@@ -2542,6 +2672,13 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
                                 ))}
                             </select>
                             <button
+                                onClick={handleDownloadStatementPdf}
+                                disabled={!statementClientId}
+                                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold uppercase tracking-wider disabled:opacity-50 flex items-center gap-2"
+                            >
+                                📄 Download PDF
+                            </button>
+                            <button
                                 onClick={() => window.print()}
                                 disabled={!statementClientId}
                                 className="px-4 py-2 bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 text-white rounded-xl text-xs font-bold uppercase tracking-wider disabled:opacity-50 flex items-center gap-2"
@@ -2553,6 +2690,37 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
 
                     {statementClientId ? (
                         <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-4">
+                            {/* Official Issuer Header in Statement */}
+                            <div className="pb-4 border-b border-slate-100 dark:border-slate-700 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                                <div className="flex items-center gap-3">
+                                    {(formLogoUrl || currentInstitution?.logoUrl || logoUrl) && (
+                                        <img
+                                            src={formLogoUrl || currentInstitution?.logoUrl || logoUrl || ''}
+                                            alt="Company Logo"
+                                            className="h-11 w-auto object-contain rounded-lg"
+                                        />
+                                    )}
+                                    <div>
+                                        <h3 className="text-sm font-black uppercase tracking-tight text-slate-900 dark:text-white">
+                                            {currentInstitution?.name || companyDetails?.name || 'Corporate Invoicing Hub'}
+                                        </h3>
+                                        <p className="text-[11px] text-slate-500">
+                                            {currentInstitution?.address || companyDetails?.address || ''}
+                                            {(currentInstitution?.phoneNumber || companyDetails?.phone) ? ` · ${currentInstitution?.phoneNumber || companyDetails?.phone}` : ''}
+                                            {(currentInstitution?.email || companyDetails?.email) ? ` · ${currentInstitution?.email || companyDetails?.email}` : ''}
+                                        </p>
+                                    </div>
+                                </div>
+                                <div className="text-left sm:text-right">
+                                    <span className="inline-block px-2.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 text-[9px] font-black uppercase tracking-widest border border-indigo-200 dark:border-indigo-800">
+                                        Statement of Account
+                                    </span>
+                                    <p className="text-[11px] text-slate-400 font-semibold mt-1">
+                                        Issued: {new Date().toLocaleDateString('en-KE', { day: '2-digit', month: 'short', year: 'numeric' })}
+                                    </p>
+                                </div>
+                            </div>
+
                             {/* Client Header in Statement */}
                             {(() => {
                                 const sel = clients.find(c => c.id === statementClientId);
@@ -2621,6 +2789,43 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
                                         )}
                                     </tbody>
                                 </table>
+                            </div>
+
+                            {/* Official Sign-Off & Digital Stamp */}
+                            <div className="pt-5 border-t border-slate-100 dark:border-slate-700 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
+                                <div className="space-y-1">
+                                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                                        Issued By Accounts Officer
+                                    </p>
+                                    <p className="text-xs font-black text-slate-800 dark:text-white uppercase">
+                                        {currentUser?.name || 'Accounts Department'}
+                                    </p>
+                                    <p className="text-[11px] text-slate-500">
+                                        {currentInstitution?.name || companyDetails?.name || 'Corporate Invoicing Hub'} · Verified Account Statement
+                                    </p>
+                                </div>
+                                {showDigitalStamp ? (
+                                    <div className="flex flex-col items-center self-center sm:self-end">
+                                        <KenyanOfficialStamp
+                                            institution={currentInstitution}
+                                            config={buildEffectiveStampConfig('ACCOUNTS & STATEMENTS')}
+                                            departmentOverride={customStampConfig?.department || 'ACCOUNTS & STATEMENTS'}
+                                            size={135}
+                                            showDate={true}
+                                        />
+                                        <span className="text-[9px] font-black uppercase tracking-wider text-slate-400 mt-1">
+                                            Official Digital Stamp
+                                        </span>
+                                    </div>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowStampCustomizer(true)}
+                                        className="text-[10px] font-bold text-indigo-600 hover:underline"
+                                    >
+                                        + Enable Digital Stamp
+                                    </button>
+                                )}
                             </div>
                         </div>
                     ) : (
@@ -2859,6 +3064,17 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
                                     <p className="text-[10px] text-slate-400">
                                         Official Kenyan double-ring rubber stamp with red dater, postal box, and institutional verification seal.
                                     </p>
+                                    <label className="mt-2 inline-flex items-center gap-2 cursor-pointer select-none">
+                                        <input
+                                            type="checkbox"
+                                            checked={showDigitalStamp}
+                                            onChange={e => setShowDigitalStamp(e.target.checked)}
+                                            className="w-4 h-4 rounded text-indigo-600 border-slate-300 focus:ring-indigo-500"
+                                        />
+                                        <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                                            Include Official Digital Stamp on Invoices, Quotes, Receipts &amp; Statements
+                                        </span>
+                                    </label>
                                 </div>
                             </div>
 
@@ -2888,17 +3104,18 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
                                             </div>
                                         </div>
                                         <div className="shrink-0 flex items-center">
-                                            <KenyanOfficialStamp
-                                                institution={currentInstitution}
-                                                config={currentInstitution?.letterheadConfig?.stampConfig || {
-                                                    mode: formStampUrl ? 'uploaded' : 'system_generated',
-                                                    stampImageUrl: formStampUrl || currentInstitution?.letterheadConfig?.stampImageUrl || null,
-                                                    department: 'FINANCE & BILLING',
-                                                    daterColor: '#DC2626'
-                                                }}
-                                                size={85}
-                                                showDate={true}
-                                            />
+                                            {showDigitalStamp ? (
+                                                <KenyanOfficialStamp
+                                                    institution={currentInstitution}
+                                                    config={buildEffectiveStampConfig('FINANCE & BILLING')}
+                                                    size={85}
+                                                    showDate={true}
+                                                />
+                                            ) : (
+                                                <span className="px-2.5 py-1 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-300 text-[10px] font-bold uppercase tracking-wider">
+                                                    Digital Stamp Disabled
+                                                </span>
+                                            )}
                                         </div>
                                     </div>
                                     {formFooterImageUrl ? (
@@ -3647,6 +3864,13 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
                                     <PencilIcon className="w-4 h-4" /> Edit Values
                                 </button>
                                 <button
+                                    onClick={() => setShowStampCustomizer(true)}
+                                    className="px-3.5 py-2 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all"
+                                    title="Customize Official Digital Stamp"
+                                >
+                                    <span>🔏</span> Stamp
+                                </button>
+                                <button
                                     onClick={() => handleDownloadDocument(previewInvoice)}
                                     className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold uppercase tracking-wider shadow-sm flex items-center gap-1.5 transition-all"
                                 >
@@ -3871,27 +4095,27 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
                                             <p className="text-[11px] text-slate-500">Official Kenyan Institutional Rubber Stamp &amp; Cryptographic Audit Verification.</p>
                                         </div>
                                         <div className="text-center space-y-1 flex flex-col items-center">
-                                            <div className="relative group">
-                                                <KenyanOfficialStamp
-                                                    institution={currentInstitution}
-                                                    config={currentInstitution?.letterheadConfig?.stampConfig || {
-                                                        mode: formStampUrl ? 'uploaded' : 'system_generated',
-                                                        shape: 'circle',
-                                                        inkColor: '#0047AB',
-                                                        daterColor: '#DC2626',
-                                                        stampImageUrl: formStampUrl || currentInstitution?.letterheadConfig?.stampImageUrl || null,
-                                                        department: previewInvoice.status === 'quote' ? 'ESTIMATES & QUOTES' : 'FINANCE & BILLING',
-                                                        showStars: true,
-                                                        showDate: true
-                                                    }}
-                                                    departmentOverride={previewInvoice.status === 'quote' ? 'ESTIMATES & QUOTES' : 'FINANCE & BILLING'}
-                                                    date={previewInvoice.issueDate}
-                                                    size={135}
-                                                    showDate={true}
-                                                />
-                                            </div>
+                                            {showDigitalStamp && (
+                                                <div className="relative group">
+                                                    <KenyanOfficialStamp
+                                                        institution={currentInstitution}
+                                                        config={buildEffectiveStampConfig(
+                                                            previewInvoice.status === 'quote' ? 'ESTIMATES & QUOTES' : 'FINANCE & BILLING'
+                                                        )}
+                                                        departmentOverride={
+                                                            customStampConfig?.department ||
+                                                            (previewInvoice.status === 'quote' ? 'ESTIMATES & QUOTES' : 'FINANCE & BILLING')
+                                                        }
+                                                        date={previewInvoice.issueDate}
+                                                        size={135}
+                                                        showDate={true}
+                                                    />
+                                                </div>
+                                            )}
                                             <div className="w-40 border-t border-slate-400 mt-1 pt-1">
-                                                <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">Authorized Signature</span>
+                                                <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">
+                                                    {showDigitalStamp ? 'Authorized Signature & Stamp' : 'Authorized Signature'}
+                                                </span>
                                             </div>
                                         </div>
                                     </div>
@@ -4268,25 +4492,18 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
 
                                             {/* Stamp & Authorized Signatory with Kenyan Official Rubber Stamp */}
                                             <div className="text-center space-y-1 self-center sm:self-end flex flex-col items-center">
-                                                <div className="relative group">
-                                                    <KenyanOfficialStamp
-                                                        institution={receiptInst}
-                                                        config={receiptInst?.letterheadConfig?.stampConfig || {
-                                                            mode: formStampUrl ? 'uploaded' : 'system_generated',
-                                                            shape: 'circle',
-                                                            inkColor: '#0047AB',
-                                                            daterColor: '#DC2626',
-                                                            stampImageUrl: formStampUrl || receiptInst?.letterheadConfig?.stampImageUrl || null,
-                                                            department: 'OFFICIAL RECEIPT',
-                                                            showStars: true,
-                                                            showDate: true
-                                                        }}
-                                                        departmentOverride="OFFICIAL RECEIPT"
-                                                        date={previewReceipt.paymentDate}
-                                                        size={140}
-                                                        showDate={true}
-                                                    />
-                                                </div>
+                                                {showDigitalStamp && (
+                                                    <div className="relative group">
+                                                        <KenyanOfficialStamp
+                                                            institution={receiptInst}
+                                                            config={buildEffectiveStampConfig('OFFICIAL RECEIPT', receiptInst)}
+                                                            departmentOverride={customStampConfig?.department || 'OFFICIAL RECEIPT'}
+                                                            date={previewReceipt.paymentDate}
+                                                            size={140}
+                                                            showDate={true}
+                                                        />
+                                                    </div>
+                                                )}
                                                 <div className="w-44 border-t border-slate-400 mt-1 pt-1 mx-auto">
                                                     <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 block">
                                                         Authorized Finance Officer
@@ -4323,25 +4540,55 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
                     isOpen={showStampCustomizer}
                     onClose={() => setShowStampCustomizer(false)}
                     currentInstitution={currentInstitution}
-                    letterheadConfig={currentInstitution?.letterheadConfig || {
-                        headerImageUrl: formHeaderImageUrl,
-                        footerImageUrl: formFooterImageUrl,
-                        stampImageUrl: formStampUrl,
-                        stampConfig: currentInstitution?.letterheadConfig?.stampConfig
-                    }}
+                    letterheadConfig={buildEffectiveLetterheadConfig(
+                        'FINANCE & BILLING',
+                        `${currentInstitution?.name || 'EduAI'} - Official Corporate Document`
+                    )}
                     onSaveConfig={async (updatedConfig) => {
                         if (currentInstitution) {
                             currentInstitution.letterheadConfig = updatedConfig;
                         }
-                        if (updatedConfig.stampImageUrl) {
-                            setFormStampUrl(updatedConfig.stampImageUrl);
-                        }
-                        if (settings) {
-                            await apiService.saveCompanyInvoiceSettings({
-                                ...settings,
-                                stampUrl: updatedConfig.stampImageUrl || formStampUrl
-                            }).catch(() => {});
-                        }
+                        const normalizedCfg = normalizePersistedStampConfig(updatedConfig.stampConfig);
+                        const stampEnabled = updatedConfig.showStamp !== false && normalizedCfg?.mode !== 'none';
+                        setCustomStampConfig(normalizedCfg);
+                        setShowDigitalStamp(stampEnabled);
+                        setFormStampUrl(updatedConfig.stampImageUrl || '');
+
+                        const persistedSettings: CompanyInvoiceSettings = {
+                            ...(settings || {
+                                id: `inv_cfg_${institutionId}`,
+                                institutionId,
+                                invoicePrefix: formInvoicePrefix,
+                                quotePrefix: formQuotePrefix,
+                                receiptPrefix: formReceiptPrefix,
+                                nextInvoiceNumber: Number(formInvoiceNextNumber) || 1001,
+                                nextQuoteNumber: Number(formQuoteNextNumber) || 1001,
+                                nextReceiptNumber: Number(formReceiptNextNumber) || 1001,
+                                headerImageUrl: formHeaderImageUrl,
+                                footerImageUrl: formFooterImageUrl,
+                                currency: formCurrency,
+                                taxRate: Number(formDefaultTaxRate) || 0,
+                                taxName: `VAT (${formDefaultTaxRate}%)`,
+                                paymentTermsDays: Number(formDefaultTermsDays) || 14,
+                                bankName: formBankName,
+                                accountName: formAccountName,
+                                accountNumber: formAccountNumber,
+                                mpesaPaybill: formMpesaPaybill,
+                                mpesaTill: formMpesaTill,
+                                notesTemplate: formNotesTemplate,
+                                termsTemplate: formTermsTemplate,
+                                logoUrl: formLogoUrl,
+                            }),
+                            stampUrl: updatedConfig.stampImageUrl || formStampUrl || '',
+                            metadata: {
+                                ...(settings?.metadata && typeof settings.metadata === 'object' ? settings.metadata : {}),
+                                stampConfig: updatedConfig.stampConfig,
+                                showStamp: stampEnabled,
+                            },
+                            updatedAt: new Date().toISOString(),
+                        };
+                        setSettings(persistedSettings);
+                        await apiService.saveCompanyInvoiceSettings(persistedSettings).catch(() => {});
                         setShowStampCustomizer(false);
                         onLogAction?.('Updated Kenyan Official Rubber Stamp configuration for corporate invoicing.');
                     }}

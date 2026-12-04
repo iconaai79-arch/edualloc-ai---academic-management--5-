@@ -609,3 +609,341 @@ export const formatPeriodForTerm = (
 ): string => {
     return billingCycle === 'monthly' ? `${term.label} (Monthly)` : term.label;
 };
+
+/**
+ * Returns true if an admission number value is empty, a placeholder, an internal ID,
+ * or a synthetic auto-generated code (e.g. ADM-1000, ADM-2026-89CG, ADM-50966, UUID).
+ */
+export const isSyntheticPortalAdmNo = (val: any): boolean => {
+    if (val === null || val === undefined) return true;
+    const strVal = String(val).trim();
+    if (!strVal) return true;
+    const lower = strVal.toLowerCase();
+    if (
+        strVal === '—' ||
+        strVal === '-' ||
+        lower === 'n/a' ||
+        lower === 'undefined' ||
+        lower === 'null' ||
+        lower === 'pending'
+    ) {
+        return true;
+    }
+    if (/^(usr_|user_|st_|stu_|enr_|manual_)/i.test(strVal)) {
+        return true;
+    }
+    if (/^ADM-10\d{2,}$/i.test(strVal)) return true;
+    if (/^ADM-\d{4}-[A-Za-z0-9]{4}$/i.test(strVal)) return true;
+    if (/^STF-\d{4}-[A-Za-z0-9]{4}$/i.test(strVal)) return true;
+    if (/^ADM-\d{5,}$/i.test(strVal)) return true;
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(strVal)) return true;
+    return false;
+};
+
+const pickFirstRealAdm = (candidates: any[]): string => {
+    for (const c of candidates) {
+        if (c !== null && c !== undefined) {
+            const s = String(c).trim();
+            if (!isSyntheticPortalAdmNo(s)) return s;
+        }
+    }
+    return '';
+};
+
+const extractAdmCandidates = (obj: any, meta: Record<string, any>): any[] => {
+    if (!obj && !meta) return [];
+    const o = obj || {};
+    const m = meta || {};
+    return [
+        o.admission_number,
+        o.admissionNumber,
+        o.admission_no,
+        o.admissionNo,
+        o.adm_no,
+        o.admNo,
+        o.student_admission_number,
+        o.studentAdmissionNumber,
+        o.registration_number,
+        o.registrationNumber,
+        o.reg_no,
+        o.regNo,
+        o.custom_student_id,
+        o.customStudentId,
+        o.assessment_number,
+        o.assessmentNumber,
+        o.upi,
+        o.nemis,
+        m.admissionNumber,
+        m.admission_number,
+        m.admissionNo,
+        m.admission_no,
+        m.admNo,
+        m.adm_no,
+        m.studentAdmissionNumber,
+        m.student_admission_number,
+        m.registrationNumber,
+        m.registration_number,
+        m.regNo,
+        m.reg_no,
+        m.assessmentNo,
+        m.assessmentNumber,
+    ];
+};
+
+/**
+ * Resolves the genuine admission number for a student across user record, metadata,
+ * student_enrollments record, invoices, and receipts without fabricating synthetic fallbacks.
+ */
+export const resolvePortalStudentAdmissionNumber = (
+    student: any,
+    enrollment?: any,
+    invoices: any[] = [],
+    receipts: any[] = []
+): string => {
+    const s = student || {};
+    const sMeta = parseMetadataObject(s.metadata);
+    const e = enrollment || null;
+    const eMeta = parseMetadataObject(e?.metadata);
+
+    const fromStudent = pickFirstRealAdm(extractAdmCandidates(s, sMeta));
+    if (fromStudent) return fromStudent;
+
+    if (e) {
+        const fromEnr = pickFirstRealAdm(extractAdmCandidates(e, eMeta));
+        if (fromEnr) return fromEnr;
+    }
+
+    for (const inv of invoices || []) {
+        const iMeta = parseMetadataObject(inv?.metadata);
+        const fromInv = pickFirstRealAdm(extractAdmCandidates(inv, iMeta));
+        if (fromInv) return fromInv;
+    }
+
+    for (const rec of receipts || []) {
+        const rMeta = parseMetadataObject(rec?.metadata);
+        const fromRec = pickFirstRealAdm(extractAdmCandidates(rec, rMeta));
+        if (fromRec) return fromRec;
+    }
+
+    const fromStaffId = pickFirstRealAdm([
+        s.staff_id,
+        s.staffId,
+        sMeta.staffId,
+        sMeta.staff_id,
+        e?.staff_id,
+        e?.staffId,
+        eMeta.staffId,
+        eMeta.staff_id,
+    ]);
+    return fromStaffId || '';
+};
+
+const isPlaceholderClass = (val: any): boolean => {
+    if (val === null || val === undefined) return true;
+    const str = String(val).trim();
+    if (!str) return true;
+    const lower = str.toLowerCase();
+    return (
+        str === '—' ||
+        str === '-' ||
+        lower === 'n/a' ||
+        lower === 'unclassified' ||
+        lower === 'undefined' ||
+        lower === 'null' ||
+        lower === 'transport enrolment' ||
+        lower === 'new enrolment'
+    );
+};
+
+const pickFirstClass = (candidates: any[]): string => {
+    for (const c of candidates) {
+        if (!isPlaceholderClass(c)) {
+            return String(c).trim();
+        }
+    }
+    return '';
+};
+
+const extractClassCandidates = (obj: any, meta: Record<string, any>, includeCourse = true): any[] => {
+    const o = obj || {};
+    const m = meta || {};
+    return [
+        o.class_name,
+        o.className,
+        o.student_class,
+        o.studentClass,
+        o.grade_level,
+        o.gradeLevel,
+        o.class_level,
+        o.classLevel,
+        o.class,
+        o.grade,
+        o.form,
+        o.academic_level,
+        o.academicLevel,
+        o.course_name,
+        o.courseName,
+        ...(includeCourse ? [o.course] : []),
+        m.className,
+        m.class_name,
+        m.studentClass,
+        m.student_class,
+        m.gradeLevel,
+        m.grade_level,
+        m.classLevel,
+        m.class_level,
+        m.class,
+        m.grade,
+        m.form,
+        m.academicLevel,
+        m.academic_level,
+        m.courseName,
+        m.course_name,
+        ...(includeCourse ? [m.course] : []),
+    ];
+};
+
+/**
+ * Resolves the genuine class (and optional stream) for a student across user record,
+ * student_enrollments, courses lookup, and student invoices.
+ */
+export const resolvePortalStudentClassName = (
+    student: any,
+    enrollment?: any,
+    courses: any[] = [],
+    invoices: any[] = []
+): string => {
+    const s = student || {};
+    const sMeta = parseMetadataObject(s.metadata);
+    const e = enrollment || null;
+    const eMeta = parseMetadataObject(e?.metadata);
+
+    let resolvedClass =
+        pickFirstClass(extractClassCandidates(s, sMeta, true)) ||
+        (e ? pickFirstClass(extractClassCandidates(e, eMeta, true)) : '');
+
+    if (!resolvedClass && Array.isArray(courses) && courses.length > 0) {
+        const courseIds = [
+            s.course_id,
+            s.courseId,
+            s.class_id,
+            s.classId,
+            sMeta.courseId,
+            sMeta.course_id,
+            sMeta.classId,
+            sMeta.class_id,
+            e?.course_id,
+            e?.courseId,
+            e?.class_id,
+            e?.classId,
+            eMeta.courseId,
+            eMeta.course_id,
+            eMeta.classId,
+            eMeta.class_id,
+        ]
+            .map(v => (v === null || v === undefined ? '' : String(v).trim()))
+            .filter(Boolean);
+
+        for (const cid of courseIds) {
+            const matchedCourse = courses.find(
+                c => c && (String(c.id || '').trim() === cid || String(c.code || '').trim() === cid)
+            );
+            if (matchedCourse) {
+                const cName = String(matchedCourse.name || matchedCourse.title || matchedCourse.code || '').trim();
+                if (!isPlaceholderClass(cName)) {
+                    resolvedClass = cName;
+                    break;
+                }
+            }
+        }
+
+        if (!resolvedClass) {
+            const levelIds = [
+                s.level_id,
+                s.levelId,
+                s.course_level_id,
+                s.courseLevelId,
+                sMeta.levelId,
+                sMeta.level_id,
+                sMeta.courseLevelId,
+                sMeta.course_level_id,
+                e?.level_id,
+                e?.levelId,
+                e?.course_level_id,
+                e?.courseLevelId,
+                eMeta.levelId,
+                eMeta.level_id,
+                eMeta.courseLevelId,
+                eMeta.course_level_id,
+            ]
+                .map(v => (v === null || v === undefined ? '' : String(v).trim()))
+                .filter(Boolean);
+
+            for (const lid of levelIds) {
+                for (const c of courses) {
+                    const levels = Array.isArray(c?.levels) ? c.levels : [];
+                    const lvl = levels.find(
+                        (l: any) => l && (String(l.id || '').trim() === lid || String(l.name || '').trim() === lid)
+                    );
+                    if (lvl) {
+                        const cName = String(c.name || c.title || c.code || '').trim();
+                        const lName = String(lvl.name || '').trim();
+                        if (!isPlaceholderClass(cName) && !isPlaceholderClass(lName) && lName.toLowerCase() !== cName.toLowerCase()) {
+                            resolvedClass = `${cName} ${lName}`;
+                        } else if (!isPlaceholderClass(cName)) {
+                            resolvedClass = cName;
+                        } else if (!isPlaceholderClass(lName)) {
+                            resolvedClass = lName;
+                        }
+                        if (resolvedClass) break;
+                    }
+                }
+                if (resolvedClass) break;
+            }
+        }
+    }
+
+    if (!resolvedClass) {
+        for (const inv of invoices || []) {
+            const iMeta = parseMetadataObject(inv?.metadata);
+            const fromInv = pickFirstClass(extractClassCandidates(inv, iMeta, false));
+            if (fromInv) {
+                resolvedClass = fromInv;
+                break;
+            }
+        }
+    }
+
+    if (!resolvedClass) return '';
+
+    const streamRaw = [
+        s.stream,
+        s.stream_name,
+        s.streamName,
+        sMeta.stream,
+        sMeta.streamName,
+        sMeta.stream_name,
+        e?.stream,
+        e?.stream_name,
+        e?.streamName,
+        eMeta.stream,
+        eMeta.streamName,
+        eMeta.stream_name,
+    ].find(v => {
+        if (v === null || v === undefined) return false;
+        const sv = String(v).trim();
+        const sl = sv.toLowerCase();
+        return Boolean(sv && sv !== '—' && sv !== '-' && sl !== 'n/a' && sl !== 'unassigned' && sl !== 'null' && sl !== 'undefined');
+    });
+
+    if (streamRaw) {
+        const streamStr = String(streamRaw).trim();
+        const normCls = resolvedClass.toLowerCase();
+        const normStream = streamStr.toLowerCase();
+        if (!normCls.endsWith(` ${normStream}`) && normCls !== normStream && !normCls.includes(`(${normStream})`)) {
+            return `${resolvedClass} ${streamStr}`;
+        }
+    }
+
+    return resolvedClass;
+};

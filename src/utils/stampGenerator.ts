@@ -2,6 +2,17 @@ import type { Institution, OfficialStampConfig } from '../types';
 
 const MONTH_NAMES = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
+const escapeXml = (value: any): string => {
+    const str = String(value ?? '');
+    if (!str) return '';
+    return str
+        .replace(/&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;');
+};
+
 /**
  * Format a Date object or date string according to specified date format
  */
@@ -52,7 +63,7 @@ export const getResolvedStampConfig = (
         institution?.address || 
         'P.O. BOX 1341 - 00100, NAIROBI'
     ).replace(/★/g, '').toUpperCase().trim();
-    const rawPhone = (config?.contactPhone || institution?.phoneNumber || (institution?.email ? `TEL: ${institution.email}` : 'TEL: 0700000000')).toUpperCase().trim();
+    const rawPhone = (config?.contactPhone || institution?.phoneNumber || (institution as any)?.phone_number || (institution?.email ? `TEL: ${institution.email}` : 'TEL: 0700000000')).toUpperCase().trim();
     const formattedPhone = rawPhone.startsWith('TEL') || rawPhone.startsWith('PHONE') || rawPhone.startsWith('EMAIL') ? rawPhone : `TEL: ${rawPhone}`;
 
     const showStars = config?.showStars ?? true;
@@ -132,28 +143,28 @@ const generateCircleStampSvg = (
             <!-- Top Curved Institution Name -->
             <text font-size="${nameFontSize}" font-weight="900" letter-spacing="${nameLetterSpacing}" text-anchor="middle" fill="${resolved.inkColor}" stroke="none">
                 <textPath href="#${topPathId}" startOffset="50%" text-anchor="middle">
-                    ${cleanName}
+                    ${escapeXml(cleanName)}
                 </textPath>
             </text>
 
             <!-- Bottom Curved Address / Postal Details (Upright, readable left-to-right) -->
             <text font-size="${addressFontSize}" font-weight="800" letter-spacing="${addressLetterSpacing}" text-anchor="middle" fill="${resolved.inkColor}" stroke="none">
                 <textPath href="#${bottomPathId}" startOffset="50%" text-anchor="middle">
-                    ${cleanAddress}
+                    ${escapeXml(cleanAddress)}
                 </textPath>
             </text>
 
             <!-- Inner Contact / Tel Line -->
             ${resolved.contactPhone && !resolved.contactPhone.includes('000000') ? `
                 <text x="140" y="88" font-size="8.5" font-weight="800" letter-spacing="0.5" text-anchor="middle" fill="${resolved.inkColor}" stroke="none">
-                    ${resolved.contactPhone}
+                    ${escapeXml(resolved.contactPhone)}
                 </text>
             ` : ''}
 
             <!-- Department Tag (Prominently placed inside the stamp) -->
             ${resolved.department ? `
                 <text x="140" y="${resolved.contactPhone && !resolved.contactPhone.includes('000000') ? '112' : '108'}" font-size="11.5" font-weight="900" letter-spacing="1.2" text-anchor="middle" fill="${resolved.inkColor}" stroke="none">
-                    ★ ${resolved.department} ★
+                    ★ ${escapeXml(resolved.department)} ★
                 </text>
             ` : ''}
 
@@ -161,7 +172,7 @@ const generateCircleStampSvg = (
             ${resolved.showDate ? `
                 <g fill="${resolved.daterColor}" stroke="none">
                     <text x="140" y="${resolved.department ? '142' : (resolved.showSignatureLine ? '138' : '142')}" font-size="18" font-weight="900" letter-spacing="0.8" text-anchor="middle" style="font-family: 'Arial Black', 'Arial', sans-serif;">
-                        ${dateText}
+                        ${escapeXml(dateText)}
                     </text>
                 </g>
             ` : ''}
@@ -169,7 +180,7 @@ const generateCircleStampSvg = (
             <!-- Signature Line or Verification Tag -->
             ${resolved.showSignatureLine ? `
                 <text x="140" y="168" font-size="10.5" font-weight="800" letter-spacing="0.4" text-anchor="middle" fill="${resolved.inkColor}" stroke="none">
-                    ${resolved.signatureLabel}
+                    ${escapeXml(resolved.signatureLabel)}
                 </text>
             ` : (resolved.department ? `
                 <text x="140" y="168" font-size="9" font-weight="900" letter-spacing="1" text-anchor="middle" fill="${resolved.inkColor}" stroke="none">
@@ -239,28 +250,28 @@ const generateOvalStampSvg = (
             <!-- Top Curved Institution Name -->
             <text font-size="${nameFontSize}" font-weight="900" letter-spacing="${nameLetterSpacing}" text-anchor="middle" fill="${resolved.inkColor}" stroke="none">
                 <textPath href="#${topPathId}" startOffset="50%" text-anchor="middle">
-                    ${cleanName}
+                    ${escapeXml(cleanName)}
                 </textPath>
             </text>
 
             <!-- Bottom Curved Address / Postal Details (Upright) -->
             <text font-size="${addressFontSize}" font-weight="800" letter-spacing="${addressLetterSpacing}" text-anchor="middle" fill="${resolved.inkColor}" stroke="none">
                 <textPath href="#${bottomPathId}" startOffset="50%" text-anchor="middle">
-                    ${cleanAddress}
+                    ${escapeXml(cleanAddress)}
                 </textPath>
             </text>
 
             <!-- Inner Contact / Tel Line -->
             ${resolved.contactPhone && !resolved.contactPhone.includes('000000') ? `
                 <text x="160" y="74" font-size="8" font-weight="800" letter-spacing="0.5" text-anchor="middle" fill="${resolved.inkColor}" stroke="none">
-                    ${resolved.contactPhone}
+                    ${escapeXml(resolved.contactPhone)}
                 </text>
             ` : ''}
 
             <!-- Department Tag (Prominently placed inside the stamp) -->
             ${resolved.department ? `
                 <text x="160" y="${resolved.contactPhone && !resolved.contactPhone.includes('000000') ? '94' : '90'}" font-size="10.5" font-weight="900" letter-spacing="1.0" text-anchor="middle" fill="${resolved.inkColor}" stroke="none">
-                    ★ ${resolved.department} ★
+                    ★ ${escapeXml(resolved.department)} ★
                 </text>
             ` : ''}
 
@@ -268,7 +279,7 @@ const generateOvalStampSvg = (
             ${resolved.showDate ? `
                 <g fill="${resolved.daterColor}" stroke="none">
                     <text x="160" y="${resolved.department ? '118' : (resolved.showSignatureLine ? '108' : '112')}" font-size="17" font-weight="900" letter-spacing="0.8" text-anchor="middle" style="font-family: 'Arial Black', 'Arial', sans-serif;">
-                        ${dateText}
+                        ${escapeXml(dateText)}
                     </text>
                 </g>
             ` : ''}
@@ -276,7 +287,7 @@ const generateOvalStampSvg = (
             <!-- Signature Line or Verification Tag -->
             ${resolved.showSignatureLine ? `
                 <text x="160" y="140" font-size="9.5" font-weight="800" letter-spacing="0.4" text-anchor="middle" fill="${resolved.inkColor}" stroke="none">
-                    ${resolved.signatureLabel}
+                    ${escapeXml(resolved.signatureLabel)}
                 </text>
             ` : (resolved.department ? `
                 <text x="160" y="140" font-size="8.5" font-weight="900" letter-spacing="0.8" text-anchor="middle" fill="${resolved.inkColor}" stroke="none">

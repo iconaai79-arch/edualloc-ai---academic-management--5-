@@ -12,7 +12,11 @@ import {
     buildTransportShortCode,
     parseTransportShortPath,
     mergeTransportRoutesAndFees,
+    isSyntheticPortalAdmNo,
+    resolvePortalStudentAdmissionNumber,
+    resolvePortalStudentClassName,
 } from './transportPortalUtils.ts';
+import { generateKenyanStampSvgString } from './stampGenerator.ts';
 
 test('normalizeKenyanPhoneLast9 normalizes 07xx, +2547xx, and rejects short inputs', () => {
     assert.equal(normalizeKenyanPhoneLast9('0712 345 678'), '712345678');
@@ -142,4 +146,70 @@ test('mergeTransportRoutesAndFees filters demo routes and prioritizes real Route
     assert.equal(fallbackOnly.length, 2);
     assert.equal(fallbackOnly[0].routeName, 'Kitengela Express');
     assert.equal(fallbackOnly[1].routeName, 'Syokimau Shuttle');
+});
+
+test('isSyntheticPortalAdmNo detects synthetic codes and preserves real admission numbers', () => {
+    assert.equal(isSyntheticPortalAdmNo('ADM-1000'), true);
+    assert.equal(isSyntheticPortalAdmNo('ADM-2026-89CG'), true);
+    assert.equal(isSyntheticPortalAdmNo('STF-2026-12AB'), true);
+    assert.equal(isSyntheticPortalAdmNo('ADM-50966'), true);
+    assert.equal(isSyntheticPortalAdmNo('usr_abc123'), true);
+    assert.equal(isSyntheticPortalAdmNo('550e8400-e29b-41d4-a716-446655440000'), true);
+    assert.equal(isSyntheticPortalAdmNo('PENDING'), true);
+    assert.equal(isSyntheticPortalAdmNo('2364'), false);
+    assert.equal(isSyntheticPortalAdmNo('KHS/2025/042'), false);
+    assert.equal(isSyntheticPortalAdmNo('ADM-042'), false);
+});
+
+test('resolvePortalStudentAdmissionNumber overrides synthetic user adm no with real enrollment or invoice adm no and returns empty when none exists', () => {
+    const stuSynthetic = { id: 'usr_123456', admission_number: 'ADM-2026-99AB', staff_id: 'ADM-50966' };
+    const enrReal = { user_id: 'usr_123456', admission_number: 'KHS/2026/118' };
+    assert.equal(resolvePortalStudentAdmissionNumber(stuSynthetic, enrReal), 'KHS/2026/118');
+
+    const invReal = [{ id: 'inv_1', admissionNumber: '2364' }];
+    assert.equal(resolvePortalStudentAdmissionNumber(stuSynthetic, null, invReal), '2364');
+
+    const stuMeta = { id: 'usr_789', metadata: JSON.stringify({ admissionNumber: 'REG-901' }) };
+    assert.equal(resolvePortalStudentAdmissionNumber(stuMeta), 'REG-901');
+
+    assert.equal(resolvePortalStudentAdmissionNumber(stuSynthetic, null, [], []), '');
+});
+
+test('resolvePortalStudentClassName resolves from enrollment, courses lookup, invoices, and appends non-duplicate stream', () => {
+    const stuWithEnr = { id: 'u1', stream: 'East' };
+    const enr = { user_id: 'u1', grade_level: 'Grade 5' };
+    assert.equal(resolvePortalStudentClassName(stuWithEnr, enr), 'Grade 5 East');
+
+    const stuCourseOnly = { id: 'u2', course_id: 'cls_f2', stream: 'North' };
+    const courses = [{ id: 'cls_f2', name: 'Form 2' }];
+    assert.equal(resolvePortalStudentClassName(stuCourseOnly, null, courses), 'Form 2 North');
+
+    const stuAlreadyHasStream = { id: 'u3', className: 'Grade 6 Blue', stream: 'Blue' };
+    assert.equal(resolvePortalStudentClassName(stuAlreadyHasStream), 'Grade 6 Blue');
+
+    const stuFromInv = { id: 'u4' };
+    const invoices = [{ id: 'inv_1', className: 'PP2' }];
+    assert.equal(resolvePortalStudentClassName(stuFromInv, null, [], invoices), 'PP2');
+});
+
+test('generateKenyanStampSvgString XML-escapes ampersands and special characters in school name and department', () => {
+    const svg = generateKenyanStampSvgString(
+        {
+            mode: 'system_generated',
+            shape: 'circle',
+            department: 'FINANCE & TRANSPORT',
+        },
+        '2026-12-03',
+        {
+            id: 'inst_1',
+            name: 'St. Mary & Joseph Academy',
+            phoneNumber: '0725272487',
+        } as any
+    );
+    assert.ok(svg.includes('ST. MARY &amp; JOSEPH ACADEMY'));
+    assert.ok(svg.includes('FINANCE &amp; TRANSPORT'));
+    // Ensure no unescaped bare ampersands remain outside XML comments
+    const svgNoComments = svg.replace(/<!--[\s\S]*?-->/g, '');
+    const bareAmpersands = svgNoComments.match(/&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)/g);
+    assert.equal(bareAmpersands, null);
 });

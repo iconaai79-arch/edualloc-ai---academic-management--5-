@@ -6,6 +6,12 @@ import { SparklesIcon } from '../icons/SparklesIcon';
 import { UserGroupIcon } from '../icons/UserGroupIcon';
 import { BookOpenIcon } from '../icons/BookOpenIcon';
 import { CheckCircleIcon } from '../icons/CheckCircleIcon';
+import {
+    resolveRealStudentAdmNo,
+    resolveRealStudentClass,
+    resolveRealStudentStream,
+} from '../../utils/academicUtils';
+import { KenyanOfficialStamp } from '../common/KenyanOfficialStamp';
 
 interface AcademicTranscriptViewProps {
     assessments?: Assessment[];
@@ -54,14 +60,25 @@ export const AcademicTranscriptView: React.FC<AcademicTranscriptViewProps> = ({
         };
     }, [activeStudents, selectedStudentId]);
 
+    const activeStudentAdmNo = useMemo(() => {
+        const resolved = resolveRealStudentAdmNo(activeStudent);
+        return resolved && resolved !== 'N/A' ? resolved : '—';
+    }, [activeStudent]);
+
+    const activeStudentClassDisplay = useMemo(() => {
+        const cls = resolveRealStudentClass(activeStudent as any, undefined, courses, '');
+        const stream = resolveRealStudentStream(activeStudent as any, undefined, courses);
+        return [cls, stream].filter(Boolean).join(' ') || '—';
+    }, [activeStudent, courses]);
+
     const isPrimaryOrCBC = useMemo(() => {
         if (gradingFormat === 'cbe') return true;
         if (gradingFormat === '844') return false;
         const type = (currentInstitution?.institutionType || '').toLowerCase();
         const name = (currentInstitution?.name || '').toLowerCase();
-        const cls = String((activeStudent as any)?.studentClass || '').toLowerCase();
+        const cls = activeStudentClassDisplay.toLowerCase();
         return type === 'primary' || name.includes('primary') || name.includes('academy') || cls.includes('grade') || cls.includes('pp');
-    }, [currentInstitution, activeStudent, gradingFormat]);
+    }, [currentInstitution, activeStudentClassDisplay, gradingFormat]);
 
     // Student Initials
     const studentInitials = useMemo(() => {
@@ -149,7 +166,18 @@ export const AcademicTranscriptView: React.FC<AcademicTranscriptViewProps> = ({
             if (isPrimaryOrCBC) {
                 termGrade = meanScore >= 80 ? 'EE' : meanScore >= 60 ? 'ME' : meanScore >= 40 ? 'AE' : 'BE';
             } else {
-                termGrade = meanScore >= 80 ? 'A' : meanScore >= 75 ? 'A-' : meanScore >= 70 ? 'B+' : meanScore >= 65 ? 'B' : meanScore >= 50 ? 'C+' : 'C';
+                termGrade =
+                    meanScore >= 80 ? 'A' :
+                    meanScore >= 75 ? 'A-' :
+                    meanScore >= 70 ? 'B+' :
+                    meanScore >= 65 ? 'B' :
+                    meanScore >= 60 ? 'B-' :
+                    meanScore >= 55 ? 'C+' :
+                    meanScore >= 50 ? 'C' :
+                    meanScore >= 45 ? 'C-' :
+                    meanScore >= 40 ? 'D+' :
+                    meanScore >= 35 ? 'D' :
+                    meanScore >= 30 ? 'D-' : 'E';
             }
 
             return {
@@ -188,8 +216,14 @@ export const AcademicTranscriptView: React.FC<AcademicTranscriptViewProps> = ({
             else if (overallMean >= 75) { overallGrade = 'A- (Minus)'; standing = 'Distinction'; }
             else if (overallMean >= 70) { overallGrade = 'B+ (Plus)'; standing = 'Very Good Standing'; }
             else if (overallMean >= 65) { overallGrade = 'B (Plain)'; standing = 'Good Standing'; }
-            else if (overallMean >= 50) { overallGrade = 'C+ (Plus)'; standing = 'Satisfactory Pass'; }
-            else { overallGrade = 'C (Plain)'; standing = 'Average Pass'; }
+            else if (overallMean >= 60) { overallGrade = 'B- (Minus)'; standing = 'Good Standing'; }
+            else if (overallMean >= 55) { overallGrade = 'C+ (Plus)'; standing = 'Satisfactory Pass'; }
+            else if (overallMean >= 50) { overallGrade = 'C (Plain)'; standing = 'Average Pass'; }
+            else if (overallMean >= 45) { overallGrade = 'C- (Minus)'; standing = 'Below Average'; }
+            else if (overallMean >= 40) { overallGrade = 'D+ (Plus)'; standing = 'Fair Effort'; }
+            else if (overallMean >= 35) { overallGrade = 'D (Plain)'; standing = 'Needs Improvement'; }
+            else if (overallMean >= 30) { overallGrade = 'D- (Minus)'; standing = 'Remedial Support'; }
+            else { overallGrade = 'E (Plain)'; standing = 'Academic Intervention Needed'; }
         }
 
         return {
@@ -204,17 +238,16 @@ export const AcademicTranscriptView: React.FC<AcademicTranscriptViewProps> = ({
 
     // Serial Reference Number
     const serialNo = useMemo(() => {
-        const stAdm = (activeStudent as any).admissionNo || (activeStudent as any).admNo || '001';
-        const cleanAdm = String(stAdm).replace(/[^a-zA-Z0-9]/g, '');
+        const cleanAdm = (activeStudentAdmNo !== '—' ? activeStudentAdmNo : '001').replace(/[^a-zA-Z0-9]/g, '') || '001';
         return `TRNS-2026-${cleanAdm.padStart(4, '0')}`;
-    }, [activeStudent]);
+    }, [activeStudentAdmNo]);
 
     // CSV / Excel Export Handler
     const handleExportCSV = () => {
         const csvRows: string[] = [];
         csvRows.push(`"OFFICIAL ACADEMIC TRANSCRIPT"`);
         csvRows.push(`"Institution: ${currentInstitution?.name || 'Academic Institution'}"`);
-        csvRows.push(`"Student: ${activeStudent.name} (Adm: ${(activeStudent as any).admissionNo || activeStudent.id})"`);
+        csvRows.push(`"Student: ${activeStudent.name} (Adm: ${activeStudentAdmNo} | Class: ${activeStudentClassDisplay})"`);
         csvRows.push(`"Cumulative Mean: ${cumulativeMetrics.overallMean}% | Overall Grade: ${cumulativeMetrics.overallGrade}"`);
         csvRows.push(``);
 
@@ -250,11 +283,18 @@ export const AcademicTranscriptView: React.FC<AcademicTranscriptViewProps> = ({
                             onChange={e => setSelectedStudentId(e.target.value)}
                             className="form-select text-xs font-bold text-indigo-600 dark:text-indigo-400 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 cursor-pointer shadow-sm"
                         >
-                            {activeStudents.map(s => (
-                                <option key={s.id} value={s.id}>
-                                    {s.name} ({(s as any).admissionNo || (s as any).admission_no || (s as any).admNo || s.id}) - {(s as any).studentClass || 'Active'}
-                                </option>
-                            ))}
+                            {activeStudents.map(s => {
+                                const sAdm = resolveRealStudentAdmNo(s);
+                                const sCls = [
+                                    resolveRealStudentClass(s, undefined, courses, ''),
+                                    resolveRealStudentStream(s, undefined, courses),
+                                ].filter(Boolean).join(' ') || 'Active';
+                                return (
+                                    <option key={s.id} value={s.id}>
+                                        {s.name} ({sAdm !== 'N/A' ? sAdm : 'No Adm'}) - {sCls}
+                                    </option>
+                                );
+                            })}
                         </select>
                     </div>
 
@@ -315,11 +355,18 @@ export const AcademicTranscriptView: React.FC<AcademicTranscriptViewProps> = ({
                             <h1 className="text-2xl sm:text-3xl font-black text-slate-900 uppercase tracking-tight leading-none">
                                 {currentInstitution?.name || 'MINISTRY OF EDUCATION ACADEMIC INSTITUTION'}
                             </h1>
-                            <p className="text-xs font-bold text-slate-600 uppercase tracking-wider mt-1">
-                                {(currentInstitution as any)?.address || 'P.O. BOX 40100 - KENYA'} &bull; TEL: {(currentInstitution as any)?.phone || '+254 700 000 000'}
-                            </p>
+                            {((currentInstitution as any)?.address || (currentInstitution as any)?.phone || (currentInstitution as any)?.phone_number) && (
+                                <p className="text-xs font-bold text-slate-600 uppercase tracking-wider mt-1">
+                                    {[
+                                        (currentInstitution as any)?.address,
+                                        ((currentInstitution as any)?.phone || (currentInstitution as any)?.phone_number)
+                                            ? `TEL: ${(currentInstitution as any)?.phone || (currentInstitution as any)?.phone_number}`
+                                            : '',
+                                    ].filter(Boolean).join(' • ')}
+                                </p>
+                            )}
                             <p className="text-[11px] font-bold text-indigo-700 uppercase tracking-widest mt-0.5">
-                                REPUBLICS ACADEMIC & EXAMINATIONS REGISTRY
+                                ACADEMIC &amp; EXAMINATIONS REGISTRY
                             </p>
                         </div>
                     </div>
@@ -347,15 +394,15 @@ export const AcademicTranscriptView: React.FC<AcademicTranscriptViewProps> = ({
                     </div>
                     <div>
                         <span className="block text-[10px] font-black uppercase text-slate-400 tracking-wider">Admission / UPI No:</span>
-                        <span className="font-extrabold font-mono text-indigo-900 text-sm">{(activeStudent as any).admissionNo || (activeStudent as any).admission_no || (activeStudent as any).admNo || activeStudent.id}</span>
+                        <span className="font-extrabold font-mono text-indigo-900 text-sm">{activeStudentAdmNo}</span>
                     </div>
                     <div>
                         <span className="block text-[10px] font-black uppercase text-slate-400 tracking-wider">Gender:</span>
-                        <span className="font-extrabold text-slate-900">{(activeStudent as any).gender === 'F' ? 'Female' : 'Male'}</span>
+                        <span className="font-extrabold text-slate-900">{(activeStudent as any).gender === 'F' ? 'Female' : (activeStudent as any).gender === 'M' ? 'Male' : '—'}</span>
                     </div>
                     <div>
                         <span className="block text-[10px] font-black uppercase text-slate-400 tracking-wider">Current Class:</span>
-                        <span className="font-extrabold text-slate-900">{(activeStudent as any).studentClass || (activeStudent as any).classLevel || 'Grade 9 Central'}</span>
+                        <span className="font-extrabold text-slate-900">{activeStudentClassDisplay}</span>
                     </div>
                 </div>
 
@@ -448,7 +495,7 @@ export const AcademicTranscriptView: React.FC<AcademicTranscriptViewProps> = ({
                 </div>
 
                 {/* 6. Signatures & Official Stamp */}
-                <div className="pt-6 border-t-2 border-slate-900 grid grid-cols-2 gap-8 items-end text-xs">
+                <div className="pt-6 border-t-2 border-slate-900 grid grid-cols-1 sm:grid-cols-3 gap-6 items-end text-xs">
                     <div className="space-y-4">
                         <div>
                             <p className="font-bold text-slate-900">ACADEMIC REGISTRAR / EXAMINATIONS CONTROLLER</p>
@@ -459,10 +506,19 @@ export const AcademicTranscriptView: React.FC<AcademicTranscriptViewProps> = ({
                         </div>
                     </div>
 
-                    <div className="space-y-4 text-right">
+                    <div className="flex flex-col items-center justify-center">
+                        <KenyanOfficialStamp
+                            institution={currentInstitution || undefined}
+                            departmentOverride="ACADEMIC REGISTRAR"
+                            size={120}
+                            showDate={true}
+                        />
+                    </div>
+
+                    <div className="space-y-4 sm:text-right">
                         <div>
                             <p className="font-bold text-slate-900">PRINCIPAL / HEAD OF INSTITUTION</p>
-                            <div className="h-10 border-b border-slate-400 flex items-end justify-end pb-1 font-serif italic text-slate-700">
+                            <div className="h-10 border-b border-slate-400 flex items-end sm:justify-end pb-1 font-serif italic text-slate-700">
                                 Signature: _______________________
                             </div>
                             <p className="text-[10px] text-slate-400 mt-1">Official Seal / Institution Stamp</p>

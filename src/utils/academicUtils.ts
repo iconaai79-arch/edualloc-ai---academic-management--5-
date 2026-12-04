@@ -1,5 +1,7 @@
 import type { GradingSystem, GradeDefinition, Assessment, AssessmentMark, AcademicConfig, RankingCriteria } from '../types';
 
+const _sortedDefsCache = new WeakMap<GradeDefinition[], GradeDefinition[]>();
+
 /**
  * Calculates the grade for a given score and maximum possible marks.
  */
@@ -8,17 +10,37 @@ export const calculateGrade = (
     maxMarks: number,
     gradingSystem: GradingSystem | null
 ): GradeDefinition | null => {
-    if (marks === null || !gradingSystem || maxMarks <= 0) return null;
+    if (marks === null || Number.isNaN(marks) || !gradingSystem || maxMarks <= 0) return null;
 
     const percentage = (marks / maxMarks) * 100;
-    
-    // Sort descending once and cache to eliminate expensive array allocations & sorts on every score
-    const defs: GradeDefinition[] = (gradingSystem as any)._sortedDefs || 
-        ((gradingSystem as any)._sortedDefs = [...(gradingSystem.definitions || [])].sort((a, b) => b.maxScore - a.maxScore));
+    if (!Number.isFinite(percentage)) return null;
 
-    return defs.find(
+    const rawDefs = gradingSystem.definitions || [];
+    if (rawDefs.length === 0) return null;
+
+    let defs = _sortedDefsCache.get(rawDefs);
+    if (!defs) {
+        defs = [...rawDefs].sort((a, b) => b.maxScore - a.maxScore);
+        _sortedDefsCache.set(rawDefs, defs);
+    }
+
+    const exact = defs.find(
         def => percentage >= def.minScore && percentage <= (def.maxScore + 0.001) // Small epsilon for float precision
-    ) || null;
+    );
+    if (exact) return exact;
+
+    const minBound = Math.min(...defs.map(d => d.minScore));
+    const maxBound = Math.max(...defs.map(d => d.maxScore)) + 0.001;
+    if (percentage < minBound || percentage > maxBound) return null;
+
+    // Handle fractional averages falling between integer-bounded Kenyan grading bands (e.g., 79.5% between 75-79 and 80-100)
+    const rounded = Math.round(percentage);
+    const roundedMatch = defs.find(
+        def => rounded >= def.minScore && rounded <= (def.maxScore + 0.001)
+    );
+    if (roundedMatch) return roundedMatch;
+
+    return defs.find(def => def.minScore <= percentage) || defs[defs.length - 1] || null;
 };
 
 /**
@@ -58,7 +80,7 @@ export const calculateRankings = <T extends { id: string; score: number }>(
     let lastPosition = 0;
     
     return sorted.map((record, index) => {
-        if (record.score !== lastScore) {
+        if (lastScore === null || Math.abs(record.score - lastScore) > 1e-6) {
             lastPosition = index + 1;
             lastScore = record.score;
         }
@@ -1132,10 +1154,23 @@ export const resolveStudentCourseAndClassId = (
 
     if (!studentOrEnr && !user) return { courseId: '', classId: '' };
 
+    const parseMeta = (raw: any): Record<string, any> => {
+        if (typeof raw === 'object' && raw !== null) return raw;
+        if (typeof raw === 'string' && raw.trim().startsWith('{')) {
+            try {
+                const parsed = JSON.parse(raw);
+                return (typeof parsed === 'object' && parsed !== null) ? parsed : {};
+            } catch {
+                return {};
+            }
+        }
+        return {};
+    };
+
     const src = studentOrEnr || {};
     const u = user || {};
-    const meta = (typeof src.metadata === 'object' && src.metadata !== null) ? src.metadata : {};
-    const uMeta = (typeof u.metadata === 'object' && u.metadata !== null) ? u.metadata : {};
+    const meta = parseMeta(src.metadata);
+    const uMeta = parseMeta(u.metadata);
 
     // 1. Direct explicit ID checks on record
     resolvedCourseId = String(src.courseId || src.course_id || meta.courseId || meta.course_id || u.courseId || u.course_id || uMeta.courseId || uMeta.course_id || '').trim();
@@ -1164,14 +1199,26 @@ export const resolveStudentCourseAndClassId = (
     let matchedCourse = courses.find((c: any) => c && c.id && c.id === resolvedCourseId);
 
     if (!matchedCourse && normGrade) {
-        matchedCourse = courses.find((c: any) => {
-            if (!c) return false;
-            const cName = normalizeClassName(c.name || c.title || c.code || '').toLowerCase().trim();
-            if (cName === normGrade) return true;
-            // Handle variations: "Grade 1" vs "1" or "Form 4" vs "Form 4 East"
-            if (cName && (normGrade.startsWith(cName) || cName.startsWith(normGrade))) return true;
-            return false;
-        });
+        const courseWithNorm = courses
+            .filter((c: any) => Boolean(c))
+            .map((c: any) => ({
+                course: c,
+                cName: normalizeClassName(c.name || c.title || c.code || '').toLowerCase().trim()
+            }));
+
+        // Exact match across all courses first
+        matchedCourse = courseWithNorm.find(item => item.cName === normGrade)?.course;
+
+        // Space-delimited prefix fallback (e.g., "Form 4 East" -> "Form 4"), avoiding numeric prefix collisions ("Grade 10" vs "Grade 1")
+        if (!matchedCourse) {
+            const prefixMatches = courseWithNorm
+                .filter(item =>
+                    Boolean(item.cName) &&
+                    (normGrade.startsWith(`${item.cName} `) || item.cName.startsWith(`${normGrade} `))
+                )
+                .sort((a, b) => b.cName.length - a.cName.length);
+            matchedCourse = prefixMatches[0]?.course;
+        }
     }
 
     if (matchedCourse) {

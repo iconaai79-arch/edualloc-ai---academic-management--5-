@@ -368,23 +368,27 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
         }
     };
 
-    const demoChildUser: User = {
-        id: 'demo_student_1',
-        name: 'Alex Mwangi',
-        role: 'student',
-        institutionId: user?.institutionId || 'demo_inst',
-        email: 'alex@demo.edu',
-        studentIds: [],
-        enrolledSubjectIds: ['sub_1', 'sub_2'],
-        courseId: 'course_1',
-        admissionNumber: 'ADM-001',
-        phoneNumber: '0712345678',
-    };
+    const effectiveChildren = React.useMemo<User[]>(() => {
+        const matched = users.filter(u => u && user?.studentIds?.includes(u.id));
+        if (matched.length > 0) return matched;
+        if (isSimulator) {
+            return [{
+                id: 'demo_student_1',
+                name: 'Alex Mwangi',
+                role: 'student',
+                institutionId: user?.institutionId || 'demo_inst',
+                email: 'alex@demo.edu',
+                studentIds: [],
+                enrolledSubjectIds: ['sub_1', 'sub_2'],
+                courseId: 'course_1',
+                admissionNumber: 'ADM-001',
+                phoneNumber: '0712345678',
+            }];
+        }
+        return [];
+    }, [users, user?.studentIds, user?.institutionId, isSimulator]);
 
-    const children = users.filter(u => u && user?.studentIds?.includes(u.id));
-    const effectiveChildren = children.length > 0 
-        ? children 
-        : (isSimulator ? [demoChildUser] : []);
+    const demoChild = effectiveChildren[0];
 
     const [activePanel, setActivePanel] = useState<'dashboard' | 'synergy' | 'transport' | 'pocket_money'>('dashboard');
 
@@ -482,23 +486,23 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
             }
             if (!Array.isArray(list) || list.length === 0) {
                 list = [
-                    { routeId: 'route_1', routeName: 'Route 1: Nairobi CBD – Westlands – School Gate', termFee: 12000, monthlyFee: 4500, oneWayPercentage: 60 },
-                    { routeId: 'route_2', routeName: 'Route 2: Kilimani – Kileleshwa – Lavington – School Gate', termFee: 14000, monthlyFee: 5000, oneWayPercentage: 60 },
-                    { routeId: 'route_3', routeName: 'Route 3: Ngong Road – Karen – Langata – School Gate', termFee: 15500, monthlyFee: 5500, oneWayPercentage: 60 },
-                    { routeId: 'route_4', routeName: 'Route 4: Thika Road – Kasarani – Roysambu – School Gate', termFee: 13500, monthlyFee: 4800, oneWayPercentage: 60 },
-                    { routeId: 'route_5', routeName: 'Route 5: South B – South C – Nairobi West – School Gate', termFee: 12500, monthlyFee: 4500, oneWayPercentage: 60 }
+                    { routeId: 'route_1', routeName: 'Route 1: Nairobi CBD – Westlands – School Gate', termFee: 12000, monthlyFee: 4500, oneWayPercentage: 60, currency: 'KES' },
+                    { routeId: 'route_2', routeName: 'Route 2: Kilimani – Kileleshwa – Lavington – School Gate', termFee: 14000, monthlyFee: 5000, oneWayPercentage: 60, currency: 'KES' },
+                    { routeId: 'route_3', routeName: 'Route 3: Ngong Road – Karen – Langata – School Gate', termFee: 15500, monthlyFee: 5500, oneWayPercentage: 60, currency: 'KES' },
+                    { routeId: 'route_4', routeName: 'Route 4: Thika Road – Kasarani – Roysambu – School Gate', termFee: 13500, monthlyFee: 4800, oneWayPercentage: 60, currency: 'KES' },
+                    { routeId: 'route_5', routeName: 'Route 5: South B – South C – Nairobi West – School Gate', termFee: 12500, monthlyFee: 4500, oneWayPercentage: 60, currency: 'KES' }
                 ];
             }
             setTransportRoutes(list);
-            if (!subRouteId && list.length > 0) {
-                setSubRouteId(list[0].routeId);
+            if (list.length > 0) {
+                setSubRouteId(prev => prev || list[0].routeId);
             }
         } catch (e) {
             console.warn('Could not load transport routes:', e);
         } finally {
             setIsLoadingRoutes(false);
         }
-    }, [user?.institutionId, subRouteId]);
+    }, [user?.institutionId]);
 
     const loadParentSubscriptions = React.useCallback(async () => {
         const instId = user?.institutionId;
@@ -748,8 +752,6 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
     // ── Simulator / demo fallback data ────────────────────────────────────────
     // When no real transport data is present (e.g. parent_portal simulator),
     // synthesize demo records so all transport sections render visibly.
-    const demoChild = effectiveChildren[0];
-
     const demoInvoice: TransportFeeInvoice = {
         id: 'sim_inv_1',
         studentId: demoChild?.id || 'demo_student_1',

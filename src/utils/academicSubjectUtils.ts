@@ -1,5 +1,10 @@
 import type { Subject, Course } from '../types';
-import { extractClassAndStream } from './academicUtils';
+import { extractClassAndStream } from './academicUtils.ts';
+
+const matchesClassNamePrefix = (a: string, b: string): boolean => {
+    if (!a || !b) return false;
+    return a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `);
+};
 
 /**
  * Checks if a subject is applicable to a particular class/grade according to Kenyan CBC & 8-4-4 curriculum rules
@@ -17,9 +22,7 @@ export const isSubjectApplicableToClass = (
     if (Array.isArray(targetCls) && targetCls.length > 0) {
         const hasExplicitMatch = targetCls.some(c => {
             const cleanC = (c || '').toLowerCase().trim();
-            return cleanC === cLower ||
-                   cLower.startsWith(cleanC) ||
-                   cleanC.startsWith(cLower) ||
+            return matchesClassNamePrefix(cLower, cleanC) ||
                    (cleanC.includes('lower primary') && /\b(grade|std|class)\s*[1-3]\b/i.test(className)) ||
                    (cleanC.includes('upper primary') && /\b(grade|std|class)\s*[4-6]\b/i.test(className)) ||
                    (cleanC.includes('junior secondary') && /\b(grade|std|class)\s*[7-9]\b/i.test(className));
@@ -149,9 +152,7 @@ export const isSubjectAssignedToClassStream = (
         if (targetCls.length === 0) return false;
         const hasExplicitMatch = targetCls.some(c => {
             const cleanC = (c || '').toLowerCase().trim();
-            return cleanC === cLower ||
-                   cLower.startsWith(cleanC) ||
-                   cleanC.startsWith(cLower) ||
+            return matchesClassNamePrefix(cLower, cleanC) ||
                    (cleanC.includes('lower primary') && /\b(grade|std|class)\s*[1-3]\b/i.test(className)) ||
                    (cleanC.includes('upper primary') && /\b(grade|std|class)\s*[4-6]\b/i.test(className)) ||
                    (cleanC.includes('junior secondary') && /\b(grade|std|class)\s*[7-9]\b/i.test(className));
@@ -167,7 +168,7 @@ export const isSubjectAssignedToClassStream = (
                     const levelName = (l.name || c.name || '').toLowerCase().trim();
                     const ids = l.subjectIds || (l as any).subject_ids || [];
                     if (ids.includes(subject.id)) {
-                        if (levelName === cLower || cLower.startsWith(levelName) || levelName.startsWith(cLower) ||
+                        if (matchesClassNamePrefix(cLower, levelName) ||
                             (levelName.includes('lower primary') && /\b(grade|std|class)\s*[1-3]\b/i.test(className)) ||
                             (levelName.includes('upper primary') && /\b(grade|std|class)\s*[4-6]\b/i.test(className)) ||
                             (levelName.includes('junior secondary') && /\b(grade|std|class)\s*[7-9]\b/i.test(className))) {
@@ -302,7 +303,7 @@ export const resolveApplicableSubjectsForClass = (
             isAssigned = targetCls.some(tc => {
                 const cleanTC = (tc || '').toLowerCase().trim();
                 const parsedTC = extractClassAndStream(cleanTC).className.toLowerCase().trim();
-                return cleanTC === clsLower || clsLower.startsWith(cleanTC) || cleanTC.startsWith(clsLower) ||
+                return matchesClassNamePrefix(clsLower, cleanTC) ||
                        (parsedTC && (parsedTC === clsLower || parsedTC === baseLower));
             });
         } else {

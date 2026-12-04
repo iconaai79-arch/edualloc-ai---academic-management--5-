@@ -3,7 +3,8 @@ import { createPortal } from 'react-dom';
 import type { Assessment, AssessmentMark, User, Subject, Institution, Course } from '../../types';
 import { apiService } from '../../services/apiService';
 import { isSubjectApplicableToClass } from '../../utils/academicSubjectUtils';
-import { isDemoClassName } from '../../utils/academicUtils';
+import { isDemoClassName, resolveRealStudentAdmNo } from '../../utils/academicUtils';
+import { KenyanOfficialStamp } from '../common/KenyanOfficialStamp';
 import { PrinterIcon } from '../icons/PrinterIcon';
 import { ArrowUpTrayIcon } from '../icons/ArrowUpTrayIcon';
 import { SparklesIcon } from '../icons/SparklesIcon';
@@ -21,68 +22,7 @@ import * as XLSX from 'xlsx';
 
 // Helper to resolve clean real student admission number
 export const getStudentAdmNo = (st: any, idx: number = 0, realStudentsList?: any[]): string => {
-    if (!st) return 'N/A';
-
-    // 1. Direct candidates on student object
-    const candidates = [
-        st.admissionNumber,
-        st.admissionNo,
-        st.admNo,
-        st.admission_no,
-        st.admission_number,
-        st.adm_no,
-        st.registrationNo,
-        st.registrationNumber,
-        st.registration_no,
-        st.regNo,
-        st.studentId,
-        st.staffId,
-        st.upn,
-        st.upi,
-        st.nemisNo,
-        st.metadata?.admissionNumber,
-        st.metadata?.admissionNo,
-        st.metadata?.admNo,
-        st.user?.admissionNumber,
-        st.user?.metadata?.admissionNumber
-    ];
-
-    for (const cand of candidates) {
-        if (cand !== null && cand !== undefined) {
-            const strVal = String(cand).trim();
-            const isLegacySynthetic = /^ADM-10\d{2,}$/i.test(strVal);
-            if (strVal && !strVal.startsWith('usr_') && !strVal.startsWith('user_') && !isLegacySynthetic && strVal !== 'undefined' && strVal !== 'null') {
-                return strVal;
-            }
-        }
-    }
-
-    // 2. Direct ID check if clean
-    if (st.id && typeof st.id === 'string') {
-        const cleanId = st.id.trim();
-        const isLegacySynthetic = /^ADM-10\d{2,}$/i.test(cleanId);
-        if (!cleanId.startsWith('usr_') && !cleanId.startsWith('user_') && !isLegacySynthetic && cleanId !== 'undefined' && cleanId !== 'null') {
-            return cleanId;
-        }
-    }
-
-    // 3. Match by name in realStudentsList (registry)
-    if (realStudentsList && Array.isArray(realStudentsList) && realStudentsList.length > 0 && st.name) {
-        const cleanName = String(st.name).trim().toLowerCase();
-        const matched = realStudentsList.find(s => {
-            const sName = String(s.name || s.fullName || '').trim().toLowerCase();
-            return sName && (sName === cleanName || sName.includes(cleanName) || cleanName.includes(sName));
-        });
-        if (matched) {
-            const realAdm = matched.admissionNumber || matched.admissionNo || matched.admNo || matched.registrationNo || matched.studentId || matched.id;
-            const strAdm = String(realAdm || '').trim();
-            if (strAdm && !strAdm.startsWith('usr_') && !strAdm.startsWith('user_') && !/^ADM-10\d{2,}$/i.test(strAdm)) {
-                return strAdm;
-            }
-        }
-    }
-
-    return 'N/A';
+    return resolveRealStudentAdmNo(st, undefined, realStudentsList);
 };
 
 // Top-level pure helper: calculate grade or rubric info
@@ -2480,10 +2420,14 @@ export const BroadsheetReportView: React.FC<BroadsheetReportViewProps> = ({
                                                         <div className="mt-4 border-b border-slate-400 w-36"></div>
                                                         <p className="text-[9px] text-slate-400 mt-1">Date: _________________</p>
                                                     </div>
-                                                    <div>
-                                                        <p className="font-bold text-slate-500 uppercase tracking-wider">Principal / Headteacher Stamp</p>
-                                                        <div className="mt-4 border-b border-slate-400 w-36"></div>
-                                                        <p className="text-[9px] text-slate-400 mt-1">Official Seal</p>
+                                                    <div className="flex flex-col items-start">
+                                                        <p className="font-bold text-slate-500 uppercase tracking-wider mb-1">Principal / Headteacher Stamp</p>
+                                                        <KenyanOfficialStamp
+                                                            institution={currentInstitution || undefined}
+                                                            departmentOverride="ACADEMICS & EXAMINATIONS"
+                                                            size={105}
+                                                            showDate={true}
+                                                        />
                                                     </div>
                                                 </div>
                                             )}

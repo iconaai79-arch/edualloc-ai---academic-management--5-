@@ -12,6 +12,12 @@ import { DocumentArrowDownIcon } from '../icons/DocumentArrowDownIcon';
 import { ExclamationTriangleIcon } from '../icons/ExclamationTriangleIcon';
 import { CheckCircleIcon } from '../icons/CheckCircleIcon';
 import { MagnifyingGlassIcon } from '../icons/MagnifyingGlassIcon';
+import {
+    resolveRealStudentAdmNo,
+    resolveRealStudentClass,
+    resolveRealStudentStream,
+} from '../../utils/academicUtils';
+import { KenyanOfficialStamp } from '../common/KenyanOfficialStamp';
 import * as XLSX from 'xlsx';
 
 interface StudentProgressReportViewProps {
@@ -57,23 +63,36 @@ export const StudentProgressReportView: React.FC<StudentProgressReportViewProps>
     // Filtered Students dropdown
     const filteredStudents = useMemo(() => {
         if (!searchQuery.trim()) return activeStudents;
-        const q = searchQuery.toLowerCase();
-        return activeStudents.filter(s =>
-            s.name.toLowerCase().includes(q) ||
-            (s.admissionNo && s.admissionNo.toLowerCase().includes(q)) ||
-            (s as any).studentClass?.toLowerCase().includes(q)
-        );
-    }, [activeStudents, searchQuery]);
+        const q = searchQuery.toLowerCase().trim();
+        return activeStudents.filter(s => {
+            const admNo = resolveRealStudentAdmNo(s).toLowerCase();
+            const cls = resolveRealStudentClass(s, undefined, courses).toLowerCase();
+            const stream = resolveRealStudentStream(s).toLowerCase();
+            return (
+                s.name.toLowerCase().includes(q) ||
+                (admNo && admNo.includes(q)) ||
+                (cls && cls.includes(q)) ||
+                (stream && stream.includes(q))
+            );
+        });
+    }, [activeStudents, searchQuery, courses]);
 
     // Current selected student
     const currentStudent = useMemo(() => {
         return activeStudents.find(s => s.id === selectedStudentId) || activeStudents[0] || {
-            id: 'st_1',
-            name: "Abdalla's Yahyah Nwampasa",
-            admissionNo: '1329',
-            studentClass: 'Form 3 West 2026'
+            id: '',
+            name: 'No Student Selected',
+            admissionNo: '',
+            studentClass: ''
         };
     }, [activeStudents, selectedStudentId]);
+
+    const currentStudentAdmNo = useMemo(() => resolveRealStudentAdmNo(currentStudent) || '—', [currentStudent]);
+    const currentStudentClassDisplay = useMemo(() => {
+        const cls = resolveRealStudentClass(currentStudent as any, undefined, courses);
+        const stream = resolveRealStudentStream(currentStudent as any, undefined, courses);
+        return [cls, stream].filter(Boolean).join(' ') || '—';
+    }, [currentStudent, courses]);
 
     // Active Subjects list
     const activeSubjects = useMemo(() => {
@@ -283,7 +302,10 @@ export const StudentProgressReportView: React.FC<StudentProgressReportViewProps>
                                         className="w-full text-left px-3 py-2 hover:bg-indigo-50 dark:hover:bg-slate-700 text-xs font-bold text-slate-800 dark:text-slate-200 border-b border-slate-50 dark:border-slate-700/50"
                                     >
                                         <div className="font-black uppercase">{st.name}</div>
-                                        <div className="text-[10px] text-slate-400 font-mono">ID: {st.admissionNo || st.id}</div>
+                                        <div className="text-[10px] text-slate-400 font-mono">
+                                            ADM: {resolveRealStudentAdmNo(st) || '—'}
+                                            {resolveRealStudentClass(st, undefined, courses) ? ` • ${[resolveRealStudentClass(st, undefined, courses), resolveRealStudentStream(st, undefined, courses)].filter(Boolean).join(' ')}` : ''}
+                                        </div>
                                     </button>
                                 ))}
                             </div>
@@ -299,9 +321,9 @@ export const StudentProgressReportView: React.FC<StudentProgressReportViewProps>
                         </div>
                         <div>
                             <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase">{currentStudent.name}</h3>
-                            <span className="text-[10px] text-slate-400 font-mono block">ID: {currentStudent.admissionNo || currentStudent.id}</span>
+                            <span className="text-[10px] text-slate-400 font-mono block">ADM NO: {currentStudentAdmNo}</span>
                             <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 block mt-0.5">
-                                {(currentStudent as any).studentClass || 'Form 3 West 2026'}
+                                {currentStudentClassDisplay}
                             </span>
                         </div>
                     </div>
@@ -506,6 +528,36 @@ export const StudentProgressReportView: React.FC<StudentProgressReportViewProps>
                                 ))}
                             </tbody>
                         </table>
+                    </div>
+                </div>
+
+                {/* OFFICIAL VERIFICATION & SIGN-OFF */}
+                <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-[2.5rem] p-6 md:p-8 shadow-sm">
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-center">
+                        <div className="space-y-2">
+                            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 block">
+                                Class Teacher Sign-Off
+                            </span>
+                            <div className="h-10 border-b border-dashed border-slate-300 dark:border-slate-700" />
+                            <span className="text-[10px] text-slate-400 block">Signature &amp; Date</span>
+                        </div>
+                        <div className="flex justify-center">
+                            <KenyanOfficialStamp
+                                institution={currentInstitution || undefined}
+                                departmentOverride="ACADEMICS & EXAMINATIONS"
+                                size={125}
+                                showDate={true}
+                            />
+                        </div>
+                        <div className="space-y-2 md:text-right">
+                            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 block">
+                                Principal / Dean of Academics
+                            </span>
+                            <div className="h-10 border-b border-dashed border-slate-300 dark:border-slate-700" />
+                            <span className="text-[10px] text-slate-400 block">
+                                {(currentInstitution as any)?.principalName || (currentInstitution as any)?.metadata?.principalName || 'Authorized Signatory'}
+                            </span>
+                        </div>
                     </div>
                 </div>
 

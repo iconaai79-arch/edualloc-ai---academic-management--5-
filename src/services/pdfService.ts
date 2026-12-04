@@ -1,5 +1,5 @@
 
-import type { Requisition, Supplier, Invoice, Receipt, MpesaTransaction, Institution, CompanyDetails, EmailConfig, TimetableEntry, Subject, User, Role, Room, LetterheadConfig, RoomConflict, Course, CourseLevel, Internship, Department, LessonStructure, LecturerContract, Building, AcademicLevel, Semester, ExamTimetableEntry, TimetableSettings, StockTransaction, InventoryItem, LeaveOutRequest, LeaveOutWithDetails, LibraryTransaction, LibraryFine, CarWashAccount, CarWashJournalEntry, CarWashJournalLine, CarWashExpense, CarWashPayroll, CarWashJob, CarWashPackage, CarWashFeedback, CarWashCustomer, CarWashAddOn, PMTenant, PMLandlord, PMPayment, PMLease, PMUnit, PMProperty, PMInvoice, PMNoticeLetter, PMExpenseVoucher, PMInspection, PMDepositRefund, RetailSale, RetailStore, RetailInventoryItem, RetailCommissionLedger, CoopFarmer, CoopRider, HISPharmacyInventory, HISPharmacyBatch, PharmacyStaff, PharmacySale, PharmacySaleItem, PharmacySettings, CarListing, CarInvoice, CarPayment, Assessment, AssessmentMark, Visitor, HISPatient, PayrollRecord, Expense, MontessoriAssessmentRecord } from '../types';
+import type { Requisition, Supplier, Invoice, Receipt, MpesaTransaction, Institution, CompanyDetails, EmailConfig, TimetableEntry, Subject, User, Role, Room, LetterheadConfig, OfficialStampConfig, RoomConflict, Course, CourseLevel, Internship, Department, LessonStructure, LecturerContract, Building, AcademicLevel, Semester, ExamTimetableEntry, TimetableSettings, StockTransaction, InventoryItem, LeaveOutRequest, LeaveOutWithDetails, LibraryTransaction, LibraryFine, CarWashAccount, CarWashJournalEntry, CarWashJournalLine, CarWashExpense, CarWashPayroll, CarWashJob, CarWashPackage, CarWashFeedback, CarWashCustomer, CarWashAddOn, PMTenant, PMLandlord, PMPayment, PMLease, PMUnit, PMProperty, PMInvoice, PMNoticeLetter, PMExpenseVoucher, PMInspection, PMDepositRefund, RetailSale, RetailStore, RetailInventoryItem, RetailCommissionLedger, CoopFarmer, CoopRider, HISPharmacyInventory, HISPharmacyBatch, PharmacyStaff, PharmacySale, PharmacySaleItem, PharmacySettings, CarListing, CarInvoice, CarPayment, Assessment, AssessmentMark, Visitor, HISPatient, PayrollRecord, Expense, MontessoriAssessmentRecord } from '../types';
 
 import { timeToMinutes, minutesToTime, generatePeriodLabels, generateDisplaySlots } from '../utils/timeUtils';
 
@@ -7,6 +7,7 @@ import { generatePastelColor, generatePastelColorRgb } from '../utils/colorUtils
 import { getInitials } from '../utils/stringUtils';
 import { formatRoleDisplayName, isEduInstitution } from '../utils/roleUtils';
 import { generateStampDataUri } from '../utils/stampGenerator';
+import { isSyntheticPortalAdmNo } from '../utils/transportPortalUtils';
 
 
 // Use a safer way to access the global jsPDF object which might be on window or just global
@@ -313,6 +314,62 @@ const getPastelRgb = (seed: string): [number, number, number] => {
     ];
 };
 
+const resolvePdfStampImage = async (
+    letterConfig: LetterheadConfig | undefined,
+    fallbackStampUrl: string | null | undefined,
+    dateToStamp: string | Date | null | undefined,
+    stampInstitution: Institution | null | undefined
+): Promise<HTMLImageElement | null> => {
+    if (letterConfig?.showStamp === false || letterConfig?.stampConfig?.mode === 'none') {
+        return null;
+    }
+    const uploadedUrl = letterConfig?.stampConfig?.stampImageUrl || letterConfig?.stampImageUrl || fallbackStampUrl || null;
+    const preferUploaded = Boolean(
+        uploadedUrl && (letterConfig?.stampConfig?.mode === 'uploaded' || !letterConfig?.stampConfig)
+    );
+    if (preferUploaded && uploadedUrl) {
+        const loaded = await loadImage(uploadedUrl);
+        if (loaded) return loaded;
+    }
+    const stampDataUri = await generateStampDataUri(letterConfig?.stampConfig, dateToStamp || new Date(), stampInstitution);
+    if (stampDataUri) {
+        const loaded = await loadImage(stampDataUri);
+        if (loaded) return loaded;
+    }
+    if (uploadedUrl) {
+        return await loadImage(uploadedUrl);
+    }
+    return null;
+};
+
+const drawPdfStampImage = (
+    doc: any,
+    stampImg: HTMLImageElement | null,
+    centerX: number,
+    centerY: number,
+    maxWidth: number = 34,
+    maxHeight: number = 34
+) => {
+    if (!stampImg) return;
+    try {
+        const naturalW = stampImg.naturalWidth || stampImg.width || 1;
+        const naturalH = stampImg.naturalHeight || stampImg.height || 1;
+        const aspect = naturalW / Math.max(1, naturalH);
+        let drawW = maxWidth;
+        let drawH = drawW / aspect;
+        if (drawH > maxHeight) {
+            drawH = maxHeight;
+            drawW = drawH * aspect;
+        }
+        const drawX = centerX - drawW / 2;
+        const drawY = centerY - drawH / 2;
+        const format = stampImg.src?.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG';
+        doc.addImage(stampImg, format, drawX, drawY, drawW, drawH);
+    } catch (err) {
+        console.warn('[pdfService] Failed to draw stamp image in PDF:', err);
+    }
+};
+
 export const generateInvoicePdfDataUri = async (
     invoice: Invoice,
     institution: Institution,
@@ -334,20 +391,24 @@ export const generateInvoicePdfDataUri = async (
     const footerText = letterConfig?.footerText || institution?.letterheadConfig?.footerText || companyDetails?.letterheadConfig?.footerText || '';
     const logoImgUrl = isPlatformInvoice ? companyDetails?.logoUrl : (logoUrl || institution?.logoUrl || (institution as any)?.logo_url || companyDetails?.logoUrl || null);
 
+    const issuerInstitution: Institution = (isPlatformInvoice || !institution)
+        ? ({
+            name: companyDetails?.name,
+            email: companyDetails?.email,
+            phoneNumber: companyDetails?.phone,
+            address: companyDetails?.address,
+            letterheadConfig: companyDetails?.letterheadConfig
+        } as Institution)
+        : institution;
+
     const headerImg = headerImgUrl ? await loadImage(headerImgUrl) : null;
     const footerImg = footerImgUrl ? await loadImage(footerImgUrl) : null;
-    
-    // Dynamic Kenyan Stamp generation matching physical rubber dater stamp
-    let stampImg: HTMLImageElement | null = null;
-    if (letterConfig?.showStamp !== false && letterConfig?.stampConfig?.mode !== 'none') {
-        const dateToStamp = (invoice as any)?.issueDate || new Date();
-        const stampDataUri = await generateStampDataUri(letterConfig?.stampConfig, dateToStamp, institution);
-        if (stampDataUri) {
-            stampImg = await loadImage(stampDataUri);
-        }
-    } else if (stampImgUrl) {
-        stampImg = await loadImage(stampImgUrl);
-    }
+    const stampImg = await resolvePdfStampImage(
+        letterConfig,
+        stampImgUrl,
+        (invoice as any)?.issueDate || new Date(),
+        issuerInstitution
+    );
     const logoImg = logoImgUrl ? await loadImage(logoImgUrl) : null;
 
     // Create Page Header with Letterhead Cascade
@@ -355,17 +416,7 @@ export const generateInvoicePdfDataUri = async (
         doc, 
         'SALES INVOICE', 
         companyDetails, 
-        isPlatformInvoice ? {
-            name: companyDetails.name,
-            email: companyDetails.email,
-            phoneNumber: companyDetails.phone,
-            address: companyDetails.address
-        } as Institution : (institution || {
-            name: companyDetails.name,
-            email: companyDetails.email,
-            phoneNumber: companyDetails.phone,
-            address: companyDetails.address
-        } as Institution), 
+        issuerInstitution, 
         logoImg, 
         headerImg
     );
@@ -559,12 +610,12 @@ export const generateInvoicePdfDataUri = async (
     doc.text(splitInstructions, margin, instructionsY + 6);
 
     // Stamp / Authorized Signature
-    const sigBaseY = pageHeight - 55;
-    if (stampImg) {
-        const stampWidth = 26;
-        const stampHeight = (stampImg.height * stampWidth) / stampImg.width;
-        doc.addImage(stampImg, 'PNG', pageWidth - margin - 45, sigBaseY - 14, stampWidth, stampHeight);
+    let sigBaseY = pageHeight - 48;
+    if (instructionsY + (splitInstructions.length * 4) + 18 > pageHeight - 55) {
+        doc.addPage();
+        sigBaseY = 48;
     }
+    drawPdfStampImage(doc, stampImg, pageWidth - margin - 25, sigBaseY - 12, 34, 34);
     
     doc.setDrawColor(148, 163, 184); // Slate-400
     doc.setLineWidth(0.4);
@@ -858,16 +909,13 @@ export const generateReceiptPdfDataUri = async (
     const footerImg = letterConfig?.footerImageUrl ? await loadImage(letterConfig.footerImageUrl) : null;
     
     // Dynamic Kenyan Stamp generation matching physical rubber dater stamp
-    let stampImg: HTMLImageElement | null = null;
-    if (letterConfig?.showStamp !== false && letterConfig?.stampConfig?.mode !== 'none') {
-        const dateToStamp = receipt?.paymentDate || transaction?.timestamp || new Date();
-        const stampDataUri = await generateStampDataUri(letterConfig?.stampConfig, dateToStamp, institution);
-        if (stampDataUri) {
-            stampImg = await loadImage(stampDataUri);
-        }
-    } else if (letterConfig?.stampImageUrl) {
-        stampImg = await loadImage(letterConfig.stampImageUrl);
-    }
+    const fallbackReceiptStampUrl = letterConfig?.stampImageUrl || (institution as any)?.stampUrl || (institution as any)?.stamp_url || companyDetails?.stampUrl || null;
+    const stampImg = await resolvePdfStampImage(
+        letterConfig,
+        fallbackReceiptStampUrl,
+        receipt?.paymentDate || transaction?.timestamp || new Date(),
+        institution
+    );
 
     const footerText = letterConfig?.footerText || '';
     const logoImg = await loadImage(logoUrl);
@@ -1496,20 +1544,24 @@ export const generateQuotePdfDataUri = async (
     const footerText = letterConfig?.footerText || institution?.letterheadConfig?.footerText || companyDetails?.letterheadConfig?.footerText || '';
     const logoImgUrl = isPlatformInvoice ? companyDetails?.logoUrl : (logoUrl || institution?.logoUrl || (institution as any)?.logo_url || companyDetails?.logoUrl || null);
 
+    const issuerInstitution: Institution = (isPlatformInvoice || !institution)
+        ? ({
+            name: companyDetails?.name,
+            email: companyDetails?.email,
+            phoneNumber: companyDetails?.phone,
+            address: companyDetails?.address,
+            letterheadConfig: companyDetails?.letterheadConfig
+        } as Institution)
+        : institution;
+
     const headerImg = headerImgUrl ? await loadImage(headerImgUrl) : null;
     const footerImg = footerImgUrl ? await loadImage(footerImgUrl) : null;
-    
-    // Dynamic Kenyan Stamp generation matching physical rubber dater stamp
-    let stampImg: HTMLImageElement | null = null;
-    if (letterConfig?.showStamp !== false && letterConfig?.stampConfig?.mode !== 'none') {
-        const dateToStamp = (quote as any)?.issueDate || new Date();
-        const stampDataUri = await generateStampDataUri(letterConfig?.stampConfig, dateToStamp, institution);
-        if (stampDataUri) {
-            stampImg = await loadImage(stampDataUri);
-        }
-    } else if (stampImgUrl) {
-        stampImg = await loadImage(stampImgUrl);
-    }
+    const stampImg = await resolvePdfStampImage(
+        letterConfig,
+        stampImgUrl,
+        (quote as any)?.issueDate || new Date(),
+        issuerInstitution
+    );
     const logoImg = logoImgUrl ? await loadImage(logoImgUrl) : null;
 
     // Create Page Header with Letterhead Cascade
@@ -1517,17 +1569,7 @@ export const generateQuotePdfDataUri = async (
         doc, 
         'QUOTATION', 
         companyDetails, 
-        isPlatformInvoice ? {
-            name: companyDetails.name,
-            email: companyDetails.email,
-            phoneNumber: companyDetails.phone,
-            address: companyDetails.address
-        } as Institution : (institution || {
-            name: companyDetails.name,
-            email: companyDetails.email,
-            phoneNumber: companyDetails.phone,
-            address: companyDetails.address
-        } as Institution), 
+        issuerInstitution, 
         logoImg, 
         headerImg
     );
@@ -1697,12 +1739,12 @@ export const generateQuotePdfDataUri = async (
     doc.text(`${quoteCurrency} ${finalTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, pageWidth - margin, totalBoxY + 7, { align: 'right' });
 
     // Stamp / Authorized Signature
-    const sigBaseY = pageHeight - 55;
-    if (stampImg) {
-        const stampWidth = 26;
-        const stampHeight = (stampImg.height * stampWidth) / stampImg.width;
-        doc.addImage(stampImg, 'PNG', pageWidth - margin - 45, sigBaseY - 14, stampWidth, stampHeight);
+    let sigBaseY = pageHeight - 48;
+    if (totalBoxY + 25 > pageHeight - 55) {
+        doc.addPage();
+        sigBaseY = 48;
     }
+    drawPdfStampImage(doc, stampImg, pageWidth - margin - 25, sigBaseY - 12, 34, 34);
     
     doc.setDrawColor(148, 163, 184); // Slate-400
     doc.setLineWidth(0.4);
@@ -1729,6 +1771,205 @@ export const downloadQuotePdf = async (
     const link = document.createElement('a');
     link.href = dataUri;
     link.download = `Quotation-${quote.invoiceNumber}.pdf`;
+    link.click();
+};
+
+export const generateCorporateStatementPdfDataUri = async (
+    client: { clientName?: string; name?: string; address?: string; city?: string; taxPin?: string; email?: string; phone?: string },
+    ledgerRows: Array<{ date: string; type: string; ref: string; description: string; debit: number; credit: number; runningBalance: number }>,
+    currency: string,
+    institution: Institution,
+    companyDetails: CompanyDetails,
+    logoUrl: string | null,
+    issuedByOfficerName?: string
+): Promise<string> => {
+    const lib = getJsPdf();
+    if (!lib) throw new Error("jsPDF library not available.");
+    const doc = new lib.jsPDF();
+
+    const instLetterConfig = institution?.letterheadConfig && Object.keys(institution.letterheadConfig).length > 0
+        ? institution.letterheadConfig
+        : undefined;
+    const letterConfig = instLetterConfig || companyDetails?.letterheadConfig;
+    const headerImgUrl = letterConfig?.headerImageUrl || institution?.headerImageUrl || (institution as any)?.header_image_url || companyDetails?.letterheadConfig?.headerImageUrl || null;
+    const footerImgUrl = letterConfig?.footerImageUrl || institution?.footerImageUrl || (institution as any)?.footer_image_url || companyDetails?.letterheadConfig?.footerImageUrl || null;
+    const stampImgUrl = letterConfig?.stampImageUrl || (institution as any)?.stampUrl || (institution as any)?.stamp_url || companyDetails?.letterheadConfig?.stampImageUrl || companyDetails?.stampUrl || null;
+    const footerText = letterConfig?.footerText || companyDetails?.letterheadConfig?.footerText || `${institution?.name || companyDetails?.name || 'Corporate Billing'} · Client Account Statement`;
+    const logoImgUrl = logoUrl || institution?.logoUrl || (institution as any)?.logo_url || companyDetails?.logoUrl || null;
+
+    const headerImg = headerImgUrl ? await loadImage(headerImgUrl) : null;
+    const footerImg = footerImgUrl ? await loadImage(footerImgUrl) : null;
+    const logoImg = logoImgUrl ? await loadImage(logoImgUrl) : null;
+
+    const effectiveStampLetterConfig: LetterheadConfig = {
+        ...(letterConfig || { headerImageUrl: null, stampImageUrl: stampImgUrl }),
+        stampConfig: letterConfig?.stampConfig || {
+            mode: stampImgUrl ? 'uploaded' : 'system_generated',
+            shape: 'circle',
+            department: 'ACCOUNTS & STATEMENTS',
+            inkColor: '#0047AB',
+            daterColor: '#DC2626',
+            stampImageUrl: stampImgUrl,
+            showStars: true,
+            showDate: true,
+            showSignatureLine: true,
+        },
+    };
+    const stampImg = await resolvePdfStampImage(effectiveStampLetterConfig, stampImgUrl, new Date(), institution);
+
+    const issuerInst: Institution = institution || ({
+        name: companyDetails?.name || 'Corporate Invoicing Hub',
+        email: companyDetails?.email,
+        phoneNumber: companyDetails?.phone,
+        address: companyDetails?.address,
+    } as Institution);
+
+    let yPos = createPdfWithLetterhead(
+        doc,
+        'CLIENT STATEMENT OF ACCOUNT',
+        companyDetails || ({} as CompanyDetails),
+        issuerInst,
+        logoImg,
+        headerImg
+    );
+
+    const margin = 14;
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const curr = currency || 'KES';
+
+    const totalInvoiced = ledgerRows.reduce((sum, r) => sum + (Number(r.debit) || 0), 0);
+    const totalPaid = ledgerRows.reduce((sum, r) => sum + (Number(r.credit) || 0), 0);
+    const netBalance = ledgerRows.length > 0 ? Number(ledgerRows[ledgerRows.length - 1].runningBalance || 0) : Math.max(0, totalInvoiced - totalPaid);
+
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.roundedRect(margin, yPos, pageWidth - margin * 2, 28, 2.5, 2.5, 'FD');
+
+    const cName = client?.clientName || client?.name || 'Corporate Client';
+    const cAddr = [client?.address, client?.city].filter(Boolean).join(', ');
+    const dateStr = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text('ACCOUNT HOLDER / CLIENT', margin + 6, yPos + 6);
+    doc.text('NET BALANCE DUE', pageWidth - margin - 6, yPos + 6, { align: 'right' });
+
+    doc.setFontSize(10);
+    doc.setTextColor(15, 23, 42);
+    doc.text(cName, margin + 6, yPos + 13);
+    doc.setTextColor(netBalance > 0 ? 225 : 16, netBalance > 0 ? 29 : 185, netBalance > 0 ? 72 : 129);
+    doc.text(`${curr} ${netBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, pageWidth - margin - 6, yPos + 13, { align: 'right' });
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    const metaLine = [cAddr, client?.taxPin ? `PIN: ${client.taxPin}` : '', client?.email || client?.phone || ''].filter(Boolean).join(' · ') || 'Corporate Account';
+    doc.text(metaLine, margin + 6, yPos + 21);
+    doc.text(`Issue Date: ${dateStr}`, pageWidth - margin - 6, yPos + 21, { align: 'right' });
+
+    yPos += 34;
+
+    const head = [['Date', 'Type', 'Reference #', 'Description', `Debit (${curr})`, `Credit (${curr})`, `Balance (${curr})`]];
+    const body: any[] = ledgerRows.map(r => [
+        r.date,
+        r.type,
+        r.ref,
+        r.description,
+        r.debit > 0 ? r.debit.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—',
+        r.credit > 0 ? r.credit.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—',
+        r.runningBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    ]);
+    body.push([
+        '',
+        '',
+        '',
+        'ACCOUNT TOTALS',
+        `${curr} ${totalInvoiced.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+        `${curr} ${totalPaid.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+        `${curr} ${netBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+    ]);
+
+    doc.autoTable({
+        head,
+        body,
+        startY: yPos,
+        theme: 'grid',
+        headStyles: { fillColor: [79, 70, 229], textColor: 255, fontStyle: 'bold', fontSize: 8 },
+        styles: { fontSize: 7.5, cellPadding: 2.5 },
+        columnStyles: {
+            0: { cellWidth: 21 },
+            1: { cellWidth: 16 },
+            2: { cellWidth: 24 },
+            3: { cellWidth: 49 },
+            4: { halign: 'right' },
+            5: { halign: 'right' },
+            6: { halign: 'right', fontStyle: 'bold' },
+        },
+        didParseCell: (data: any) => {
+            if (data.row.index === body.length - 1) {
+                data.cell.styles.fontStyle = 'bold';
+                data.cell.styles.fillColor = [241, 245, 249];
+            }
+        },
+    });
+
+    let finalY = ((doc as any).lastAutoTable?.finalY || yPos + 30) + 14;
+    if (finalY > pageHeight - 50) {
+        doc.addPage();
+        finalY = 24;
+    }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(148, 163, 184);
+    doc.text('ISSUED BY ACCOUNTS OFFICER', margin, finalY);
+
+    doc.setFontSize(9.5);
+    doc.setTextColor(30, 41, 59);
+    doc.text((issuedByOfficerName || 'ACCOUNTS DEPARTMENT').toUpperCase(), margin, finalY + 6);
+
+    doc.setDrawColor(148, 163, 184);
+    doc.setLineDashPattern([2, 2], 0);
+    doc.line(margin, finalY + 16, margin + 60, finalY + 16);
+    doc.setLineDashPattern([], 0);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text('Authorized Signature & Date', margin, finalY + 21);
+
+    drawPdfStampImage(doc, stampImg, pageWidth - margin - 25, finalY + 8, 34, 34);
+    doc.line(pageWidth - margin - 50, finalY + 26, pageWidth - margin, finalY + 26);
+    doc.text('Official Digital Stamp', pageWidth - margin - 25, finalY + 30, { align: 'center' });
+
+    setupPdfFooter(doc, footerImg, footerText);
+
+    return doc.output('datauristring');
+};
+
+export const downloadCorporateStatementPdf = async (
+    client: { clientName?: string; name?: string; address?: string; city?: string; taxPin?: string; email?: string; phone?: string },
+    ledgerRows: Array<{ date: string; type: string; ref: string; description: string; debit: number; credit: number; runningBalance: number }>,
+    currency: string,
+    institution: Institution,
+    companyDetails: CompanyDetails,
+    logoUrl: string | null,
+    issuedByOfficerName?: string
+) => {
+    const dataUri = await generateCorporateStatementPdfDataUri(
+        client,
+        ledgerRows,
+        currency,
+        institution,
+        companyDetails,
+        logoUrl,
+        issuedByOfficerName
+    );
+    const link = document.createElement('a');
+    link.href = dataUri;
+    const safeName = (client?.clientName || client?.name || 'Client').replace(/[^a-zA-Z0-9_-]+/g, '_');
+    link.download = `Corporate_Statement_${safeName}_${new Date().toISOString().split('T')[0]}.pdf`;
     link.click();
 };
 
@@ -11697,28 +11938,54 @@ export const generatePatientHistoryPdf = async (
 };
 
 export const resolveStudentAdmissionNo = (student: any): string => {
-    if (!student) return 'N/A';
+    if (!student) return '—';
 
-    const directAdm = 
-        student.admissionNumber ||
-        student.admission_number ||
-        student.admNo ||
-        student.adm_no ||
-        student.staffId ||
-        student.staff_id ||
-        student.metadata?.admissionNumber ||
-        student.metadata?.admission_number ||
-        student.metadata?.admNo ||
-        student.metadata?.staffId ||
-        student.metadata?.registrationNumber ||
-        student.metadata?.regNo;
-
-    if (directAdm && String(directAdm).trim() !== '' && String(directAdm).trim() !== '—' && String(directAdm).trim().toUpperCase() !== 'N/A') {
-        return String(directAdm).trim();
+    let meta = student.metadata;
+    if (typeof meta === 'string' && meta.trim().startsWith('{')) {
+        try { meta = JSON.parse(meta); } catch {}
     }
 
-    const cleanId = (student.staffId || student.id || '').replace(/^user_/, '').replace(/^stu_/, '').slice(-6).toUpperCase();
-    return cleanId ? `ADM-${cleanId}` : 'N/A';
+    const candidates = [
+        student.admissionNumber,
+        student.admission_number,
+        student.admissionNo,
+        student.admission_no,
+        student.admNo,
+        student.adm_no,
+        student.studentAdmissionNumber,
+        student.student_admission_number,
+        student.registrationNumber,
+        student.registration_number,
+        student.regNo,
+        student.reg_no,
+        student.customStudentId,
+        student.custom_student_id,
+        student.upi,
+        student.nemis,
+        meta?.admissionNumber,
+        meta?.admission_number,
+        meta?.admissionNo,
+        meta?.admission_no,
+        meta?.admNo,
+        meta?.adm_no,
+        meta?.studentAdmissionNumber,
+        meta?.registrationNumber,
+        meta?.regNo,
+        student.staffId,
+        student.staff_id,
+        meta?.staffId,
+    ];
+
+    for (const cand of candidates) {
+        if (cand !== null && cand !== undefined) {
+            const val = String(cand).trim();
+            if (!isSyntheticPortalAdmNo(val)) {
+                return val;
+            }
+        }
+    }
+
+    return '—';
 };
 
 export const generateStudentStatementPdfDataUri = async (
@@ -11734,7 +12001,10 @@ export const generateStudentStatementPdfDataUri = async (
     const autoTable = (await import('jspdf-autotable')).default;
     const doc = new jsPDF();
 
-    const letterConfig = institution?.letterheadConfig || companyDetails?.letterheadConfig;
+    const instLetterConfig = institution?.letterheadConfig && Object.keys(institution.letterheadConfig).length > 0
+        ? institution.letterheadConfig
+        : undefined;
+    const letterConfig = instLetterConfig || companyDetails?.letterheadConfig;
     const letterheadUrl = letterConfig?.headerImageUrl 
         || (institution as any)?.letterheadUrl 
         || (institution as any)?.letterhead_url 
@@ -11754,21 +12024,29 @@ export const generateStudentStatementPdfDataUri = async (
     // Dynamic Kenyan Stamp generation / uploaded stamp loading
     let stampImg: HTMLImageElement | null = null;
     try {
-        const stampUrl = letterConfig?.stampImageUrl || (institution as any)?.stampImageUrl || (institution as any)?.stamp_image_url;
+        const stampUrl =
+            letterConfig?.stampImageUrl ||
+            (institution as any)?.stampImageUrl ||
+            (institution as any)?.stamp_image_url ||
+            (institution as any)?.stampUrl ||
+            (institution as any)?.stamp_url ||
+            companyDetails?.letterheadConfig?.stampImageUrl ||
+            (companyDetails as any)?.stampUrl;
         if (stampUrl) {
             stampImg = await loadImage(stampUrl);
         }
-        if (!stampImg && letterConfig?.showStamp !== false) {
+        const resolvedStampConfig: OfficialStampConfig = letterConfig?.stampConfig || {
+            mode: 'system_generated',
+            shape: 'circle',
+            department: 'FINANCE DEPARTMENT',
+            inkColor: '#0047AB',
+            daterColor: '#DC2626',
+            showStars: true,
+            showDate: true,
+            rotationAngle: -6,
+        };
+        if (!stampImg && letterConfig?.showStamp !== false && resolvedStampConfig.mode !== 'none') {
             const dateToStamp = new Date();
-            const resolvedStampConfig = letterConfig?.stampConfig || {
-                department: 'FINANCE DEPARTMENT',
-                showStars: true,
-                shape: 'round',
-                mode: 'auto',
-                rotationAngle: -6,
-                stampColor: '#1d4ed8',
-                daterColor: '#dc2626'
-            } as any;
             const stampDataUri = await generateStampDataUri(resolvedStampConfig, dateToStamp, institution);
             if (stampDataUri) {
                 stampImg = await loadImage(stampDataUri);
@@ -11797,7 +12075,16 @@ export const generateStudentStatementPdfDataUri = async (
 
     const admNo = resolveStudentAdmissionNo(student);
     const dateStr = new Date().toLocaleDateString('en-KE', { day: '2-digit', month: 'short', year: 'numeric' });
-    const studentClass = student?.className || student?.gradeLevel || '—';
+    const studentClass =
+        student?.className ||
+        student?.class_name ||
+        student?.studentClass ||
+        student?.student_class ||
+        student?.gradeLevel ||
+        student?.grade_level ||
+        student?.metadata?.className ||
+        student?.metadata?.gradeLevel ||
+        '—';
     const studentRoute = student?.routeName || student?.assignedRouteName || student?.route;
 
     const rightMargin = pageWidth - margin - 10;

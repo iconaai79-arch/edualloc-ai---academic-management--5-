@@ -213,6 +213,7 @@ async function fetchSystemSettingsFromDb(supabase: any): Promise<any> {
 
     // 2. PostgREST / Supabase query (also checked if Direct PG lacks valid ncba_config so credentials saved in Supabase are merged)
     const pgHasNcba = hasValidNcbaObj(pgData?.ncba_config || pgData?.ncbaConfig);
+    let pgrstErr: any = null;
     if ((!pgData || !pgHasNcba) && supabase) {
         try {
             const pgrstQuery = supabase.from('system_settings').select('data').eq('id', 1).maybeSingle();
@@ -220,10 +221,15 @@ async function fetchSystemSettingsFromDb(supabase: any): Promise<any> {
                 setTimeout(() => reject(new Error('PostgREST query timeout (3500ms)')), 3500)
             );
             const { data, error }: any = await Promise.race([pgrstQuery, timeoutPromise]);
+            if (error) {
+                pgrstErr = error;
+            }
             if (!error && data?.data && typeof data.data === 'object' && Object.keys(data.data).length > 0) {
                 sbData = data.data;
             }
-        } catch (_) {}
+        } catch (err: any) {
+            pgrstErr = err;
+        }
     }
 
     let settingsData: any = null;
@@ -634,6 +640,370 @@ const portalNum = (v: any): number => {
     if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
     const n = Number(String(v || '').replace(/[^0-9.-]/g, ''));
     return Number.isFinite(n) ? n : 0;
+};
+
+const isSyntheticPortalAdmNo = (val: any): boolean => {
+    if (val === null || val === undefined) return true;
+    const strVal = String(val).trim();
+    if (!strVal) return true;
+    const lower = strVal.toLowerCase();
+    if (
+        strVal === '—' ||
+        strVal === '-' ||
+        lower === 'n/a' ||
+        lower === 'undefined' ||
+        lower === 'null' ||
+        lower === 'pending'
+    ) {
+        return true;
+    }
+    if (/^(usr_|user_|st_|stu_|enr_|manual_)/i.test(strVal)) return true;
+    if (/^ADM-10\d{2,}$/i.test(strVal)) return true;
+    if (/^ADM-\d{4}-[A-Za-z0-9]{4}$/i.test(strVal)) return true;
+    if (/^STF-\d{4}-[A-Za-z0-9]{4}$/i.test(strVal)) return true;
+    if (/^ADM-\d{5,}$/i.test(strVal)) return true;
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(strVal)) return true;
+    return false;
+};
+
+const pickFirstRealPortalAdm = (candidates: any[]): string => {
+    for (const c of candidates) {
+        if (c !== null && c !== undefined) {
+            const s = String(c).trim();
+            if (!isSyntheticPortalAdmNo(s)) return s;
+        }
+    }
+    return '';
+};
+
+const extractPortalAdmCandidates = (obj: any, meta: Record<string, any>): any[] => {
+    const o = obj || {};
+    const m = meta || {};
+    return [
+        o.admission_number,
+        o.admissionNumber,
+        o.admission_no,
+        o.admissionNo,
+        o.adm_no,
+        o.admNo,
+        o.student_admission_number,
+        o.studentAdmissionNumber,
+        o.registration_number,
+        o.registrationNumber,
+        o.reg_no,
+        o.regNo,
+        o.custom_student_id,
+        o.customStudentId,
+        o.assessment_number,
+        o.assessmentNumber,
+        o.upi,
+        o.nemis,
+        m.admissionNumber,
+        m.admission_number,
+        m.admissionNo,
+        m.admission_no,
+        m.admNo,
+        m.adm_no,
+        m.studentAdmissionNumber,
+        m.student_admission_number,
+        m.registrationNumber,
+        m.registration_number,
+        m.regNo,
+        m.reg_no,
+        m.assessmentNo,
+        m.assessmentNumber,
+    ];
+};
+
+const resolvePortalStudentAdmissionNumber = (
+    student: any,
+    enrollment?: any,
+    invoices: any[] = [],
+    receipts: any[] = []
+): string => {
+    const s = student || {};
+    const sMeta = parseMetaSafe(s.metadata);
+    const e = enrollment || null;
+    const eMeta = parseMetaSafe(e?.metadata);
+
+    const fromStudent = pickFirstRealPortalAdm(extractPortalAdmCandidates(s, sMeta));
+    if (fromStudent) return fromStudent;
+
+    if (e) {
+        const fromEnr = pickFirstRealPortalAdm(extractPortalAdmCandidates(e, eMeta));
+        if (fromEnr) return fromEnr;
+    }
+
+    for (const inv of invoices || []) {
+        const iMeta = parseMetaSafe(inv?.metadata);
+        const fromInv = pickFirstRealPortalAdm(extractPortalAdmCandidates(inv, iMeta));
+        if (fromInv) return fromInv;
+    }
+
+    for (const rec of receipts || []) {
+        const rMeta = parseMetaSafe(rec?.metadata);
+        const fromRec = pickFirstRealPortalAdm(extractPortalAdmCandidates(rec, rMeta));
+        if (fromRec) return fromRec;
+    }
+
+    const fromStaffId = pickFirstRealPortalAdm([
+        s.staff_id,
+        s.staffId,
+        sMeta.staffId,
+        sMeta.staff_id,
+        e?.staff_id,
+        e?.staffId,
+        eMeta.staffId,
+        eMeta.staff_id,
+    ]);
+    return fromStaffId || '';
+};
+
+const isPlaceholderPortalClass = (val: any): boolean => {
+    if (val === null || val === undefined) return true;
+    const str = String(val).trim();
+    if (!str) return true;
+    const lower = str.toLowerCase();
+    return (
+        str === '—' ||
+        str === '-' ||
+        lower === 'n/a' ||
+        lower === 'unclassified' ||
+        lower === 'undefined' ||
+        lower === 'null' ||
+        lower === 'transport enrolment' ||
+        lower === 'new enrolment'
+    );
+};
+
+const pickFirstPortalClass = (candidates: any[]): string => {
+    for (const c of candidates) {
+        if (!isPlaceholderPortalClass(c)) return String(c).trim();
+    }
+    return '';
+};
+
+const extractPortalClassCandidates = (obj: any, meta: Record<string, any>, includeCourse = true): any[] => {
+    const o = obj || {};
+    const m = meta || {};
+    return [
+        o.class_name,
+        o.className,
+        o.student_class,
+        o.studentClass,
+        o.grade_level,
+        o.gradeLevel,
+        o.class_level,
+        o.classLevel,
+        o.class,
+        o.grade,
+        o.form,
+        o.academic_level,
+        o.academicLevel,
+        o.course_name,
+        o.courseName,
+        ...(includeCourse ? [o.course] : []),
+        m.className,
+        m.class_name,
+        m.studentClass,
+        m.student_class,
+        m.gradeLevel,
+        m.grade_level,
+        m.classLevel,
+        m.class_level,
+        m.class,
+        m.grade,
+        m.form,
+        m.academicLevel,
+        m.academic_level,
+        m.courseName,
+        m.course_name,
+        ...(includeCourse ? [m.course] : []),
+    ];
+};
+
+const resolvePortalStudentClassName = (
+    student: any,
+    enrollment?: any,
+    courses: any[] = [],
+    invoices: any[] = []
+): string => {
+    const s = student || {};
+    const sMeta = parseMetaSafe(s.metadata);
+    const e = enrollment || null;
+    const eMeta = parseMetaSafe(e?.metadata);
+
+    let resolvedClass =
+        pickFirstPortalClass(extractPortalClassCandidates(s, sMeta, true)) ||
+        (e ? pickFirstPortalClass(extractPortalClassCandidates(e, eMeta, true)) : '');
+
+    if (!resolvedClass && Array.isArray(courses) && courses.length > 0) {
+        const courseIds = [
+            s.course_id,
+            s.courseId,
+            s.class_id,
+            s.classId,
+            sMeta.courseId,
+            sMeta.course_id,
+            sMeta.classId,
+            sMeta.class_id,
+            e?.course_id,
+            e?.courseId,
+            e?.class_id,
+            e?.classId,
+            eMeta.courseId,
+            eMeta.course_id,
+            eMeta.classId,
+            eMeta.class_id,
+        ]
+            .map(v => (v === null || v === undefined ? '' : String(v).trim()))
+            .filter(Boolean);
+
+        for (const cid of courseIds) {
+            const matchedCourse = courses.find(
+                c => c && (String(c.id || '').trim() === cid || String(c.code || '').trim() === cid)
+            );
+            if (matchedCourse) {
+                const cName = String(matchedCourse.name || matchedCourse.title || matchedCourse.code || '').trim();
+                if (!isPlaceholderPortalClass(cName)) {
+                    resolvedClass = cName;
+                    break;
+                }
+            }
+        }
+
+        if (!resolvedClass) {
+            const levelIds = [
+                s.level_id,
+                s.levelId,
+                s.course_level_id,
+                s.courseLevelId,
+                sMeta.levelId,
+                sMeta.level_id,
+                sMeta.courseLevelId,
+                sMeta.course_level_id,
+                e?.level_id,
+                e?.levelId,
+                e?.course_level_id,
+                e?.courseLevelId,
+                eMeta.levelId,
+                eMeta.level_id,
+                eMeta.courseLevelId,
+                eMeta.course_level_id,
+            ]
+                .map(v => (v === null || v === undefined ? '' : String(v).trim()))
+                .filter(Boolean);
+
+            for (const lid of levelIds) {
+                for (const c of courses) {
+                    const levels = Array.isArray(c?.levels) ? c.levels : [];
+                    const lvl = levels.find(
+                        (l: any) => l && (String(l.id || '').trim() === lid || String(l.name || '').trim() === lid)
+                    );
+                    if (lvl) {
+                        const cName = String(c.name || c.title || c.code || '').trim();
+                        const lName = String(lvl.name || '').trim();
+                        if (!isPlaceholderPortalClass(cName) && !isPlaceholderPortalClass(lName) && lName.toLowerCase() !== cName.toLowerCase()) {
+                            resolvedClass = `${cName} ${lName}`;
+                        } else if (!isPlaceholderPortalClass(cName)) {
+                            resolvedClass = cName;
+                        } else if (!isPlaceholderPortalClass(lName)) {
+                            resolvedClass = lName;
+                        }
+                        if (resolvedClass) break;
+                    }
+                }
+                if (resolvedClass) break;
+            }
+        }
+    }
+
+    if (!resolvedClass) {
+        for (const inv of invoices || []) {
+            const iMeta = parseMetaSafe(inv?.metadata);
+            const fromInv = pickFirstPortalClass(extractPortalClassCandidates(inv, iMeta, false));
+            if (fromInv) {
+                resolvedClass = fromInv;
+                break;
+            }
+        }
+    }
+
+    if (!resolvedClass) return '';
+
+    const streamRaw = [
+        s.stream,
+        s.stream_name,
+        s.streamName,
+        sMeta.stream,
+        sMeta.streamName,
+        sMeta.stream_name,
+        e?.stream,
+        e?.stream_name,
+        e?.streamName,
+        eMeta.stream,
+        eMeta.streamName,
+        eMeta.stream_name,
+    ].find(v => {
+        if (v === null || v === undefined) return false;
+        const sv = String(v).trim();
+        const sl = sv.toLowerCase();
+        return Boolean(sv && sv !== '—' && sv !== '-' && sl !== 'n/a' && sl !== 'unassigned' && sl !== 'null' && sl !== 'undefined');
+    });
+
+    if (streamRaw) {
+        const streamStr = String(streamRaw).trim();
+        const normCls = resolvedClass.toLowerCase();
+        const normStream = streamStr.toLowerCase();
+        if (!normCls.endsWith(` ${normStream}`) && normCls !== normStream && !normCls.includes(`(${normStream})`)) {
+            return `${resolvedClass} ${streamStr}`;
+        }
+    }
+
+    return resolvedClass;
+};
+
+const stripStudentIdPrefix = (id: any): string =>
+    String(id || '').trim().toLowerCase().replace(/^(u_|usr_|stu_|st_|user_|enr_)/i, '');
+
+const findMatchingEnrollmentForStudent = (student: any, enrollmentRows: any[]): any | null => {
+    if (!student || !Array.isArray(enrollmentRows) || enrollmentRows.length === 0) return null;
+    const sId = String(student.id || student.user_id || student.userId || '').trim().toLowerCase();
+    const sStripped = stripStudentIdPrefix(sId);
+    const sMeta = parseMetaSafe(student.metadata);
+    const sAdm = pickFirstRealPortalAdm(extractPortalAdmCandidates(student, sMeta)).toLowerCase();
+    const sName = String(student.name || student.fullName || '').trim().toLowerCase();
+
+    for (const enr of enrollmentRows) {
+        if (!enr) continue;
+        const eIds = [enr.user_id, enr.userId, enr.student_id, enr.studentId, enr.id]
+            .map(v => String(v || '').trim().toLowerCase())
+            .filter(Boolean);
+        if (sId && eIds.includes(sId)) return enr;
+        if (sStripped && eIds.some(eid => stripStudentIdPrefix(eid) === sStripped)) return enr;
+    }
+
+    if (sAdm) {
+        for (const enr of enrollmentRows) {
+            if (!enr) continue;
+            const eMeta = parseMetaSafe(enr.metadata);
+            const eAdm = pickFirstRealPortalAdm(extractPortalAdmCandidates(enr, eMeta)).toLowerCase();
+            if (eAdm && eAdm === sAdm) return enr;
+        }
+    }
+
+    if (sName) {
+        for (const enr of enrollmentRows) {
+            if (!enr) continue;
+            const eMeta = parseMetaSafe(enr.metadata);
+            const eName = String(
+                enr.student_name || enr.studentName || enr.name || eMeta.studentName || eMeta.fullName || ''
+            ).trim().toLowerCase();
+            if (eName && eName === sName) return enr;
+        }
+    }
+
+    return null;
 };
 
 const rowMatchesPhone9 = (row: any, phone9: string): boolean => {
@@ -1300,6 +1670,7 @@ const loadInstitutionTransportRoutes = async (pool: any, supabase: any, institut
 const findStudentsForParentPhone = async (pool: any, supabase: any, institutionId: string, phone9: string) => {
     let allInstUsers: any[] = [];
     let enrollmentRows: any[] = [];
+    let courseRows: any[] = [];
 
     if (pool) {
         try {
@@ -1315,6 +1686,13 @@ const findStudentsForParentPhone = async (pool: any, supabase: any, institutionI
                 [institutionId]
             );
             enrollmentRows = eRes?.rows || [];
+        } catch {}
+        try {
+            const cRes = await pool.query(
+                `SELECT * FROM public.courses WHERE institution_id = $1 LIMIT 1000`,
+                [institutionId]
+            );
+            courseRows = cRes?.rows || [];
         } catch {}
     }
 
@@ -1334,6 +1712,23 @@ const findStudentsForParentPhone = async (pool: any, supabase: any, institutionI
                 .eq('institution_id', institutionId)
                 .limit(5000);
             if (Array.isArray(data)) enrollmentRows = data;
+        } catch {}
+        try {
+            const { data } = await supabase
+                .from('courses')
+                .select('*')
+                .eq('institution_id', institutionId)
+                .limit(1000);
+            if (Array.isArray(data)) courseRows = data;
+        } catch {}
+    } else if (courseRows.length === 0 && supabase) {
+        try {
+            const { data } = await supabase
+                .from('courses')
+                .select('*')
+                .eq('institution_id', institutionId)
+                .limit(1000);
+            if (Array.isArray(data)) courseRows = data;
         } catch {}
     }
 
@@ -1355,10 +1750,8 @@ const findStudentsForParentPhone = async (pool: any, supabase: any, institutionI
     }
 
     const matchedEnrollmentStudentIds = new Set<string>();
-    const enrollmentByStudentId = new Map<string, any>();
     for (const enr of enrollmentRows) {
         const sid = String(enr.user_id || enr.userId || enr.student_id || enr.studentId || '');
-        if (sid) enrollmentByStudentId.set(sid, enr);
         if (rowMatchesPhone9(enr, phone9) && sid) {
             matchedEnrollmentStudentIds.add(sid);
         }
@@ -1372,7 +1765,7 @@ const findStudentsForParentPhone = async (pool: any, supabase: any, institutionI
         )
         .map(row => {
             const meta = parseMetaSafe(row.metadata);
-            const enr = enrollmentByStudentId.get(String(row.id));
+            const enr = findMatchingEnrollmentForStudent(row, enrollmentRows);
             const enrMeta = parseMetaSafe(enr?.metadata);
             const mergedMeta = { ...enrMeta, ...meta };
             const rawPhone =
@@ -1381,14 +1774,8 @@ const findStudentsForParentPhone = async (pool: any, supabase: any, institutionI
             return {
                 id: String(row.id),
                 name: String(row.name || ''),
-                admissionNumber: String(
-                    row.admission_number || row.admissionNumber || enr?.admission_number || enr?.admissionNumber ||
-                    row.staff_id || row.staffId || mergedMeta.admissionNumber || ''
-                ),
-                className: String(
-                    row.class_name || row.className || row.student_class || row.studentClass ||
-                    mergedMeta.gradeLevel || enrMeta.gradeLevel || ''
-                ),
+                admissionNumber: resolvePortalStudentAdmissionNumber(row, enr),
+                className: resolvePortalStudentClassName(row, enr, courseRows),
                 assignedRouteId: String(row.assigned_route_id || row.assignedRouteId || mergedMeta.assignedRouteId || ''),
                 assignedRouteName: String(mergedMeta.assignedRouteName || mergedMeta.routeName || ''),
                 parentName: String(row.parent_name || row.parentName || mergedMeta.parentName || ''),
@@ -3400,14 +3787,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     loadInstitutionTransportRoutes(pool, supabase, targetInstId),
                 ]);
                 const resolvedCode = cfg.shortCode || (resolvedInst ? buildShortCodeForInst(resolvedInst) : undefined);
+                const parsedLetterhead = parseMetaSafe(resolvedInst?.letterhead_config || resolvedInst?.letterheadConfig);
                 const normalizedInst = resolvedInst
                     ? {
                         ...resolvedInst,
                         id: String(resolvedInst.id),
                         name: String(resolvedInst.name || 'EduAI School'),
+                        phoneNumber: resolvedInst.phone_number || resolvedInst.phoneNumber || resolvedInst.phone || '',
+                        email: resolvedInst.email || '',
+                        postalAddress: resolvedInst.postal_address || resolvedInst.postalAddress || '',
+                        address: resolvedInst.address || resolvedInst.postal_address || resolvedInst.postalAddress || '',
                         logoUrl: resolvedInst.logo_url || resolvedInst.logoUrl,
+                        stampUrl: resolvedInst.stamp_url || resolvedInst.stampUrl || resolvedInst.stamp_image_url || resolvedInst.stampImageUrl || '',
+                        stampImageUrl: resolvedInst.stamp_image_url || resolvedInst.stampImageUrl || resolvedInst.stamp_url || resolvedInst.stampUrl || '',
+                        letterheadUrl: resolvedInst.letterhead_url || resolvedInst.letterheadUrl || '',
+                        footerImageUrl: resolvedInst.footer_image_url || resolvedInst.footerImageUrl || '',
                         mpesaConfig: parseMetaSafe(resolvedInst.mpesa_config || resolvedInst.mpesaConfig),
-                        letterheadConfig: parseMetaSafe(resolvedInst.letterhead_config || resolvedInst.letterheadConfig),
+                        ...(Object.keys(parsedLetterhead).length > 0 ? { letterheadConfig: parsedLetterhead } : {}),
                     }
                     : null;
 
@@ -3714,33 +4110,54 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 let allInvoices: any[] = [];
                 let allReceipts: any[] = [];
                 let allTransportInvoices: any[] = [];
+                let allEnrollments: any[] = [];
+                let allCourses: any[] = [];
 
                 if (pool) {
                     try {
-                        const [sRes, iRes, rRes, tRes] = await Promise.all([
+                        const [sRes, iRes, rRes, tRes, eRes, cRes] = await Promise.all([
                             pool.query(`SELECT * FROM public.users WHERE institution_id = $1 AND id = ANY($2::text[])`, [instId, requested]).catch(() => ({ rows: [] })),
                             pool.query(`SELECT * FROM public.invoices WHERE institution_id = $1 LIMIT 5000`, [instId]).catch(() => ({ rows: [] })),
                             pool.query(`SELECT * FROM public.receipts WHERE institution_id = $1 LIMIT 5000`, [instId]).catch(() => ({ rows: [] })),
                             pool.query(`SELECT * FROM public.transport_fee_invoices WHERE institution_id = $1 LIMIT 5000`, [instId]).catch(() => ({ rows: [] })),
+                            pool.query(`SELECT * FROM public.student_enrollments WHERE institution_id = $1 LIMIT 5000`, [instId]).catch(() => ({ rows: [] })),
+                            pool.query(`SELECT * FROM public.courses WHERE institution_id = $1 LIMIT 1000`, [instId]).catch(() => ({ rows: [] })),
                         ]);
                         students = sRes?.rows || [];
                         allInvoices = iRes?.rows || [];
                         allReceipts = rRes?.rows || [];
                         allTransportInvoices = tRes?.rows || [];
+                        allEnrollments = eRes?.rows || [];
+                        allCourses = cRes?.rows || [];
                     } catch {}
                 }
 
                 if (students.length === 0 && supabase) {
-                    const [sRes, iRes, rRes, tRes] = await Promise.all([
+                    const [sRes, iRes, rRes, tRes, eRes, cRes] = await Promise.all([
                         supabase.from('users').select('*').eq('institution_id', instId).in('id', requested),
                         supabase.from('invoices').select('*').eq('institution_id', instId).limit(5000),
                         supabase.from('receipts').select('*').eq('institution_id', instId).limit(5000),
                         supabase.from('transport_fee_invoices').select('*').eq('institution_id', instId).limit(5000),
+                        supabase.from('student_enrollments').select('*').eq('institution_id', instId).limit(5000),
+                        supabase.from('courses').select('*').eq('institution_id', instId).limit(1000),
                     ]);
                     students = sRes?.data || [];
                     allInvoices = iRes?.data || [];
                     allReceipts = rRes?.data || [];
                     allTransportInvoices = tRes?.data || [];
+                    allEnrollments = eRes?.data || [];
+                    allCourses = cRes?.data || [];
+                } else if (supabase && (allEnrollments.length === 0 || allCourses.length === 0)) {
+                    const [eRes, cRes] = await Promise.all([
+                        allEnrollments.length === 0
+                            ? supabase.from('student_enrollments').select('*').eq('institution_id', instId).limit(5000)
+                            : Promise.resolve({ data: null }),
+                        allCourses.length === 0
+                            ? supabase.from('courses').select('*').eq('institution_id', instId).limit(1000)
+                            : Promise.resolve({ data: null }),
+                    ]);
+                    if (Array.isArray(eRes?.data)) allEnrollments = eRes.data;
+                    if (Array.isArray(cRes?.data)) allCourses = cRes.data;
                 }
 
                 let famInvoiced = 0;
@@ -3748,14 +4165,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
                 const statements = students.map(stu => {
                     const sid = String(stu.id);
-                    const adm = String(stu.admission_number || stu.admissionNumber || stu.staff_id || '').trim().toLowerCase();
+                    const sidStripped = stripStudentIdPrefix(sid);
+                    const matchedEnr = findMatchingEnrollmentForStudent(stu, allEnrollments);
+                    const initialAdm = resolvePortalStudentAdmissionNumber(stu, matchedEnr);
+                    const rawStuAdm = String(stu.admission_number || stu.admissionNumber || stu.staff_id || '').trim().toLowerCase();
+                    const admLower = (initialAdm || rawStuAdm).toLowerCase();
                     const sName = String(stu.name || '').trim().toLowerCase();
 
                     const matchesStudent = (rec: any) => {
-                        const rid = String(rec.student_id || rec.studentId || rec.user_id || rec.userId || '');
-                        if (rid && rid === sid) return true;
+                        const rid = String(rec.student_id || rec.studentId || rec.user_id || rec.userId || '').trim();
+                        if (rid && (rid === sid || (sidStripped && stripStudentIdPrefix(rid) === sidStripped))) return true;
                         const rAdm = String(rec.admission_number || rec.admissionNumber || '').trim().toLowerCase();
-                        if (adm && rAdm && rAdm === adm) return true;
+                        if (admLower && rAdm && rAdm === admLower) return true;
+                        if (rawStuAdm && rAdm && rAdm === rawStuAdm) return true;
                         const rName = String(rec.student_name || rec.studentName || '').trim().toLowerCase();
                         return Boolean(!rid && !rAdm && sName && rName === sName);
                     };
@@ -3769,11 +4191,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     famPaid = Math.round((famPaid + ledger.summary.totalPaid) * 100) / 100;
 
                     const meta = parseMetaSafe(stu.metadata);
+                    const enrMeta = parseMetaSafe(matchedEnr?.metadata);
+                    const resolvedAdm = resolvePortalStudentAdmissionNumber(stu, matchedEnr, stuInvoices, stuReceipts);
+                    const resolvedClass = resolvePortalStudentClassName(stu, matchedEnr, allCourses, stuInvoices);
+                    const latestTransport = stuTransport.length > 0 ? stuTransport[stuTransport.length - 1] : null;
+                    const resolvedRoute = String(
+                        latestTransport?.route_name ||
+                        latestTransport?.routeName ||
+                        meta.assignedRouteName ||
+                        meta.routeName ||
+                        enrMeta.assignedRouteName ||
+                        ''
+                    ).trim();
+
                     return {
                         studentId: sid,
                         studentName: String(stu.name || ''),
-                        admissionNumber: String(stu.admission_number || stu.admissionNumber || stu.staff_id || ''),
-                        className: String(stu.class_name || stu.className || stu.student_class || meta.gradeLevel || ''),
+                        admissionNumber: resolvedAdm,
+                        className: resolvedClass,
+                        routeName: resolvedRoute || undefined,
                         parentName: String(stu.parent_name || stu.parentName || meta.parentName || ''),
                         parentPhone: String(stu.parent_phone || stu.parentPhone || meta.parentPhone || ''),
                         entries: ledger.entries,

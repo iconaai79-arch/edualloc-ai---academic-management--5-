@@ -697,9 +697,16 @@ export const App: React.FC = () => {
     const [showMarketing, setShowMarketing] = useState(() => {
         try {
             const params = new URLSearchParams(window.location.search);
-            const hostname = window.location.hostname;
-            // Show if URL param set, or hostname is showcase/marketing, or no user and not marketplace/guest portals/tenant stores
-            const isMarketingSubdomain = hostname === 'showcase.eduai.co.ke' || hostname.includes('showcase') || hostname.includes('marketing');
+            const hostname = window.location.hostname.toLowerCase();
+            // Show if URL param set, or hostname is www.eduai.co.ke / eduai.co.ke / showcase / marketing
+            const isMarketingSubdomain =
+                hostname === 'www.eduai.co.ke' ||
+                hostname === 'eduai.co.ke' ||
+                hostname === 'www.edual.co.ke' ||
+                hostname === 'edual.co.ke' ||
+                hostname === 'showcase.eduai.co.ke' ||
+                hostname.includes('showcase') ||
+                hostname.includes('marketing');
             
             if (isMarketingSubdomain || params.get('view') === 'showcase' || params.get('view') === 'marketing') return true;
 
@@ -11347,7 +11354,16 @@ NOTIFY pgrst, 'reload schema';
                     }
                     hasCurrentUser={!!currentUser}
                     isPublicView={showMarketplace || showMarketing || showGuestPortal || showGuestFeedback || showTenantStore}
-                    hideReturnToLogin={showTenantStore || showMarketplace || window.location.hostname === 'marketplace.eduai.co.ke' || window.location.hostname.includes('marketplace')}
+                    hideReturnToLogin={
+                        showMarketing ||
+                        showTenantStore ||
+                        showMarketplace ||
+                        window.location.hostname === 'marketplace.eduai.co.ke' ||
+                        window.location.hostname.includes('marketplace') ||
+                        window.location.hostname === 'www.eduai.co.ke' ||
+                        window.location.hostname === 'eduai.co.ke' ||
+                        window.location.hostname.includes('showcase')
+                    }
                     onReturn={() => {
                         handleLogout();
                         setImpersonatedRole(null);

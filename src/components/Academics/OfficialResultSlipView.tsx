@@ -1,7 +1,8 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import type { Assessment, AssessmentMark, User, Subject, Institution, Course } from '../../types';
 import { apiService, safeLocalStorage } from '../../services/apiService';
-import { extractClassAndStream, normalizeStreamName, resolveRealStudentStream } from '../../utils/academicUtils';
+import { extractClassAndStream, normalizeStreamName, resolveRealStudentAdmNo, resolveRealStudentClass, resolveRealStudentStream } from '../../utils/academicUtils';
+import { KenyanOfficialStamp } from '../common/KenyanOfficialStamp';
 import { PrinterIcon } from '../icons/PrinterIcon';
 import { BookOpenIcon } from '../icons/BookOpenIcon';
 import { BarChart3Icon } from '../icons/BarChart3Icon';
@@ -1518,8 +1519,9 @@ export const OfficialResultSlipView: React.FC<OfficialResultSlipViewProps> = ({
         explicitShortLink?: string
     ): string => {
         const studentName = String(st.name || 'STUDENT').toUpperCase().trim();
-        const admNo = String((st as any).admissionNo || (st as any).admissionNumber || (st as any).admNo || 'N/A').trim();
-        const rawClass = String((st as any).studentClass || selectedYearGroup || '').trim();
+        const admNo = resolveRealStudentAdmNo(st, undefined, enrollmentsRegistry);
+        const resolvedClass = resolveRealStudentClass(st, enrollmentsRegistry, courses, '');
+        const rawClass = resolvedClass || String((st as any).studentClass || selectedYearGroup || '').trim();
         const parsedClass = extractClassAndStream(rawClass);
         const cleanClass = parsedClass.className || rawClass;
         const cleanStream = normalizeStreamName((st as any).stream || parsedClass.stream || '');
@@ -1644,7 +1646,8 @@ export const OfficialResultSlipView: React.FC<OfficialResultSlipViewProps> = ({
         const studentRecord = cohortPerformanceMatrix.find(c => c.studentId === student.id) || 
                               allYearPerformanceMatrix.find(c => c.studentId === student.id) || 
                               cohortPerformanceMatrix[0];
-        const rawClass = (student as any).studentClass || selectedYearGroup;
+        const resolvedCls = resolveRealStudentClass(student, enrollmentsRegistry, courses, '');
+        const rawClass = resolvedCls || (student as any).studentClass || selectedYearGroup;
         const parsedClass = extractClassAndStream(rawClass);
         const studentClass = parsedClass.className || rawClass;
         const studentStream = normalizeStreamName(
@@ -1920,8 +1923,8 @@ export const OfficialResultSlipView: React.FC<OfficialResultSlipViewProps> = ({
     // Reusable single Result Slip Sheet Component
     const renderResultSlipSheet = (stData: ReturnType<typeof getStudentSlipData>, isClassView: boolean = false, index: number = 0) => {
         const { student, initials, studentClass, studentStream, subjectRows, totalMarks, meanScore, overallGradeInfo, rank, streamRank, overallRank, overallTotalCohort, streamTotalCohort } = stData;
-        const admNo = (student as any).admissionNo || (student as any).admissionNumber || (student as any).admNo || '603';
-        const gender = (student as any).gender || (student as any).sex || 'F';
+        const admNo = resolveRealStudentAdmNo(student, undefined, enrollmentsRegistry);
+        const gender = (student as any).gender || (student as any).sex || '—';
 
         return (
             <div 
@@ -2130,8 +2133,13 @@ export const OfficialResultSlipView: React.FC<OfficialResultSlipViewProps> = ({
                                     : 'Urgent parental conference and guided study recommended for academic turnaround.'}
                             </p>
                         </div>
-                        <div className="col-span-3 p-2.5 flex items-center justify-center text-slate-400 text-[10px] font-bold">
-                            SIGN & STAMP
+                        <div className="col-span-3 p-2 flex items-center justify-center">
+                            <KenyanOfficialStamp
+                                institution={currentInstitution || undefined}
+                                departmentOverride="EXAMINATIONS OFFICE"
+                                size={96}
+                                showDate={true}
+                            />
                         </div>
                     </div>
                 </div>

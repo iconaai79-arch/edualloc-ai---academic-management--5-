@@ -3,6 +3,12 @@ import React from 'react';
 import type { User, Assessment, AssessmentMark, Subject, Institution } from '../../types';
 import { SparklesIcon } from '../icons/SparklesIcon';
 import { CheckCircleIcon } from '../icons/CheckCircleIcon';
+import {
+    resolveRealStudentAdmNo,
+    resolveRealStudentClass,
+    resolveRealStudentStream,
+} from '../../utils/academicUtils';
+import { KenyanOfficialStamp } from '../common/KenyanOfficialStamp';
 
 interface CBCReportCardProps {
     student: User;
@@ -29,6 +35,16 @@ export const CBCReportCard: React.FC<CBCReportCardProps> = ({
         }
     };
 
+    const realAdmNo = resolveRealStudentAdmNo(student) || '—';
+    const realClass = resolveRealStudentClass(student) || '';
+    const realStream = resolveRealStudentStream(student) || '';
+    const classDisplay = [realClass, realStream].filter(Boolean).join(' ') || 'CBC Learner';
+    const principalName =
+        (institution as any)?.principalName ||
+        (institution as any)?.metadata?.principalName ||
+        (institution as any)?.letterheadConfig?.principalName ||
+        'Head Teacher / Principal';
+
     return (
         <div className="bg-white p-12 rounded-[3.5rem] shadow-2xl border border-slate-100 max-w-4xl mx-auto space-y-10 relative overflow-hidden">
             {/* Artistic Background Element */}
@@ -38,8 +54,12 @@ export const CBCReportCard: React.FC<CBCReportCardProps> = ({
             <div className="relative flex justify-between items-start border-b border-slate-100 pb-10">
                 <div className="space-y-4">
                     <div className="flex items-center gap-3">
-                        <div className="w-12 h-12 bg-slate-900 rounded-2xl flex items-center justify-center text-white font-black text-xl">
-                            {(institution?.name || 'S').charAt(0)}
+                        <div className="w-12 h-12 bg-slate-900 rounded-2xl flex items-center justify-center text-white font-black text-xl overflow-hidden">
+                            {institution?.logoUrl ? (
+                                <img src={institution.logoUrl} alt={institution.name || 'Institution'} className="w-full h-full object-contain p-1 bg-white" />
+                            ) : (
+                                (institution?.name || 'S').charAt(0)
+                            )}
                         </div>
                         <div>
                             <h2 className="text-2xl font-black text-slate-900 tracking-tighter uppercase">{institution?.name || 'ACADEMIC INSTITUTION'}</h2>
@@ -53,7 +73,7 @@ export const CBCReportCard: React.FC<CBCReportCardProps> = ({
                         </div>
                         <div>
                             <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Assessment Level</p>
-                            <p className="text-sm font-black text-slate-700">Grade 4 - CBC</p>
+                            <p className="text-sm font-black text-slate-700">{classDisplay}</p>
                         </div>
                     </div>
                 </div>
@@ -62,8 +82,8 @@ export const CBCReportCard: React.FC<CBCReportCardProps> = ({
                         <SparklesIcon className="w-4 h-4 text-indigo-600" />
                         <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest">Validated AI Insight</span>
                     </div>
-                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Report Reference</p>
-                    <p className="text-sm font-black text-slate-900">REP-{student.id.slice(-6).toUpperCase()}</p>
+                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Admission No</p>
+                    <p className="text-sm font-black text-slate-900 font-mono">{realAdmNo}</p>
                 </div>
             </div>
 
@@ -136,13 +156,29 @@ export const CBCReportCard: React.FC<CBCReportCardProps> = ({
                     <p className="text-indigo-100/80 text-sm leading-relaxed font-medium">
                         The learner demonstrates strong self-efficacy and is consistently meeting expectations in all learning areas. There is significant improvement in collaborative activities and critical thinking skills.
                     </p>
-                    <div className="pt-6 flex justify-between items-end border-t border-white/10">
-                        <div className="space-y-1">
-                            <p className="text-xs font-black uppercase tracking-[0.2em] text-indigo-400">Head Teacher</p>
-                            <p className="text-lg font-black tracking-tight">Dr. Alice Omondi</p>
+                    <div className="pt-6 grid grid-cols-1 sm:grid-cols-3 gap-6 items-end border-t border-white/10">
+                        <div className="space-y-2">
+                            <p className="text-xs font-black uppercase tracking-[0.2em] text-indigo-400">Class Teacher</p>
+                            <div className="w-40 h-10 border-b border-white/20 flex items-end pb-1">
+                                <span className="text-[10px] italic font-serif text-white/50">Signature & Date</span>
+                            </div>
                         </div>
-                        <div className="w-32 h-16 border-b border-white/20 flex items-center justify-center opacity-30 group-hover:opacity-60 transition-opacity">
-                            <span className="text-[10px] italic font-serif">Signature</span>
+                        <div className="flex justify-center">
+                            <div className="bg-white/95 rounded-2xl p-2 shadow-sm">
+                                <KenyanOfficialStamp
+                                    institution={institution}
+                                    departmentOverride="ACADEMICS & EXAMINATIONS"
+                                    size={120}
+                                    showDate={true}
+                                />
+                            </div>
+                        </div>
+                        <div className="space-y-1 sm:text-right">
+                            <p className="text-xs font-black uppercase tracking-[0.2em] text-indigo-400">Head Teacher / Principal</p>
+                            <p className="text-base font-black tracking-tight">{principalName}</p>
+                            <div className="w-40 sm:ml-auto h-10 border-b border-white/20 flex items-end sm:justify-end pb-1">
+                                <span className="text-[10px] italic font-serif text-white/50">Signature</span>
+                            </div>
                         </div>
                     </div>
                 </div>

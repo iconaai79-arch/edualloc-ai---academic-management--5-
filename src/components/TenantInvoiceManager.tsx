@@ -14,6 +14,7 @@ import { PencilIcon } from './icons/PencilIcon';
 import { apiService } from '../services/apiService';
 import { downloadInvoicePdf, downloadQuotePdf, downloadReceiptPdf } from '../services/pdfService';
 import { sendEmailNotification } from '../services/emailService';
+import { KenyanOfficialStamp } from './common/KenyanOfficialStamp';
 
 interface TenantInvoiceManagerProps {
     invoices: Invoice[];
@@ -86,6 +87,16 @@ export const TenantInvoiceManager: React.FC<TenantInvoiceManagerProps> = ({
     // receipts search & filter
     const [receiptSearchQuery, setReceiptSearchQuery] = useState('');
     const [receiptMethodFilter, setReceiptMethodFilter] = useState('all');
+
+    const issuerCompanyInstitution = useMemo<Institution>(() => ({
+        id: 'platform_company',
+        name: companyDetails?.name || 'EduAlloc AI Ltd',
+        address: companyDetails?.address || 'Nairobi, Kenya',
+        phoneNumber: companyDetails?.phone || '+254 700 000 000',
+        email: companyDetails?.email || 'billing@edualloc.co.ke',
+        logoUrl: logoUrl || companyDetails?.logoUrl || undefined,
+        letterheadConfig: companyDetails?.letterheadConfig,
+    } as Institution), [companyDetails, logoUrl]);
 
     const expectedDocNumber = useMemo(() => {
         if (editingInvoice) return editingInvoice.invoiceNumber;
@@ -1135,6 +1146,43 @@ export const TenantInvoiceManager: React.FC<TenantInvoiceManagerProps> = ({
                                     </tbody>
                                 </table>
                             </div>
+
+                            {/* Official Statement Sign-Off & Digital Stamp */}
+                            <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
+                                <div className="space-y-1">
+                                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                                        Issued By Accounts Department
+                                    </p>
+                                    <p className="text-sm font-black text-slate-900 dark:text-white uppercase">
+                                        {companyDetails?.name || 'EduAlloc AI Ltd'}
+                                    </p>
+                                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                                        Official Statement Verification · {new Date().toLocaleDateString('en-KE', { day: '2-digit', month: 'short', year: 'numeric' })}
+                                    </p>
+                                </div>
+                                <div className="flex flex-col items-center self-center sm:self-end">
+                                    <KenyanOfficialStamp
+                                        institution={issuerCompanyInstitution}
+                                        config={companyDetails?.letterheadConfig?.stampConfig || {
+                                            mode: (companyDetails?.letterheadConfig?.stampImageUrl || companyDetails?.stampUrl) ? 'uploaded' : 'system_generated',
+                                            shape: 'circle',
+                                            inkColor: '#0047AB',
+                                            daterColor: '#DC2626',
+                                            stampImageUrl: companyDetails?.letterheadConfig?.stampImageUrl || companyDetails?.stampUrl || null,
+                                            department: 'ACCOUNTS & STATEMENTS',
+                                            showStars: true,
+                                            showDate: true,
+                                            showSignatureLine: true,
+                                        }}
+                                        departmentOverride={companyDetails?.letterheadConfig?.stampConfig?.department || 'ACCOUNTS & STATEMENTS'}
+                                        size={130}
+                                        showDate={true}
+                                    />
+                                    <span className="text-[9px] font-black uppercase tracking-wider text-slate-400 mt-1">
+                                        Official Digital Stamp
+                                    </span>
+                                </div>
+                            </div>
                         </>
                     ) : (
                         <div className="text-center py-20 border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-[2.5rem] bg-slate-50 dark:bg-slate-900/10">
@@ -1325,6 +1373,46 @@ export const TenantInvoiceManager: React.FC<TenantInvoiceManagerProps> = ({
                                         <h6 className="font-bold text-slate-700 dark:text-slate-300 uppercase tracking-widest text-[9px]">Payment Instructions:</h6>
                                         <p>Please pay via MPESA Paybill 400222 (Co-operative Bank), Account Name: "EduAlloc AI Limited". Or transfer directly to KCB Bank, Account Number: 1234567890, Branch: Nairobi Plaza.</p>
                                         <p className="italic">For billing disputes or support, contact billing@edualloc.co.ke.</p>
+                                    </div>
+
+                                    {/* Official Digital Stamp & Authorized Signatory */}
+                                    <div className="border-t border-slate-100 dark:border-slate-700 pt-6 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
+                                        <div className="space-y-1">
+                                            <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                                                Electronic Verification
+                                            </p>
+                                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                                Official {companyDetails?.name || 'EduAlloc AI Ltd'} digital stamp &amp; authorized billing verification.
+                                            </p>
+                                        </div>
+                                        <div className="flex flex-col items-center self-center sm:self-end">
+                                            <KenyanOfficialStamp
+                                                institution={issuerCompanyInstitution}
+                                                config={companyDetails?.letterheadConfig?.stampConfig || {
+                                                    mode: (companyDetails?.letterheadConfig?.stampImageUrl || companyDetails?.stampUrl) ? 'uploaded' : 'system_generated',
+                                                    shape: 'circle',
+                                                    inkColor: '#0047AB',
+                                                    daterColor: '#DC2626',
+                                                    stampImageUrl: companyDetails?.letterheadConfig?.stampImageUrl || companyDetails?.stampUrl || null,
+                                                    department: isQuote ? 'ESTIMATES & QUOTES' : 'FINANCE & BILLING',
+                                                    showStars: true,
+                                                    showDate: true,
+                                                    showSignatureLine: true,
+                                                }}
+                                                departmentOverride={
+                                                    companyDetails?.letterheadConfig?.stampConfig?.department ||
+                                                    (isQuote ? 'ESTIMATES & QUOTES' : 'FINANCE & BILLING')
+                                                }
+                                                date={previewInvoice.issueDate || (previewInvoice as any).issue_date || (previewInvoice as any).createdAt}
+                                                size={135}
+                                                showDate={true}
+                                            />
+                                            <div className="w-40 border-t border-slate-400 mt-1 pt-1 text-center">
+                                                <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                                    Authorized Signature &amp; Stamp
+                                                </span>
+                                            </div>
+                                        </div>
                                     </div>
                                     
                                 </div>

@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { apiService } from '../../services/apiService';
 import { generateStudentStatementPdfDataUri } from '../../services/pdfService';
+import { KenyanOfficialStamp } from '../common/KenyanOfficialStamp';
 import {
     parseTransportShortPath,
     formatKenyanPhoneLocal,
@@ -17,8 +18,9 @@ import {
     getDefaultTransportTerms,
     normalizeTransportTermKey,
     formatPeriodForTerm,
+    isSyntheticPortalAdmNo,
 } from '../../utils/transportPortalUtils';
-import type { CompanyDetails, Institution } from '../../types';
+import type { CompanyDetails, Institution, OfficialStampConfig } from '../../types';
 import type {
     RouteFeeSetting, TripPreference, BillingCycle, BillStatus
 } from '../TransportBillingManager';
@@ -98,6 +100,7 @@ interface ChildStatementData {
     studentName: string;
     admissionNumber: string;
     className: string;
+    routeName?: string;
     parentName: string;
     parentPhone: string;
     entries: Array<{ date: string; description: string; debit: number; credit: number; balance: number }>;
@@ -198,6 +201,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
     // Manual fallback fields (when unlisted phone)
     const [manualStudentName, setManualStudentName] = useState<string>('');
     const [manualAdmissionNo, setManualAdmissionNo] = useState<string>('');
+    const [manualClassName, setManualClassName] = useState<string>('');
 
     // Editable Parent / Guardian Contact Details
     const [parentName, setParentName] = useState<string>('');
@@ -381,13 +385,13 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                 {
                     id: 'manual_student',
                     name: manualStudentName.trim() || 'Student',
-                    admissionNumber: manualAdmissionNo.trim() || 'PENDING',
-                    className: 'New Enrolment',
+                    admissionNumber: manualAdmissionNo.trim() || '',
+                    className: manualClassName.trim() || '',
                 },
             ];
         }
         return linkedChildren.filter(c => selectedChildIds.includes(c.id));
-    }, [verificationMethod, manualStudentName, manualAdmissionNo, linkedChildren, selectedChildIds]);
+    }, [verificationMethod, manualStudentName, manualAdmissionNo, manualClassName, linkedChildren, selectedChildIds]);
 
     const selectedTerm = useMemo<TransportEnrollmentTerm>(() => {
         return availableTerms.find(t => t.key === selectedTermKey) || availableTerms[0] || getDefaultTransportTerms()[0];
@@ -504,13 +508,23 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
         }
     }, []);
 
+    const effectiveInstitution = useMemo<Institution>(() => {
+        if (institution) return institution;
+        return {
+            id: instId || 'inst',
+            name: businessName,
+            logoUrl: schoolLogoUrl || undefined,
+            letterheadConfig: companyDetails?.letterheadConfig,
+        } as Institution;
+    }, [institution, instId, businessName, schoolLogoUrl, companyDetails]);
+
     useEffect(() => {
         if (step !== 4) return;
         let cancelled = false;
 
         const buildAndDownloadPdf = async (stmtList: ChildStatementData[]) => {
             const first = stmtList[activeStmtIdx] || stmtList[0];
-            if (!first || !institution) return;
+            if (!first) return;
             try {
                 const uri = await generateStudentStatementPdfDataUri(
                     {
@@ -518,14 +532,15 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                         name: first.studentName,
                         admissionNumber: first.admissionNumber,
                         className: first.className,
+                        routeName: first.routeName,
                         parentName: first.parentName || parentName,
                         parentPhone: first.parentPhone || parentPhone,
                     },
                     first.entries,
                     first.summary,
-                    institution,
+                    effectiveInstitution,
                     companyDetails,
-                    institution.logoUrl || companyDetails?.logoUrl,
+                    effectiveInstitution.logoUrl || companyDetails?.logoUrl,
                     'Self-Service Parent Portal'
                 );
                 if (!cancelled && uri) {
@@ -538,6 +553,37 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
             } catch (e) {
                 console.warn('[TransportPortal] PDF generation failed:', e);
             }
+        };
+
+        const enrichStmt = (st: ChildStatementData): ChildStatementData => {
+            const matchedChild = linkedChildren.find(c =>
+                (st.studentId && c.id === st.studentId) ||
+                (!isSyntheticPortalAdmNo(st.admissionNumber) && c.admissionNumber && c.admissionNumber.toLowerCase() === st.admissionNumber.toLowerCase()) ||
+                (st.studentName && c.name.trim().toLowerCase() === st.studentName.trim().toLowerCase())
+            );
+            const matchedSub = submittedSubscriptions.find(sub =>
+                (st.studentId && sub.studentId === st.studentId) ||
+                (st.studentName && sub.studentName.trim().toLowerCase() === st.studentName.trim().toLowerCase())
+            );
+            const matchedAlloc = enrolledAllocations.find(a =>
+                (st.studentId && a.child.id === st.studentId) ||
+                (st.studentName && a.child.name.trim().toLowerCase() === st.studentName.trim().toLowerCase())
+            );
+            const realAdm = !isSyntheticPortalAdmNo(st.admissionNumber)
+                ? st.admissionNumber
+                : (matchedChild?.admissionNumber && !isSyntheticPortalAdmNo(matchedChild.admissionNumber)
+                    ? matchedChild.admissionNumber
+                    : (matchedSub?.admissionNumber && !isSyntheticPortalAdmNo(matchedSub.admissionNumber) ? matchedSub.admissionNumber : ''));
+            const realClass = (st.className && st.className !== 'Transport Enrolment' && st.className !== 'New Enrolment')
+                ? st.className
+                : (matchedChild?.className || manualClassName.trim() || '');
+            const realRoute = st.routeName || matchedSub?.routeName || matchedAlloc?.routeName || matchedChild?.assignedRouteName || undefined;
+            return {
+                ...st,
+                admissionNumber: realAdm,
+                className: realClass,
+                routeName: realRoute,
+            };
         };
 
         const loadStatements = async () => {
@@ -555,9 +601,10 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                     });
                     const data = await resp.json();
                     if (!cancelled && data?.success && Array.isArray(data.statements) && data.statements.length > 0) {
-                        setStatements(data.statements);
+                        const enriched = data.statements.map(enrichStmt);
+                        setStatements(enriched);
                         setFamilySummary(data.familySummary || { totalInvoiced: 0, totalPaid: 0, balance: 0 });
-                        await buildAndDownloadPdf(data.statements);
+                        await buildAndDownloadPdf(enriched);
                         setLoadingStatement(false);
                         return;
                     }
@@ -570,6 +617,15 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
             // Fallback statement constructed from submitted subscriptions (e.g. manual flow)
             const localStmts: ChildStatementData[] = submittedSubscriptions.map((sub, idx) => {
                 const isPaid = sub.status === 'paid' || stkStatus === 'paid';
+                const matchedChild = linkedChildren.find(c =>
+                    (sub.studentId && c.id === sub.studentId) ||
+                    (sub.admissionNumber && !isSyntheticPortalAdmNo(sub.admissionNumber) && c.admissionNumber.toLowerCase() === sub.admissionNumber.toLowerCase()) ||
+                    (sub.studentName && c.name.trim().toLowerCase() === sub.studentName.trim().toLowerCase())
+                );
+                const resolvedAdm = !isSyntheticPortalAdmNo(sub.admissionNumber)
+                    ? sub.admissionNumber
+                    : (matchedChild?.admissionNumber && !isSyntheticPortalAdmNo(matchedChild.admissionNumber) ? matchedChild.admissionNumber : '');
+                const resolvedClass = matchedChild?.className || manualClassName.trim() || '';
                 const entries = [
                     {
                         date: sub.submittedAt.slice(0, 10),
@@ -589,16 +645,17 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                         : []),
                 ];
                 const paid = isPaid ? sub.finalAmount : 0;
-                return {
-                    studentId: sub.studentId || `manual_${idx}`,
+                return enrichStmt({
+                    studentId: sub.studentId || matchedChild?.id || `manual_${idx}`,
                     studentName: sub.studentName,
-                    admissionNumber: sub.admissionNumber,
-                    className: 'Transport Enrolment',
+                    admissionNumber: resolvedAdm,
+                    className: resolvedClass,
+                    routeName: sub.routeName,
                     parentName: sub.parentName || parentName,
                     parentPhone: sub.parentPhone,
                     entries,
                     summary: { totalInvoiced: sub.finalAmount, totalPaid: paid, balance: Math.max(0, sub.finalAmount - paid) },
-                };
+                });
             });
             if (!cancelled) {
                 setStatements(localStmts);
@@ -611,7 +668,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
 
         loadStatements();
         return () => { cancelled = true; };
-    }, [step, sessionToken, verificationMethod, instId, selectedChildIds, submittedSubscriptions, stkStatus, activeStmtIdx, institution, companyDetails, parentName, parentPhone, autoDownloaded, triggerPdfDownload]);
+    }, [step, sessionToken, verificationMethod, instId, selectedChildIds, submittedSubscriptions, stkStatus, activeStmtIdx, effectiveInstitution, companyDetails, parentName, parentPhone, autoDownloaded, triggerPdfDownload, linkedChildren, enrolledAllocations, manualClassName]);
 
     // ── Handlers ───────────────────────────────────────────────────────────────
 
@@ -1276,6 +1333,16 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                             className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm text-slate-800 bg-white"
                         />
                     </div>
+                    <div>
+                        <label className="block text-xs font-bold text-slate-600 mb-1">Class / Grade (Optional)</label>
+                        <input
+                            type="text"
+                            value={manualClassName}
+                            onChange={e => setManualClassName(e.target.value)}
+                            placeholder="e.g. Grade 5 East"
+                            className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-sm text-slate-800 bg-white"
+                        />
+                    </div>
                 </div>
             ) : (
                 <div className="space-y-3">
@@ -1896,11 +1963,11 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                             </div>
                         )}
 
-                        <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white">
-                            <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center justify-between text-xs gap-3">
-                                <div className="flex items-center gap-3">
+                        <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-sm">
+                            <div className="bg-slate-50 px-4 py-3.5 border-b border-slate-200 flex items-center justify-between text-xs gap-3">
+                                <div className="flex items-center gap-3 min-w-0">
                                     {showSchoolLogo && (
-                                        <div className="w-9 h-9 rounded-xl bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0 overflow-hidden">
+                                        <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0 overflow-hidden">
                                             <img
                                                 src={schoolLogoUrl}
                                                 alt={businessName}
@@ -1909,21 +1976,52 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                                             />
                                         </div>
                                     )}
-                                    <div>
-                                        <p className="font-black text-slate-800 flex items-center gap-1.5">
-                                            <FileText className="w-4 h-4 text-sky-600" />
-                                            {currentStmt.studentName}
+                                    <div className="min-w-0">
+                                        <p className="font-black text-slate-900 uppercase tracking-wide text-xs truncate">
+                                            {businessName}
                                         </p>
-                                        <p className="text-[11px] text-slate-500">
-                                            Adm: {currentStmt.admissionNumber} · Balance: <strong>{formatKES(currentStmt.summary.balance)}</strong>
+                                        <p className="text-[11px] font-bold text-sky-700 flex items-center gap-1">
+                                            <FileText className="w-3.5 h-3.5 shrink-0" />
+                                            Official Statement of Account · {new Date().toLocaleDateString('en-KE', { day: '2-digit', month: 'short', year: 'numeric' })}
                                         </p>
                                     </div>
                                 </div>
                                 {stmtPdfUri && (
-                                    <span className="text-[10px] font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full flex items-center gap-1">
+                                    <span className="text-[10px] font-black text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full flex items-center gap-1 shrink-0">
                                         <Check className="w-3 h-3" /> PDF Ready
                                     </span>
                                 )}
+                            </div>
+
+                            {/* Student Identity Metadata Strip */}
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 px-4 py-3 bg-slate-50/60 border-b border-slate-200 text-xs">
+                                <div>
+                                    <p className="text-[9px] font-black uppercase tracking-wider text-slate-400">Student</p>
+                                    <p className="font-black text-slate-900 truncate">{currentStmt.studentName}</p>
+                                </div>
+                                <div>
+                                    <p className="text-[9px] font-black uppercase tracking-wider text-slate-400">Adm No.</p>
+                                    <p className="font-mono font-black text-slate-900">
+                                        {currentStmt.admissionNumber && !isSyntheticPortalAdmNo(currentStmt.admissionNumber)
+                                            ? currentStmt.admissionNumber
+                                            : '—'}
+                                    </p>
+                                </div>
+                                <div>
+                                    <p className="text-[9px] font-black uppercase tracking-wider text-slate-400">Class / Stream</p>
+                                    <p className="font-black text-slate-900">{currentStmt.className || '—'}</p>
+                                </div>
+                                <div>
+                                    <p className="text-[9px] font-black uppercase tracking-wider text-slate-400">
+                                        {currentStmt.routeName ? 'Route & Balance' : 'Net Balance'}
+                                    </p>
+                                    <p className="font-black text-slate-900">
+                                        {formatKES(currentStmt.summary.balance)}
+                                    </p>
+                                    {currentStmt.routeName && (
+                                        <p className="text-[10px] font-semibold text-sky-700 truncate">{currentStmt.routeName}</p>
+                                    )}
+                                </div>
                             </div>
 
                             <div className="max-h-60 overflow-y-auto">
@@ -1955,6 +2053,68 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                                     </tbody>
                                 </table>
                             </div>
+
+                            {/* Official Sign-Off & Digital Stamp */}
+                            {(() => {
+                                const instLetterCfg = (institution as any)?.letterheadConfig;
+                                const letterCfg = (instLetterCfg && Object.keys(instLetterCfg).length > 0 ? instLetterCfg : null) || companyDetails?.letterheadConfig;
+                                const uploadedStampUrl =
+                                    letterCfg?.stampImageUrl ||
+                                    (institution as any)?.stampImageUrl ||
+                                    (institution as any)?.stamp_image_url ||
+                                    (institution as any)?.stampUrl ||
+                                    (institution as any)?.stamp_url ||
+                                    (companyDetails as any)?.stampUrl ||
+                                    null;
+                                const stampInst: Institution = institution || ({
+                                    id: instId || 'inst',
+                                    name: businessName,
+                                    logoUrl: schoolLogoUrl || undefined,
+                                    letterheadConfig: letterCfg,
+                                } as Institution);
+                                const effectiveStampConfig: OfficialStampConfig = letterCfg?.stampConfig?.mode === 'uploaded' || (!letterCfg?.stampConfig && uploadedStampUrl)
+                                    ? {
+                                        ...(letterCfg?.stampConfig || {}),
+                                        mode: 'uploaded',
+                                        stampImageUrl: letterCfg?.stampConfig?.stampImageUrl || uploadedStampUrl,
+                                    }
+                                    : (letterCfg?.stampConfig || {
+                                        mode: 'system_generated',
+                                        shape: 'circle',
+                                        inkColor: '#0047AB',
+                                        daterColor: '#DC2626',
+                                        department: 'TRANSPORT & FINANCE',
+                                        showStars: true,
+                                        showDate: true,
+                                        rotationAngle: -6,
+                                    });
+                                const configuredDept = letterCfg?.stampConfig?.department;
+                                return (
+                                    <div className="px-4 py-3.5 bg-slate-50/70 border-t border-slate-200 flex items-center justify-between gap-4">
+                                        <div className="space-y-1 text-left">
+                                            <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">
+                                                Issued By Transport &amp; Finance Portal
+                                            </p>
+                                            <p className="text-xs font-black text-slate-800 uppercase">{businessName}</p>
+                                            <p className="text-[10px] font-semibold text-slate-500">
+                                                Issue Date: {new Date().toLocaleDateString('en-KE', { day: '2-digit', month: 'short', year: 'numeric' })}
+                                            </p>
+                                            <p className="text-[9px] italic text-slate-400">
+                                                Official computer-generated statement verified with digital stamp.
+                                            </p>
+                                        </div>
+                                        <div className="shrink-0 flex items-center justify-center">
+                                            <KenyanOfficialStamp
+                                                institution={stampInst}
+                                                config={effectiveStampConfig}
+                                                departmentOverride={configuredDept || 'TRANSPORT & FINANCE'}
+                                                size={128}
+                                                showDate={true}
+                                            />
+                                        </div>
+                                    </div>
+                                );
+                            })()}
                         </div>
 
                         <div className="grid grid-cols-2 gap-3">

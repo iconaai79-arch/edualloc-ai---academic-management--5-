@@ -1,6 +1,8 @@
 import React from 'react';
 import type { StudentClearanceRecord } from '../../types/clearance';
 import type { Institution } from '../../types';
+import { isSyntheticAdmNo } from '../../utils/academicUtils';
+import { KenyanOfficialStamp } from '../common/KenyanOfficialStamp';
 
 interface StudentClearanceSheetProps {
     record: StudentClearanceRecord;
@@ -8,9 +10,13 @@ interface StudentClearanceSheetProps {
 }
 
 export const StudentClearanceSheet: React.FC<StudentClearanceSheetProps> = ({ record, institution }) => {
-    const instName = institution?.name || 'MIDA COMPREHENSIVE SCHOOL';
-    const boxNumber = (institution as any)?.boxNumber || institution?.address || 'P.O. BOX 39 - 80802';
-    const town = (institution as any)?.town || (institution as any)?.city || 'GEDE';
+    const instName = institution?.name || 'ACADEMIC INSTITUTION';
+    const boxNumber = (institution as any)?.boxNumber || institution?.address || '';
+    const town = (institution as any)?.town || (institution as any)?.city || '';
+    const resolvedAssNo =
+        [record.assessmentNo, record.admissionNumber]
+            .map(v => String(v || '').trim())
+            .find(v => v && !isSyntheticAdmNo(v)) || '............................';
 
     return (
         <div className="clearance-sheet-container bg-white text-black p-8 sm:p-12 max-w-[210mm] mx-auto min-h-[297mm] font-serif shadow-xl print:shadow-none print:p-6 print:m-0 print:w-full print:max-w-none text-[12px] leading-tight">
@@ -42,8 +48,8 @@ export const StudentClearanceSheet: React.FC<StudentClearanceSheetProps> = ({ re
             {/* School Header */}
             <div className="text-center font-bold uppercase tracking-wider space-y-0.5 mb-5">
                 <h1 className="text-base sm:text-lg font-black tracking-wide">{instName}</h1>
-                <p className="text-xs font-semibold">{boxNumber.toUpperCase()}</p>
-                <p className="text-xs font-semibold">{town.toUpperCase()}</p>
+                {boxNumber && <p className="text-xs font-semibold">{String(boxNumber).toUpperCase()}</p>}
+                {town && <p className="text-xs font-semibold">{String(town).toUpperCase()}</p>}
                 <h2 className="text-sm font-black underline tracking-wide mt-2">
                     JUNIOR SCHOOL CLEARANCE FORM
                 </h2>
@@ -60,7 +66,7 @@ export const StudentClearanceSheet: React.FC<StudentClearanceSheetProps> = ({ re
                 <div className="col-span-3 flex items-baseline">
                     <span className="shrink-0 mr-1.5">ASS. NO.</span>
                     <span className="border-b border-dotted border-black flex-1 font-normal pl-1 truncate">
-                        {record.assessmentNo || record.admissionNumber || '............................'}
+                        {resolvedAssNo}
                     </span>
                 </div>
                 <div className="col-span-2 flex items-baseline">
@@ -166,10 +172,17 @@ export const StudentClearanceSheet: React.FC<StudentClearanceSheetProps> = ({ re
                                 className="w-24 h-24 mx-auto object-contain opacity-90 mb-1" 
                             />
                         ) : (
-                            <div className="w-48 border-b border-black mb-1 mx-auto" />
+                            <div className="flex justify-center mb-1">
+                                <KenyanOfficialStamp
+                                    institution={institution || undefined}
+                                    departmentOverride="PRINCIPAL'S OFFICE"
+                                    size={115}
+                                    showDate={true}
+                                />
+                            </div>
                         )}
                         <span className="text-[10px] font-bold block uppercase tracking-tight">
-                            Principal’s or D/principal’s official stamp&#93;
+                            Principal’s or D/principal’s official stamp
                         </span>
                     </div>
 
