@@ -489,10 +489,63 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         return clean === '' || clean === 'unknown student' || clean === 'unknown' || clean === 'student' || clean === 'null' || clean === 'undefined' || clean === '—' || clean === '-';
     }, []);
 
+    // Combined enrollments & O(1) lookup maps to avoid O(N*M) scans across thousands of students/invoices
+    const combinedEnrollments = useMemo(() => {
+        return [...(enrollments || []), ...(allBranchEnrollments || [])];
+    }, [enrollments, allBranchEnrollments]);
+
+    const enrByStudentKeyMap = useMemo(() => {
+        const map = new Map<string, any>();
+        for (const enr of combinedEnrollments) {
+            if (!enr) continue;
+            const keys = [
+                enr.userId,
+                (enr as any).user_id,
+                (enr as any).studentId,
+                (enr as any).student_id,
+                enr.id,
+            ];
+            for (const raw of keys) {
+                const k = String(raw || '').trim().toLowerCase();
+                if (!k) continue;
+                if (!map.has(k)) map.set(k, enr);
+                const ck = cleanId(k).toLowerCase();
+                if (ck && !map.has(ck)) map.set(ck, enr);
+            }
+            const nameKey = String((enr as any).student_name || enr.studentName || (enr as any).name || '').trim().toLowerCase();
+            if (nameKey && !map.has(`name:${nameKey}`)) {
+                map.set(`name:${nameKey}`, enr);
+            }
+        }
+        return map;
+    }, [combinedEnrollments, cleanId]);
+
+    const invClassByStudentKeyMap = useMemo(() => {
+        const map = new Map<string, string>();
+        const allInvs = [...(props.invoices || []), ...(allBranchInvoices || [])];
+        for (const inv of allInvs) {
+            if (!inv) continue;
+            const rawCls = (inv as any).studentClass || (inv as any).className || (inv as any).gradeLevel || (inv as any).courseName || (inv as any).metadata?.className || (inv as any).metadata?.studentClass;
+            const norm = normalizeClassName(rawCls);
+            if (!norm || norm === 'Unclassified') continue;
+            const invStId = String(inv.studentId || (inv as any).student_id || (inv as any).userId || (inv as any).user_id || '').trim().toLowerCase();
+            if (invStId) {
+                if (!map.has(invStId)) map.set(invStId, norm);
+                const cInvId = cleanId(invStId).toLowerCase();
+                if (cInvId && !map.has(cInvId)) map.set(cInvId, norm);
+            }
+            const invName = String(inv.studentName || (inv as any).student_name || '').trim().toLowerCase();
+            if (invName && !map.has(`name:${invName}`)) {
+                map.set(`name:${invName}`, norm);
+            }
+        }
+        return map;
+    }, [props.invoices, allBranchInvoices, cleanId]);
+
     // Pre-indexed admission number map from enrollments (O(1) lookups)
     const enrAdmMap = useMemo(() => {
         const map = new Map<string, string>();
-        const allEnrs = [...(enrollments || []), ...(allBranchEnrollments || [])];
+        const allEnrs = combinedEnrollments;
         for (const enr of allEnrs) {
             if (!enr) continue;
             let enrMeta = enr.metadata;
@@ -702,54 +755,43 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                          (sNameClean ? txnsAdmMap.get(sNameClean) : '');
         if (fromTxns) return fromTxns;
 
-        // 7. Canonical academic resolver utility
-        const allEnrs = [...(enrollments || []), ...(allBranchEnrollments || [])];
-        const utilAdm = resolveRealStudentAdmNo(s, undefined, allEnrs);
+        // 7. Canonical academic resolver utility (using O(1) matched enrollment)
+        const matchedEnr = (sId ? enrByStudentKeyMap.get(sId) : null) ||
+                           (cleanSId ? enrByStudentKeyMap.get(cleanSId) : null) ||
+                           (sIdStripped ? enrByStudentKeyMap.get(sIdStripped) : null) ||
+                           (sNameClean ? enrByStudentKeyMap.get(`name:${sNameClean}`) : null);
+        const utilAdm = resolveRealStudentAdmNo(s, undefined, matchedEnr ? [matchedEnr] : []);
         if (utilAdm && !isSyntheticAdm(utilAdm)) {
             return utilAdm;
         }
 
         return '';
-    }, [enrAdmMap, txnsAdmMap, enrollments, allBranchEnrollments, cleanId, isSyntheticAdm]);
+    }, [enrAdmMap, txnsAdmMap, enrByStudentKeyMap, cleanId, isSyntheticAdm]);
 
     const getStudentClassName = useCallback((s: any): string => {
         if (!s) return 'Unclassified';
-        const allEnrs = [...(enrollments || []), ...(allBranchEnrollments || [])];
-        const res = resolveRealStudentClass(s, allEnrs, effectiveCourses, '');
-        if (res && res !== 'Unclassified' && res !== '—') return res;
-
-        // Check invoices for this student
         const sId = String(s.id || s.userId || s.user_id || '').trim().toLowerCase();
         const cleanSId = cleanId(sId).toLowerCase();
         const sName = String(s.name || s.fullName || '').trim().toLowerCase();
+        const matchedEnr = (sId ? enrByStudentKeyMap.get(sId) : null) ||
+                           (cleanSId ? enrByStudentKeyMap.get(cleanSId) : null) ||
+                           (sName ? enrByStudentKeyMap.get(`name:${sName}`) : null);
+        const res = resolveRealStudentClass(s, matchedEnr ? [matchedEnr] : [], effectiveCourses, '');
+        if (res && res !== 'Unclassified' && res !== '—') return res;
 
-        const allInvs = [...(props.invoices || []), ...(allBranchInvoices || [])];
-        const sInvs = allInvs.filter((inv: any) => {
-            if (!inv) return false;
-            const invStId = String(inv.studentId || inv.student_id || inv.userId || inv.user_id || '').trim().toLowerCase();
-            if (sId && invStId === sId) return true;
-            if (cleanSId && cleanId(invStId).toLowerCase() === cleanSId) return true;
-            if (sName && String(inv.studentName || inv.student_name || '').trim().toLowerCase() === sName) return true;
-            return false;
-        });
+        // O(1) lookup from pre-indexed invoice classes
+        const invCls = (sId ? invClassByStudentKeyMap.get(sId) : undefined) ||
+                       (cleanSId ? invClassByStudentKeyMap.get(cleanSId) : undefined) ||
+                       (sName ? invClassByStudentKeyMap.get(`name:${sName}`) : undefined);
+        if (invCls && invCls !== 'Unclassified') return invCls;
 
-        for (const inv of sInvs) {
-            const invCls = (inv as any).studentClass || (inv as any).className || (inv as any).gradeLevel || (inv as any).courseName || (inv as any).metadata?.className || (inv as any).metadata?.studentClass;
-            const norm = normalizeClassName(invCls);
-            if (norm && norm !== 'Unclassified') return norm;
-        }
-
-        // Match enrollment by student name
-        if (sName) {
-            const enrByName = allEnrs.find((e: any) => e && String(e.student_name || e.studentName || e.name || '').trim().toLowerCase() === sName);
-            if (enrByName) {
-                const enrCls = resolveRealStudentClass(enrByName, allEnrs, effectiveCourses, '');
-                if (enrCls && enrCls !== 'Unclassified') return enrCls;
-            }
+        if (matchedEnr) {
+            const enrCls = resolveRealStudentClass(matchedEnr, [matchedEnr], effectiveCourses, '');
+            if (enrCls && enrCls !== 'Unclassified') return enrCls;
         }
 
         return 'Unclassified';
-    }, [enrollments, allBranchEnrollments, effectiveCourses, props.invoices, allBranchInvoices, cleanId]);
+    }, [enrByStudentKeyMap, invClassByStudentKeyMap, effectiveCourses, cleanId]);
 
     const studentClassGroup = useCallback((s: any): string => {
         return getStudentClassName(s);
@@ -757,22 +799,24 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
 
     const getStudentStream = useCallback((s: any): string => {
         if (!s) return '—';
-        const allEnrs = [...(enrollments || []), ...(allBranchEnrollments || [])];
-        const stream = resolveRealStudentStream(s, allEnrs, effectiveCourses);
+        const sId = String(s.id || s.userId || s.user_id || '').trim().toLowerCase();
+        const cleanSId = cleanId(sId).toLowerCase();
+        const matchedEnr = (sId ? enrByStudentKeyMap.get(sId) : null) || (cleanSId ? enrByStudentKeyMap.get(cleanSId) : null);
+        const stream = resolveRealStudentStream(s, matchedEnr ? [matchedEnr] : [], effectiveCourses);
         return (stream && stream !== '—') ? stream : '—';
-    }, [enrollments, allBranchEnrollments, effectiveCourses]);
+    }, [enrByStudentKeyMap, effectiveCourses, cleanId]);
 
     const isStudentBoarder = useCallback((s: any): boolean => {
         if (!s) return false;
-        const sId = s.id || s.userId;
-        const allEnrs = [...(enrollments || []), ...(allBranchEnrollments || [])];
-        const enr = allEnrs.find((e: any) => e && (e.userId === sId || e.id === sId));
+        const sId = String(s.id || s.userId || s.user_id || '').trim().toLowerCase();
+        const cleanSId = cleanId(sId).toLowerCase();
+        const enr = (sId ? enrByStudentKeyMap.get(sId) : null) || (cleanSId ? enrByStudentKeyMap.get(cleanSId) : null);
         const enrResidence = (enr?.metadata?.boardingStatus || enr?.metadata?.residenceType || '').toLowerCase();
         if (enrResidence === 'boarder' || enrResidence === 'boarding') return true;
         const sResidence = (s?.metadata?.boardingStatus || s?.metadata?.residenceType || '').toLowerCase();
         if (sResidence === 'boarder' || sResidence === 'boarding') return true;
         return false;
-    }, [enrollments, allBranchEnrollments]);
+    }, [enrByStudentKeyMap, cleanId]);
 
     const getAllDistinctClasses = useCallback((): string[] => {
         const set = new Set<string>();
@@ -5653,16 +5697,20 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         return mergedStudents.length > 0 ? mergedStudents : (props.students || []);
     }, [mergedStudents, props.students]);
 
+    const isOpeningBalanceViewActive = activeTab === 'settings' && settingsSubTab === 'opening_balance';
+
     const availableOpeningBalanceClasses = useMemo(() => {
+        if (!isOpeningBalanceViewActive) return [];
         const set = new Set<string>();
         studentListForOpeningBalances.forEach((s: any) => {
             const cls = s.className || studentClassGroup(s);
             if (cls && cls !== 'Unclassified' && cls !== '—') set.add(cls);
         });
         return naturalClassSort(Array.from(set));
-    }, [studentListForOpeningBalances, studentClassGroup]);
+    }, [isOpeningBalanceViewActive, studentListForOpeningBalances, studentClassGroup]);
 
     const filteredOpeningBalanceStudents = useMemo(() => {
+        if (!isOpeningBalanceViewActive) return [];
         const q = (openingBalanceSearchInput || '').trim().toLowerCase();
         const isNumericQuery = /^\d+$/.test(q);
         const qNum = isNumericQuery ? (q.replace(/^0+/, '') || '0') : '';
@@ -5707,15 +5755,17 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
             matched.sort((a, b) => a.rank - b.rank);
         }
         return matched.map(m => m.student);
-    }, [studentListForOpeningBalances, openingBalanceSearchInput, openingBalanceClassFilter, openingBalanceStatusFilter, openingBalancesMap, extractStudentOpeningBalance, getStudentAdmNumber, studentClassGroup]);
+    }, [isOpeningBalanceViewActive, studentListForOpeningBalances, openingBalanceSearchInput, openingBalanceClassFilter, openingBalanceStatusFilter, openingBalancesMap, extractStudentOpeningBalance, getStudentAdmNumber, studentClassGroup]);
 
     const paginatedOpeningBalanceStudents = useMemo(() => {
+        if (!isOpeningBalanceViewActive) return [];
         if (openingBalancePerPage === 'All') return filteredOpeningBalanceStudents;
         const start = (openingBalancePage - 1) * openingBalancePerPage;
         return filteredOpeningBalanceStudents.slice(start, start + openingBalancePerPage);
-    }, [filteredOpeningBalanceStudents, openingBalancePage, openingBalancePerPage]);
+    }, [isOpeningBalanceViewActive, filteredOpeningBalanceStudents, openingBalancePage, openingBalancePerPage]);
 
     const openingBalanceStats = useMemo(() => {
+        if (!isOpeningBalanceViewActive) return { totalSum: 0, withBal: 0, zeroBal: 0, prepayment: 0 };
         let totalSum = 0;
         let withBal = 0;
         let zeroBal = 0;
