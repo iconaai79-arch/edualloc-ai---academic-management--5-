@@ -61,6 +61,17 @@ const DEFAULT_CATEGORIES: InventoryCategory[] = [
     { id: 'other', name: 'Other', icon: '📦', color: '#94a3b8', sortOrder: 99, isDefault: true },
 ];
 
+const BOUTIQUE_DEFAULT_CATEGORIES: InventoryCategory[] = [
+    { id: 'dresses_tops', name: 'Dresses & Tops', icon: '👗', color: '#ec4899', sortOrder: 1, isDefault: true },
+    { id: 'suits_formal', name: 'Suits & Formal', icon: '🧥', color: '#6366f1', sortOrder: 2, isDefault: true },
+    { id: 'footwear', name: 'Footwear', icon: '👠', color: '#f59e0b', sortOrder: 3, isDefault: true },
+    { id: 'handbags_accessories', name: 'Handbags & Accessories', icon: '👜', color: '#8b5cf6', sortOrder: 4, isDefault: true },
+    { id: 'jewelry_watches', name: 'Jewelry & Watches', icon: '💍', color: '#14b8a6', sortOrder: 5, isDefault: true },
+    { id: 'fragrances_beauty', name: 'Fragrances & Beauty', icon: '✨', color: '#d946ef', sortOrder: 6, isDefault: true },
+    { id: 'kids_unisex', name: 'Kids & Unisex', icon: '👕', color: '#0ea5e9', sortOrder: 7, isDefault: true },
+    { id: 'other', name: 'Other', icon: '📦', color: '#94a3b8', sortOrder: 99, isDefault: true },
+];
+
 const EMOJI_PRESETS = ['📦', '✏️', '📚', '👕', '⚽', '🔬', '🧹', '💻', '🪑', '🍽️', '🔧', '🎨', '🏥', '📋', '🗂️', '🔑', '💊', '🧰', '🎒', '🖨️', '📎', '📐', '🧪', '🌿', '📸'];
 const COLOR_PRESETS = ['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316', '#ef4444', '#84cc16', '#06b6d4', '#d946ef', '#78716c', '#94a3b8'];
 
@@ -227,8 +238,8 @@ function OperationHoursPanel({ institutionId, currentUser, currentInstitution, i
 
 // ─── Category Manager Sub-panel ────────────────────────────────────────────
 
-function CategoryManagerPanel({ institutionId, currentUser, isPrincipal }: {
-    institutionId: string; currentUser: User; isPrincipal: boolean;
+function CategoryManagerPanel({ institutionId, currentUser, isPrincipal, isBoutique }: {
+    institutionId: string; currentUser: User; isPrincipal: boolean; isBoutique?: boolean;
 }) {
     const [categories, setCategories] = useState<InventoryCategory[]>([]);
     const [isLoading, setIsLoading] = useState(true);
@@ -257,15 +268,16 @@ function CategoryManagerPanel({ institutionId, currentUser, isPrincipal }: {
 
     const loadCategories = async () => {
         setIsLoading(true);
+        const baseDefaults = isBoutique ? BOUTIQUE_DEFAULT_CATEGORIES : DEFAULT_CATEGORIES;
         try {
             const data = await apiService.fetchModuleRecords('store_categories', institutionId);
             if (data && data.length > 0) {
                 setCategories(data.sort((a: InventoryCategory, b: InventoryCategory) => a.sortOrder - b.sortOrder));
             } else {
                 // Seed defaults scoped to institutionId to avoid cross-tenant primary-key collisions
-                setCategories(DEFAULT_CATEGORIES.map(c => ({ ...c, id: `${c.id}_${institutionId}`, institutionId })));
+                setCategories(baseDefaults.map(c => ({ ...c, id: `${c.id}_${institutionId}`, institutionId })));
             }
-        } catch { setCategories(DEFAULT_CATEGORIES.map(c => ({ ...c, id: `${c.id}_${institutionId}`, institutionId }))); }
+        } catch { setCategories(baseDefaults.map(c => ({ ...c, id: `${c.id}_${institutionId}`, institutionId }))); }
         finally { setIsLoading(false); }
     };
 
@@ -858,6 +870,9 @@ export function StoreConfigManager({ institutionId, currentUser, currentInstitut
     const userRoleNorm = String(currentUser?.role || '').toLowerCase().trim();
     const isPrincipal = PRINCIPAL_ROLES.includes(userRoleNorm) ||
         currentUser?.roles?.some(r => PRINCIPAL_ROLES.includes(String(r || '').toLowerCase().trim())) || false;
+    const isBoutique = String(
+        currentInstitution?.businessSubType || currentInstitution?.category || currentInstitution?.institutionType || ''
+    ).toLowerCase().includes('boutique');
 
     const tabs = [
         { id: 'hours', label: 'Operation Hours', icon: <ClockIcon className="w-4 h-4" /> },
@@ -908,6 +923,7 @@ export function StoreConfigManager({ institutionId, currentUser, currentInstitut
                         institutionId={institutionId}
                         currentUser={currentUser}
                         isPrincipal={isPrincipal}
+                        isBoutique={isBoutique}
                     />
                 )}
                 {activeTab === 'prefixes' && (

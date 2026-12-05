@@ -97,10 +97,12 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
     const [pdfCategoryFilter, setPdfCategoryFilter] = useState('all');
 
     // Default fallback categories (used if none saved in DB)
-    const DEFAULT_CATEGORIES = [
-        'Stationery', 'Textbooks', 'Uniforms', 'Sports Equipment',
-        'Lab Supplies', 'Cleaning Supplies', 'Electronics', 'Furniture', 'Other'
-    ];
+    const isBoutique = String(
+        currentInstitution?.businessSubType || currentInstitution?.category || currentInstitution?.institutionType || ''
+    ).toLowerCase().includes('boutique');
+    const DEFAULT_CATEGORIES = isBoutique
+        ? ['Dresses & Tops', 'Suits & Formal', 'Footwear', 'Handbags & Accessories', 'Jewelry & Watches', 'Fragrances & Beauty', 'Kids & Unisex', 'Other']
+        : ['Stationery', 'Textbooks', 'Uniforms', 'Sports Equipment', 'Lab Supplies', 'Cleaning Supplies', 'Electronics', 'Furniture', 'Other'];
     const [categories, setCategories] = useState<string[]>(DEFAULT_CATEGORIES);
 
     const fetchPharmacyDrugs = async () => {
@@ -1855,7 +1857,7 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                                             value={formData.name}
                                             onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                                             className="w-full p-3 bg-slate-50 dark:bg-slate-900 border-none rounded-xl text-sm font-black focus:ring-2 focus:ring-indigo-500 outline-none placeholder:text-slate-300"
-                                            placeholder="e.g. Exercise Books (Ruled)"
+                                            placeholder={isBoutique ? 'e.g. Silk Wrap Dress (Emerald)' : 'e.g. Exercise Books (Ruled)'}
                                         />
                                     </div>
 
@@ -1881,6 +1883,31 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                                             />
                                         </div>
                                     </div>
+
+                                    {isBoutique && (
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <div className="space-y-2">
+                                                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Size / Variant</label>
+                                                <input
+                                                    type="text"
+                                                    value={(formData as any).metadata?.size || ''}
+                                                    onChange={(e) => setFormData({ ...formData, metadata: { ...((formData as any).metadata || {}), size: e.target.value } } as any)}
+                                                    className="w-full p-3 bg-slate-50 dark:bg-slate-900 border-none rounded-xl text-xs font-black focus:ring-2 focus:ring-indigo-500 outline-none"
+                                                    placeholder="e.g. S, M, L, XL or 40"
+                                                />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Color / Style</label>
+                                                <input
+                                                    type="text"
+                                                    value={(formData as any).metadata?.color || ''}
+                                                    onChange={(e) => setFormData({ ...formData, metadata: { ...((formData as any).metadata || {}), color: e.target.value } } as any)}
+                                                    className="w-full p-3 bg-slate-50 dark:bg-slate-900 border-none rounded-xl text-xs font-black focus:ring-2 focus:ring-indigo-500 outline-none"
+                                                    placeholder="e.g. Emerald / Gold"
+                                                />
+                                            </div>
+                                        </div>
+                                    )}
 
                                     <div className="space-y-2">
                                         <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Description</label>

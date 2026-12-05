@@ -17,6 +17,7 @@ interface MarketplaceClientOnboardingModalProps {
 
 const BUSINESS_CATEGORIES = [
     { id: 'Retail', name: 'Retail & Wholesale Supplier', icon: '🛒', desc: 'Equipment, general stock, appliances, electronics' },
+    { id: 'Boutique', name: 'Boutique & Fashion Shop', icon: '👗', desc: 'Clothing, footwear, handbags, jewelry & accessories' },
     { id: 'Primary/Secondary School', name: 'School / Academy (K-12)', icon: '🏫', desc: 'Campuses, school buses, student supplies' },
     { id: 'College/University', name: 'College, TVET & University', icon: '🎓', desc: 'Tertiary institution equipment & facilities' },
     { id: 'Hospital', name: 'Hospital & Healthcare Clinic', icon: '🏥', desc: 'Medical devices, pharmacy stock, clinic supplies' },
@@ -106,7 +107,8 @@ export const MarketplaceClientOnboardingModal: React.FC<MarketplaceClientOnboard
                 'Primary/Secondary School': 'Education',
                 'College/University': 'Education',
                 'Hospital': 'HIS',
-                'Real Estate': 'Property Management'
+                'Real Estate': 'Property Management',
+                'Boutique': 'Retail Agency'
             };
             const mappedInstType = instTypeMap[formData.businessType] || formData.businessType;
 
@@ -114,7 +116,8 @@ export const MarketplaceClientOnboardingModal: React.FC<MarketplaceClientOnboard
                 'Primary/Secondary School': 'head_teacher',
                 'Hospital': 'his_admin',
                 'Real Estate': 'property_admin',
-                'SACCO': 'cooperative_manager'
+                'SACCO': 'cooperative_manager',
+                'Boutique': 'retail_agent'
             };
             const resolvedRole = roleByBusinessType[formData.businessType] || 'admin';
 
