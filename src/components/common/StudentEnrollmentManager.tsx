@@ -1044,9 +1044,13 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
     const [isLoading, setIsLoading] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [statusFilter, setStatusFilter] = useState<'All' | 'Enrolled' | 'Active' | 'Graduated' | 'Suspended' | 'Dropped' | 'Inactive'>('All');
+    const resolvedDefaultYear = useMemo(
+        () => (defaultYearFilter || String(new Date().getFullYear())).trim(),
+        [defaultYearFilter]
+    );
     const [gradeFilter, setGradeFilter] = useState<string>(() => defaultGradeFilter || '');
     const [streamFilter, setStreamFilter] = useState('');
-    const [yearFilter, setYearFilter] = useState<string>(() => defaultYearFilter || '');
+    const [yearFilter, setYearFilter] = useState<string>(() => (defaultYearFilter || String(new Date().getFullYear())).trim());
     const hasUserChangedYearFilterRef = useRef(false);
     const [groupByYear, setGroupByYear] = useState(false);
 
@@ -7393,18 +7397,25 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                 <>
                     {/* Stats Summary Cards — Unified Exact Enrolled Count */}
                     {(() => {
-                        const activeEnrolledList = enrollments.filter(e => {
+                        const targetActiveYear = yearFilter || resolvedDefaultYear;
+                        const allActiveList = enrollments.filter(e => {
                             const st = String(e.status || 'Active').toLowerCase().trim();
                             return st === 'active' || st === 'enrolled' || st === '';
                         });
+                        const activeEnrolledList = allActiveList.filter(e => {
+                            if (!targetActiveYear) return true;
+                            return getEnrollmentAcademicYear(e, findStudentUser(e)) === targetActiveYear;
+                        });
                         const graduatedCount = enrollments.filter(e => String(e.status || '').toLowerCase() === 'graduated').length;
-                        const inactiveCount = Math.max(0, enrollments.length - activeEnrolledList.length - graduatedCount);
+                        const inactiveCount = Math.max(0, enrollments.length - allActiveList.length - graduatedCount);
                         const isSynced = activeEnrolledList.length === enrollments.length;
                         return (
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4 animate-in fade-in slide-in-from-top-4 duration-300">
                                 <div className="bg-white dark:bg-slate-900 border-2 border-emerald-500/30 dark:border-emerald-800/60 rounded-3xl p-6 flex items-center justify-between shadow-sm hover:shadow-md transition-all">
                                     <div>
-                                        <p className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-widest">Active Enrolled Students</p>
+                                        <p className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-widest">
+                                            Active Enrolled Students ({targetActiveYear})
+                                        </p>
                                         <h3 className="text-3xl font-black text-slate-900 dark:text-white mt-1 tracking-tight">
                                             {activeEnrolledList.length}
                                         </h3>
