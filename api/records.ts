@@ -1315,76 +1315,6 @@ const ensureEssentialSchema = async (pool: any) => {
         CREATE INDEX IF NOT EXISTS idx_tb_institution_id ON public.transport_bills(institution_id);
         CREATE INDEX IF NOT EXISTS idx_tb_driver_id ON public.transport_bills(driver_id);
 
-        CREATE TABLE IF NOT EXISTS public.property_management_properties (
-            id TEXT PRIMARY KEY DEFAULT ('pmp_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
-            institution_id TEXT,
-            "institutionId" TEXT,
-            name TEXT,
-            address TEXT,
-            location TEXT,
-            property_type TEXT DEFAULT 'Apartment',
-            "propertyType" TEXT DEFAULT 'Apartment',
-            total_units INTEGER DEFAULT 0,
-            "totalUnits" INTEGER DEFAULT 0,
-            landlord_id TEXT,
-            "landlordId" TEXT,
-            metadata JSONB DEFAULT '{}'::jsonb,
-            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-            "createdAt" TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
-        );
-        CREATE INDEX IF NOT EXISTS idx_pmp_institution_id ON public.property_management_properties(institution_id);
-
-        CREATE TABLE IF NOT EXISTS public.property_management_units (
-            id TEXT PRIMARY KEY DEFAULT ('pmu_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
-            institution_id TEXT,
-            "institutionId" TEXT,
-            property_id TEXT,
-            "propertyId" TEXT,
-            unit_number TEXT,
-            "unitNumber" TEXT,
-            unit_type TEXT DEFAULT '1BR',
-            "unitType" TEXT DEFAULT '1BR',
-            floor_number INTEGER,
-            "floorNumber" INTEGER,
-            rent_amount NUMERIC(15, 2) DEFAULT 0,
-            "rentAmount" NUMERIC(15, 2) DEFAULT 0,
-            status TEXT DEFAULT 'Vacant',
-            metadata JSONB DEFAULT '{}'::jsonb,
-            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-            "createdAt" TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
-        );
-        CREATE INDEX IF NOT EXISTS idx_pmu_institution_id ON public.property_management_units(institution_id);
-
-        CREATE TABLE IF NOT EXISTS public.property_management_leases (
-            id TEXT PRIMARY KEY DEFAULT ('pml_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
-            institution_id TEXT,
-            "institutionId" TEXT,
-            property_id TEXT,
-            "propertyId" TEXT,
-            unit_id TEXT,
-            "unitId" TEXT,
-            tenant_id TEXT,
-            "tenantId" TEXT,
-            start_date TEXT,
-            "startDate" TEXT,
-            end_date TEXT,
-            "endDate" TEXT,
-            rent_amount NUMERIC(15, 2) DEFAULT 0,
-            "rentAmount" NUMERIC(15, 2) DEFAULT 0,
-            deposit_amount NUMERIC(15, 2) DEFAULT 0,
-            "depositAmount" NUMERIC(15, 2) DEFAULT 0,
-            billing_cycle TEXT DEFAULT 'Monthly',
-            "billingCycle" TEXT DEFAULT 'Monthly',
-            status TEXT DEFAULT 'Active',
-            metadata JSONB DEFAULT '{}'::jsonb,
-            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-            "createdAt" TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
-        );
-        CREATE INDEX IF NOT EXISTS idx_pml_institution_id ON public.property_management_leases(institution_id);
-
         CREATE TABLE IF NOT EXISTS public.retail_layaway_plans (
             id TEXT PRIMARY KEY DEFAULT ('rlp_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
             institution_id TEXT,
@@ -1449,6 +1379,47 @@ const ensureEssentialSchema = async (pool: any) => {
         CREATE INDEX IF NOT EXISTS idx_rlp_institution_id ON public.retail_layaway_plans(institution_id);
         CREATE INDEX IF NOT EXISTS idx_rlp_status ON public.retail_layaway_plans(status);
         CREATE INDEX IF NOT EXISTS idx_rlp_customer_phone ON public.retail_layaway_plans(customer_phone);
+
+        CREATE TABLE IF NOT EXISTS public.county_school_requisitions (
+            id TEXT PRIMARY KEY DEFAULT ('csr_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
+            county_id TEXT,
+            "countyId" TEXT,
+            institution_id TEXT,
+            "institutionId" TEXT,
+            institution_name TEXT,
+            "institutionName" TEXT,
+            requisition_number TEXT,
+            "requisitionNumber" TEXT,
+            requested_date TEXT,
+            "requestedDate" TEXT,
+            requested_by TEXT,
+            "requestedBy" TEXT,
+            requested_by_role TEXT,
+            "requestedByRole" TEXT,
+            requested_by_phone TEXT,
+            "requestedByPhone" TEXT,
+            priority TEXT DEFAULT 'medium',
+            category TEXT,
+            urgency_reason TEXT,
+            "urgencyReason" TEXT,
+            items JSONB DEFAULT '[]'::jsonb,
+            status TEXT DEFAULT 'pending',
+            approved_by TEXT,
+            "approvedBy" TEXT,
+            approved_date TEXT,
+            "approvedDate" TEXT,
+            rejection_reason TEXT,
+            "rejectionReason" TEXT,
+            allocated_manifest_number TEXT,
+            "allocatedManifestNumber" TEXT,
+            metadata JSONB DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "createdAt" TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_csr_institution_id ON public.county_school_requisitions(institution_id);
+        CREATE INDEX IF NOT EXISTS idx_csr_county_id ON public.county_school_requisitions(county_id);
 
         CREATE TABLE IF NOT EXISTS public.retail_layaway_payments (
             id TEXT PRIMARY KEY DEFAULT ('rlpay_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
