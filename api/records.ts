@@ -1258,6 +1258,63 @@ const ensureEssentialSchema = async (pool: any) => {
         CREATE INDEX IF NOT EXISTS idx_rst_reseller_id ON public.reseller_sms_transactions(reseller_id);
         CREATE INDEX IF NOT EXISTS idx_rst_tenant_id ON public.reseller_sms_transactions(tenant_id);
 
+        CREATE TABLE IF NOT EXISTS public.retail_commission_ledger (
+            id TEXT PRIMARY KEY DEFAULT ('rcl_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
+            institution_id TEXT,
+            "institutionId" TEXT,
+            agent_id TEXT,
+            "agentId" TEXT,
+            sale_id TEXT,
+            "saleId" TEXT,
+            item_id TEXT,
+            "itemId" TEXT,
+            serial_number TEXT,
+            "serialNumber" TEXT,
+            base_price NUMERIC(15, 2) DEFAULT 0,
+            "basePrice" NUMERIC(15, 2) DEFAULT 0,
+            sold_price NUMERIC(15, 2) DEFAULT 0,
+            "soldPrice" NUMERIC(15, 2) DEFAULT 0,
+            commission_amount NUMERIC(15, 2) DEFAULT 0,
+            "commissionAmount" NUMERIC(15, 2) DEFAULT 0,
+            is_paid BOOLEAN DEFAULT false,
+            "isPaid" BOOLEAN DEFAULT false,
+            metadata JSONB DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "createdAt" TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_rcl_institution_id ON public.retail_commission_ledger(institution_id);
+        CREATE INDEX IF NOT EXISTS idx_rcl_agent_id ON public.retail_commission_ledger(agent_id);
+
+        CREATE TABLE IF NOT EXISTS public.transport_bills (
+            id TEXT PRIMARY KEY DEFAULT ('tb_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
+            institution_id TEXT,
+            "institutionId" TEXT,
+            driver_id TEXT,
+            "driverId" TEXT,
+            vehicle_id TEXT,
+            "vehicleId" TEXT,
+            bill_date TEXT,
+            "billDate" TEXT,
+            total_amount NUMERIC(15, 2) DEFAULT 0,
+            "totalAmount" NUMERIC(15, 2) DEFAULT 0,
+            status TEXT DEFAULT 'pending',
+            items JSONB DEFAULT '[]'::jsonb,
+            generated_by TEXT,
+            "generatedBy" TEXT,
+            paid_date TEXT,
+            "paidDate" TEXT,
+            payment_method TEXT,
+            "paymentMethod" TEXT,
+            notes TEXT,
+            metadata JSONB DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "createdAt" TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_tb_institution_id ON public.transport_bills(institution_id);
+        CREATE INDEX IF NOT EXISTS idx_tb_driver_id ON public.transport_bills(driver_id);
+
         CREATE TABLE IF NOT EXISTS public.retail_layaway_plans (
             id TEXT PRIMARY KEY DEFAULT ('rlp_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
             institution_id TEXT,

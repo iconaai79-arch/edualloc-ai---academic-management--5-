@@ -1136,16 +1136,23 @@ export const UserManager: React.FC<UserManagerProps> = (props) => {
     }, [activeTab, isDS, isCoop, isRetailAgency, isAutoMarket, isChurch, defaultRole]);
 
     const canManageUserRecords = useMemo(() => {
-        if (!currentUser) return false;
-        const r = currentUser.role;
+        const actor = currentUser || (props as any).user;
+        if (!actor) return false;
+        const r = String(actor.role || '').toLowerCase().trim();
         const baseAdminRoles = [
-            'admin', 'super_admin', 'head_teacher', 'dos', 'deputy', 'deputy_hoi_academics', 'deputy_hoi_boarding', 'deputy_hoi_administration', 'cao', 'academics_officer', 'registrar',
-            'property_admin', 'cooperative_manager', 'agrovet_admin', 'his_admin', 'carwash_admin', 
-            'transport_admin', 'mechanic_admin', 'director', 'finance', 'finance_officer', 'managing_director', 'hoi',
-            'operation_manager', 'operations_manager'
+            'admin', 'super_admin', 'group_admin', 'reseller', 'head_teacher', 'dos', 'deputy',
+            'deputy_hoi_academics', 'deputy_hoi_boarding', 'deputy_hoi_administration', 'cao',
+            'academics_officer', 'registrar', 'property_admin', 'cooperative_manager', 'agrovet_admin',
+            'his_admin', 'carwash_admin', 'transport_admin', 'mechanic_admin', 'director', 'finance',
+            'finance_officer', 'managing_director', 'hoi', 'operation_manager', 'operations_manager',
+            'retail_agent', 'retail_admin', 'manager', 'hr_officer', 'procurement_officer'
         ];
-        return baseAdminRoles.includes(r) || (currentUser.roles && (currentUser.roles.includes('admin') || currentUser.roles.includes('super_admin')));
-    }, [currentUser]);
+        if (baseAdminRoles.includes(r)) return true;
+        if (isRetailAgency && activeTab === 'customer' && ['sales', 'store', 'cashier', 'reception'].includes(r)) {
+            return true;
+        }
+        return Boolean(Array.isArray(actor.roles) && actor.roles.some((role: string) => baseAdminRoles.includes(String(role).toLowerCase().trim())));
+    }, [currentUser, (props as any).user, isRetailAgency, activeTab]);
 
     const filteredUsers = useMemo(() => {
         let list = [];

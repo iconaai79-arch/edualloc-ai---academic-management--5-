@@ -43,7 +43,11 @@ interface Props {
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const ALL_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const PRINCIPAL_ROLES = ['admin', 'head_teacher', 'super_admin', 'deputy', 'store'];
+const PRINCIPAL_ROLES = [
+    'admin', 'head_teacher', 'super_admin', 'group_admin', 'reseller', 'deputy', 'store',
+    'retail_agent', 'retail_admin', 'manager', 'operations_manager', 'operation_manager',
+    'director', 'managing_director', 'procurement_officer'
+];
 
 const DEFAULT_CATEGORIES: InventoryCategory[] = [
     { id: 'stationery', name: 'Stationery', icon: '✏️', color: '#6366f1', sortOrder: 1, isDefault: true },
@@ -258,10 +262,10 @@ function CategoryManagerPanel({ institutionId, currentUser, isPrincipal }: {
             if (data && data.length > 0) {
                 setCategories(data.sort((a: InventoryCategory, b: InventoryCategory) => a.sortOrder - b.sortOrder));
             } else {
-                // Seed defaults
-                setCategories(DEFAULT_CATEGORIES.map(c => ({ ...c, institutionId })));
+                // Seed defaults scoped to institutionId to avoid cross-tenant primary-key collisions
+                setCategories(DEFAULT_CATEGORIES.map(c => ({ ...c, id: `${c.id}_${institutionId}`, institutionId })));
             }
-        } catch { setCategories(DEFAULT_CATEGORIES.map(c => ({ ...c, institutionId }))); }
+        } catch { setCategories(DEFAULT_CATEGORIES.map(c => ({ ...c, id: `${c.id}_${institutionId}`, institutionId }))); }
         finally { setIsLoading(false); }
     };
 
@@ -416,7 +420,7 @@ function CategoryManagerPanel({ institutionId, currentUser, isPrincipal }: {
                         onDragEnter={() => { dragOverItem.current = idx; }}
                         onDragEnd={handleDragSort}
                         onDragOver={e => e.preventDefault()}
-                        className={`bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-3 shadow-sm transition-all ${isPrincipal ? 'cursor-grab active:cursor-grabbing hover:border-indigo-200 dark:hover:border-indigo-700' : ''}`}
+                        className={`group bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-3 shadow-sm transition-all ${isPrincipal ? 'cursor-grab active:cursor-grabbing hover:border-indigo-200 dark:hover:border-indigo-700' : ''}`}
                     >
                         {editingId === cat.id ? (
                             /* Inline edit row */
@@ -477,13 +481,15 @@ function CategoryManagerPanel({ institutionId, currentUser, isPrincipal }: {
                                 </div>
                                 <div className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: cat.color }} />
                                 {isPrincipal && (
-                                    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 flex-shrink-0">
-                                        <button onClick={() => setEditingId(cat.id)}
-                                            className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 rounded-xl transition-all">
+                                    <div className="flex items-center gap-1 opacity-80 group-hover:opacity-100 flex-shrink-0">
+                                        <button type="button" onClick={() => setEditingId(cat.id)}
+                                            title="Edit Category"
+                                            className="p-2 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 rounded-xl transition-all cursor-pointer">
                                             <PencilIcon className="w-3.5 h-3.5" />
                                         </button>
-                                        <button onClick={() => handleDelete(cat.id)}
-                                            className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded-xl transition-all">
+                                        <button type="button" onClick={() => handleDelete(cat.id)}
+                                            title="Delete Category"
+                                            className="p-2 text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-900/20 rounded-xl transition-all cursor-pointer">
                                             <TrashIcon className="w-3.5 h-3.5" />
                                         </button>
                                     </div>
@@ -849,8 +855,9 @@ function StoreStaffPanel({ institutionId, currentUser, isPrincipal }: {
 export function StoreConfigManager({ institutionId, currentUser, currentInstitution }: Props) {
     const [activeTab, setActiveTab] = useState<'hours' | 'categories' | 'prefixes' | 'staff'>('hours');
 
-    const isPrincipal = PRINCIPAL_ROLES.includes(currentUser.role) ||
-        currentUser.roles?.some(r => PRINCIPAL_ROLES.includes(r)) || false;
+    const userRoleNorm = String(currentUser?.role || '').toLowerCase().trim();
+    const isPrincipal = PRINCIPAL_ROLES.includes(userRoleNorm) ||
+        currentUser?.roles?.some(r => PRINCIPAL_ROLES.includes(String(r || '').toLowerCase().trim())) || false;
 
     const tabs = [
         { id: 'hours', label: 'Operation Hours', icon: <ClockIcon className="w-4 h-4" /> },
