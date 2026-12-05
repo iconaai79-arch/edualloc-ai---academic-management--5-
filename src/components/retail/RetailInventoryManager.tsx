@@ -168,15 +168,17 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
             .then(data => setLocalStores(data || []))
             .catch(() => {});
 
-        // Always load pharmacy inventory so sickbay stock is visible across all views
-        fetchPharmacyDrugs();
+        // Load pharmacy inventory only for education institutions (sickbay)
+        if (isEducation) {
+            fetchPharmacyDrugs();
+        }
 
         const handleInventoryUpdated = () => {
             fetchInventory();
-            fetchPharmacyDrugs();
+            if (isEducation) fetchPharmacyDrugs();
         };
         const handlePharmacyUpdated = () => {
-            fetchPharmacyDrugs();
+            if (isEducation) fetchPharmacyDrugs();
         };
 
         window.addEventListener('inventory_updated', handleInventoryUpdated);
@@ -296,7 +298,7 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
             doc.setFont('helvetica', 'bold');
             doc.setFontSize(22);
             doc.setTextColor(30, 41, 59);
-            doc.text((currentInstitution?.name || 'School Store').toUpperCase(), margin, yPos);
+            doc.text((currentInstitution?.name || (isEducation ? 'School Store' : 'Product Catalog')).toUpperCase(), margin, yPos);
 
             // Document Title
             yPos += 8;
@@ -513,19 +515,35 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
         }
     };
 
+    const belongsToInstitution = (item: any, targetInst: string): boolean => {
+        if (!item || !targetInst) return false;
+        const rawInst = item.institutionId || item.institution_id;
+        if (!rawInst) return false;
+        const cleanInst = (id: string) => String(id).trim().replace(/^inst_/i, '').toLowerCase();
+        return String(rawInst).trim() === String(targetInst).trim() || cleanInst(rawInst) === cleanInst(targetInst);
+    };
+
     const fetchInventory = async () => {
         setIsLoading(true);
         try {
+            if (!institutionId) {
+                setItems([]);
+                return;
+            }
             const [retailData, schoolData, storeStockData] = await Promise.all([
                 apiService.fetchModuleRecords<RetailInventoryItem>('retail_inventory_items', institutionId).catch(() => []),
                 apiService.fetchModuleRecords<any>('inventory', institutionId).catch(() => []),
                 apiService.fetchModuleRecords<any>('retail_store_stock', institutionId).catch(() => [])
             ]);
 
-            const merged: RetailInventoryItem[] = [...(retailData || [])];
+            const scopedRetailData = (retailData || []).filter(item => belongsToInstitution(item, institutionId));
+            const scopedSchoolData = (schoolData || []).filter(item => belongsToInstitution(item, institutionId));
+            const scopedStoreStockData = (storeStockData || []).filter(item => belongsToInstitution(item, institutionId));
+
+            const merged: RetailInventoryItem[] = [...scopedRetailData];
             if (propInventory && Array.isArray(propInventory)) {
                 propInventory.forEach(pi => {
-                    if (!merged.some(m => m.id === pi.id)) {
+                    if (belongsToInstitution(pi, institutionId) && !merged.some(m => m.id === pi.id)) {
                         merged.push(pi);
                     }
                 });
@@ -535,7 +553,7 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
             const existingNames = new Set(merged.map(i => (i.name || '').trim().toLowerCase()));
 
             // Merge legacy/general school inventory items so stock from all stores is fully accounted for
-            (schoolData || []).forEach((leg: any) => {
+            scopedSchoolData.forEach((leg: any) => {
                 const normName = (leg.name || '').trim().toLowerCase();
                 if (!existingIds.has(leg.id) && !existingNames.has(normName)) {
                     const storeIdentifier = leg.storeId || leg.store_id || leg.location || '';
@@ -556,7 +574,7 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                         basePrice: Number(leg.price || leg.basePrice || 0),
                         srpPrice: Number(leg.price || leg.srpPrice || 0),
                         storeId: matchedStore ? matchedStore.id : storeIdentifier,
-                        storeName: matchedStore ? matchedStore.name : (leg.location || leg.storeName || leg.store_name || 'Main School Store'),
+                        storeName: matchedStore ? matchedStore.name : (leg.location || leg.storeName || leg.store_name || (isEducation ? 'Main School Store' : 'Main Store')),
                         description: leg.description || '',
                         marketplaceEnabled: false,
                         bufferStock: 0,
@@ -575,15 +593,9 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                     const idbLegacy = await localDb.getAll<any>('inventory').catch(() => []);
                     const cleanInst = (id?: string) => id ? String(id).replace(/^inst_/, '') : '';
                     const targetClean = cleanInst(institutionId);
-                    const matchInst = (item: any) => {
-                        if (!item) return false;
-                        const inst = item.institutionId || item.institution_id;
-                        if (!inst) return true;
-                        return inst === institutionId || cleanInst(inst) === targetClean;
-                    };
+                    const matchInst = (item: any) => belongsToInstitution(item, institutionId);
                     const rawLocal = localStorage.getItem(`eduai_retail_inventory_${institutionId}`) ||
-                                     localStorage.getItem(`eduai_retail_inventory_${targetClean}`) ||
-                                     localStorage.getItem('eduai_retail_inventory');
+                                     localStorage.getItem(`eduai_retail_inventory_${targetClean}`);
                     const lsParsed = rawLocal ? JSON.parse(rawLocal) : [];
                     const fallbackRetail = (idbRetail && idbRetail.length > 0) ? idbRetail.filter(matchInst) : (Array.isArray(lsParsed) ? lsParsed.filter(matchInst) : []);
                     const fallbackLegacy = (idbLegacy && idbLegacy.length > 0) ? idbLegacy.filter(matchInst) : [];
@@ -611,7 +623,7 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                                 basePrice: Number(leg.price || leg.basePrice || 0),
                                 srpPrice: Number(leg.price || leg.srpPrice || 0),
                                 storeId: leg.storeId || leg.store_id || '',
-                                storeName: leg.storeName || leg.store_name || leg.location || 'Main School Store',
+                                storeName: leg.storeName || leg.store_name || leg.location || (isEducation ? 'Main School Store' : 'Main Store'),
                                 description: leg.description || '',
                                 marketplaceEnabled: false,
                                 bufferStock: 0,
@@ -635,13 +647,13 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                     s.id === rawStoreId || 
                     (rawStoreName && s.name?.toLowerCase() === rawStoreName.toLowerCase())
                 );
-                const itemStoreStocks = (storeStockData || []).filter((ss: any) => ss.itemId === item.id || ss.item_id === item.id);
+                const itemStoreStocks = scopedStoreStockData.filter((ss: any) => ss.itemId === item.id || ss.item_id === item.id);
                 const isMarketplaceEnabled = (item as any).marketplaceEnabled === true || (item as any).marketplaceEnabled === 'true' || (item as any).marketplaceEnabled === 1 || (item as any).marketplace_enabled === true || (item as any).marketplace_enabled === 'true' || (item as any).marketplace_enabled === 1;
                 return {
                     ...item,
                     marketplaceEnabled: isMarketplaceEnabled,
                     storeId: matchedStore ? matchedStore.id : rawStoreId,
-                    storeName: matchedStore ? matchedStore.name : (rawStoreName || 'Main School Store'),
+                    storeName: matchedStore ? matchedStore.name : (rawStoreName || (isEducation ? 'Main School Store' : 'Main Store')),
                     storeStocks: itemStoreStocks
                 };
             });
@@ -657,13 +669,15 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
             setItems(normalized);
         } catch (err) {
             console.error("Fetch error:", err);
-            // Try last-resort cache recovery on hard fetch error
+            // Try last-resort cache recovery on hard fetch error (strictly scoped to current institution)
             try {
-                const rawLocal = localStorage.getItem(`eduai_retail_inventory_${institutionId}`) || localStorage.getItem('eduai_retail_inventory');
+                const targetClean = String(institutionId || '').replace(/^inst_/i, '');
+                const rawLocal = localStorage.getItem(`eduai_retail_inventory_${institutionId}`) ||
+                                 (targetClean ? localStorage.getItem(`eduai_retail_inventory_${targetClean}`) : null);
                 if (rawLocal) {
                     const parsed = JSON.parse(rawLocal);
                     if (Array.isArray(parsed) && parsed.length > 0) {
-                        setItems(parsed);
+                        setItems(parsed.filter(item => belongsToInstitution(item, institutionId)));
                     }
                 }
             } catch (_) {}
@@ -985,7 +999,7 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                     </div>
                     <p className="text-slate-500 dark:text-slate-400 text-[10px] font-black uppercase tracking-[0.3em] ml-11 flex items-center gap-2">
                         <Layers className="w-3 h-3 text-indigo-400" />
-                        {inventorySubTab === 'pharmacy' ? 'Sickbay & Pharmacy Stock' : 'School Stock Control'}
+                        {inventorySubTab === 'pharmacy' ? 'Sickbay & Pharmacy Stock' : (isEducation ? 'School Stock Control' : 'Product Catalog & Stock Control')}
                     </p>
                 </div>
 
@@ -1056,12 +1070,14 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                     }`}
                 >
                     <Layers className="w-3.5 h-3.5" />
-                    School Stores Stock
+                    {isEducation ? 'School Stores Stock' : 'Product Catalog Stock'}
                     <span className="ml-1 px-1.5 py-0.5 bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 rounded-md text-[9px] font-black">
                         {items.length}
                     </span>
                 </button>
 
+                {isEducation && (
+                <>
                 <button
                     onClick={() => setInventorySubTab('county_consignments')}
                     className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${
@@ -1101,6 +1117,8 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                         </span>
                     )}
                 </button>
+                </>
+                )}
 
                 <button
                     onClick={() => {
@@ -1123,7 +1141,7 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
             </div>
 
             {/* ─ INBOUND COUNTY CONSIGNMENTS PANEL ─ */}
-            {inventorySubTab === 'county_consignments' && (
+            {isEducation && inventorySubTab === 'county_consignments' && (
                 <InboundCountyConsignmentsView
                     institutionId={institutionId}
                     currentInstitution={currentInstitution}
@@ -1133,7 +1151,7 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
             )}
 
             {/* ─ PHARMACY / SICKBAY PANEL ─ */}
-            {inventorySubTab === 'pharmacy' && (
+            {isEducation && inventorySubTab === 'pharmacy' && (
                 <div className="space-y-4">
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                         {[
@@ -1784,7 +1802,7 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                         <div className="px-5 py-4 sticky top-0 bg-white/95 dark:bg-slate-800/95 backdrop-blur-md z-10 flex justify-between items-center border-b border-slate-100 dark:border-slate-700">
                             <div>
                                 <h3 className="text-lg font-black uppercase tracking-tight">{editingItem ? 'Edit Item' : 'Add Item'}</h3>
-                                <p className="text-indigo-600 text-[10px] font-black uppercase tracking-widest mt-0.5">School Inventory</p>
+                                <p className="text-indigo-600 text-[10px] font-black uppercase tracking-widest mt-0.5">{isEducation ? 'School Inventory' : 'Product Catalog'}</p>
                             </div>
                             <button onClick={() => setIsAddModalOpen(false)} className="p-2 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-full transition-all">
                                 <X className="w-5 h-5 text-slate-400" />
@@ -2176,7 +2194,7 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                             <div className="space-y-3 pt-6 border-t border-slate-100 dark:border-slate-800/80">
                                 <a
                                     href={pdfPreviewUrl || '#'}
-                                    download={`${(currentInstitution?.name || 'School_Store').replace(/\s+/g, '_')}_Stock_Report.pdf`}
+                                    download={`${(currentInstitution?.name || (isEducation ? 'School_Store' : 'Product_Catalog')).replace(/\s+/g, '_')}_Stock_Report.pdf`}
                                     onClick={(e) => {
                                         if (!pdfPreviewUrl) e.preventDefault();
                                     }}

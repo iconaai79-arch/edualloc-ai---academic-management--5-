@@ -51,7 +51,7 @@ export async function syncInventoryWithReceipt(
         // Also merge from local storage fallback if remote returned empty
         const localItems = readLocalFallbackInventory();
         if (inventory.length === 0 && localItems.length > 0) {
-            inventory = localItems.filter(i => !i.institutionId || i.institutionId === institutionId);
+            inventory = localItems.filter(i => i && i.institutionId === institutionId);
         }
 
         const nowIso = new Date().toISOString();
@@ -166,7 +166,7 @@ export async function syncInventoryWithIssue(
 
         const localItems = readLocalFallbackInventory();
         if (inventory.length === 0 && localItems.length > 0) {
-            inventory = localItems.filter(i => !i.institutionId || i.institutionId === institutionId);
+            inventory = localItems.filter(i => i && i.institutionId === institutionId);
         }
 
         const nowIso = new Date().toISOString();

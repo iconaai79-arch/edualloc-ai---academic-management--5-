@@ -5219,6 +5219,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 }
             }
 
+            // Security guard: strictly scope retail/inventory bulk fetches to an authenticated tenant (or explicit marketplace query)
+            if (!user && ['retail_inventory_items', 'retail_stores', 'retail_store_stock', 'retail_expenses', 'retail_suppliers', 'inventory'].includes(moduleName)) {
+                const isScopedToTenant = Boolean(targetInstParam && targetInstParam !== 'ALL' && targetInstParam !== 'SYSTEM' && targetInstParam !== 'all');
+                const isPublicMarketplace = Boolean(getStrParam(req.query.marketplace_enabled) || getStrParam(req.query.marketplaceEnabled));
+                if (!getStrParam(id) && !isScopedToTenant && !isPublicMarketplace) {
+                    console.info(`[API GET] Blocked unauthenticated global retail/inventory fetch for '${moduleName}'. Returning empty list.`);
+                    return res.status(200).json([]);
+                }
+            }
+
             // Non-superadmins MUST ALWAYS be strictly scoped to their assigned institution
             // 'SYSTEM' represents the pseudo-institution for system administrators, NOT a tenant UUID.
             const isSystemOrAll = (val?: string) => !val || val === 'ALL' || val === 'all' || val === 'SYSTEM';
@@ -5901,6 +5911,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                         console.info(`[API GET] Direct PG query completed with empty/clean result for '${moduleName}'. Returning safe payload.`);
                         const fallbackCache = _serverModuleMemoryCache.get(moduleName);
                         if (fallbackCache && Array.isArray(fallbackCache.data)) {
+                            if (effectiveTenantInstId && !shouldSkipTenancy) {
+                                const normTarget = String(effectiveTenantInstId).replace(/^inst_/i, '').toLowerCase();
+                                const scoped = fallbackCache.data.filter((row: any) => {
+                                    const rInst = row?.institution_id || row?.institutionId;
+                                    if (!rInst) return false;
+                                    return rInst === effectiveTenantInstId || String(rInst).replace(/^inst_/i, '').toLowerCase() === normTarget;
+                                });
+                                return res.status(200).json(scoped);
+                            }
                             return res.status(200).json(fallbackCache.data);
                         }
                         return res.status(200).json([]);
