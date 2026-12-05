@@ -629,6 +629,7 @@ interface StudentEnrollmentManagerProps {
     initialCourses?: Course[];
     initialEnrollments?: StudentEnrollment[];
     defaultGradeFilter?: string;
+    defaultYearFilter?: string;
 }
 
 interface EnrollmentManagerCache {
@@ -658,7 +659,8 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
     initialSubjects,
     initialCourses,
     initialEnrollments,
-    defaultGradeFilter
+    defaultGradeFilter,
+    defaultYearFilter
 }) => {
     const instId = currentInstitution?.id || 'default_inst';
     const cacheKey = `${instId}_${context}`;
@@ -1044,7 +1046,8 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
     const [statusFilter, setStatusFilter] = useState<'All' | 'Enrolled' | 'Active' | 'Graduated' | 'Suspended' | 'Dropped' | 'Inactive'>('All');
     const [gradeFilter, setGradeFilter] = useState<string>(() => defaultGradeFilter || '');
     const [streamFilter, setStreamFilter] = useState('');
-    const [yearFilter, setYearFilter] = useState('');
+    const [yearFilter, setYearFilter] = useState<string>(() => defaultYearFilter || '');
+    const hasUserChangedYearFilterRef = useRef(false);
     const [groupByYear, setGroupByYear] = useState(false);
 
     const getEnrollmentAcademicYear = useCallback((enr?: any, user?: any): string => {
@@ -1092,6 +1095,12 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
             setGradeFilter(defaultGradeFilter);
         }
     }, [defaultGradeFilter]);
+
+    useEffect(() => {
+        if (defaultYearFilter && !hasUserChangedYearFilterRef.current && !yearFilter) {
+            setYearFilter(defaultYearFilter);
+        }
+    }, [defaultYearFilter, yearFilter]);
 
     const [currentPage, setCurrentPage] = useState(1);
     const itemsPerPage = 15;
@@ -7534,7 +7543,10 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                             {/* Academic / Admission Year filter */}
                             <select
                                 value={yearFilter}
-                                onChange={e => setYearFilter(e.target.value)}
+                                onChange={e => {
+                                    hasUserChangedYearFilterRef.current = true;
+                                    setYearFilter(e.target.value);
+                                }}
                                 className="flex-1 min-w-[130px] py-2.5 px-4 bg-slate-50 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 rounded-xl font-bold text-xs text-slate-800 dark:text-white focus:outline-none focus:border-indigo-500 transition-colors"
                                 title="Filter students by Academic / Admission Year"
                             >
@@ -7576,6 +7588,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                             {(gradeFilter || streamFilter || yearFilter || statusFilter !== 'All' || searchTerm) && (
                                 <button
                                     onClick={() => {
+                                        hasUserChangedYearFilterRef.current = true;
                                         setGradeFilter('');
                                         setStreamFilter('');
                                         setYearFilter('');
@@ -7595,7 +7608,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                                 {yearFilter && (
                                     <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 dark:text-emerald-400 px-3 py-1 rounded-full">
                                         Year: {yearFilter}
-                                        <button onClick={() => setYearFilter('')} className="text-emerald-400 hover:text-white transition-colors ml-0.5">×</button>
+                                        <button onClick={() => { hasUserChangedYearFilterRef.current = true; setYearFilter(''); }} className="text-emerald-400 hover:text-white transition-colors ml-0.5">×</button>
                                     </span>
                                 )}
                                 {gradeFilter && (

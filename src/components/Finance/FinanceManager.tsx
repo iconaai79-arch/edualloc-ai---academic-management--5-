@@ -4931,6 +4931,12 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
 
     // State for students balances registry sub-tab
     const [studentSubTab, setStudentSubTab] = useState<'registry' | 'balances'>('registry');
+    const defaultRegistryYear = useMemo(() => {
+        const ayId = resolveDefaultCalendarAcademicYearId(props.academicYears, currentCalendarYearStr);
+        const ay = (props.academicYears || []).find((a: any) => a.id === ayId);
+        const match = String(ay?.name || ay?.startDate || '').match(/\b(19\d{2}|20\d{2})\b/);
+        return match ? match[1] : currentCalendarYearStr;
+    }, [props.academicYears, currentCalendarYearStr]);
     const [searchBalances, setSearchBalances] = useState('');
     const [balanceClassFilter, setBalanceClassFilter] = useState('All');
     const [balanceStreamFilter, setBalanceStreamFilter] = useState('All');
@@ -14811,6 +14817,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                         initialUsers={props.students && props.students.length > 0 ? props.students : props.users}
                                         initialCourses={props.courses}
                                         initialEnrollments={props.studentEnrollments}
+                                        defaultYearFilter={defaultRegistryYear}
                                     />
                                 </React.Suspense>
                             </div>
