@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import {
     CreditCard, Receipt as ReceiptIcon, FileText, Printer,
-    CheckCircle2, AlertCircle, Wallet, Bus, BookOpen, Eye, X, Download
+    CheckCircle2, AlertCircle, Wallet, Bus, BookOpen, Eye, X, Download, Phone, Loader2
 } from 'lucide-react';
+import { apiService } from '../services/apiService';
 import type { User } from '../types';
 import type { TransportFeeInvoice } from './TransportBillingManager';
 
@@ -15,6 +16,8 @@ interface ParentFinanceTabProps {
     institutionName?: string;
     institutionAddress?: string;
     institutionPhone?: string;
+    institutionId?: string;
+    parentPhone?: string;
     onPayTransportInvoice?: (inv: TransportFeeInvoice) => void;
     onPayRemedialInvoice?: (inv: any) => void;
     onOpenPocketMoney?: () => void;
@@ -44,6 +47,8 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
     institutionName,
     institutionAddress,
     institutionPhone,
+    institutionId,
+    parentPhone,
     onPayTransportInvoice,
     onPayRemedialInvoice,
     onOpenPocketMoney,
@@ -57,6 +62,61 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
         return `${d.getFullYear()}-01-01`;
     });
     const [stmtToDate, setStmtToDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
+    const [payingTuitionInvoice, setPayingTuitionInvoice] = useState<any | null>(null);
+    const [tuitionPayAmount, setTuitionPayAmount] = useState<string>('');
+    const [tuitionPayPhone, setTuitionPayPhone] = useState<string>(() => parentPhone || '');
+    const [tuitionPayStatus, setTuitionPayStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+    const [tuitionPayMessage, setTuitionPayMessage] = useState<string>('');
+
+    const openTuitionMpesaModal = (inv: any, balance: number) => {
+        setPayingTuitionInvoice(inv);
+        setTuitionPayAmount(String(Math.max(1, Math.round(balance))));
+        setTuitionPayPhone(parentPhone || '');
+        setTuitionPayStatus('idle');
+        setTuitionPayMessage('');
+    };
+
+    const handleTriggerTuitionStk = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!payingTuitionInvoice) return;
+        const amt = Math.round(Number(tuitionPayAmount) || 0);
+        const cleanPhone = tuitionPayPhone.trim();
+        if (amt <= 0) {
+            setTuitionPayStatus('error');
+            setTuitionPayMessage('Enter a valid amount greater than KES 0.');
+            return;
+        }
+        if (cleanPhone.replace(/\D/g, '').length < 9) {
+            setTuitionPayStatus('error');
+            setTuitionPayMessage('Enter a valid M-Pesa phone number (e.g. 0712345678).');
+            return;
+        }
+        setTuitionPayStatus('sending');
+        setTuitionPayMessage('');
+        try {
+            const instId = institutionId || payingTuitionInvoice.institutionId || payingTuitionInvoice.institution_id || childrenList[0]?.institutionId || '';
+            const ref = payingTuitionInvoice.invoiceNumber || payingTuitionInvoice.invoice_number || payingTuitionInvoice.id;
+            const res = await apiService.triggerMpesaStkPush({
+                amount: amt,
+                phoneNumber: cleanPhone,
+                reference: String(ref),
+                description: `School Fees - ${payingTuitionInvoice.studentName || 'Student'}`,
+                institutionId: String(instId),
+            });
+            if (res?.success === false) {
+                setTuitionPayStatus('error');
+                setTuitionPayMessage(res?.message || 'Could not initiate M-Pesa STK Push. Please try again.');
+            } else {
+                setTuitionPayStatus('sent');
+                setTuitionPayMessage(
+                    res?.message || `M-Pesa prompt sent to ${cleanPhone} for KES ${amt.toLocaleString()}. Enter your PIN on your phone to complete payment.`
+                );
+            }
+        } catch (err: any) {
+            setTuitionPayStatus('error');
+            setTuitionPayMessage(err?.message || 'Network error initiating M-Pesa STK Push.');
+        }
+    };
 
     const childIds = useMemo(() => {
         if (selectedChildId === 'all') return new Set(childrenList.map(c => c.id));
@@ -114,6 +174,18 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
     }, [filteredSchoolInvoices, filteredTransport, filteredRemedial]);
 
     const nextPayableAction = useMemo(() => {
+        const unpaidTuition = filteredSchoolInvoices.find(inv => {
+            const amt = Number(inv.totalAmount ?? inv.amount ?? 0);
+            const paid = Number(inv.paidAmount ?? 0);
+            const bal = inv.balance !== undefined ? Number(inv.balance) : Math.max(0, amt - paid);
+            return bal > 0 && String(inv.status || '').toLowerCase() !== 'paid';
+        });
+        if (unpaidTuition) {
+            const amt = Number(unpaidTuition.totalAmount ?? unpaidTuition.amount ?? 0);
+            const paid = Number(unpaidTuition.paidAmount ?? 0);
+            const bal = unpaidTuition.balance !== undefined ? Number(unpaidTuition.balance) : Math.max(0, amt - paid);
+            return { label: 'Pay Tuition via M-Pesa', onClick: () => openTuitionMpesaModal(unpaidTuition, bal) };
+        }
         const unpaidRemedial = filteredRemedial.find(r => r.status !== 'paid');
         if (unpaidRemedial && onPayRemedialInvoice) {
             return { label: 'Pay Remedial via M-Pesa', onClick: () => onPayRemedialInvoice(unpaidRemedial) };
@@ -305,7 +377,17 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
                                             </span>
                                         </div>
                                     </div>
-                                    <div className="pt-2 flex justify-end">
+                                    <div className="pt-2 flex flex-col sm:flex-row justify-end gap-2">
+                                        {!isCleared && balance > 0 && (
+                                            <button
+                                                type="button"
+                                                onClick={() => openTuitionMpesaModal(inv, balance)}
+                                                className="min-h-[44px] w-full sm:w-auto px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all active:scale-95"
+                                            >
+                                                <CreditCard className="w-4 h-4" />
+                                                <span>Pay via M-Pesa</span>
+                                            </button>
+                                        )}
                                         <button
                                             type="button"
                                             onClick={() => setViewingDocument({ kind: 'invoice', record: inv })}
@@ -869,6 +951,102 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
                     </div>
                 );
             })()}
+
+            {/* Tuition M-Pesa STK Push Checkout Modal */}
+            {payingTuitionInvoice && (
+                <div
+                    className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+                    onClick={() => tuitionPayStatus !== 'sending' && setPayingTuitionInvoice(null)}
+                >
+                    <div
+                        className="bg-white dark:bg-slate-900 w-full sm:max-w-md sm:rounded-3xl rounded-t-3xl shadow-2xl overflow-hidden"
+                        onClick={e => e.stopPropagation()}
+                    >
+                        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-emerald-600 text-white">
+                            <div className="flex items-center gap-2">
+                                <Phone className="w-5 h-5" />
+                                <span className="font-black text-sm uppercase tracking-wider">M-Pesa Fee Payment</span>
+                            </div>
+                            <button
+                                type="button"
+                                disabled={tuitionPayStatus === 'sending'}
+                                onClick={() => setPayingTuitionInvoice(null)}
+                                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl bg-white/15 hover:bg-white/25"
+                                aria-label="Close payment modal"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleTriggerTuitionStk} className="p-5 space-y-4">
+                            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800 text-xs space-y-1">
+                                <p className="font-black text-slate-900 dark:text-white">
+                                    Invoice #{payingTuitionInvoice.invoiceNumber || payingTuitionInvoice.id}
+                                </p>
+                                <p className="text-slate-500">
+                                    {payingTuitionInvoice.studentName || 'Student'}
+                                </p>
+                            </div>
+
+                            <div>
+                                <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">
+                                    Amount to Pay (KES)
+                                </label>
+                                <input
+                                    type="number"
+                                    min={1}
+                                    required
+                                    value={tuitionPayAmount}
+                                    onChange={e => setTuitionPayAmount(e.target.value)}
+                                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-black text-slate-900 dark:text-white"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">
+                                    M-Pesa Phone Number
+                                </label>
+                                <input
+                                    type="tel"
+                                    required
+                                    placeholder="0712345678"
+                                    value={tuitionPayPhone}
+                                    onChange={e => setTuitionPayPhone(e.target.value)}
+                                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-bold text-slate-900 dark:text-white"
+                                />
+                            </div>
+
+                            {tuitionPayMessage && (
+                                <div className={`p-3 rounded-2xl text-xs font-bold ${
+                                    tuitionPayStatus === 'sent'
+                                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                        : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                }`}>
+                                    {tuitionPayMessage}
+                                </div>
+                            )}
+
+                            <button
+                                type="submit"
+                                disabled={tuitionPayStatus === 'sending'}
+                                className="w-full min-h-[48px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-2xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-md active:scale-95"
+                            >
+                                {tuitionPayStatus === 'sending' ? (
+                                    <>
+                                        <Loader2 className="w-4 h-4 animate-spin" />
+                                        <span>Sending STK Prompt...</span>
+                                    </>
+                                ) : (
+                                    <>
+                                        <CreditCard className="w-4 h-4" />
+                                        <span>Send M-Pesa PIN Prompt</span>
+                                    </>
+                                )}
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };
