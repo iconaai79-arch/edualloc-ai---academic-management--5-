@@ -1006,7 +1006,133 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                         </button>
                     </div>
 
-            <div className="space-y-8">
+            <div className="space-y-6">
+                {/* Android-First 2x2 Quick Action Grid */}
+                {(() => {
+                    const childIdSet = new Set(effectiveChildren.map(c => c.id));
+                    const schoolBal = (schoolFeeInvoices || [])
+                        .filter((inv: any) => inv && childIdSet.has(inv.studentId || inv.student_id))
+                        .reduce((s: number, inv: any) => {
+                            const b = inv.balance !== undefined ? Number(inv.balance) : Math.max(0, Number(inv.totalAmount ?? inv.amount ?? 0) - Number(inv.paidAmount ?? 0));
+                            return s + Math.max(0, b);
+                        }, 0);
+                    const trpBal = (effectiveTransportInvoices || [])
+                        .filter((inv: any) => inv && childIdSet.has(inv.studentId) && inv.status !== 'paid')
+                        .reduce((s: number, inv: any) => s + Number(inv.finalAmount ?? inv.baseAmount ?? 0), 0);
+                    const remBal = (remedialInvoices || [])
+                        .filter((inv: any) => inv && childIdSet.has(inv.studentId || inv.student_id) && inv.status !== 'paid')
+                        .reduce((s: number, inv: any) => s + Math.max(0, Number(inv.balance ?? (Number(inv.totalAmount ?? inv.amount ?? 0) - Number(inv.paidAmount ?? 0)))), 0);
+                    const totalBalanceDue = schoolBal + trpBal + remBal;
+
+                    const childAtts = (studentAttendances || []).filter(a => a && childIdSet.has(a.studentId));
+                    const attPct = childAtts.length > 0
+                        ? Math.round((childAtts.filter(a => a.status === 'present' || a.status === 'late').length / childAtts.length) * 100)
+                        : 100;
+                    const childMarksCount = (props.assessmentMarks || []).filter(m => m && childIdSet.has(m.studentId) && m.marks !== null && m.marks !== undefined).length;
+                    const todayName = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date().getDay()];
+                    const todayLessonsCount = (generatedTimetable || []).filter(t => t && String(t.day || '').toLowerCase() === todayName.toLowerCase()).length;
+
+                    return (
+                        <>
+                            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                                <button
+                                    type="button"
+                                    onClick={() => setActivePanel('academics')}
+                                    className="min-h-[68px] p-4 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm hover:border-indigo-400 text-left flex items-center gap-3 transition-all active:scale-95"
+                                >
+                                    <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                                        <BookOpen className="w-5 h-5" />
+                                    </div>
+                                    <div className="min-w-0">
+                                        <p className="font-black text-xs uppercase tracking-wider text-slate-900 dark:text-white">Academics</p>
+                                        <p className="text-[11px] text-slate-500 truncate">{childMarksCount} marks • Timetable</p>
+                                    </div>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => setActivePanel('finance')}
+                                    className="min-h-[68px] p-4 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm hover:border-emerald-400 text-left flex items-center gap-3 transition-all active:scale-95"
+                                >
+                                    <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                                        <CreditCard className="w-5 h-5" />
+                                    </div>
+                                    <div className="min-w-0">
+                                        <p className="font-black text-xs uppercase tracking-wider text-slate-900 dark:text-white">Pay Fees</p>
+                                        <p className={`text-[11px] font-bold truncate ${totalBalanceDue > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                                            {totalBalanceDue > 0 ? `KES ${totalBalanceDue.toLocaleString()}` : 'Cleared'}
+                                        </p>
+                                    </div>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => setActivePanel('pocket_money')}
+                                    className="min-h-[68px] p-4 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm hover:border-emerald-400 text-left flex items-center gap-3 transition-all active:scale-95"
+                                >
+                                    <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
+                                        <Wallet className="w-5 h-5" />
+                                    </div>
+                                    <div className="min-w-0">
+                                        <p className="font-black text-xs uppercase tracking-wider text-slate-900 dark:text-white">Pocket Money</p>
+                                        <p className="text-[11px] text-slate-500 truncate">Wallet &amp; Top-up</p>
+                                    </div>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => setActivePanel('synergy')}
+                                    className="min-h-[68px] p-4 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm hover:border-amber-400 text-left flex items-center gap-3 transition-all active:scale-95"
+                                >
+                                    <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                                        <Sparkles className="w-5 h-5" />
+                                    </div>
+                                    <div className="min-w-0">
+                                        <p className="font-black text-xs uppercase tracking-wider text-slate-900 dark:text-white">Synergy Hub</p>
+                                        <p className="text-[11px] text-slate-500 truncate">Message School</p>
+                                    </div>
+                                </button>
+                            </div>
+
+                            {/* Today at a Glance: 2-Card Live Snapshot */}
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div className="bg-gradient-to-br from-slate-900 to-emerald-950 text-white p-5 rounded-3xl shadow-md flex items-center justify-between gap-4">
+                                    <div>
+                                        <p className="text-[10px] font-black uppercase tracking-widest text-emerald-300">Fee Balance Snapshot</p>
+                                        <p className="text-2xl font-black mt-1">KES {totalBalanceDue.toLocaleString()}</p>
+                                        <p className="text-[11px] text-slate-300 mt-0.5">
+                                            Tuition, Transport &amp; Remedial combined
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setActivePanel('finance')}
+                                        className="min-h-[44px] px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-2xl text-xs font-black uppercase tracking-wider shrink-0 active:scale-95"
+                                    >
+                                        View / Pay
+                                    </button>
+                                </div>
+
+                                <div className="bg-gradient-to-br from-indigo-950 to-slate-900 text-white p-5 rounded-3xl shadow-md flex items-center justify-between gap-4">
+                                    <div>
+                                        <p className="text-[10px] font-black uppercase tracking-widest text-indigo-300">Today at a Glance</p>
+                                        <p className="text-2xl font-black mt-1">{attPct}% Attendance</p>
+                                        <p className="text-[11px] text-slate-300 mt-0.5">
+                                            {todayLessonsCount} lessons today • {childMarksCount} graded marks
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setActivePanel('academics')}
+                                        className="min-h-[44px] px-4 py-2 bg-indigo-500 hover:bg-indigo-400 text-white rounded-2xl text-xs font-black uppercase tracking-wider shrink-0 active:scale-95"
+                                    >
+                                        Academics
+                                    </button>
+                                </div>
+                            </div>
+                        </>
+                    );
+                })()}
 
                 {/* Transport Disruption Alert Banner */}
                 {effectiveTransportAlerts.filter((a: any) => a.status === 'active').length > 0 && (
