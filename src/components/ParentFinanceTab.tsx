@@ -62,7 +62,16 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
     onPayRemedialInvoice,
     onOpenPocketMoney,
 }) => {
-    const [selectedChildId, setSelectedChildId] = useState<string>('all');
+    const [selectedChildId, setSelectedChildId] = useState<string>(() =>
+        childrenList.length === 1 ? childrenList[0].id : 'all'
+    );
+    React.useEffect(() => {
+        if (childrenList.length === 1 && selectedChildId === 'all') {
+            setSelectedChildId(childrenList[0].id);
+        } else if (selectedChildId !== 'all' && !childrenList.some(c => c.id === selectedChildId)) {
+            setSelectedChildId(childrenList.length === 1 ? childrenList[0].id : 'all');
+        }
+    }, [childrenList, selectedChildId]);
     const [subSection, setSubSection] = useState<'invoices' | 'receipts' | 'other'>('invoices');
     const [viewingDocument, setViewingDocument] = useState<{ kind: 'invoice' | 'receipt'; record: any } | null>(null);
     const [isStatementOpen, setIsStatementOpen] = useState<boolean>(false);
@@ -137,19 +146,26 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
         [childrenList, selectedChildId]
     );
 
-    const matchesSelectedChild = (rec: any): boolean => {
-        if (!rec) return false;
-        if (selectedChildId === 'all' || !activeChildObj) return true;
+    const matchesChildObj = (rec: any, child: User): boolean => {
+        if (!rec || !child) return false;
         const sid = String(rec.studentId || rec.student_id || '').trim();
-        const targetId = String(activeChildObj.id || '').trim();
-        if (sid && (sid === targetId || sid.replace(/^u_/, '') === targetId.replace(/^u_/, ''))) return true;
-        const recAdm = String(rec.admissionNumber || rec.admission_number || '').trim().toLowerCase();
-        const childAdm = String(activeChildObj.admissionNumber || (activeChildObj as any).admission_number || '').trim().toLowerCase();
+        const targetId = String(child.id || '').trim();
+        if (sid && targetId && (sid === targetId || sid.replace(/^u_/, '') === targetId.replace(/^u_/, ''))) return true;
+        const recAdm = String(rec.admissionNumber || rec.admission_number || rec.admNo || '').trim().toLowerCase();
+        const childAdm = String(child.admissionNumber || (child as any).admission_number || (child as any).admNumber || '').trim().toLowerCase();
         if (recAdm && childAdm && recAdm === childAdm) return true;
-        const recName = String(rec.studentName || rec.student_name || '').trim().toLowerCase();
-        const childName = String(activeChildObj.name || '').trim().toLowerCase();
+        const recName = String(rec.studentName || rec.student_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        const childName = String(child.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
         if (recName && childName && recName === childName) return true;
         return false;
+    };
+
+    const matchesSelectedChild = (rec: any): boolean => {
+        if (!rec) return false;
+        if (selectedChildId === 'all' || !activeChildObj) {
+            return childrenList.some(c => matchesChildObj(rec, c));
+        }
+        return matchesChildObj(rec, activeChildObj);
     };
 
     const filteredSchoolInvoices = useMemo(

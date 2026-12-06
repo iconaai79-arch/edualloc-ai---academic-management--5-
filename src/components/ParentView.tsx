@@ -730,9 +730,7 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                 }
             });
 
-            if (mergedTransportMap.size > 0) {
-                setTransportInvoices(Array.from(mergedTransportMap.values()));
-            }
+            setTransportInvoices(Array.from(mergedTransportMap.values()));
 
             if (Object.keys(nextEnrollmentMap).length > 0) {
                 setChildEnrollmentMap(nextEnrollmentMap);
@@ -1129,11 +1127,38 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
             acknowledgedBy: [],
         }] as any : []);
 
-    const effectiveTransportInvoices = transportInvoices.length > 0
-        ? transportInvoices
-        : (props.transportInvoices && props.transportInvoices.length > 0)
-            ? props.transportInvoices
-            : (isSimulator && demoChild ? [demoInvoice] : []);
+    const effectiveTransportInvoices = React.useMemo(() => {
+        const rawList = transportInvoices.length > 0
+            ? transportInvoices
+            : (props.transportInvoices && props.transportInvoices.length > 0)
+                ? props.transportInvoices
+                : (isSimulator && demoChild ? [demoInvoice] : []);
+        if (effectiveChildren.length === 0) return [];
+        const idSet = new Set<string>();
+        const admSet = new Set<string>();
+        const nameSet = new Set<string>();
+        effectiveChildren.forEach(c => {
+            const cid = String(c.id || '').trim();
+            if (cid) {
+                idSet.add(cid);
+                idSet.add(cid.replace(/^u_/, ''));
+            }
+            const adm = String(c.admissionNumber || (c as any).admission_number || (c as any).admNumber || '').trim().toLowerCase();
+            if (adm) admSet.add(adm);
+            const nm = String(c.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+            if (nm) nameSet.add(nm);
+        });
+        return rawList.filter((inv: any) => {
+            if (!inv) return false;
+            const sid = String(inv.studentId || inv.student_id || '').trim();
+            if (sid && (idSet.has(sid) || idSet.has(sid.replace(/^u_/, '')))) return true;
+            const adm = String(inv.admissionNumber || inv.admission_number || '').trim().toLowerCase();
+            if (adm && admSet.has(adm)) return true;
+            const nm = String(inv.studentName || inv.student_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+            if (nm && nameSet.has(nm)) return true;
+            return false;
+        });
+    }, [transportInvoices, props.transportInvoices, isSimulator, demoChild, effectiveChildren]);
 
     const handlePayInvoice = (invoiceId: string, method: string) => {
         let updated = [...transportInvoices];
