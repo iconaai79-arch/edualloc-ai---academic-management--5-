@@ -2,6 +2,7 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
 import { randomUUID } from 'crypto';
 import { ensureRecurringInvoicesTablePg, runDueRecurringInvoicesEngine } from './_recurringEngine';
+import { signSessionToken, verifySessionToken, checkLoginRateLimit, resetLoginRateLimit, enforceTenantPayload, buildPgSslConfig, logSecurityAudit } from './_sessionAuth';
 
 // Self-contained Supabase service client factory to avoid external lib crashes
 const getSupabase = (req?: VercelRequest) => {
@@ -12,7 +13,6 @@ const getSupabase = (req?: VercelRequest) => {
   const key = 
     process.env.SUPABASE_SERVICE_ROLE_KEY || 
     process.env.VITE_SUPABASE_SERVICE_ROLE_KEY ||
-    (req?.headers?.['x-supabase-service-key'] as string) ||
     process.env.SUPABASE_ANON_KEY || 
     process.env.VITE_SUPABASE_ANON_KEY ||
     (req?.headers?.['x-supabase-key'] as string) ||
@@ -441,7 +441,7 @@ const getPgPool = async () => {
 
     _pgPool = new Pool({
       connectionString: cleanConnString,
-      ssl: disableSsl ? false : { rejectUnauthorized: false },
+      ssl: buildPgSslConfig(disableSsl),
       connectionTimeoutMillis: 7000,
       statement_timeout: 10000,
       max: 10,
@@ -798,7 +798,7 @@ const ensureEssentialSchema = async (pool: any) => {
             b_tables text[] := ARRAY['building_floors', 'building_offices', 'building_visitor_logs', 'building_visitor_assets'];
         BEGIN
             FOREACH tbl IN ARRAY b_tables LOOP
-                EXECUTE format('GRANT ALL ON public.%I TO anon, authenticated, service_role, postgres', tbl);
+                EXECUTE format('GRANT ALL ON public.%I TO authenticated, service_role, postgres', tbl);
             END LOOP;
         EXCEPTION WHEN OTHERS THEN
             -- ignore grant errors on roles that might not exist in standalone environments
@@ -3583,21 +3583,22 @@ async function getAuthUser(supabase: any, authHeader?: string) {
     return user;
   };
 
-  // 1. Fast Super Admin explicit bypass tokens (e.g. system background jobs, superadmin session, or dev scripts)
-  const lowerToken = token.toLowerCase();
+  // 0. Cryptographically signed HMAC-SHA256 session tokens (`eduai_v1.<payload>.<sig>`)
+  if (token.startsWith('eduai_v1.')) {
+    const verified = verifySessionToken(token);
+    return verified ? cacheUser(verified) : null;
+  }
+
+  // When REQUIRE_SIGNED_TOKENS=true, reject unsigned raw user IDs and legacy bypass tokens
+  if (process.env.REQUIRE_SIGNED_TOKENS === 'true' && !token.includes('.')) {
+    return null;
+  }
+
+  // 1. Fast Super Admin explicit bypass tokens (legacy compatibility when REQUIRE_SIGNED_TOKENS !== 'true')
   const isSuperAdminToken = 
     token === 'temp_admin_bypass' || 
-    token === 'super_admin' || 
-    token === 'superadmin' || 
     token === 'u_super_admin' ||
-    token === 'u_super' ||
-    token === 'super' ||
-    token.startsWith('temp_superadmin_') ||
-    lowerToken === 'global_superadmin' ||
-    lowerToken === 'u_super' ||
-    lowerToken === 'u_super_admin' ||
-    lowerToken.includes('super_admin') ||
-    lowerToken.includes('superadmin');
+    token.startsWith('temp_superadmin_');
   if (isSuperAdminToken) {
     console.log(`[getAuthUser] SuperAdmin bypass active for ${token.substring(0, 15)}...`);
     return cacheUser({ id: token, institutionId: 'GLOBAL', role: 'super_admin' });
@@ -3763,8 +3764,10 @@ async function getAuthUser(supabase: any, authHeader?: string) {
 const RESTRICTED_MODULES = new Set([
   // Raw Supabase auth — never expose directly
   'auth_users', 'auth_sessions', 'auth_refresh_tokens',
-  // System-level secrets
+  // System-level secrets, tokens, and sensitive gateway configs
   'api_keys', 'webhook_secrets', 'encryption_keys',
+  'password_reset_tokens', 'otp_codes', 'whatsapp_configs',
+  'sms_configs', 'mpesa_configs', 'ncba_settings', 'payment_gateway_configs',
 ]);
 
 // Backward-compatible helper — everything NOT in RESTRICTED_MODULES is "public"
@@ -4771,6 +4774,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             }
 
             const cleanId = rawIdentifier.toLowerCase();
+            const forwardedFor = req.headers['x-forwarded-for'];
+            const clientIp = (Array.isArray(forwardedFor) ? forwardedFor[0] : String(forwardedFor || req.socket?.remoteAddress || 'unknown')).split(',')[0].trim();
+            const loginRateKey = `${clientIp}:${cleanId}`;
+            const rateCheck = checkLoginRateLimit(loginRateKey, 10, 15 * 60 * 1000);
+            if (!rateCheck.allowed) {
+                res.setHeader('Retry-After', String(rateCheck.retryAfterSec));
+                return res.status(429).json({
+                    success: false,
+                    error: 'rate_limited',
+                    message: `Too many login attempts. Please try again in ${rateCheck.retryAfterSec} seconds.`
+                });
+            }
             const isSuperAlias = [
                 'super_admin', 'superadmin', 'u_super_admin', 'admin', 'super', 
                 'super@app.com', 'admin@app.com', 'iconaai79@gmail.com'
@@ -5137,8 +5152,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     } catch (_) {}
                 }
 
+                resetLoginRateLimit(loginRateKey);
+                const signedToken = signSessionToken({
+                    sub: String(targetUser.id),
+                    role: String(targetUser.role || 'user'),
+                    institutionId: instIdVal ? String(instIdVal) : undefined,
+                    branchId: branchVal ? String(branchVal) : undefined,
+                });
+
                 return res.status(200).json({
                     success: true,
+                    token: signedToken,
                     user: targetUser,
                     ...(foundInstitution ? { institution: foundInstitution } : {})
                 });
@@ -5149,7 +5173,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             }
 
             // If user not in database, but identifier is a super admin alias and password matches default:
-            if (isSuperAlias && (standardSuperPasswords.includes(cleanRawPass) || standardSuperPasswords.includes(cleanRawPass.toLowerCase()) || cleanRawPass === 'password123')) {
+            if (isSuperAlias && (standardSuperPasswords.includes(cleanRawPass) || standardSuperPasswords.includes(cleanRawPass.toLowerCase()))) {
                 const defaultSuperUser: any = {
                     id: cleanId.includes('icona') ? 'u_icona_super_admin' : 'u_super_admin',
                     name: cleanId.includes('icona') ? 'System Super Administrator' : 'System Super Admin',
@@ -5175,7 +5199,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     } catch (_) {}
                 }
 
-                return res.status(200).json({ success: true, user: defaultSuperUser });
+                resetLoginRateLimit(loginRateKey);
+                const signedToken = signSessionToken({
+                    sub: String(defaultSuperUser.id),
+                    role: 'super_admin',
+                    institutionId: 'SYSTEM',
+                });
+                return res.status(200).json({ success: true, token: signedToken, user: defaultSuperUser });
             }
 
             return res.status(401).json({ success: false, error: 'user_not_found', message: 'Account not found.' });
@@ -5235,12 +5265,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const isSocialInteraction = (req.method === 'POST' || req.method === 'PATCH') && (['alumni_posts', 'alumni_comments', 'alumni_messages'].includes(moduleName)) && user?.role === 'alumna';
         
         if (!user && !isPublicGet && !isPublicPost && !isPublicPatch && !isPublicDelete && !isSocialInteraction) {
-            const tokenSnippet = authHeader ? `${authHeader.substring(0, 15)}... (len: ${authHeader.length})` : 'NONE';
             return res.status(401).json({ 
                 success: false, 
                 error: 'Unauthorized', 
-                reason: 'No valid user session found',
-                debug: { token: tokenSnippet, module: moduleName, method: req.method }
+                reason: 'No valid user session found'
             });
         }
 
@@ -8547,6 +8575,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     return res.status(400).json({ success: false, error: 'bulk_delete requires a non-empty ids array' });
                 }
 
+                logSecurityAudit({
+                    action: 'bulk_delete',
+                    module: moduleName,
+                    actorId: user?.id,
+                    actorRole: user?.role,
+                    institutionId: user?.institutionId,
+                    targetIds: idsArray.slice(0, 50),
+                });
+
                 if (!supabase) {
                     try {
                         const pool = await getPgPool();
@@ -8584,8 +8621,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 return res.status(200).json({ success: true, count: idsArray.length, module: moduleName });
             }
 
-            const { data: recordData } = req.body || {};
-            if (!recordData) return res.status(400).json({ success: false, error: 'No data' });
+            const { data: rawRecordData } = req.body || {};
+            if (!rawRecordData) return res.status(400).json({ success: false, error: 'No data' });
+            const isInstOrNoInstEarly = moduleName === 'institutions' || targetDbTable === 'institutions' || isTableWithoutInstitutionId(moduleName);
+            const recordData = enforceTenantPayload(rawRecordData, user, isInstOrNoInstEarly);
 
             // Fast-path: timetable_settings and exam_timetable_settings are saved to institutions table
             if (moduleName === 'timetable_settings' || moduleName === 'exam_timetable_settings') {
@@ -14288,6 +14327,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
                 const idsArray = Array.isArray(ids) ? ids : [ids];
                 let currentUpdateData = updateData && typeof updateData === 'object' ? stripUniversalTransientKeys(updateData) : updateData;
+                const isInstOrNoInstPatch = moduleName === 'institutions' || targetDbTable === 'institutions' || isTableWithoutInstitutionId(moduleName);
+                if (currentUpdateData && typeof currentUpdateData === 'object') {
+                    currentUpdateData = enforceTenantPayload(currentUpdateData, user, isInstOrNoInstPatch);
+                }
+                if (moduleName === 'users' && currentUpdateData && (currentUpdateData.role || currentUpdateData.roles || currentUpdateData.password || currentUpdateData.password_hash)) {
+                    logSecurityAudit({
+                        action: 'user_privilege_or_credential_update',
+                        module: moduleName,
+                        actorId: user?.id,
+                        actorRole: user?.role,
+                        institutionId: user?.institutionId,
+                        targetIds: idsArray.map(String).slice(0, 20),
+                    });
+                }
 
                 if (moduleName === 'timetable_settings' || moduleName === 'exam_timetable_settings') {
                     const patchTargetInstParam = getStrParam(req.query.institutionId)
@@ -16168,6 +16221,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             console.log("[API DELETE DEBUG] Extracted IDs:", idsArray);
 
             if (idsArray.length === 0) return res.status(400).json({ success: false, error: 'ID required. Pass ids in request body or query string.', debugQuery: req.query });
+
+            logSecurityAudit({
+                action: 'delete',
+                module: moduleName,
+                actorId: user?.id,
+                actorRole: user?.role,
+                institutionId: user?.institutionId,
+                targetIds: idsArray.slice(0, 50),
+            });
 
             if (!supabase) {
                 try {

@@ -682,7 +682,7 @@ export const LecturerView: React.FC<LecturerViewProps> = (props) => {
                             }, 800);
                         } else {
                             setIsProcessingSession(false);
-                            setQrValidationError(geoRes.message);
+                            setQrValidationError(geoRes.message || null);
                             alert(geoRes.message);
                         }
                     });
@@ -3600,7 +3600,7 @@ export const LecturerView: React.FC<LecturerViewProps> = (props) => {
                                                                             });
                                                                         } else {
                                                                             setIsProcessingSession(false);
-                                                                            setQrValidationError(geoRes.message);
+                                                                            setQrValidationError(geoRes.message || null);
                                                                             alert(geoRes.message);
                                                                         }
                                                                     });

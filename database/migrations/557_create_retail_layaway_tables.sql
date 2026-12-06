@@ -96,3 +96,4 @@ CREATE TABLE IF NOT EXISTS public.retail_layaway_payments (
 
 CREATE INDEX IF NOT EXISTS idx_rlpay_institution_id ON public.retail_layaway_payments(institution_id);
 CREATE INDEX IF NOT EXISTS idx_rlpay_plan_id ON public.retail_layaway_payments(plan_id);
+

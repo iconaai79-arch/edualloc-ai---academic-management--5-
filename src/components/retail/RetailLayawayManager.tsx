@@ -1724,3 +1724,4 @@ export const RetailLayawayManager: React.FC<RetailLayawayManagerProps> = ({
         </div>
     );
 };
+

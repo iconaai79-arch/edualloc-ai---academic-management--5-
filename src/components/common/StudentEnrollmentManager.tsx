@@ -841,7 +841,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
         if ((currentUser as any)?.isSuperAdmin || (currentUser as any)?.is_super_admin) return true;
         if ((currentUser as any)?.isImpersonated) return true;
         // Allow school leadership & administrators to login as teacher for testing and marks support
-        if (['admin', 'head_teacher', 'principal', 'director', 'dos', 'deputy', 'deputy_hoi_academics', 'cao', 'managing_director', 'hoi', 'academics_officer'].includes(role)) return true;
+        if (['admin', 'head_teacher', 'principal', 'director', 'dos', 'deputy', 'deputy_hoi_academics', 'cao', 'managing_director', 'hoi', 'academics_officer', 'bursar', 'finance', 'finance_officer', 'accountant'].includes(role)) return true;
 
         try {
             const activeSession = apiService.getSession();
@@ -6369,6 +6369,78 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
         }
     };
 
+    // Handle Login as Parent (Admin / Super Admin Impersonation -> Parent Portal)
+    const handleLoginAsParent = (enr: StudentEnrollment, studentUser?: User) => {
+        if (!isSuperAdmin) return;
+
+        try {
+            const saStored = localStorage.getItem('eduai_super_admin_session');
+            if (!saStored) {
+                const active = currentUser?.role === 'super_admin' ? currentUser : apiService.getSession();
+                const superAdminUser = (active && (active.role === 'super_admin' || isSuperAdminUser(active))) ? active : currentUser;
+                if (superAdminUser) {
+                    localStorage.setItem('eduai_super_admin_session', JSON.stringify(superAdminUser));
+                }
+            }
+        } catch (e) {
+            console.warn('[StudentEnrollmentManager] Failed to cache admin session:', e);
+        }
+
+        const studentId = studentUser?.id || (enr as any).studentId || (enr as any).student_id || (enr as any).userId || enr.id;
+        const studentName = studentUser?.name || (enr as any).studentName || (enr as any).fullName || 'Student';
+        const metaParents = Array.isArray((enr as any).metadata?.parents) ? (enr as any).metadata.parents : [];
+        const primaryMetaParent = metaParents[0] || {};
+
+        const linkedParent = (users || []).find(p => {
+            if (!p) return false;
+            const r = String(p.role || '').toLowerCase();
+            if (r !== 'parent' && !(Array.isArray(p.roles) && p.roles.includes('parent'))) return false;
+            if (studentUser?.parentIds?.includes(p.id)) return true;
+            if (Array.isArray(p.studentIds) && p.studentIds.includes(studentId)) return true;
+            if (primaryMetaParent?.email && p.email && p.email.toLowerCase() === String(primaryMetaParent.email).toLowerCase()) return true;
+            if (primaryMetaParent?.phone && p.phoneNumber && p.phoneNumber.replace(/\D/g, '').slice(-9) === String(primaryMetaParent.phone).replace(/\D/g, '').slice(-9)) return true;
+            return false;
+        });
+
+        const effectiveInstitutionId = linkedParent?.institutionId || studentUser?.institutionId || (enr as any).institutionId || currentInstitution?.id || '';
+        const mergedStudentIds = Array.from(new Set([...(linkedParent?.studentIds || []), studentId].filter(Boolean)));
+
+        const impersonatedParent: User = {
+            ...(linkedParent || {}),
+            id: linkedParent?.id || `parent_preview_${studentId}`,
+            name: linkedParent?.name || primaryMetaParent?.name || `${studentName} (Parent)`,
+            email: linkedParent?.email || primaryMetaParent?.email || `parent.${String(studentId).replace(/[^a-zA-Z0-9_-]/g, '')}@portal.local`,
+            phoneNumber: linkedParent?.phoneNumber || primaryMetaParent?.phone || studentUser?.phoneNumber || '',
+            institutionId: effectiveInstitutionId,
+            role: 'parent' as Role,
+            roles: ['parent' as Role],
+            studentIds: mergedStudentIds,
+            isImpersonated: true,
+            passwordLastUpdated: linkedParent?.passwordLastUpdated || new Date().toISOString()
+        };
+
+        try {
+            sessionStorage.setItem('eduai_impersonated_by_admin', 'true');
+        } catch (_) {}
+        apiService.storeSession(impersonatedParent);
+        try {
+            localStorage.setItem('eduai_impersonated_user', JSON.stringify(impersonatedParent));
+            localStorage.setItem('eduai_user_session', JSON.stringify(impersonatedParent));
+            localStorage.setItem('user', JSON.stringify(impersonatedParent));
+            if (effectiveInstitutionId) {
+                localStorage.setItem('eduai_active_institution_id', effectiveInstitutionId);
+                localStorage.setItem('activeInstitutionId', effectiveInstitutionId);
+            }
+            localStorage.setItem('eduai_active_role', 'parent');
+        } catch (_) {}
+
+        setStatusMsg({ type: 'success', message: `Opening Parent Portal for ${studentName}...` });
+
+        setTimeout(() => {
+            window.location.href = window.location.origin + window.location.pathname;
+        }, 300);
+    };
+
     // Handle Login as Teacher (Super Admin Impersonation)
     const handleLoginAsTeacher = (teacher: User) => {
         if (!isSuperAdmin) return;
@@ -7984,6 +8056,16 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
 
                                                 {/* ── Actions ── */}
                                                 <div className="shrink-0 flex items-center gap-1" onClick={e => e.stopPropagation()}>
+                                                    {isSuperAdmin && (
+                                                        <button
+                                                            onClick={(e) => { e.stopPropagation(); handleLoginAsParent(enr, user); }}
+                                                            className="px-2.5 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-600 hover:text-white dark:hover:bg-indigo-600 text-indigo-600 dark:text-indigo-400 border border-indigo-200/60 dark:border-indigo-800/60 transition-all flex items-center gap-1 shadow-sm active:scale-95 cursor-pointer"
+                                                            title={`Login as Parent of ${user?.name || (enr as any).studentName || 'Student'} (Access Parent Portal)`}
+                                                        >
+                                                            <LogIn className="w-3.5 h-3.5" />
+                                                            <span className="text-[10px] font-black uppercase tracking-wider hidden xl:inline">Parent Portal</span>
+                                                        </button>
+                                                    )}
                                                     <button
                                                         onClick={(e) => { e.stopPropagation(); handleOpenIdCardPreview(enr, user || {} as User); }}
                                                         disabled={isGeneratingIdCardId === enr.id}

@@ -27,6 +27,15 @@ jobs:
           - inventory
           - security
           - edupulse
+          - boarding
+          - hospitality
+          - property
+          - ds
+          - logistics
+          - retail
+          - his
+          - schema
+          - api
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -74,3 +83,27 @@ jobs:
 
       - name: Build showcase application
         run: npm run build:showcase
+
+  typecheck-all:
+    name: Full-Repo Typecheck (tsc --noEmit)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: Run full-repo TypeScript check
+        run: npm run typecheck:all

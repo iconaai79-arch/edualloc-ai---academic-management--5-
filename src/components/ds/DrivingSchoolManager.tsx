@@ -35,7 +35,8 @@ import {
     PrinterIcon,
     DownloadIcon,
     BuildingOfficeIcon,
-    ArrowRightOnRectangleIcon
+    ArrowRightOnRectangleIcon,
+    ShieldCheckIcon
 } from '../icons';
 import { 
     generateDSPDF, 
@@ -51,7 +52,7 @@ import { useDrivingSchool, DrivingSchoolContext, DrivingSchoolProvider } from '.
 import { AppErrorBoundary } from '../common/AppErrorBoundary';
 
 import type { 
-    User, DSInstructor, DSVehicle, DSStudent, DSLesson, DSSkillMastery, DSSettings, DSInvoice, DSPayment, DSFeeStructure, DSFeeItem, LetterheadConfig, DSLead, DSExpenditure, Branch 
+    User, Role, DSInstructor, DSVehicle, DSStudent, DSLesson, DSSkillMastery, DSSettings, DSInvoice, DSPayment, DSFeeStructure, DSFeeItem, LetterheadConfig, DSLead, DSExpenditure, Branch 
 } from '../../types';
 import { DSBroadcasterView } from './DSBroadcasterView';
 import { DSFinanceFeeds } from './DSFinanceFeeds';
@@ -5484,7 +5485,7 @@ END $$;
             isImpersonated: true,
             admissionNumber: student.admissionNumber,
             passwordLastUpdated: matchedUser?.passwordLastUpdated || new Date().toISOString()
-        };
+        } as User;
 
         // 3. Store into active session stores
         try {
@@ -5955,11 +5956,11 @@ END $$;
             }
 
             // 6. Multi-word subset match (e.g. "JOEL SAMWEL ONYANGO")
-            const words = cleanInvName.split(' ').filter(w => w.length > 2);
+            const words = cleanInvName.split(' ').filter((w: string) => w.length > 2);
             if (words.length >= 2) {
                 const bySubWords = (normalizedStudents || []).find(s => {
                     const sLower = (s.fullName || '').toLowerCase();
-                    return words.every(w => sLower.includes(w));
+                    return words.every((w: string) => sLower.includes(w));
                 });
                 if (bySubWords) return bySubWords;
             }
@@ -6051,11 +6052,11 @@ END $$;
                 if (byWordOrder) return byWordOrder;
             }
 
-            const words = cleanPayName.split(' ').filter(w => w.length > 2);
+            const words = cleanPayName.split(' ').filter((w: string) => w.length > 2);
             if (words.length >= 2) {
                 const bySubWords = (normalizedStudents || []).find(s => {
                     const sLower = (s.fullName || '').toLowerCase();
-                    return words.every(w => sLower.includes(w));
+                    return words.every((w: string) => sLower.includes(w));
                 });
                 if (bySubWords) return bySubWords;
             }
@@ -8684,14 +8685,14 @@ END $$;
                                                                                         source: `Lead Quotation: ${lead.fullName}`,
                                                                                         createdAt: new Date().toISOString()
                                                                                     }]);
-                                                                                    await updateLead({ ...lead, status: 'Quotation Sent', quotedAmount: baseFeeAmount, items: leadVoteHeads });
+                                                                                    await updateLead({ ...lead, status: 'Quotation Sent', quotedAmount: baseFeeAmount, items: leadVoteHeads } as any);
                                                                                     toastWarning(`Insufficient SMS units (${activeSmsBalance} available, ${pages} required). Quotation message moved to Outbox.`);
                                                                                     setIsBuySMSModalOpen(true);
                                                                                     return;
                                                                                 }
                                                                                 const res = await apiService.sendSms(lead.phone, msg, currentInstitution?.smsConfig, pages, billableInstitutionId);
                                                                                 
-                                                                                await updateLead({ ...lead, status: 'Quotation Sent', quotedAmount: baseFeeAmount, items: leadVoteHeads });
+                                                                                await updateLead({ ...lead, status: 'Quotation Sent', quotedAmount: baseFeeAmount, items: leadVoteHeads } as any);
                                                                                 
                                                                                 if (res?.success !== false) {
                                                                                     if (billableInstitutionId) {
@@ -9040,13 +9041,13 @@ END $$;
                                                                         source: `Lead Quotation: ${viewQuoteModalLead.fullName}`,
                                                                         createdAt: new Date().toISOString()
                                                                     }]);
-                                                                    await updateLead({ ...viewQuoteModalLead, status: 'Quotation Sent', quotedAmount: modalTotalAmount, items: modalVoteHeads });
+                                                                    await updateLead({ ...viewQuoteModalLead, status: 'Quotation Sent', quotedAmount: modalTotalAmount, items: modalVoteHeads } as any);
                                                                     toastWarning(`Insufficient SMS units (${activeSmsBalance} available, ${pages} required). Quotation message moved to Outbox.`);
                                                                     setIsBuySMSModalOpen(true);
                                                                     return;
                                                                 }
                                                                 const res = await apiService.sendSms(viewQuoteModalLead.phone, msg, currentInstitution?.smsConfig, pages, billableInstitutionId);
-                                                                await updateLead({ ...viewQuoteModalLead, status: 'Quotation Sent', quotedAmount: modalTotalAmount, items: modalVoteHeads });
+                                                                await updateLead({ ...viewQuoteModalLead, status: 'Quotation Sent', quotedAmount: modalTotalAmount, items: modalVoteHeads } as any);
                                                                 if (res?.success !== false) {
                                                                     if (billableInstitutionId) {
                                                                         const newBal = Math.max(0, activeSmsBalance - pages);
@@ -10038,7 +10039,7 @@ END $$;
                                                     const admNo = getInvoiceAdmNo(invoice, student);
                                                     const studentName = (invoice.studentName && invoice.studentName !== '-') ? invoice.studentName : ((invoice as any).student_name && (invoice as any).student_name !== '-' ? (invoice as any).student_name : (student?.fullName || '-'));
                                                     const invNumber = invoice.invoiceNumber || (invoice as any).invoice_number || (invoice.id?.startsWith('dsi_opb_') ? `OPB-${invoice.id.split('_')[2] || 'INV'}` : invoice.id);
-                                                    const totalAmount = invoice.totalAmount || (invoice as any).total_amount || invoice.amount || (Number(invoice.balance || 0) + Number(invoice.paidAmount || 0));
+                                                    const totalAmount = invoice.totalAmount || (invoice as any).total_amount || (invoice as any).amount || (Number(invoice.balance || 0) + Number(invoice.paidAmount || 0));
                                                     return (
                                                         <tr key={invoice.id} className="hover:bg-slate-50/50">
                                                             <td className="px-10 py-6 font-bold">{invNumber}</td>
@@ -13896,7 +13897,7 @@ END $$;
                                              if (onRefreshData) onRefreshData().catch(() => {});
                                              toastWarning(`Insufficient SMS Units (${currentBalance} available, ${requiredUnits} required). ${phones.length} message(s) moved to Outbox.`);
                                              setIsActionLoading(false);
-                                             setActionModal(null);
+                                             setActionModal({ type: null });
                                              return;
                                          }
                                          smsResInfo = await apiService.sendSms(phones, fullMsg, currentInstitution?.smsConfig, pages, billableInstitutionId);

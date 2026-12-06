@@ -435,7 +435,7 @@ export const formatSystemUserRows = (
             'Full Name': inst.name,
             'Email Address': inst.email || '',
             'Phone Number': inst.phone || '',
-            'Primary Role': 'Driving Instructor',
+            'Primary Role': 'driving_instructor',
             'Additional Roles': '',
             'Staff / Employee ID': inst.licenseNumber || inst.id,
             'National ID': '',

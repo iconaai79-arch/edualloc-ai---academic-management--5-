@@ -218,7 +218,7 @@ export const AscSchoolSettingsPanel: React.FC<AscSchoolSettingsPanelProps> = ({
                 : next.dayNames.slice(0, next.numberOfDays);
             onSaveTimetableSettings({
                 ...timetableSettings,
-                operatingDays: activeDays,
+                operatingDays: activeDays as any,
             });
         }
         setSavedToast('School timetable settings saved!');
