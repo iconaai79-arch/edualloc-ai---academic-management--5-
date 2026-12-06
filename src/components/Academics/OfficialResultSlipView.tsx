@@ -257,7 +257,7 @@ export const OfficialResultSlipView: React.FC<OfficialResultSlipViewProps> = ({
     const teachersMap = useMemo(() => {
         const map: Record<string, string> = {};
         users.forEach(u => {
-            if (u.role === 'teacher' || u.role === 'lecturer' || u.role === 'instructor') {
+            if (u.role === 'teacher' || u.role === 'lecturer' || (u.role as string) === 'instructor') {
                 map[u.id] = u.name;
                 if ((u as any).code) map[(u as any).code] = u.name;
             }
@@ -338,8 +338,8 @@ export const OfficialResultSlipView: React.FC<OfficialResultSlipViewProps> = ({
         if (subCode.startsWith('comp') && (kNorm.includes('comp') || kNorm.includes('computer'))) return true;
         if (subCode.startsWith('bus') && (kNorm.includes('bus') || kNorm.includes('business'))) return true;
 
-        const subTokens = subName.split(/[^a-z0-9]/).filter(t => t.length >= 4 && !['lower', 'upper', 'primary', 'secondary', 'activities', 'activity'].includes(t));
-        if (subTokens.length > 0 && subTokens.some(tok => kNorm.includes(tok))) return true;
+        const subTokens = subName.split(/[^a-z0-9]/).filter((t: string) => t.length >= 4 && !['lower', 'upper', 'primary', 'secondary', 'activities', 'activity'].includes(t));
+        if (subTokens.length > 0 && subTokens.some((tok: string) => kNorm.includes(tok))) return true;
 
         return false;
     };
@@ -523,7 +523,7 @@ export const OfficialResultSlipView: React.FC<OfficialResultSlipViewProps> = ({
             return subj.teacher;
         }
 
-        const teachersList = users.filter(u => u.role === 'teacher' || u.role === 'lecturer' || u.role === 'instructor');
+        const teachersList = users.filter(u => u.role === 'teacher' || u.role === 'lecturer' || (u.role as string) === 'instructor');
         if (teachersList.length > 0) {
             const matchingTeacher = teachersList.find(t => {
                 const tMeta = (t as any).metadata || {};
@@ -1071,8 +1071,8 @@ export const OfficialResultSlipView: React.FC<OfficialResultSlipViewProps> = ({
     // Auto-register any active streams (such as NORTH) into currentInstitution.streamDefinitions if not yet registered
     useEffect(() => {
         if (!currentInstitution?.id) return;
-        const currentDefs: string[] = (currentInstitution as any).streamDefinitions || (currentInstitution as any).streams || [];
-        const normalizedDefs = new Set(currentDefs.map(s => String(typeof s === 'string' ? s : s?.name || '').toUpperCase().trim()));
+        const currentDefs: any[] = (currentInstitution as any).streamDefinitions || (currentInstitution as any).streams || [];
+        const normalizedDefs = new Set(currentDefs.map((s: any) => String(typeof s === 'string' ? s : s?.name || '').toUpperCase().trim()));
 
         const missingStreams: string[] = [];
         streamOptions.forEach(opt => {

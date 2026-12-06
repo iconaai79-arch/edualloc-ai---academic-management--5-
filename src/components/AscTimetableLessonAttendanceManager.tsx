@@ -145,12 +145,12 @@ export const AscTimetableLessonAttendanceManager: React.FC<AscTimetableLessonAtt
         }
       }
     } catch (_) {}
-    const slots = timetableSettings?.timeSlots || [
+    const slots: string[] = (timetableSettings as any)?.timeSlots || [
       '08:00 - 08:40', '08:40 - 09:20', '09:30 - 10:10', '10:10 - 10:50',
       '11:20 - 12:00', '12:00 - 12:40', '14:00 - 14:40', '14:40 - 15:20',
     ];
-    return slots.map((slot, idx) => {
-      const [s, e] = slot.split('-').map(p => p.trim());
+    return slots.map((slot: string, idx: number) => {
+      const [s, e] = slot.split('-').map((p: string) => p.trim());
       return { period: idx + 1, name: `Period ${idx + 1}`, start: s || '08:00', end: e || '08:40' };
     });
   }, [instKey, timetableSettings]);
@@ -206,10 +206,10 @@ export const AscTimetableLessonAttendanceManager: React.FC<AscTimetableLessonAtt
     return (entries || []).map((e, idx) => {
       const periodNum = (() => {
         if (typeof (e as any).period === 'number') return (e as any).period;
-        const tsIdx = (timetableSettings?.timeSlots || []).indexOf(e.timeSlot);
+        const tsIdx = ((timetableSettings as any)?.timeSlots || []).indexOf((e as any).timeSlot);
         if (tsIdx >= 0) return tsIdx + 1;
-        const startStr = (e.timeSlot || '').split('-')[0]?.trim();
-        const bellIdx = periodBells.findIndex(b => b.start === startStr);
+        const startStr = ((e as any).timeSlot || '').split('-')[0]?.trim();
+        const bellIdx = periodBells.findIndex((b: any) => b.start === startStr);
         return bellIdx >= 0 ? bellIdx + 1 : (idx % periodBells.length) + 1;
       })();
       return {
@@ -282,7 +282,7 @@ export const AscTimetableLessonAttendanceManager: React.FC<AscTimetableLessonAtt
     const activeTeacherId = overrideTeacherId || (mode === 'teacher' ? currentUser?.id : selectedTeacherId) || currentUser?.id || '';
     const activeTeacher = teacherMap.get(activeTeacherId) || currentUser;
     const periodToUse = overridePeriod || selectedPeriod;
-    const bell = periodBells.find(b => b.period === periodToUse) || periodBells[0] || { period: periodToUse, start: '08:00', end: '08:40' };
+    const bell = periodBells.find((b: any) => b.period === periodToUse) || periodBells[0] || { period: periodToUse, start: '08:00', end: '08:40' };
 
     // 1. Check if this teacher already has an active IN_PROGRESS lesson in this class today -> Trigger CHECK-OUT!
     const activeSession = records.find(
@@ -670,7 +670,7 @@ export const AscTimetableLessonAttendanceManager: React.FC<AscTimetableLessonAtt
             onChange={e => setSelectedPeriod(Number(e.target.value))}
             className="px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-white"
           >
-            {periodBells.map(b => (
+            {periodBells.map((b: any) => (
               <option key={b.period} value={b.period}>
                 Period {b.period} ({b.start}–{b.end})
               </option>
@@ -1098,7 +1098,7 @@ export const AscTimetableLessonAttendanceManager: React.FC<AscTimetableLessonAtt
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
-                        {slot.timeSlot} • {teacher?.name || 'Teacher'}
+                        {(slot as any).timeSlot} • {teacher?.name || 'Teacher'}
                         {existing?.topic && <span className="ml-2 text-emerald-600 font-bold">✓ Planned</span>}
                       </div>
                     </div>

@@ -732,7 +732,7 @@ export const FuturisticReportCardView: React.FC<FuturisticReportCardViewProps> =
             });
         } catch (e) {}
 
-        return activeSubjects.map((sub, idx) => {
+        const mapped = activeSubjects.map((sub, idx) => {
             const subId = sub.id;
             const subCode = (sub.code || '').toLowerCase().trim();
             const subName = (sub.name || '').toLowerCase().trim();

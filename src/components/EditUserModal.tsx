@@ -285,7 +285,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({ user, departments,
 
         // Backfill any unlinked attendance logs matching this Dahua device PIN
         try {
-          const rawLogs = await apiService.fetchModuleRecords<any>('staff_attendance_logs', finalInstitutionId, { bypassCache: true });
+          const rawLogs = await apiService.fetchModuleRecords<any>('staff_attendance_logs', finalInstitutionId, true as any);
           const unlinkedForThisPin = (rawLogs || []).filter(l => 
             (String(l.device_pin || l.devicePin || l.card_no || l.cardNo || '') === cleanPin)
           );

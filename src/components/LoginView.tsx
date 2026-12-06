@@ -1315,7 +1315,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                                 <img src={superAdmin.profilePhotoUrl} alt={superAdmin.name} className="w-full h-full object-cover" />
                             ) : (
                                 <span className="text-xs font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-wider">
-                                    {superAdmin.name.split(' ').map(n => n[0]).join('').slice(0, 2)}
+                                    {superAdmin.name.split(' ').map((n: string) => n[0]).join('').slice(0, 2)}
                                 </span>
                             )}
                         </div>

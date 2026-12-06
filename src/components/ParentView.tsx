@@ -644,7 +644,7 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                 period: period
             };
 
-            await apiService.saveModuleRecord('transport_subscription_requests', payload, instId);
+            await apiService.saveModuleRecord('transport_subscription_requests', payload);
 
             try {
                 const localKey = `eduai_transport_subscription_requests_${instId}`;
@@ -673,10 +673,10 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                 dueDate: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
                 institutionId: instId,
                 parentPhone: subParentPhone.trim()
-            };
+            } as TransportFeeInvoice;
 
             try {
-                await apiService.saveModuleRecord('transport_fee_invoices', newInvoice, instId);
+                await apiService.saveModuleRecord('transport_fee_invoices', newInvoice);
                 const invLocalKey = `eduai_transport_fee_invoices_${instId}`;
                 const existingInvs = JSON.parse(localStorage.getItem(invLocalKey) || '[]');
                 existingInvs.unshift(newInvoice);

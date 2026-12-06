@@ -577,7 +577,7 @@ export const LeavingCertificateSheet: React.FC<LeavingCertificateSheetProps> = (
                     )}
 
                     {/* PRIMARY SCHOOL TEMPLATE */}
-                    {templateType === 'primary' && (
+                    {(templateType as string) === 'primary' && (
                         <>
                             <div className="space-y-1">
                                 <h4 className="font-black text-slate-950 uppercase tracking-wider text-[13px] font-sans">

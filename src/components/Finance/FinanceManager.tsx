@@ -5571,7 +5571,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
             // A student is in the approval stage if their status is 'enrolled', 'pending', or 'pending_approval' (and not 'active')
             // and they have no recorded invoice or receipt activity yet
             const isPendingApproval = (rawEnrStatus === 'enrolled' || rawEnrStatus === 'pending' || rawEnrStatus === 'pending_approval' || rawEnrStatus === 'unapproved') &&
-                rawEnrStatus !== 'active' &&
+                (rawEnrStatus as string) !== 'active' &&
                 studentInvoices.length === 0 &&
                 studentReceipts.length === 0;
 
@@ -9278,7 +9278,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
 
             // Students currently in approval stage must NOT be auto-invoiced
             const sEnrStatus = String((s as any).enrollmentStatus || (s as any).enrollment_status || (s as any).status || '').toLowerCase().trim();
-            if ((sEnrStatus === 'enrolled' || sEnrStatus === 'pending' || sEnrStatus === 'pending_approval' || sEnrStatus === 'unapproved') && sEnrStatus !== 'active') {
+            if ((sEnrStatus === 'enrolled' || sEnrStatus === 'pending' || sEnrStatus === 'pending_approval' || sEnrStatus === 'unapproved') && (sEnrStatus as string) !== 'active') {
                 return false;
             }
 
@@ -13110,15 +13110,15 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                     <React.Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400 animate-pulse">Loading Finance Overview...</div>}>
                         <FinanceHomeOverviewView
                             companyDetails={props.companyDetails}
-                            courses={props.courses}
+                            courses={props.courses || []}
                             currentUser={props.currentUser}
                             institution={props.institution}
                             onLogAction={props.onLogAction}
                             onRefreshData={props.onRefreshData}
                             studentEnrollments={props.studentEnrollments}
                             students={props.students}
-                            transactions={props.transactions}
-                            users={props.users}
+                            transactions={props.transactions || []}
+                            users={props.users || []}
                             commsUsers={commsUsers}
                             enrollments={enrollments}
                             groupedStudents={groupedStudents}
@@ -14544,7 +14544,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                         <StudentInvoicesTabView
                             academicYears={props.academicYears}
                             companyDetails={props.companyDetails}
-                            courses={props.courses}
+                            courses={props.courses || []}
                             currentUser={props.currentUser}
                             feeStructures={props.feeStructures}
                             institution={props.institution}
@@ -14791,7 +14791,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                         companyDetails={props.companyDetails}
                         students={mergedStudents || props.students || []}
                         smsConfig={props.institution?.smsConfig}
-                        onSendSms={props.onSendSms}
+                        onSendSms={(props as any).onSendSms}
                         onLogAction={props.onLogAction}
                     />
                 )}
@@ -15361,7 +15361,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                 {activeTab === 'transfers' && (
                     <React.Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400 animate-pulse">Loading Transfers...</div>}>
                         <InterFundTransfersView
-                            voteHeads={props.voteHeads}
+                            voteHeads={props.voteHeads || []}
                             bankAccounts={bankAccounts}
                             bankTransferAmount={bankTransferAmount}
                             setBankTransferAmount={setBankTransferAmount}
@@ -16095,9 +16095,9 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                             <React.Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400 animate-pulse">Loading Fee Structure Builder...</div>}>
                                 <FeeStructureBuilderSettingsView
                                     academicYears={props.academicYears}
-                                    courses={props.courses}
+                                    courses={props.courses || []}
                                     semesters={activeBuilderSemesters}
-                                    voteHeads={props.voteHeads}
+                                    voteHeads={props.voteHeads || []}
                                     isDrivingSchool={isDrivingSchool}
                                     builderAYId={builderAYId}
                                     setBuilderAYId={setBuilderAYId}
@@ -17559,7 +17559,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                             </div>
 
                             {/* Bank & M-Pesa Reconciliation Statement */}
-                            {reportsSubTab === 'bank_recon' && (
+                            {(reportsSubTab as string) === 'bank_recon' && (
                                 <React.Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400 animate-pulse">Loading Bank Reconciliation...</div>}>
                                     <BankReconciliationView
                                         institution={props.institution}
@@ -17577,7 +17577,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                             )}
 
                             {/* Chart of Accounts & Balanced Double-Entry Trial Balance */}
-                            {reportsSubTab === 'trial_balance' && (
+                            {(reportsSubTab as string) === 'trial_balance' && (
                                 <React.Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400 animate-pulse">Loading Trial Balance...</div>}>
                                     <TrialBalanceCoaView
                                         institution={props.institution}
@@ -17599,7 +17599,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                             )}
 
                             {/* Server-Side SQL Ledger & Aggregations */}
-                            {reportsSubTab === 'sql_ledger' && (
+                            {(reportsSubTab as string) === 'sql_ledger' && (
                                 <React.Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400 animate-pulse">Loading Server Ledger...</div>}>
                                     <ServerLedgerExplorer
                                         institution={props.institution}
@@ -17645,7 +17645,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                     <CollectionReportsView
                                         institution={props.institution}
                                         students={props.students}
-                                        users={props.users}
+                                        users={props.users || []}
                                         mergedStudents={mergedStudents}
                                         mergedStudentsMap={mergedStudentsMap}
                                         mappedInvoices={mappedInvoices}
@@ -17773,7 +17773,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                         institution={props.institution}
                                         semesters={props.semesters || []}
                                         students={props.students}
-                                        voteHeads={props.voteHeads}
+                                        voteHeads={props.voteHeads || []}
                                         mergedStudents={mergedStudents}
                                         mappedInvoices={mappedInvoices}
                                         mappedFeeStructures={mappedFeeStructures}
@@ -19221,7 +19221,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                                             'TOTALS',
                                                             `${totalRcpts.toLocaleString()} receipts`,
                                                             ...vhCols.map(vh => {
-                                                                const vhSum = pdfPreviewModal.items.reduce((acc: number, d: any) => acc + Math.round(Number(d.voteMap?.[vh] || 0)), 0);
+                                                                const vhSum = (pdfPreviewModal.items || []).reduce((acc: number, d: any) => acc + Math.round(Number(d.voteMap?.[vh] || 0)), 0);
                                                                 return vhSum > 0 ? `KSh ${vhSum.toLocaleString()}` : '—';
                                                             }),
                                                             genSum > 0 ? `KSh ${genSum.toLocaleString()}` : '—',
@@ -19377,7 +19377,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                                             '',
                                                             sumExpected.toLocaleString(),
                                                             ...Array.from({ length: 12 }).map((_, c) => {
-                                                                const colSum = pdfPreviewModal.items.reduce((a: number, s: any) => a + Number(s.installments?.[c] || 0), 0);
+                                                                const colSum = (pdfPreviewModal.items || []).reduce((a: number, s: any) => a + Number(s.installments?.[c] || 0), 0);
                                                                 return colSum > 0 ? colSum.toLocaleString() : '—';
                                                             }),
                                                             sumTotals.toLocaleString(),

@@ -1009,7 +1009,7 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                cat.includes('Public Transport') ||
                cat === 'SACCO Savings' ||
                cat === 'Transport SACCO & Savings' ||
-               (type === 'Logistics' && (cat.includes('SACCO') || cat.includes('Savings') || subType.includes('SACCO') || subType.includes('Savings')));
+               ((type as string) === 'Logistics' && (cat.includes('SACCO') || cat.includes('Savings') || subType.includes('SACCO') || subType.includes('Savings')));
     }, [props.currentInstitution, institutionType, businessSubType]);
 
     const isCampaign = useMemo(() => {
@@ -1576,18 +1576,18 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                 if (activeScope === 'eduvote') {
                     return ['eduvote', 'reports'].includes(tab.id);
                 }
-                if (activeScope === 'remedials') {
+                if ((activeScope as string) === 'remedials') {
                     return false;
                 }
                 if (activeScope === 'academics') {
                     const academicsTabs = ['timetable', 'reports', 'settings'];
                     return academicsTabs.includes(tab.id);
                 }
-                if (activeScope === 'smart_timetable') {
+                if ((activeScope as string) === 'smart_timetable') {
                     const smartTimetableTabs = ['timetable', 'courses', 'reports', 'settings'];
                     return smartTimetableTabs.includes(tab.id);
                 }
-                if (activeScope === 'staff_sacco') {
+                if ((activeScope as string) === 'staff_sacco') {
                     return false;
                 }
                 if (activeScope === 'inventory') {
@@ -3530,7 +3530,7 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                     <div className="animate-fade-in-up" key={`ops_${demoVersionTick}`}>
                         <Suspense fallback={<div className="h-96 flex items-center justify-center"><ArrowPathIcon className="w-8 h-8 animate-spin text-slate-350" /></div>}>
                             <AscTimetableOperationsHub
-                                institution={props.currentInstitution}
+                                institution={props.currentInstitution ?? null}
                                 entries={ttEntries}
                                 courses={ttCourses}
                                 subjects={ttSubjects}
@@ -3737,7 +3737,7 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                                             timetableEntries={ttEntries}
                                             timetableSettings={ttSettings}
                                             onAddRoom={props.onAddRoom}
-                                            onUpdateRoom={props.onUpdateRoom}
+                                            onUpdateRoom={props.onUpdateRoom as any}
                                             onDeleteRoom={props.onDeleteRoom}
                                             onSwitchTab={(tab) => setTimetableSubTab(tab)}
                                         />
@@ -4549,27 +4549,29 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                         onActivateTrial={onActivateModuleTrial}
                     >
                         <BoardingMasterView
-                            currentUser={props.currentUser as any}
-                            currentInstitution={props.currentInstitution!}
-                            companyDetails={props.companyDetails as any}
-                            users={props.users as any}
-                            academicYears={props.academicYears as any}
-                            semesters={props.semesters as any}
-                            courses={props.courses as any}
-                            departments={props.departments as any}
-                            onLogAction={props.onLogAction! as any}
-                            onAddUser={props.onAddUser as any}
-                            onEditUser={props.onEditUser as any}
-                            onDeleteUser={props.onDeleteUser as any}
-                            onImportStudents={props.onImportStudents as any}
-                            smsConfig={props.smsConfig as any}
-                            subjects={props.subjects as any}
-                            letterheadConfig={props.letterheadConfig as any}
-                            logoUrl={props.logoUrl as any}
-                            footerImageUrl={props.footerImageUrl as any}
-                            onSendSms={props.onSendSms as any}
-                            onAddParent={props.onAddParent as any}
-                            onDeleteParent={props.onDeleteParent as any}
+                            {...({
+                                currentUser: props.currentUser,
+                                currentInstitution: props.currentInstitution!,
+                                companyDetails: props.companyDetails,
+                                users: props.users,
+                                academicYears: props.academicYears,
+                                semesters: props.semesters,
+                                courses: props.courses,
+                                departments: props.departments,
+                                onLogAction: props.onLogAction!,
+                                onAddUser: props.onAddUser,
+                                onEditUser: props.onEditUser,
+                                onDeleteUser: props.onDeleteUser,
+                                onImportStudents: props.onImportStudents,
+                                smsConfig: props.smsConfig,
+                                subjects: props.subjects,
+                                letterheadConfig: props.letterheadConfig,
+                                logoUrl: props.logoUrl,
+                                footerImageUrl: props.footerImageUrl,
+                                onSendSms: props.onSendSms,
+                                onAddParent: props.onAddParent,
+                                onDeleteParent: props.onDeleteParent,
+                            } as any)}
                         />
                     </ModuleAccessGuard>
                 )}

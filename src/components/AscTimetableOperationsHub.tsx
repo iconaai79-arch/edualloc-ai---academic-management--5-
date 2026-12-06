@@ -389,7 +389,7 @@ export const AscTimetableOperationsHub: React.FC<AscTimetableOperationsHubProps>
                         courseSizes={courseSizes}
                         timeOffRequests={timeOffRequests}
                         onTimetableGenerated={onTimetableGenerated as any}
-                        onLogAction={onLogAction}
+                        onLogAction={onLogAction as any}
                         onNavigateToSettings={onNavigateToSettings}
                     />
                 </div>

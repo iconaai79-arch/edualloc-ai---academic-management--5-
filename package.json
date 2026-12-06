@@ -60,6 +60,7 @@
     "verify:his": "npm run test:his && npm run typecheck:his",
     "verify:schema": "node scripts/verify_schema.cjs",
     "verify:api": "node --test scripts/verify_api.test.mjs scripts/verify_session_auth.test.ts",
+    "typecheck:all": "node --max-old-space-size=4096 node_modules/typescript/bin/tsc --noEmit --pretty false",
     "verify:all": "npm run verify:finance && npm run verify:academics && npm run verify:library && npm run verify:transport && npm run verify:hr && npm run verify:remedial && npm run verify:inventory && npm run verify:security && npm run verify:edupulse && npm run verify:boarding && npm run verify:hospitality && npm run verify:property && npm run verify:ds && npm run verify:logistics && npm run verify:retail && npm run verify:his && npm run verify:schema && npm run verify:api",
     "seed:counties": "node database/seed_kenyan_admin_units.js",
     "migrate": "node database/run_migration_direct.js",

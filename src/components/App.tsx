@@ -951,10 +951,10 @@ export const App: React.FC = () => {
                             sms_config: (found as any).sms_config || found.smsConfig || parentCfg,
                             parentInstitutionId: parentInstId,
                             isBranch: true
-                        };
+                        } as Institution;
                     }
                 }
-                return mergeModules(found);
+                return mergeModules(found!);
             }
 
             if (branchMatch) {
@@ -1068,10 +1068,10 @@ export const App: React.FC = () => {
                             sms_config: (found as any).sms_config || found.smsConfig || parentCfg,
                             parentInstitutionId: parentInstId,
                             isBranch: true
-                        };
+                        } as Institution;
                     }
                 }
-                return mergeModules(found);
+                return mergeModules(found!);
             }
 
             if (userBranchMatch) {
@@ -3901,7 +3901,7 @@ NOTIFY pgrst, 'reload schema';
                 if (!n) return n;
                 const isVisitorType = n.type === 'guest_arrival' || n.type === 'visitor';
                 if (!isVisitorType) return n;
-                const nVid = String(n.metadata?.visitorId || n.visitorId || (n as any).visitor_id || '');
+                const nVid = String(n.metadata?.visitorId || (n as any).visitorId || (n as any).visitor_id || '');
                 const nVName = String(n.visitorName || n.metadata?.visitorName || '').trim().toLowerCase();
                 if ((nVid && nVid === v.id) || (v.name && nVName === v.name.trim().toLowerCase())) {
                     return {
@@ -4061,7 +4061,7 @@ NOTIFY pgrst, 'reload schema';
                     if (!n) return n;
                     const isVisitorType = n.type === 'guest_arrival' || n.type === 'visitor';
                     if (!isVisitorType) return n;
-                    const nVid = String(n.metadata?.visitorId || n.visitorId || (n as any).visitor_id || '');
+                    const nVid = String(n.metadata?.visitorId || (n as any).visitorId || (n as any).visitor_id || '');
                     const nVName = String(n.visitorName || n.metadata?.visitorName || '').trim().toLowerCase();
                     if ((nVid && nVid === existing.id) || (existing.visitorName && nVName === existing.visitorName.trim().toLowerCase())) {
                         return {
@@ -5148,7 +5148,7 @@ NOTIFY pgrst, 'reload schema';
                     const isVisitorType = n.type === 'guest_arrival' || n.type === 'visitor';
                     if (!isVisitorType) return n;
 
-                    const nVid = String(n.metadata?.visitorId || n.visitorId || (n as any).visitor_id || '');
+                    const nVid = String(n.metadata?.visitorId || (n as any).visitorId || (n as any).visitor_id || '');
                     const nVName = String(n.visitorName || n.metadata?.visitorName || '').trim().toLowerCase();
 
                     const matchedCampus = activeVisitors.some(v => 
@@ -5622,7 +5622,7 @@ NOTIFY pgrst, 'reload schema';
                         sms_config: (targetInst as any)?.sms_config || targetInst.smsConfig || parentCfg,
                         parentInstitutionId: parentInstId,
                         isBranch: true
-                    };
+                    } as Institution;
                     setInstitutions(prev => prev.map(i => i.id === targetInst!.id ? targetInst! : i));
                 }
             }
@@ -5785,9 +5785,9 @@ NOTIFY pgrst, 'reload schema';
                     countyId: targetCounty ? targetCounty.id : undefined,
                     branchId: isActualBranch ? institutionId : undefined,
                     role: fallbackRole as Role,
-                    email: targetCounty?.email || targetInst?.email || registryEntry?.email || `admin@${institutionId.replace('demo_', '').toLowerCase().replace(/[^a-z0-9]/g, '') || 'school'}.eduai.io`,
+                    email: targetCounty?.email || targetInst?.email || (registryEntry as any)?.email || `admin@${institutionId.replace('demo_', '').toLowerCase().replace(/[^a-z0-9]/g, '') || 'school'}.eduai.io`,
                     name: targetCounty?.adminName || (targetInst as any)?.adminName || `${cleanName} Admin`,
-                    phoneNumber: targetCounty?.phoneNumber || targetInst?.phoneNumber || registryEntry?.phoneNumber || '+254700000000',
+                    phoneNumber: targetCounty?.phoneNumber || targetInst?.phoneNumber || (registryEntry as any)?.phoneNumber || '+254700000000',
                     password: 'password123',
                     expertise: targetCounty ? ['County Administration'] : []
                 };
@@ -6796,7 +6796,7 @@ NOTIFY pgrst, 'reload schema';
                 const isVisitorType = n.type === 'guest_arrival' || n.type === 'visitor';
                 if (!isVisitorType) return n;
 
-                const nVid = String(n.metadata?.visitorId || n.visitorId || (n as any).visitor_id || '');
+                const nVid = String(n.metadata?.visitorId || (n as any).visitorId || (n as any).visitor_id || '');
                 const nVName = String(n.visitorName || n.metadata?.visitorName || '').trim().toLowerCase();
 
                 if ((nVid && (nVid === visitorId || nVid === targetVisitorId)) || (targetVisitorName && nVName === targetVisitorName.trim().toLowerCase()) || n.id === notification.id) {
@@ -7235,7 +7235,7 @@ NOTIFY pgrst, 'reload schema';
                     status: 'active',
                     expertise: ['Administration'],
                     staffId: 'ADMIN-01'
-                };
+                } as User;
                 const savedInst = await apiService.saveInstitution(newInstitution, { strict: true });
                 if (!savedInst || (savedInst as any)._offlineCreated || (savedInst as any)._isPendingSync || (savedInst as any)._is_pending_sync) {
                     throw new Error('Could not persist institution account to the server database. Please retry.');
@@ -9762,7 +9762,7 @@ NOTIFY pgrst, 'reload schema';
                                             onExitPerspective={(originalResellerSession || localStorage.getItem('eduai_reseller_session')) ? onRestoreResellerSession : (originalSuperAdminSession ? onRestoreSuperAdminSession : (impersonatedRole ? () => setImpersonatedRole(null) : undefined))}
                                         />
                                     </DrivingSchoolProvider>
-                                ) : (isDSAccountUser && activeRole !== 'super_admin') || (isDSWorkspace && activeRole !== 'student' && activeRole !== 'parent' && activeRole !== 'super_admin') ? (
+                                ) : (isDSAccountUser && (activeRole as string) !== 'super_admin') || (isDSWorkspace && activeRole !== 'student' && activeRole !== 'parent' && (activeRole as string) !== 'super_admin') ? (
                                     <DrivingSchoolProvider institutionId={effectiveDSInstitution?.id || activeInstitution?.id || currentUser.institutionId} currentUser={currentUser}>
                                         <DrivingSchoolManager
                                             currentUser={currentUser}
@@ -10467,7 +10467,7 @@ NOTIFY pgrst, 'reload schema';
                          ) : showMarketplace ? (
                             <PropertyMarketplaceView 
                                 carListings={carListings} 
-                                onClientOnboarded={(newInst) => {
+                                onClientOnboarded={(newInst: any) => {
                                     setInstitutions(prev => [newInst, ...(prev || [])]);
                                 }}
                             />
