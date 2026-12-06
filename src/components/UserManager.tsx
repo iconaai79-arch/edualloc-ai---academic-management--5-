@@ -1282,6 +1282,13 @@ export const UserManager: React.FC<UserManagerProps> = (props) => {
         reader.readAsArrayBuffer(file);
     };
 
+    const isScopedToActiveInstitution = Boolean(
+        currentInstitution?.id &&
+        currentInstitution.id !== 'SYSTEM' &&
+        currentInstitution.id !== 'ALL'
+    );
+    const canSelectCrossInstitution = isSuperAdmin && !isDS && !isScopedToActiveInstitution;
+
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
 
@@ -1328,7 +1335,7 @@ export const UserManager: React.FC<UserManagerProps> = (props) => {
             }
         }
 
-        let finalInstitutionId = (isSuperAdmin && !isDS) ? (destinyInstitutionId || currentInstitution?.id || currentUser?.institutionId || '') : (currentInstitution?.id || currentUser?.institutionId || '');
+        let finalInstitutionId = canSelectCrossInstitution ? (destinyInstitutionId || currentInstitution?.id || currentUser?.institutionId || '') : (currentInstitution?.id || currentUser?.institutionId || '');
         let finalCountyId = undefined;
 
         if (isSuperAdmin && activeTab === 'staff') {
@@ -1464,20 +1471,21 @@ export const UserManager: React.FC<UserManagerProps> = (props) => {
     }, [courseId, courses]);
 
     const destinyInstitution = useMemo(() => {
+        if (isScopedToActiveInstitution) return currentInstitution;
         if (!destinyInstitutionId) return currentInstitution;
         return (institutions || []).find(i => i.id === destinyInstitutionId) || currentInstitution;
-    }, [institutions, destinyInstitutionId, currentInstitution]);
+    }, [institutions, destinyInstitutionId, currentInstitution, isScopedToActiveInstitution]);
 
     const selectableRoles = useMemo(() => {
         const list = getRolesForInstitution(destinyInstitution).filter(r => !['customer', 'lead', 'landlord', 'tenant'].includes(r));
-        if (isSuperAdmin) {
+        if (canSelectCrossInstitution) {
             const extras: Role[] = ['super_admin', 'reseller', 'county_admin', 'county_staff', 'constituency_admin', 'constituency_staff'];
             extras.forEach(r => {
                 if (!list.includes(r)) list.push(r);
             });
         }
         return list;
-    }, [destinyInstitution, isSuperAdmin]);
+    }, [destinyInstitution, canSelectCrossInstitution]);
 
     return (
         <div className="space-y-6">
@@ -1609,7 +1617,7 @@ export const UserManager: React.FC<UserManagerProps> = (props) => {
                                     <option value="Other">Other</option>
                                 </select>
                             </div>
-                            {isSuperAdmin && !isDS && (
+                            {canSelectCrossInstitution && (
                                 <div>
                                     <label className="block text-sm font-medium mb-1 text-indigo-600 dark:text-indigo-400 font-bold">Destiny Institution</label>
                                     <select
