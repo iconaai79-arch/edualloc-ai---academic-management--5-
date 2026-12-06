@@ -84,3 +84,56 @@ export const saveParentPortalActivity = async (instId: string, record: any): Pro
         updated_at: new Date().toISOString(),
     });
 };
+
+export type CommReactionMap = Record<string, { likes: string[]; dislikes: string[] }>;
+
+export const fetchCommReactions = async (instId: string): Promise<CommReactionMap> => {
+    if (!instId) return {};
+    const imsId = `ims_school_comm_reactions_${instId}`;
+    const imsRows = await apiService.fetchModuleRecords<any>('institution_module_states', instId).catch(() => []);
+    const match = (imsRows || []).find(
+        (r: any) => r && (r.id === imsId || r.moduleId === 'school_comm_reactions' || r.module_id === 'school_comm_reactions')
+    );
+    const container = match?.stateData || match?.state_data || match?.data || match?.settings || {};
+    return (container?.reactions && typeof container.reactions === 'object') ? container.reactions : {};
+};
+
+export const toggleCommReaction = async (
+    instId: string,
+    itemId: string,
+    userId: string,
+    type: 'like' | 'dislike'
+): Promise<CommReactionMap> => {
+    if (!instId || !itemId || !userId) return {};
+    const current = await fetchCommReactions(instId).catch(() => ({} as CommReactionMap));
+    const entry = current[itemId] || { likes: [], dislikes: [] };
+    let likes = Array.isArray(entry.likes) ? [...entry.likes] : [];
+    let dislikes = Array.isArray(entry.dislikes) ? [...entry.dislikes] : [];
+
+    if (type === 'like') {
+        const had = likes.includes(userId);
+        likes = had ? likes.filter(id => id !== userId) : [...likes, userId];
+        dislikes = dislikes.filter(id => id !== userId);
+    } else {
+        const had = dislikes.includes(userId);
+        dislikes = had ? dislikes.filter(id => id !== userId) : [...dislikes, userId];
+        likes = likes.filter(id => id !== userId);
+    }
+
+    const updated: CommReactionMap = { ...current, [itemId]: { likes, dislikes } };
+    const payload = { reactions: updated };
+    await apiService.saveModuleRecord('institution_module_states', {
+        id: `ims_school_comm_reactions_${instId}`,
+        institution_id: instId,
+        institutionId: instId,
+        module_id: 'school_comm_reactions',
+        moduleId: 'school_comm_reactions',
+        moduleName: 'School Communication Reactions',
+        status: 'active',
+        data: payload,
+        settings: payload,
+        stateData: payload,
+        updated_at: new Date().toISOString(),
+    });
+    return updated;
+};

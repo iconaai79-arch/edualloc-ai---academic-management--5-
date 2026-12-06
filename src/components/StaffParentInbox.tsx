@@ -1,9 +1,14 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
-    Inbox, Send, RefreshCw, Loader2, Reply, Search, Paperclip, FileText, X, Clock, User as UserIcon
+    Inbox, Send, RefreshCw, Loader2, Reply, Search, Paperclip, FileText, X, Clock, User as UserIcon, ThumbsUp, ThumbsDown
 } from 'lucide-react';
 import { apiService } from '../services/apiService';
-import { fetchSchoolCommunications, saveSchoolCommunication } from '../utils/parentCommsStorage';
+import {
+    fetchSchoolCommunications,
+    saveSchoolCommunication,
+    fetchCommReactions,
+    type CommReactionMap
+} from '../utils/parentCommsStorage';
 import type { User } from '../types';
 import type { CommunicationAttachment } from './ParentCommunicationFeed';
 
@@ -109,6 +114,7 @@ export const StaffParentInbox: React.FC<StaffParentInboxProps> = ({
     onCountChange,
 }) => {
     const [records, setRecords] = useState<any[]>([]);
+    const [reactionsMap, setReactionsMap] = useState<CommReactionMap>({});
     const [isLoading, setIsLoading] = useState<boolean>(true);
     const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
     const [roleFilter, setRoleFilter] = useState<'all' | 'mine' | 'principal' | 'deputy' | 'bursar' | 'teacher' | 'admin'>('all');
@@ -131,9 +137,13 @@ export const StaffParentInbox: React.FC<StaffParentInboxProps> = ({
         else setIsRefreshing(true);
 
         try {
-            const raw = await fetchSchoolCommunications(instId).catch(() => []);
+            const [raw, rx] = await Promise.all([
+                fetchSchoolCommunications(instId).catch(() => []),
+                fetchCommReactions(instId).catch(() => ({})),
+            ]);
             const list = Array.isArray(raw) ? raw : [];
             setRecords(list);
+            setReactionsMap(rx || {});
 
             const parentMsgsCount = list.filter((r: any) =>
                 r &&
@@ -369,9 +379,29 @@ export const StaffParentInbox: React.FC<StaffParentInboxProps> = ({
                                         <h4 className="text-sm font-black text-slate-900 dark:text-white">{thread.title || 'Parent Inquiry'}</h4>
                                         <p className="text-xs text-slate-600 dark:text-slate-300 whitespace-pre-line">{thread.content || thread.message}</p>
                                         <InboxAttachments attachments={thread.attachments} />
-                                        <p className="text-[11px] text-slate-400 inline-flex items-center gap-1 pt-1">
-                                            <Clock className="w-3 h-3" />
-                                            {formatInboxTime(createdAt)}
+                                        <p className="text-[11px] text-slate-400 inline-flex items-center gap-3 pt-1">
+                                            <span className="inline-flex items-center gap-1">
+                                                <Clock className="w-3 h-3" />
+                                                {formatInboxTime(createdAt)}
+                                            </span>
+                                            {(() => {
+                                                const rx = reactionsMap[String(thread.id)];
+                                                if (!rx || (rx.likes.length === 0 && rx.dislikes.length === 0)) return null;
+                                                return (
+                                                    <span className="inline-flex items-center gap-2 font-bold">
+                                                        {rx.likes.length > 0 && (
+                                                            <span className="inline-flex items-center gap-1 text-emerald-600">
+                                                                <ThumbsUp className="w-3 h-3" /> {rx.likes.length}
+                                                            </span>
+                                                        )}
+                                                        {rx.dislikes.length > 0 && (
+                                                            <span className="inline-flex items-center gap-1 text-rose-600">
+                                                                <ThumbsDown className="w-3 h-3" /> {rx.dislikes.length}
+                                                            </span>
+                                                        )}
+                                                    </span>
+                                                );
+                                            })()}
                                         </p>
                                     </div>
 

@@ -1,10 +1,16 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
     Bell, MessageSquare, Send, RefreshCw, CheckCheck, Megaphone, Smartphone,
-    Loader2, Reply, Plus, X, Clock, User as UserIcon, Paperclip, FileText
+    Loader2, Reply, Plus, X, Clock, User as UserIcon, Paperclip, FileText, ThumbsUp, ThumbsDown
 } from 'lucide-react';
 import { apiService } from '../services/apiService';
-import { fetchSchoolCommunications, saveSchoolCommunication } from '../utils/parentCommsStorage';
+import {
+    fetchSchoolCommunications,
+    saveSchoolCommunication,
+    fetchCommReactions,
+    toggleCommReaction,
+    type CommReactionMap
+} from '../utils/parentCommsStorage';
 import type { User } from '../types';
 
 export interface CommunicationAttachment {
@@ -165,6 +171,7 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
     institutionId,
 }) => {
     const [items, setItems] = useState<FeedItem[]>([]);
+    const [reactionsMap, setReactionsMap] = useState<CommReactionMap>({});
     const [isLoading, setIsLoading] = useState<boolean>(true);
     const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
     const [filterSource, setFilterSource] = useState<'all' | 'school_comm' | 'sms' | 'notification'>('all');
@@ -251,11 +258,13 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
         else setIsRefreshing(true);
 
         try {
-            const [rawComms, rawNotifs, rawSms] = await Promise.all([
+            const [rawComms, rawNotifs, rawSms, rawReactions] = await Promise.all([
                 instId ? fetchSchoolCommunications(instId).catch(() => []) : Promise.resolve([]),
                 user?.id ? apiService.fetchNotifications(user.id).catch(() => []) : Promise.resolve([]),
                 instId ? apiService.fetchModuleRecords<any>('sms_logs', instId).catch(() => []) : Promise.resolve([]),
+                instId ? fetchCommReactions(instId).catch(() => ({})) : Promise.resolve({}),
             ]);
+            setReactionsMap(rawReactions || {});
 
             const childIdSet = new Set<string>();
             const childAdmSet = new Set<string>();
@@ -543,6 +552,28 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
         const rawId = item.raw?.id || item.id.replace(/^notif_/, '');
         await apiService.markNotificationAsRead(String(rawId)).catch(() => {});
         setItems(prev => prev.map(i => (i.id === item.id ? { ...i, isRead: true } : i)));
+    };
+
+    const handleReaction = async (itemId: string, type: 'like' | 'dislike') => {
+        const uid = user?.id || 'parent_anon';
+        if (!instId) return;
+        setReactionsMap(prev => {
+            const cur = prev[itemId] || { likes: [], dislikes: [] };
+            let likes = [...(cur.likes || [])];
+            let dislikes = [...(cur.dislikes || [])];
+            if (type === 'like') {
+                const had = likes.includes(uid);
+                likes = had ? likes.filter(id => id !== uid) : [...likes, uid];
+                dislikes = dislikes.filter(id => id !== uid);
+            } else {
+                const had = dislikes.includes(uid);
+                dislikes = had ? dislikes.filter(id => id !== uid) : [...dislikes, uid];
+                likes = likes.filter(id => id !== uid);
+            }
+            return { ...prev, [itemId]: { likes, dislikes } };
+        });
+        const updated = await toggleCommReaction(instId, itemId, uid, type).catch(() => null);
+        if (updated) setReactionsMap(updated);
     };
 
     const { topLevelItems, repliesByParentId, unreadCount } = useMemo(() => {
@@ -844,7 +875,43 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
                                         </div>
                                     </div>
 
-                                    <div className="flex items-center gap-1.5 shrink-0">
+                                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                        {(() => {
+                                            const uid = user?.id || 'parent_anon';
+                                            const rx = reactionsMap[item.id] || { likes: [], dislikes: [] };
+                                            const liked = rx.likes.includes(uid);
+                                            const disliked = rx.dislikes.includes(uid);
+                                            return (
+                                                <>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleReaction(item.id, 'like')}
+                                                        className={`px-2 py-1.5 rounded-xl border text-[10px] font-black flex items-center gap-1 transition-all ${
+                                                            liked
+                                                                ? 'bg-emerald-50 border-emerald-300 text-emerald-700 dark:bg-emerald-950/60 dark:border-emerald-700 dark:text-emerald-300'
+                                                                : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 hover:text-emerald-600'
+                                                        }`}
+                                                        title="Like"
+                                                    >
+                                                        <ThumbsUp className="w-3 h-3" />
+                                                        {rx.likes.length > 0 && <span>{rx.likes.length}</span>}
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleReaction(item.id, 'dislike')}
+                                                        className={`px-2 py-1.5 rounded-xl border text-[10px] font-black flex items-center gap-1 transition-all ${
+                                                            disliked
+                                                                ? 'bg-rose-50 border-rose-300 text-rose-700 dark:bg-rose-950/60 dark:border-rose-700 dark:text-rose-300'
+                                                                : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 hover:text-rose-600'
+                                                        }`}
+                                                        title="Dislike"
+                                                    >
+                                                        <ThumbsDown className="w-3 h-3" />
+                                                        {rx.dislikes.length > 0 && <span>{rx.dislikes.length}</span>}
+                                                    </button>
+                                                </>
+                                            );
+                                        })()}
                                         {item.source === 'notification' && !item.isRead && (
                                             <button
                                                 type="button"
@@ -866,7 +933,7 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
                                             className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-black uppercase tracking-wider text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 flex items-center gap-1"
                                         >
                                             <Reply className="w-3 h-3" />
-                                            Reply
+                                            Comment{replies.length > 0 ? ` (${replies.length})` : ''}
                                         </button>
                                     </div>
                                 </div>
