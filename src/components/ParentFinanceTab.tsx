@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
     CreditCard, Receipt as ReceiptIcon, FileText, Printer,
-    CheckCircle2, AlertCircle, Wallet, Bus, BookOpen
+    CheckCircle2, AlertCircle, Wallet, Bus, BookOpen, Eye, X
 } from 'lucide-react';
 import type { User } from '../types';
 import type { TransportFeeInvoice } from './TransportBillingManager';
@@ -12,9 +12,27 @@ interface ParentFinanceTabProps {
     schoolReceipts: any[];
     remedialInvoices: any[];
     transportInvoices: TransportFeeInvoice[];
+    institutionName?: string;
+    institutionAddress?: string;
+    institutionPhone?: string;
     onPayTransportInvoice?: (inv: TransportFeeInvoice) => void;
     onPayRemedialInvoice?: (inv: any) => void;
     onOpenPocketMoney?: () => void;
+}
+
+function parseDocumentItems(rawItems: any): Array<{ description: string; amount: number }> {
+    let arr: any[] = [];
+    if (Array.isArray(rawItems)) arr = rawItems;
+    else if (typeof rawItems === 'string') {
+        try {
+            const parsed = JSON.parse(rawItems);
+            if (Array.isArray(parsed)) arr = parsed;
+        } catch (_) {}
+    }
+    return arr.map((it: any) => ({
+        description: it?.description || it?.name || it?.voteHeadName || it?.voteHead || it?.title || 'Fee Item',
+        amount: Number(it?.amount ?? it?.total ?? it?.unitPrice ?? 0),
+    }));
 }
 
 export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
@@ -23,12 +41,16 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
     schoolReceipts,
     remedialInvoices,
     transportInvoices,
+    institutionName,
+    institutionAddress,
+    institutionPhone,
     onPayTransportInvoice,
     onPayRemedialInvoice,
     onOpenPocketMoney,
 }) => {
     const [selectedChildId, setSelectedChildId] = useState<string>('all');
     const [subSection, setSubSection] = useState<'invoices' | 'receipts' | 'other'>('invoices');
+    const [viewingDocument, setViewingDocument] = useState<{ kind: 'invoice' | 'receipt'; record: any } | null>(null);
 
     const childIds = useMemo(() => {
         if (selectedChildId === 'all') return new Set(childrenList.map(c => c.id));
@@ -277,6 +299,16 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
                                             </span>
                                         </div>
                                     </div>
+                                    <div className="pt-2 flex justify-end">
+                                        <button
+                                            type="button"
+                                            onClick={() => setViewingDocument({ kind: 'invoice', record: inv })}
+                                            className="min-h-[44px] w-full sm:w-auto px-4 py-2 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all active:scale-95"
+                                        >
+                                            <Eye className="w-4 h-4" />
+                                            <span>View Full Invoice</span>
+                                        </button>
+                                    </div>
                                 </div>
                             );
                         })
@@ -294,24 +326,34 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
                         </div>
                     ) : (
                         filteredReceipts.map(rec => (
-                            <div key={rec.id} className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm flex items-center justify-between gap-4">
-                                <div>
-                                    <p className="font-black text-slate-900 dark:text-white text-sm">
-                                        {rec.receiptNumber || rec.id}
-                                    </p>
-                                    <p className="text-xs text-slate-500 mt-0.5">
-                                        {rec.paymentMethod || 'M-Pesa'} {rec.referenceNumber ? `• Ref: ${rec.referenceNumber}` : ''}
-                                    </p>
-                                    <p className="text-[11px] text-slate-400 mt-0.5">
-                                        {rec.paymentDate || rec.createdAt?.split('T')[0] || 'Recorded'}
-                                    </p>
+                            <div key={rec.id} className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-3">
+                                <div className="flex items-center justify-between gap-4">
+                                    <div>
+                                        <p className="font-black text-slate-900 dark:text-white text-sm">
+                                            {rec.receiptNumber || rec.id}
+                                        </p>
+                                        <p className="text-xs text-slate-500 mt-0.5">
+                                            {rec.paymentMethod || 'M-Pesa'} {rec.referenceNumber ? `• Ref: ${rec.referenceNumber}` : ''}
+                                        </p>
+                                        <p className="text-[11px] text-slate-400 mt-0.5">
+                                            {rec.paymentDate || rec.createdAt?.split('T')[0] || 'Recorded'}
+                                        </p>
+                                    </div>
+                                    <div className="text-right shrink-0">
+                                        <p className="font-black text-emerald-600 text-base">
+                                            KES {Number(rec.amount || 0).toLocaleString()}
+                                        </p>
+                                        <span className="text-[10px] font-bold uppercase text-slate-400">Confirmed</span>
+                                    </div>
                                 </div>
-                                <div className="text-right shrink-0">
-                                    <p className="font-black text-emerald-600 text-base">
-                                        KES {Number(rec.amount || 0).toLocaleString()}
-                                    </p>
-                                    <span className="text-[10px] font-bold uppercase text-slate-400">Confirmed</span>
-                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setViewingDocument({ kind: 'receipt', record: rec })}
+                                    className="min-h-[44px] w-full sm:w-auto px-4 py-2 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 rounded-xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all active:scale-95"
+                                >
+                                    <Eye className="w-4 h-4" />
+                                    <span>View Full Receipt</span>
+                                </button>
                             </div>
                         ))
                     )}
@@ -383,6 +425,191 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
                     )}
                 </div>
             )}
+
+            {/* Full Document Viewer Modal (Android Full-Height + Desktop Modal) */}
+            {viewingDocument && (() => {
+                const { kind, record } = viewingDocument;
+                const isInv = kind === 'invoice';
+                const linkedChild = childrenList.find(c => c.id === (record.studentId || record.student_id));
+                const studentName = record.studentName || record.student_name || linkedChild?.name || 'Student';
+                const admNo = record.admissionNumber || record.admission_number || linkedChild?.admissionNumber || (linkedChild as any)?.staffId || '—';
+                const docNo = isInv
+                    ? (record.invoiceNumber || record.invoice_number || record.id)
+                    : (record.receiptNumber || record.receipt_number || record.id);
+                const docDate = isInv
+                    ? (record.issuedDate || record.issueDate || record.createdAt?.split('T')[0] || 'N/A')
+                    : (record.paymentDate || record.payment_date || record.createdAt?.split('T')[0] || 'N/A');
+                const items = isInv ? parseDocumentItems(record.items) : [];
+                const totalAmt = Number(record.totalAmount ?? record.amount ?? 0);
+                const paidAmt = Number(record.paidAmount ?? (isInv ? 0 : record.amount ?? 0));
+                const balAmt = isInv
+                    ? (record.balance !== undefined ? Number(record.balance) : Math.max(0, totalAmt - paidAmt))
+                    : 0;
+
+                return (
+                    <div
+                        className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+                        onClick={() => setViewingDocument(null)}
+                    >
+                        <div
+                            className="bg-white dark:bg-slate-900 w-full sm:max-w-xl max-h-[92vh] sm:rounded-3xl rounded-t-3xl shadow-2xl flex flex-col overflow-hidden"
+                            onClick={e => e.stopPropagation()}
+                        >
+                            {/* Sticky Top Bar */}
+                            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 bg-slate-50 dark:bg-slate-900">
+                                <div className="flex items-center gap-2">
+                                    {isInv ? <FileText className="w-5 h-5 text-indigo-600" /> : <ReceiptIcon className="w-5 h-5 text-emerald-600" />}
+                                    <span className="font-black text-xs sm:text-sm uppercase tracking-wider text-slate-900 dark:text-white">
+                                        {isInv ? 'Official Fee Invoice' : 'Official Payment Receipt'}
+                                    </span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => window.print()}
+                                        className="min-h-[40px] px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 active:scale-95"
+                                    >
+                                        <Printer className="w-3.5 h-3.5" />
+                                        <span>Print / PDF</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setViewingDocument(null)}
+                                        className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                                        aria-label="Close document"
+                                    >
+                                        <X className="w-4 h-4" />
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* Scrollable Document Body */}
+                            <div className="p-5 sm:p-7 overflow-y-auto space-y-5 text-sm">
+                                {/* Institution Header */}
+                                <div className="text-center border-b border-dashed border-slate-200 dark:border-slate-700 pb-4">
+                                    <h3 className="text-lg font-black uppercase tracking-tight text-slate-900 dark:text-white">
+                                        {institutionName || 'Institution Finance Office'}
+                                    </h3>
+                                    {(institutionAddress || institutionPhone) && (
+                                        <p className="text-xs text-slate-500 mt-0.5">
+                                            {[institutionAddress, institutionPhone].filter(Boolean).join(' • ')}
+                                        </p>
+                                    )}
+                                    <p className="mt-2 inline-block px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                                        {isInv ? `Invoice #${docNo}` : `Receipt #${docNo}`}
+                                    </p>
+                                </div>
+
+                                {/* Student & Metadata Grid */}
+                                <div className="grid grid-cols-2 gap-3 bg-slate-50 dark:bg-slate-800/60 p-4 rounded-2xl text-xs">
+                                    <div>
+                                        <span className="text-[10px] uppercase font-bold text-slate-400 block">Student</span>
+                                        <span className="font-black text-slate-900 dark:text-white">{studentName}</span>
+                                    </div>
+                                    <div>
+                                        <span className="text-[10px] uppercase font-bold text-slate-400 block">Admission / ID</span>
+                                        <span className="font-mono font-bold text-slate-700 dark:text-slate-300">{admNo}</span>
+                                    </div>
+                                    <div>
+                                        <span className="text-[10px] uppercase font-bold text-slate-400 block">{isInv ? 'Issued Date' : 'Payment Date'}</span>
+                                        <span className="font-bold text-slate-700 dark:text-slate-300">{docDate}</span>
+                                    </div>
+                                    <div>
+                                        <span className="text-[10px] uppercase font-bold text-slate-400 block">{isInv ? 'Due Date' : 'Method & Ref'}</span>
+                                        <span className="font-bold text-slate-700 dark:text-slate-300">
+                                            {isInv
+                                                ? (record.dueDate || record.due_date || 'On Receipt')
+                                                : `${record.paymentMethod || 'M-Pesa'}${record.referenceNumber ? ` (${record.referenceNumber})` : ''}`}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                {/* Line Items / Breakdown */}
+                                {isInv ? (
+                                    <div className="border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden">
+                                        <div className="bg-slate-100 dark:bg-slate-800 px-4 py-2.5 flex justify-between text-[10px] font-black uppercase tracking-wider text-slate-500">
+                                            <span>Votehead / Description</span>
+                                            <span>Amount</span>
+                                        </div>
+                                        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                                            {items.length > 0 ? (
+                                                items.map((it, idx) => (
+                                                    <div key={idx} className="px-4 py-3 flex justify-between gap-4 text-xs">
+                                                        <span className="font-medium text-slate-800 dark:text-slate-200">{it.description}</span>
+                                                        <span className="font-bold font-mono text-slate-900 dark:text-white shrink-0">
+                                                            KES {it.amount.toLocaleString()}
+                                                        </span>
+                                                    </div>
+                                                ))
+                                            ) : (
+                                                <div className="px-4 py-3 flex justify-between gap-4 text-xs">
+                                                    <span className="font-medium text-slate-800 dark:text-slate-200">
+                                                        {record.description || record.term || 'School Fees & Charges'}
+                                                    </span>
+                                                    <span className="font-bold font-mono text-slate-900 dark:text-white shrink-0">
+                                                        KES {totalAmt.toLocaleString()}
+                                                    </span>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div className="border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/50 dark:bg-emerald-950/20 rounded-2xl p-4 space-y-2 text-xs">
+                                        <div className="flex justify-between">
+                                            <span className="text-slate-500 font-medium">Payment Channel</span>
+                                            <span className="font-bold text-slate-900 dark:text-white">{record.paymentMethod || 'M-Pesa'}</span>
+                                        </div>
+                                        {record.referenceNumber && (
+                                            <div className="flex justify-between">
+                                                <span className="text-slate-500 font-medium">Transaction Reference</span>
+                                                <span className="font-mono font-bold text-slate-900 dark:text-white">{record.referenceNumber}</span>
+                                            </div>
+                                        )}
+                                        {(record.invoiceNumber || record.invoiceId) && (
+                                            <div className="flex justify-between">
+                                                <span className="text-slate-500 font-medium">Applied to Invoice</span>
+                                                <span className="font-mono font-bold text-slate-900 dark:text-white">{record.invoiceNumber || record.invoiceId}</span>
+                                            </div>
+                                        )}
+                                        {record.notes && (
+                                            <div className="pt-2 border-t border-emerald-200/60 dark:border-emerald-900/40 text-slate-600 dark:text-slate-300 italic">
+                                                {record.notes}
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+
+                                {/* Totals Box */}
+                                <div className="bg-slate-900 text-white rounded-2xl p-4 space-y-2 text-xs">
+                                    {isInv ? (
+                                        <>
+                                            <div className="flex justify-between text-slate-300">
+                                                <span>Total Billed</span>
+                                                <span className="font-mono font-bold">KES {totalAmt.toLocaleString()}</span>
+                                            </div>
+                                            <div className="flex justify-between text-emerald-300">
+                                                <span>Amount Paid</span>
+                                                <span className="font-mono font-bold">KES {paidAmt.toLocaleString()}</span>
+                                            </div>
+                                            <div className="flex justify-between text-base font-black pt-2 border-t border-white/15">
+                                                <span>Balance Due</span>
+                                                <span className={balAmt > 0 ? 'text-amber-300' : 'text-emerald-300'}>
+                                                    KES {Math.max(0, balAmt).toLocaleString()}
+                                                </span>
+                                            </div>
+                                        </>
+                                    ) : (
+                                        <div className="flex justify-between text-base font-black">
+                                            <span>Total Amount Received</span>
+                                            <span className="text-emerald-300">KES {paidAmt.toLocaleString()}</span>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
         </div>
     );
 };

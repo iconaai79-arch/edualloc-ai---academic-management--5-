@@ -1186,6 +1186,9 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                     schoolReceipts={schoolFeeReceipts}
                     remedialInvoices={remedialInvoices}
                     transportInvoices={transportInvoices}
+                    institutionName={props.companyDetails?.name}
+                    institutionAddress={props.companyDetails?.address}
+                    institutionPhone={props.companyDetails?.phoneNumber}
                     onPayTransportInvoice={(inv) => {
                         setSelectedInvoice(inv);
                         setPaymentSuccess(false);
