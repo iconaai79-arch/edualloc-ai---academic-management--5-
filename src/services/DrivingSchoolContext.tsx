@@ -975,8 +975,8 @@ export const DrivingSchoolProvider: React.FC<{ children: ReactNode, institutionI
                     updatedStudent = {
                         ...updatedStudent,
                         admissionNumber: newAdm,
+                        updatedAt: new Date().toISOString()
                     };
-                    (updatedStudent as any).updatedAt = new Date().toISOString();
                     (updatedStudent as any).admission_number = newAdm;
                     modified = true;
                 } else if (!s.admissionNumber && existingAdm) {

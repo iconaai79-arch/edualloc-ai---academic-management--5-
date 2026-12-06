@@ -244,7 +244,7 @@ export const LeavingCertificateManager: React.FC<LeavingCertificateManagerProps>
             payload: {
                 ...formData,
                 alumniMemberId: alumniMemberId || (formData as any).alumniMemberId
-            } as any,
+            },
             headteacher_name: formData.headteacherName,
             issue_date: formData.issueDate,
             status: 'issued',

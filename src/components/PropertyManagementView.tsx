@@ -8488,7 +8488,7 @@ export const PropertyManagementView: React.FC<PropertyManagementViewProps> = (pr
                                                 {(() => {
                                                     const d = ref.statementDate ? new Date(ref.statementDate) : null;
                                                     if (d && !isNaN(d.getTime())) return d.toLocaleDateString();
-                                                    const fb = (ref as any).refundDate || (ref as any).createdAt;
+                                                    const fb = ref.refundDate || (ref as any).createdAt;
                                                     const fbD = fb ? new Date(fb) : null;
                                                     if (fbD && !isNaN(fbD.getTime())) return fbD.toLocaleDateString();
                                                     return 'Recent';

@@ -71,7 +71,7 @@ export const SubjectGradesDistributionDashboard: React.FC<SubjectGradesDistribut
     // Active teachers map
     const teachersMap = useMemo(() => {
         const tMap: Record<string, string> = {};
-        users.filter(u => u.role === 'teacher' || (u.role as string) === 'instructor' || u.role === 'lecturer').forEach(t => {
+        users.filter(u => u.role === 'teacher' || u.role === 'instructor' || u.role === 'lecturer').forEach(t => {
             if (t.id) tMap[t.id] = t.name;
         });
         return tMap;
@@ -703,7 +703,7 @@ export const SubjectGradesDistributionDashboard: React.FC<SubjectGradesDistribut
         }
 
         // 3. Check registered teachers in institution (users prop)
-        const teachersList = users.filter(u => u.role === 'teacher' || u.role === 'lecturer' || (u.role as string) === 'instructor');
+        const teachersList = users.filter(u => u.role === 'teacher' || u.role === 'lecturer' || u.role === 'instructor');
         if (teachersList.length > 0) {
             const matchingTeacher = teachersList.find(t => {
                 const tMeta = (t as any).metadata || {};

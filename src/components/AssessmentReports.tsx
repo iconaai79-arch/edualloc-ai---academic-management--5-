@@ -40,7 +40,7 @@ export const AssessmentReports: React.FC<AssessmentReportsProps> = (props) => {
     const { currentUser, assessments, assessmentMarks, users, subjects, courses, departments, currentInstitution } = props;
     const isDos = props.isDos ?? (
         currentUser.role === 'dos' ||
-        (currentUser.role as string) === 'director_of_studies' ||
+        currentUser.role === 'director_of_studies' ||
         currentUser.role === 'academics_officer' ||
         currentUser.role === 'admin' ||
         currentUser.role === 'super_admin' ||

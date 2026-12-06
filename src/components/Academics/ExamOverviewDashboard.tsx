@@ -210,8 +210,8 @@ export const ExamOverviewDashboard: React.FC<ExamOverviewDashboardProps> = ({
         if (subCode.startsWith('chem') && kNorm.includes('chem')) return true;
         if (subCode.startsWith('phy') && (kNorm.includes('phy') || kNorm.includes('physics'))) return true;
 
-        const subTokens = subName.split(/[^a-z0-9]/).filter((t: string) => t.length >= 4 && !['lower', 'upper', 'primary', 'secondary', 'activities', 'activity'].includes(t));
-        if (subTokens.length > 0 && subTokens.some((tok: string) => kNorm.includes(tok))) return true;
+        const subTokens = subName.split(/[^a-z0-9]/).filter(t => t.length >= 4 && !['lower', 'upper', 'primary', 'secondary', 'activities', 'activity'].includes(t));
+        if (subTokens.length > 0 && subTokens.some(tok => kNorm.includes(tok))) return true;
 
         return false;
     };
@@ -642,7 +642,7 @@ export const ExamOverviewDashboard: React.FC<ExamOverviewDashboardProps> = ({
             const canonicalKey = getCanonicalSubjectKey(sName, sCode);
             if (canonicalKey && !seenCanonicalKeys.has(canonicalKey)) {
                 seenCanonicalKeys.add(canonicalKey);
-                filteredList.push(sub as any);
+                filteredList.push(sub);
             }
         });
 
@@ -655,7 +655,7 @@ export const ExamOverviewDashboard: React.FC<ExamOverviewDashboardProps> = ({
             const k = getCanonicalSubjectKey(sub.name, sub.code);
             if (k && !seenFallback.has(k)) {
                 seenFallback.add(k);
-                fallbackList.push(sub as any);
+                fallbackList.push(sub);
             }
         });
 
@@ -2500,8 +2500,8 @@ export const ExamOverviewDashboard: React.FC<ExamOverviewDashboardProps> = ({
                 top10Students,
                 bottom10Students,
                 streamChampions,
-                mostImproved: mostImproved as any,
-                mostDropping: mostDropping as any,
+                mostImproved,
+                mostDropping,
                 subjectRankings,
                 classPreviousExamsComparison,
                 overallGradesDistributionData,

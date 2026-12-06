@@ -255,8 +255,8 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
                         clientAddress: existing.clientAddress || (existing as any).client_address,
                         client_address: existing.clientAddress || (existing as any).client_address,
                         metadata: {
-                            ...((incoming as any).metadata || {}),
-                            ...((existing as any).metadata || {})
+                            ...(incoming.metadata || {}),
+                            ...(existing.metadata || {})
                         }
                     };
                 }
@@ -696,9 +696,9 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
         }
 
         // 4. Match via linked receipts
-        const linkedReceipt = receipts.find(r => (r.invoiceId && r.invoiceId === inv.id) || ((r as any).invoiceNumber && (r as any).invoiceNumber === inv.invoiceNumber));
+        const linkedReceipt = receipts.find(r => (r.invoiceId && r.invoiceId === inv.id) || (r.invoiceNumber && r.invoiceNumber === inv.invoiceNumber));
         if (linkedReceipt) {
-            const rName = ((linkedReceipt as any).clientName || (linkedReceipt as any).client_name || (linkedReceipt as any).paidBy || (linkedReceipt as any).paid_by || '').trim();
+            const rName = (linkedReceipt.clientName || (linkedReceipt as any).client_name || (linkedReceipt as any).paidBy || (linkedReceipt as any).paid_by || '').trim();
             if (rName && !['client', 'corporate client'].includes(rName.toLowerCase())) {
                 return rName;
             }
@@ -758,7 +758,7 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
                 clientTaxPin: assignCustomTaxPin.trim().toUpperCase() || assignClientInvoice.clientTaxPin,
                 client_tax_pin: assignCustomTaxPin.trim().toUpperCase() || assignClientInvoice.clientTaxPin,
                 metadata: {
-                    ...((assignClientInvoice as any).metadata || {}),
+                    ...(assignClientInvoice.metadata || {}),
                     clientId: assignSelectedClientId || assignClientInvoice.clientId,
                     client_id: assignSelectedClientId || assignClientInvoice.clientId,
                     clientName: targetName,
@@ -820,7 +820,7 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
                     clientName: resolved,
                     client_name: resolved,
                     metadata: {
-                        ...((inv as any).metadata || {}),
+                        ...(inv.metadata || {}),
                         clientName: resolved,
                         client_name: resolved
                     }
@@ -1255,7 +1255,7 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
                 notes: invNotes,
                 terms: invTerms,
                 metadata: {
-                    ...((editingInvoice as any).metadata || {}),
+                    ...(editingInvoice.metadata || {}),
                     invoiceNumber: nextInvoiceNo,
                     invoice_number: nextInvoiceNo,
                     issueDate: invIssueDate,
@@ -1429,7 +1429,7 @@ export const CorporateInvoicingManager: React.FC<CorporateInvoicingManagerProps>
             dueDate: newDueDate,
             due_date: newDueDate,
             metadata: {
-                ...((quote as any).metadata || {}),
+                ...(quote.metadata || {}),
                 invoiceNumber: newInvoiceNumber,
                 invoice_number: newInvoiceNumber,
                 issueDate: newIssueDate,

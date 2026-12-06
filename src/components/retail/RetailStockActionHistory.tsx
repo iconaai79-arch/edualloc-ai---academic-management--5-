@@ -641,7 +641,7 @@ export function RetailStockActionHistory({
                         department: 'STORES & INVENTORY',
                     } as OfficialStampConfig,
                 };
-                                                  const stampImg = await resolvePdfStampImage(
+                const stampImg = await resolvePdfStampImage(
                     stampLetterConfig,
                     null,
                     new Date().toLocaleDateString('en-KE'),

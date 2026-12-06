@@ -1140,7 +1140,6 @@ export interface AllocationRequest {
     subjectId: string;
     lecturerId: string;
     institutionId: string;
-    courseId?: string;
     courseLevelIds?: string[];
     status: RequestStatus;
     timestamp: string;
@@ -1254,7 +1253,6 @@ export interface TimetableEntry {
     semesterId: string;
     courseId: string;
     courseLevelId: string;
-    levelId?: string;
     attendanceStatus?: 'present' | 'absent' | 'late' | 'pending_absence_request' | 'approved_absence';
     isConflicting?: boolean;
     scenarioId?: string;
@@ -2034,7 +2032,6 @@ export interface ExamTimetableEntry {
     subjectId: string;
     courseId: string;
     courseLevelId: string;
-    levelId?: string;
     roomId: string;
     invigilatorId: string;
     institutionId: string;
@@ -2785,7 +2782,6 @@ export interface StudentRegistrationData {
     institutionId: string;
     courseId: string;
     courseLevelId: string;
-    levelId?: string;
     password?: string;
 }
 
@@ -6993,7 +6989,6 @@ export interface SynergyCircle {
     description: string;
     subjectId: string;
     courseLevelId: string;
-    levelId?: string;
     institutionId: string;
 }
 

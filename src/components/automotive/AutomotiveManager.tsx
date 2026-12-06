@@ -314,7 +314,7 @@ export const AutomotiveManager: React.FC<AutomotiveManagerProps> = ({
 
                                         {!isSidebarCollapsed && tab.badge && (
                                             <span className={`text-[8px] font-black uppercase px-2 py-0.5 rounded-full shrink-0 tracking-widest ${
-                                                (tab as any).badgeAlert 
+                                                tab.badgeAlert 
                                                     ? 'bg-rose-500 text-white animate-pulse shadow-sm shadow-rose-900/50' 
                                                     : (isActive ? 'bg-white/25 text-white' : 'bg-slate-800 text-cyan-400 border border-cyan-500/20')
                                             }`}>
@@ -418,7 +418,7 @@ export const AutomotiveManager: React.FC<AutomotiveManagerProps> = ({
                                     <span>{tab.label}</span>
                                     {tab.badge && (
                                         <span className={`text-[8px] px-1.5 py-0.5 rounded-full ${
-                                            (tab as any).badgeAlert ? 'bg-rose-500 text-white animate-pulse' : (isActive ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300')
+                                            tab.badgeAlert ? 'bg-rose-500 text-white animate-pulse' : (isActive ? 'bg-white/20 text-white' : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300')
                                         }`}>
                                             {tab.badge}
                                         </span>
@@ -518,14 +518,12 @@ export const AutomotiveManager: React.FC<AutomotiveManagerProps> = ({
                                 <div className="bg-white dark:bg-slate-900 rounded-[3rem] border border-slate-100 dark:border-slate-800 shadow-2xl overflow-hidden h-[850px] relative">
                                     <div className="h-full overflow-y-auto scrollbar-none p-6 sm:p-10">
                                         <VehicleMarketplaceView
-                                            {...({
-                                                listings: carListings,
-                                                currentInstitution: institution,
-                                                onBookTestDrive: () => {},
-                                                onInquiry: () => {},
-                                                onEditListing: (listing: CarListing) => onEditListing && onEditListing(listing),
-                                                onAddListing: () => onAddListing && onAddListing(),
-                                            } as any)}
+                                            listings={carListings}
+                                            currentInstitution={institution}
+                                            onBookTestDrive={() => {}}
+                                            onInquiry={() => {}}
+                                            onEditListing={(listing) => onEditListing && onEditListing(listing)}
+                                            onAddListing={() => onAddListing && onAddListing()}
                                         />
                                     </div>
                                 </div>
@@ -552,7 +550,6 @@ export const AutomotiveManager: React.FC<AutomotiveManagerProps> = ({
                         {activeTab === 'customers' && (
                             <UserManager
                                 showOnly="customer"
-                                allocations={[]}
                                 currentInstitution={institution}
                                 smsConfig={smsConfig || { provider: 'Zettatel', apiKey: '', apiSecret: '', fromNumber: '' }}
                                 users={users}
@@ -565,9 +562,9 @@ export const AutomotiveManager: React.FC<AutomotiveManagerProps> = ({
                                 onDeleteUser={onDeleteUser}
                                 onEditUser={onEditUser}
                                 onWithdrawRequest={async () => {}}
-                                letterheadConfig={companyDetails?.letterheadConfig as any}
-                                logoUrl={companyDetails?.logoUrl || null}
-                                footerImageUrl={companyDetails?.footerImageUrl || null}
+                                letterheadConfig={companyDetails?.letterheadConfig}
+                                logoUrl={companyDetails?.logoUrl}
+                                footerImageUrl={companyDetails?.footerImageUrl}
                                 onSendSms={onSendSms}
                             />
                         )}

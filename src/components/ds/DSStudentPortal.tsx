@@ -328,7 +328,7 @@ export const DSStudentPortal: React.FC<DSStudentPortalProps> = ({
         return (invoices || []).filter(inv => 
             inv.studentId === studentRecord.id || 
             (inv as any).student_id === studentRecord.id ||
-            (studentRecord.admissionNumber && ((inv as any).admissionNumber === studentRecord.admissionNumber || (inv as any).admission_number === studentRecord.admissionNumber))
+            (studentRecord.admissionNumber && (inv.admissionNumber === studentRecord.admissionNumber || (inv as any).admission_number === studentRecord.admissionNumber))
         );
     }, [invoices, studentRecord]);
 
@@ -854,7 +854,7 @@ export const DSStudentPortal: React.FC<DSStudentPortalProps> = ({
             setScanSuccessModal({
                 isOpen: true,
                 phase: 'started',
-                lesson: (created as any) || newLessonPayload,
+                lesson: created || newLessonPayload,
                 message: `New ${lessonTypeToStart} Session Registered! Check-in confirmed at ${nowTimeStr}.`,
                 nextActionNote: "Your lesson is now IN PROGRESS. Remember to scan the QR code again at the conclusion of class to finalize your attendance hours!"
             });
@@ -1237,13 +1237,8 @@ export const DSStudentPortal: React.FC<DSStudentPortalProps> = ({
         if (!studentRecord) return;
         setPdfLoading(true);
         try {
-            const blobUrl = await generateDSThermalReceipt(payment, studentRecord, currentInstitution, false, undefined, undefined, settings);
-            const a = document.createElement('a');
-            a.href = blobUrl;
-            a.download = `Receipt_Slip_${payment.receiptNumber || payment.id}.pdf`;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
+            const doc = await generateDSThermalReceipt(payment, studentRecord, settings, currentInstitution);
+            doc.save(`Receipt_Slip_${payment.receiptNumber || payment.id}.pdf`);
             success("Thermal slip downloaded!");
         } catch (err: any) {
             toastError("Failed to generate thermal slip");
@@ -1351,7 +1346,7 @@ export const DSStudentPortal: React.FC<DSStudentPortalProps> = ({
         }
     }, [currentUser]);
 
-    const studentName = studentRecord?.fullName || (currentUser as any).fullName || currentUser.name || 'Student';
+    const studentName = studentRecord?.fullName || currentUser.fullName || currentUser.name || 'Student';
     const admissionNo = studentRecord?.admissionNumber || 'ADM-PENDING';
     const courseCategory = studentRecord?.licenseCategory || studentRecord?.licenseTypeInterested || 'Class B1 (Manual)';
 
@@ -2227,7 +2222,7 @@ export const DSStudentPortal: React.FC<DSStudentPortalProps> = ({
                                                             {inv.invoiceNumber || inv.id}
                                                         </span>
                                                         <p className="text-[10px] text-slate-400 mt-0.5">
-                                                            {(inv as any).invoiceDate || inv.createdAt || new Date().toISOString().split('T')[0]}
+                                                            {inv.invoiceDate || new Date().toISOString().split('T')[0]}
                                                         </p>
                                                     </div>
                                                     <span className={`text-[9px] font-black px-2 py-0.5 rounded-full uppercase ${
@@ -2507,7 +2502,7 @@ export const DSStudentPortal: React.FC<DSStudentPortalProps> = ({
                                 <div className="space-y-3 relative pl-4 border-l-2 border-indigo-500/30 ml-2">
                                     {[
                                         { title: 'Enrolled & Biometrics Registered', desc: 'Admission verified and candidate account opened', done: true },
-                                        { title: 'PDL (Provisional Driving License)', desc: 'Official NTSA provisional road learner permit issued', done: !!(studentRecord as any)?.pdlNumber || practicalProgress >= 20 },
+                                        { title: 'PDL (Provisional Driving License)', desc: 'Official NTSA provisional road learner permit issued', done: !!studentRecord?.pdlNumber || practicalProgress >= 20 },
                                         { title: 'Theory & Practical Logbook Completed', desc: 'All required driving hours and road maneuvers clocked', done: overallProgress >= 90 },
                                         { title: 'NTSA Test Booking & Interim License', desc: 'Scheduled for formal evaluation at testing center', done: studentRecord?.status === 'Graduated' || overallProgress >= 95 },
                                         { title: 'Smart Driving License Issued', desc: 'Certified driver credentials ready for collection', done: studentRecord?.status === 'Graduated' },
@@ -2775,7 +2770,7 @@ export const DSStudentPortal: React.FC<DSStudentPortalProps> = ({
                                 <div className="flex justify-between items-center text-xs">
                                     <span className="text-slate-400 font-bold uppercase">Business Paybill</span>
                                     <span className="font-mono font-black text-emerald-400 text-sm">
-                                        {(settings as any)?.mpesaPaybillNumber || (currentInstitution?.mpesaConfig as any)?.shortCode || currentInstitution?.mpesaConfig?.shortcode || '400200'}
+                                        {(settings as any)?.mpesaPaybillNumber || currentInstitution?.mpesaConfig?.shortCode || '400200'}
                                     </span>
                                 </div>
                                 <div className="flex justify-between items-center text-xs pt-2 border-t border-slate-900">

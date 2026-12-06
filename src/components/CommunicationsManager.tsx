@@ -348,7 +348,7 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
 
         // 3. Scan courses
         (courses || []).forEach(co => {
-            const c = co.name || (co as any).title || co.code;
+            const c = co.name || co.title || co.code;
             const parsed = extractClassAndStream(c);
             if (parsed.className) {
                 const norm = normalizeClassName(parsed.className);
@@ -359,7 +359,7 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
         });
 
         const sortedKeys = naturalClassSort(Array.from(gradeMap.keys()));
-        return sortedKeys.map((k: string) => gradeMap.get(k)!).filter(Boolean);
+        return sortedKeys.map(k => gradeMap.get(k)!).filter(Boolean);
     }, [allStudentsList, getStudentGrade, studentEnrollments, courses]);
 
     const availableStreamsForSelectedGrades = useMemo(() => {
@@ -368,9 +368,9 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
             ? new Set(selectedGrades.map(g => normalizeClassName(g).toLowerCase()))
             : null;
 
-        distinctGradeOptions.forEach((opt: any) => {
+        distinctGradeOptions.forEach(opt => {
             if (!targetGrades || targetGrades.has(normalizeClassName(opt.grade).toLowerCase())) {
-                opt.streams.forEach((st: string) => streamSet.add(st));
+                opt.streams.forEach(st => streamSet.add(st));
             }
         });
 
@@ -817,7 +817,7 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
     };
 
     const handleSelectAllGrades = () => {
-        setSelectedGrades(distinctGradeOptions.map((opt: any) => opt.grade));
+        setSelectedGrades(distinctGradeOptions.map(opt => opt.grade));
         setSelectedId('');
     };
 
@@ -915,7 +915,7 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
                                 <option value="all">
                                     ⭐ All Grades ({distinctGradeOptions.length} classes • {allStudentsList.length} total students)
                                 </option>
-                                {distinctGradeOptions.map((opt: any) => (
+                                {distinctGradeOptions.map(opt => (
                                     <option key={opt.grade} value={opt.grade}>
                                         {opt.grade} ({opt.studentCount} student{opt.studentCount === 1 ? '' : 's'})
                                     </option>
@@ -931,7 +931,7 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
                             </div>
                             <div className="flex flex-wrap gap-1.5 max-h-48 overflow-y-auto pr-1">
                                 {distinctGradeOptions.length > 0 ? (
-                                    distinctGradeOptions.map((opt: any) => {
+                                    distinctGradeOptions.map(opt => {
                                         const isSelected = selectedGrades.includes(opt.grade);
                                         return (
                                             <button

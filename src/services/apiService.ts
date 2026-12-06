@@ -598,7 +598,6 @@ export const apiService = {
     clearSession() {
         try {
             localStorage.removeItem('eduai_active_session');
-            localStorage.removeItem('eduai_signed_token');
             localStorage.removeItem('eduai_super_admin_session');
             localStorage.removeItem('eduai_impersonated_user');
             localStorage.removeItem('eduai_user_session');
@@ -642,11 +641,6 @@ export const apiService = {
             if (res.ok) {
                 const data = await res.json();
                 if (data && data.success && data.user) {
-                    if (data.token && typeof localStorage !== 'undefined') {
-                        try {
-                            localStorage.setItem('eduai_signed_token', String(data.token));
-                        } catch (_) {}
-                    }
                     return {
                         ...data,
                         user: normalizeSessionUser(data.user),
@@ -1006,7 +1000,7 @@ export const apiService = {
             try {
                 const parts = tkn.split('.');
                 if (parts.length !== 3) return false;
-                const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+                const payload = JSON.parse(atob(parts[1]));
                 if (payload?.exp) {
                     return (Date.now() / 1000) >= (payload.exp - 5);
                 }
@@ -1051,14 +1045,6 @@ export const apiService = {
                 } catch (e) { }
             }
         }
-
-        // 1.5. Prefer HMAC-signed server session token when present and unexpired
-        try {
-            const signedToken = localStorage.getItem('eduai_signed_token');
-            if (signedToken && signedToken.startsWith('eduai_v1.') && !isJwtExpired(signedToken)) {
-                return signedToken;
-            }
-        } catch (e) {}
 
         // 2. Active session user ID takes precedence for authenticated tenant users
         let session = apiService.getSession();

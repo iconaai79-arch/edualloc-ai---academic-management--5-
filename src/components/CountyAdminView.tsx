@@ -575,7 +575,7 @@ export const CountyAdminView: React.FC<CountyAdminViewProps> = (props) => {
                     name: institutionEditForm.name.trim(),
                     email: institutionEditForm.email.trim(),
                     phoneNumber: institutionEditForm.phoneNumber.trim()
-                } as Partial<Institution>);
+                });
             }
             setShowEditInstitutionModal(false);
             setEditingInstitution(null);
@@ -3866,7 +3866,7 @@ export const CountyAdminView: React.FC<CountyAdminViewProps> = (props) => {
                                                                                     unit: item.unit,
                                                                                     supplierName: item.supplierName,
                                                                                     targetInstitutionId: item.targetInstitutionId || '',
-                                                                                    deliveryMethod: (item.deliveryMethod || 'driver') as any,
+                                                                                    deliveryMethod: item.deliveryMethod || 'driver',
                                                                                     driverName: item.driverName || '',
                                                                                     trackingNumber: item.trackingNumber || ''
                                                                                 });
@@ -7570,14 +7570,14 @@ export const CountyAdminView: React.FC<CountyAdminViewProps> = (props) => {
                                                  <button
                                                      type="button"
                                                      onClick={() => {
-                                                         const matchingCountyObj = counties?.find(c => c.name.toLowerCase() === (detected.county || '').toLowerCase());
+                                                         const matchingCountyObj = counties?.find(c => c.name.toLowerCase() === detected.county.toLowerCase());
                                                          setInstitutionEditForm(prev => ({
                                                              ...prev,
-                                                             county: detected.county || prev.county,
-                                                             countyId: matchingCountyObj?.id || detected.county || prev.countyId,
-                                                             constituency: detected.constituency || prev.constituency,
-                                                             subCounty: detected.subCounty || prev.subCounty,
-                                                             ward: detected.ward || prev.ward
+                                                             county: detected.county,
+                                                             countyId: matchingCountyObj?.id || detected.county,
+                                                             constituency: detected.constituency,
+                                                             subCounty: detected.subCounty,
+                                                             ward: detected.ward
                                                          }));
                                                      }}
                                                      className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-black text-[11px] rounded-xl transition-all shadow hover:shadow-md flex items-center gap-1.5 whitespace-nowrap"

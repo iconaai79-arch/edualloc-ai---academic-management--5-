@@ -951,10 +951,10 @@ export const App: React.FC = () => {
                             sms_config: (found as any).sms_config || found.smsConfig || parentCfg,
                             parentInstitutionId: parentInstId,
                             isBranch: true
-                        } as Institution;
+                        };
                     }
                 }
-                return mergeModules(found!);
+                return mergeModules(found);
             }
 
             if (branchMatch) {
@@ -1068,10 +1068,10 @@ export const App: React.FC = () => {
                             sms_config: (found as any).sms_config || found.smsConfig || parentCfg,
                             parentInstitutionId: parentInstId,
                             isBranch: true
-                        } as Institution;
+                        };
                     }
                 }
-                return mergeModules(found!);
+                return mergeModules(found);
             }
 
             if (userBranchMatch) {
@@ -1691,48 +1691,34 @@ export const App: React.FC = () => {
             let brs: any[] = [];
 
             if (!isOffline) {
-                if (currentUser && apiService.isConfigured()) {
-                    // Non-blocking health check for authenticated users so login/sync starts immediately
-                    isOffline = false;
-                    setIsApiOnline(true);
-                    setIsSchemaInitializationRequired(false);
-                    apiService.testDatabaseConnection()
-                        .then(health => {
-                            if (health.status === 'setup_required') {
-                                setIsSchemaInitializationRequired(true);
-                            }
-                        })
-                        .catch(() => {});
-                } else {
-                    if (!silent) setLoadStatus("Connecting...");
-                    try {
-                        const healthPromise = apiService.testDatabaseConnection().catch(() => ({ status: (typeof navigator !== 'undefined' && navigator.onLine) ? 'online' : 'offline' }));
-                        const timeoutPromise = new Promise<{ status: string }>((resolve) =>
-                            setTimeout(() => resolve({ status: (typeof navigator !== 'undefined' && navigator.onLine) ? 'online' : 'offline' }), 2500)
-                        );
-                        const health = await Promise.race([healthPromise, timeoutPromise]);
-                        if (health.status === 'setup_required') {
-                            setIsSchemaInitializationRequired(true);
-                            setIsApiOnline(true);
-                            setAppInitializing(false);
-                            return;
-                        }
-                        if (health.status === 'offline' && (!navigator.onLine || !apiService.isConfigured())) {
-                            isOffline = true;
-                            setIsApiOnline(false);
-                        } else {
-                            isOffline = false;
-                            setIsApiOnline(true);
-                            setIsSchemaInitializationRequired(false);
-                        }
-                    } catch (e) {
-                        if (!navigator.onLine || !apiService.isConfigured()) {
-                            isOffline = true;
-                            setIsApiOnline(false);
-                        } else {
-                            isOffline = false;
-                            setIsApiOnline(true);
-                        }
+                if (!silent) setLoadStatus("Connecting...");
+                try {
+                    const healthPromise = apiService.testDatabaseConnection().catch(() => ({ status: (typeof navigator !== 'undefined' && navigator.onLine) ? 'online' : 'offline' }));
+                    const timeoutPromise = new Promise<{ status: string }>((resolve) =>
+                        setTimeout(() => resolve({ status: (typeof navigator !== 'undefined' && navigator.onLine) ? 'online' : 'offline' }), 4000)
+                    );
+                    const health = await Promise.race([healthPromise, timeoutPromise]);
+                    if (health.status === 'setup_required') {
+                        setIsSchemaInitializationRequired(true);
+                        setIsApiOnline(true);
+                        setAppInitializing(false);
+                        return;
+                    }
+                    if (health.status === 'offline' && (!navigator.onLine || !apiService.isConfigured())) {
+                        isOffline = true;
+                        setIsApiOnline(false);
+                    } else {
+                        isOffline = false;
+                        setIsApiOnline(true);
+                        setIsSchemaInitializationRequired(false);
+                    }
+                } catch (e) {
+                    if (!navigator.onLine || !apiService.isConfigured()) {
+                        isOffline = true;
+                        setIsApiOnline(false);
+                    } else {
+                        isOffline = false;
+                        setIsApiOnline(true);
                     }
                 }
             }
@@ -2086,37 +2072,19 @@ NOTIFY pgrst, 'reload schema';
 
                 const isGuestMode = !currentUser;
                 const isSuperAdmin = isSuperAdminUser(currentUser);
-                const isCountyRole = Boolean(currentUser?.role && currentUser.role.startsWith('county_'));
-                const isTenantScopedFastBoot = Boolean(currentUser && !isSuperAdmin && currentUser.role !== 'super_admin' && !isCountyRole && currentUser.institutionId && !showAlumnaeRegister && !showInstitutionClaim && !showAlumnaeActivation);
-                const identityTimeout = isSuperAdmin ? 15000 : 8000;
-                const scopedInstId = isTenantScopedFastBoot ? currentUser?.institutionId : undefined;
+                const identityTimeout = isSuperAdmin ? 30000 : 15000;
 
                 const results = await Promise.all([
-                    withTimeout(apiService.fetchInstitutions(scopedInstId, force).catch(() => []), identityTimeout, []),
-                    (isGuestMode || isTenantScopedFastBoot || (isAlumnaeMode && !currentUser)) ? Promise.resolve([]) : withTimeout(apiService.fetchModuleRecords<County>('counties', undefined, undefined, { limit: 10000 }).catch(() => []), identityTimeout, []),
+                    withTimeout(apiService.fetchInstitutions(undefined, force).catch(() => []), identityTimeout, []),
+                    (isGuestMode || (isAlumnaeMode && !currentUser)) ? Promise.resolve([]) : withTimeout(apiService.fetchModuleRecords<County>('counties', undefined, undefined, { limit: 10000 }).catch(() => []), identityTimeout, []),
                     withTimeout(apiService.fetchCompanySettings().catch(() => null), identityTimeout, null),
-                    (isGuestMode || (isAlumnaeMode && !currentUser)) ? Promise.resolve([]) : (isSuperAdmin || currentUser?.role === 'super_admin' || isCountyRole) ? withTimeout(apiService.fetchModuleRecords<User>('users', undefined, undefined, { limit: 100000 }).catch(() => []), identityTimeout, []) : withTimeout(apiService.fetchUsers(currentUser?.institutionId).catch(() => []), identityTimeout, []),
-                    (!isTenantScopedFastBoot && (currentUser || showAlumnaeRegister || showInstitutionClaim || showAlumnaeActivation)) ? withTimeout(apiService.fetchFullRegistry().catch(() => []), identityTimeout, []) : Promise.resolve([]),
+                    (isGuestMode || (isAlumnaeMode && !currentUser)) ? Promise.resolve([]) : (isSuperAdmin || currentUser?.role === 'super_admin' || currentUser?.role?.startsWith('county_')) ? withTimeout(apiService.fetchModuleRecords<User>('users', undefined, undefined, { limit: 100000 }).catch(() => []), identityTimeout, []) : withTimeout(apiService.fetchUsers(currentUser?.institutionId).catch(() => []), identityTimeout, []),
+                    (currentUser || showAlumnaeRegister || showInstitutionClaim || showAlumnaeActivation) ? withTimeout(apiService.fetchFullRegistry().catch(() => []), identityTimeout, []) : Promise.resolve([]),
                     !currentUser ? Promise.resolve([]) : withTimeout(apiService.fetchModuleRecords<InstitutionModuleState>('institution_module_states', (!isSuperAdmin && currentUser?.institutionId) ? currentUser.institutionId : undefined, undefined, { limit: 1000 }).catch(() => []), identityTimeout, []),
-                    (isGuestMode || isTenantScopedFastBoot) ? Promise.resolve([]) : withTimeout(apiService.fetchModuleRecords<any>('events', undefined, undefined, { limit: 10000 }).catch(() => []), identityTimeout, []),
-                    (!isTenantScopedFastBoot && (currentUser || showAlumnaeRegister || showInstitutionClaim || showAlumnaeActivation)) ? withTimeout(apiService.fetchModuleRecords<Constituency>('constituencies', undefined, undefined, { limit: 10000 }).catch(() => []), identityTimeout, []) : Promise.resolve([]),
+                    isGuestMode ? Promise.resolve([]) : withTimeout(apiService.fetchModuleRecords<any>('events', undefined, undefined, { limit: 10000 }).catch(() => []), identityTimeout, []),
+                    (currentUser || showAlumnaeRegister || showInstitutionClaim || showAlumnaeActivation) ? withTimeout(apiService.fetchModuleRecords<Constituency>('constituencies', undefined, undefined, { limit: 10000 }).catch(() => []), identityTimeout, []) : Promise.resolve([]),
                     isGuestMode ? Promise.resolve([]) : withTimeout(apiService.fetchModuleRecords<Branch>('branches', (!isSuperAdmin && currentUser?.institutionId) ? currentUser.institutionId : undefined, undefined, { limit: 500 }).catch(() => []), identityTimeout, []),
                 ]);
-
-                // Non-blocking background sync of secondary platform reference data for tenant users
-                if (isTenantScopedFastBoot) {
-                    setTimeout(() => {
-                        Promise.all([
-                            apiService.fetchModuleRecords<County>('counties', undefined, undefined, { limit: 10000 }).catch(() => []),
-                            apiService.fetchModuleRecords<Constituency>('constituencies', undefined, undefined, { limit: 10000 }).catch(() => []),
-                            apiService.fetchModuleRecords<any>('events', currentUser?.institutionId, undefined, { limit: 2000 }).catch(() => []),
-                        ]).then(([bgCounties, bgConstituencies, bgEvents]) => {
-                            if (bgCounties?.length) setCounties(bgCounties);
-                            if (bgConstituencies?.length) setConstituencies(bgConstituencies);
-                            if (bgEvents?.length) setEvents(bgEvents);
-                        }).catch(() => {});
-                    }, 50);
-                }
                 insts = results[0];
                 cnts = results[1];
                 sett = results[2];
@@ -3933,7 +3901,7 @@ NOTIFY pgrst, 'reload schema';
                 if (!n) return n;
                 const isVisitorType = n.type === 'guest_arrival' || n.type === 'visitor';
                 if (!isVisitorType) return n;
-                const nVid = String(n.metadata?.visitorId || (n as any).visitorId || (n as any).visitor_id || '');
+                const nVid = String(n.metadata?.visitorId || n.visitorId || (n as any).visitor_id || '');
                 const nVName = String(n.visitorName || n.metadata?.visitorName || '').trim().toLowerCase();
                 if ((nVid && nVid === v.id) || (v.name && nVName === v.name.trim().toLowerCase())) {
                     return {
@@ -4093,7 +4061,7 @@ NOTIFY pgrst, 'reload schema';
                     if (!n) return n;
                     const isVisitorType = n.type === 'guest_arrival' || n.type === 'visitor';
                     if (!isVisitorType) return n;
-                    const nVid = String(n.metadata?.visitorId || (n as any).visitorId || (n as any).visitor_id || '');
+                    const nVid = String(n.metadata?.visitorId || n.visitorId || (n as any).visitor_id || '');
                     const nVName = String(n.visitorName || n.metadata?.visitorName || '').trim().toLowerCase();
                     if ((nVid && nVid === existing.id) || (existing.visitorName && nVName === existing.visitorName.trim().toLowerCase())) {
                         return {
@@ -5180,7 +5148,7 @@ NOTIFY pgrst, 'reload schema';
                     const isVisitorType = n.type === 'guest_arrival' || n.type === 'visitor';
                     if (!isVisitorType) return n;
 
-                    const nVid = String(n.metadata?.visitorId || (n as any).visitorId || (n as any).visitor_id || '');
+                    const nVid = String(n.metadata?.visitorId || n.visitorId || (n as any).visitor_id || '');
                     const nVName = String(n.visitorName || n.metadata?.visitorName || '').trim().toLowerCase();
 
                     const matchedCampus = activeVisitors.some(v => 
@@ -5654,7 +5622,7 @@ NOTIFY pgrst, 'reload schema';
                         sms_config: (targetInst as any)?.sms_config || targetInst.smsConfig || parentCfg,
                         parentInstitutionId: parentInstId,
                         isBranch: true
-                    } as Institution;
+                    };
                     setInstitutions(prev => prev.map(i => i.id === targetInst!.id ? targetInst! : i));
                 }
             }
@@ -5817,9 +5785,9 @@ NOTIFY pgrst, 'reload schema';
                     countyId: targetCounty ? targetCounty.id : undefined,
                     branchId: isActualBranch ? institutionId : undefined,
                     role: fallbackRole as Role,
-                    email: targetCounty?.email || targetInst?.email || (registryEntry as any)?.email || `admin@${institutionId.replace('demo_', '').toLowerCase().replace(/[^a-z0-9]/g, '') || 'school'}.eduai.io`,
+                    email: targetCounty?.email || targetInst?.email || registryEntry?.email || `admin@${institutionId.replace('demo_', '').toLowerCase().replace(/[^a-z0-9]/g, '') || 'school'}.eduai.io`,
                     name: targetCounty?.adminName || (targetInst as any)?.adminName || `${cleanName} Admin`,
-                    phoneNumber: targetCounty?.phoneNumber || targetInst?.phoneNumber || (registryEntry as any)?.phoneNumber || '+254700000000',
+                    phoneNumber: targetCounty?.phoneNumber || targetInst?.phoneNumber || registryEntry?.phoneNumber || '+254700000000',
                     password: 'password123',
                     expertise: targetCounty ? ['County Administration'] : []
                 };
@@ -6137,15 +6105,6 @@ NOTIFY pgrst, 'reload schema';
                 } catch (_) {}
                 setCurrentUser(saUser);
                 apiService.storeSession(saUser);
-                try {
-                    localStorage.setItem('eduai_user_session', JSON.stringify(saUser));
-                    localStorage.setItem('user', JSON.stringify(saUser));
-                    if (saUser.role) localStorage.setItem('eduai_active_role', saUser.role);
-                    if (saUser.institutionId) {
-                        localStorage.setItem('eduai_active_institution_id', saUser.institutionId);
-                        localStorage.setItem('activeInstitutionId', saUser.institutionId);
-                    }
-                } catch (_) {}
                 setIsTransitioning(false);
                 window.location.href = window.location.origin + window.location.pathname;
             }, 100);
@@ -6837,7 +6796,7 @@ NOTIFY pgrst, 'reload schema';
                 const isVisitorType = n.type === 'guest_arrival' || n.type === 'visitor';
                 if (!isVisitorType) return n;
 
-                const nVid = String(n.metadata?.visitorId || (n as any).visitorId || (n as any).visitor_id || '');
+                const nVid = String(n.metadata?.visitorId || n.visitorId || (n as any).visitor_id || '');
                 const nVName = String(n.visitorName || n.metadata?.visitorName || '').trim().toLowerCase();
 
                 if ((nVid && (nVid === visitorId || nVid === targetVisitorId)) || (targetVisitorName && nVName === targetVisitorName.trim().toLowerCase()) || n.id === notification.id) {
@@ -7276,7 +7235,7 @@ NOTIFY pgrst, 'reload schema';
                     status: 'active',
                     expertise: ['Administration'],
                     staffId: 'ADMIN-01'
-                } as User;
+                };
                 const savedInst = await apiService.saveInstitution(newInstitution, { strict: true });
                 if (!savedInst || (savedInst as any)._offlineCreated || (savedInst as any)._isPendingSync || (savedInst as any)._is_pending_sync) {
                     throw new Error('Could not persist institution account to the server database. Please retry.');
@@ -8671,6 +8630,19 @@ NOTIFY pgrst, 'reload schema';
         currentInstitution: activeInstitution!,
         farmers: coopFarmers,
         collections: coopCollections,
+        agrovetInventory: coopAgrovetInventory,
+        agrovetSales: coopAgrovetSales,
+        saccoAccounts,
+        saccoTransactions,
+        onLogAction: handleLogAction,
+    }), [currentUser, activeInstitution, coopFarmers, coopCollections, coopAgrovetInventory, coopAgrovetSales, saccoAccounts, saccoTransactions, handleLogAction]);
+
+    const riderPortalProps = useMemo(() => ({
+        currentUser: currentUser || undefined,
+        currentInstitution: activeInstitution!,
+        riders: coopRiders,
+        collections: coopCollections,
+        onLogAction: handleLogAction,
     }), [currentUser, activeInstitution, coopRiders, coopCollections, handleLogAction]);
 
     const tenantPortalProps = useMemo(() => ({
@@ -9291,26 +9263,13 @@ NOTIFY pgrst, 'reload schema';
                                     });
                                 } : undefined
                             }
-                            exitPerspectiveLabel={(() => {
-                                if (originalResellerSession || localStorage.getItem('eduai_reseller_session')) {
-                                    return "Return to Reseller Portal";
-                                }
-                                let orig: any = originalSuperAdminSession;
-                                if (!orig) {
-                                    try {
-                                        const raw = localStorage.getItem('eduai_super_admin_session');
-                                        if (raw) orig = JSON.parse(raw);
-                                    } catch (_) {}
-                                }
-                                if (orig) {
-                                    const r = String(orig.role || '').toLowerCase().trim();
-                                    if (isSuperAdminUser(orig) || r === 'super_admin' || r === 'superadmin') return "Return to Super Admin";
-                                    if (['bursar', 'finance', 'finance_officer', 'accountant'].includes(r)) return "Return to Bursar Portal";
-                                    const label = r ? r.replace(/_/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase()) : 'Admin';
-                                    return `Return to ${label}`;
-                                }
-                                return "Exit Perspective";
-                            })()}
+                            exitPerspectiveLabel={
+                                (originalResellerSession || localStorage.getItem('eduai_reseller_session'))
+                                    ? "Return to Reseller Portal"
+                                    : (originalSuperAdminSession || localStorage.getItem('eduai_super_admin_session'))
+                                        ? "Return to Super Admin"
+                                        : "Exit Perspective"
+                            }
                             onToggleHealthSystem={() => setIsHealthSystemOpen(!isHealthSystemOpen)}
                             onTogglePharmacySystem={() => setIsPharmacySystemOpen(!isPharmacySystemOpen)}
                             isHealthSystemOpen={isHealthSystemOpen}
@@ -9803,7 +9762,7 @@ NOTIFY pgrst, 'reload schema';
                                             onExitPerspective={(originalResellerSession || localStorage.getItem('eduai_reseller_session')) ? onRestoreResellerSession : (originalSuperAdminSession ? onRestoreSuperAdminSession : (impersonatedRole ? () => setImpersonatedRole(null) : undefined))}
                                         />
                                     </DrivingSchoolProvider>
-                                ) : (isDSAccountUser && (activeRole as string) !== 'super_admin') || (isDSWorkspace && activeRole !== 'student' && activeRole !== 'parent' && (activeRole as string) !== 'super_admin') ? (
+                                ) : (isDSAccountUser && activeRole !== 'super_admin') || (isDSWorkspace && activeRole !== 'student' && activeRole !== 'parent' && activeRole !== 'super_admin') ? (
                                     <DrivingSchoolProvider institutionId={effectiveDSInstitution?.id || activeInstitution?.id || currentUser.institutionId} currentUser={currentUser}>
                                         <DrivingSchoolManager
                                             currentUser={currentUser}
@@ -9899,21 +9858,6 @@ NOTIFY pgrst, 'reload schema';
                                         ...parentProps,
                                         companyDetails,
                                         user: currentUser,
-                                        onExitPerspective: (originalResellerSession || localStorage.getItem('eduai_reseller_session')) ? onRestoreResellerSession : (originalSuperAdminSession || localStorage.getItem('eduai_super_admin_session')) ? onRestoreSuperAdminSession : undefined,
-                                        exitPerspectiveLabel: (() => {
-                                            let orig: any = originalSuperAdminSession;
-                                            if (!orig) {
-                                                try {
-                                                    const raw = localStorage.getItem('eduai_super_admin_session');
-                                                    if (raw) orig = JSON.parse(raw);
-                                                } catch (_) {}
-                                            }
-                                            const r = String(orig?.role || '').toLowerCase().trim();
-                                            if (['bursar', 'finance', 'finance_officer', 'accountant'].includes(r)) return 'Return to Bursar Portal';
-                                            if (orig && (isSuperAdminUser(orig) || r === 'super_admin' || r === 'superadmin')) return 'Return to Super Admin';
-                                            if (r) return `Return to ${r.replace(/_/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase())}`;
-                                            return 'Return to Admin';
-                                        })(),
                                         users,
                                         subjects,
                                         getSubjectById,
@@ -10523,7 +10467,7 @@ NOTIFY pgrst, 'reload schema';
                          ) : showMarketplace ? (
                             <PropertyMarketplaceView 
                                 carListings={carListings} 
-                                onClientOnboarded={(newInst: any) => {
+                                onClientOnboarded={(newInst) => {
                                     setInstitutions(prev => [newInst, ...(prev || [])]);
                                 }}
                             />

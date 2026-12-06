@@ -284,7 +284,7 @@ export const PMLogsReportsView: React.FC<PMLogsReportsViewProps> = ({
         const items: UnifiedPMLogItem[] = [];
 
         // 1. Rent Collections & Payments
-        payments.forEach((p: any) => {
+        payments.forEach(p => {
             const lease = p.leaseId ? leaseMap.get(p.leaseId) : undefined;
             const tenant = lease?.tenantId ? tenantMap.get(lease.tenantId) : undefined;
             const unit = lease?.unitId ? unitMap.get(lease.unitId) : undefined;
@@ -312,7 +312,7 @@ export const PMLogsReportsView: React.FC<PMLogsReportsViewProps> = ({
         });
 
         // 2. Invoices Generated
-        invoices.forEach((inv: any) => {
+        invoices.forEach(inv => {
             const lease = inv.leaseId ? leaseMap.get(inv.leaseId) : undefined;
             const tenant = inv.tenantId ? tenantMap.get(inv.tenantId) : (lease?.tenantId ? tenantMap.get(lease.tenantId) : undefined);
             const unit = inv.unitId ? unitMap.get(inv.unitId) : (lease?.unitId ? unitMap.get(lease.unitId) : undefined);
@@ -340,7 +340,7 @@ export const PMLogsReportsView: React.FC<PMLogsReportsViewProps> = ({
         });
 
         // 3. Landlord Disbursements
-        disbursements.forEach((d: any) => {
+        disbursements.forEach(d => {
             const landlord = d.landlordId ? landlordMap.get(d.landlordId) : undefined;
             const prop = d.propertyId ? propertyMap.get(d.propertyId) : undefined;
 
@@ -364,7 +364,7 @@ export const PMLogsReportsView: React.FC<PMLogsReportsViewProps> = ({
         });
 
         // 4. Property Expenses
-        expenses.forEach((ex: any) => {
+        expenses.forEach(ex => {
             const prop = ex.propertyId ? propertyMap.get(ex.propertyId) : undefined;
             items.push({
                 id: `pm_exp_${ex.id}`,
@@ -386,7 +386,7 @@ export const PMLogsReportsView: React.FC<PMLogsReportsViewProps> = ({
         });
 
         // 5. Utility Meter Readings
-        utilityReadings.forEach((u: any) => {
+        utilityReadings.forEach(u => {
             const unit = u.unitId ? unitMap.get(u.unitId) : undefined;
             const prop = u.propertyId ? propertyMap.get(u.propertyId) : (unit?.propertyId ? propertyMap.get(unit.propertyId) : undefined);
 
@@ -410,7 +410,7 @@ export const PMLogsReportsView: React.FC<PMLogsReportsViewProps> = ({
         });
 
         // 6. Notice Transmission Letters
-        notices.forEach((n: any) => {
+        notices.forEach(n => {
             const lease = n.leaseId ? leaseMap.get(n.leaseId) : undefined;
             const tenant = n.tenantId ? tenantMap.get(n.tenantId) : (lease?.tenantId ? tenantMap.get(lease.tenantId) : undefined);
             const unit = lease?.unitId ? unitMap.get(lease.unitId) : undefined;
@@ -437,7 +437,7 @@ export const PMLogsReportsView: React.FC<PMLogsReportsViewProps> = ({
         });
 
         // 7. Move-out & Vacate Inspections
-        inspections.forEach((insp: any) => {
+        inspections.forEach(insp => {
             const lease = insp.leaseId ? leaseMap.get(insp.leaseId) : undefined;
             const tenant = lease?.tenantId ? tenantMap.get(lease.tenantId) : undefined;
             const unit = insp.unitId ? unitMap.get(insp.unitId) : (lease?.unitId ? unitMap.get(lease.unitId) : undefined);
@@ -465,7 +465,7 @@ export const PMLogsReportsView: React.FC<PMLogsReportsViewProps> = ({
         });
 
         // 8. Deposit Refunds
-        depositRefunds.forEach((ref: any) => {
+        depositRefunds.forEach(ref => {
             const lease = ref.leaseId ? leaseMap.get(ref.leaseId) : undefined;
             const tenant = ref.tenantId ? tenantMap.get(ref.tenantId) : (lease?.tenantId ? tenantMap.get(lease.tenantId) : undefined);
             const unit = lease?.unitId ? unitMap.get(lease.unitId) : undefined;
@@ -536,7 +536,7 @@ export const PMLogsReportsView: React.FC<PMLogsReportsViewProps> = ({
         });
 
         // 11. Remote SMS Communication Logs
-        remoteSmsLogs.forEach((sms: any) => {
+        remoteSmsLogs.forEach(sms => {
             items.push({
                 id: `sms_${sms.id}`,
                 timestamp: parseSafeIsoDate((sms as any).created_at || sms.timestamp, (sms as any).sent_at, '12:00:00'),

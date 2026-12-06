@@ -10,10 +10,8 @@ import { SynergyHub } from './SynergyHub';
 import { 
     Sparkles, Home, Receipt, BadgeCheck, Clock, AlertCircle, Truck, FileText, X, 
     CreditCard, TrendingUp, Wallet, Calendar, ArrowLeft, CheckCircle2,
-    Bus, MapPin, Phone, Check, Plus, ChevronRight, CheckCircle, XCircle, ArrowRight, Loader2, Navigation, ShieldCheck, RefreshCw, Compass, Info, BookOpen
+    Bus, MapPin, Phone, Check, Plus, ChevronRight, CheckCircle, XCircle, ArrowRight, Loader2, Navigation, ShieldCheck, RefreshCw, Compass, Info
 } from 'lucide-react';
-import { ParentAcademicsTab } from './ParentAcademicsTab';
-import { ParentFinanceTab } from './ParentFinanceTab';
 import { TransportDisruptionAlert } from './TransportDisruptionAlert';
 import type { TransportDisruption } from './TransportDisruptionAlert';
 import type { TransportFeeInvoice, RouteFeeSetting, TripPreference, BillingCycle } from './TransportBillingManager';
@@ -48,8 +46,6 @@ interface ParentViewProps {
     isSimulatorMode?: boolean;
     companyDetails?: any;
     onLogAction?: (msg: string) => Promise<void> | void;
-    onExitPerspective?: () => void;
-    exitPerspectiveLabel?: string;
 }
 
 import { AttendanceAnalytics } from './AttendanceAnalytics';
@@ -394,7 +390,7 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
 
     const demoChild = effectiveChildren[0];
 
-    const [activePanel, setActivePanel] = useState<'dashboard' | 'academics' | 'finance' | 'synergy' | 'transport' | 'pocket_money'>('dashboard');
+    const [activePanel, setActivePanel] = useState<'dashboard' | 'synergy' | 'transport' | 'pocket_money'>('dashboard');
 
     // ── Transport Invoice & Statement States ──────────────────────────────────
     const transportInvKey = user?.institutionId ? `eduai_transport_fee_invoices_${user.institutionId}` : null;
@@ -428,11 +424,6 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
 
     // Remedial Billing States
     const [remedialInvoices, setRemedialInvoices] = useState<any[]>([]);
-    const [schoolFeeInvoices, setSchoolFeeInvoices] = useState<any[]>([]);
-    const [schoolFeeReceipts, setSchoolFeeReceipts] = useState<any[]>([]);
-    const [libraryTransactions, setLibraryTransactions] = useState<any[]>([]);
-    const [libraryFines, setLibraryFines] = useState<any[]>([]);
-    const [libraryBooks, setLibraryBooks] = useState<any[]>([]);
     const [selectedRemedialInvoice, setSelectedRemedialInvoice] = useState<any | null>(null);
     const [isRemedialPaymentModalOpen, setIsRemedialPaymentModalOpen] = useState(false);
     const [remedialInstallmentAmount, setRemedialInstallmentAmount] = useState<string>('');
@@ -440,23 +431,11 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
     const loadRemedialInvoices = async () => {
         try {
             const childIds = effectiveChildren.map(c => c.id);
-            const instId = user?.institutionId || effectiveChildren[0]?.institutionId;
-            const [allInvoices, allReceipts, allLibTxns, allLibFines, allLibBooks] = await Promise.all([
-                apiService.fetchModuleRecords('invoices', instId).catch(() => []),
-                apiService.fetchModuleRecords('receipts', instId).catch(() => []),
-                apiService.fetchModuleRecords('library_transactions', instId).catch(() => []),
-                apiService.fetchModuleRecords('library_fines', instId).catch(() => []),
-                apiService.fetchModuleRecords('books', instId).catch(() => []),
-            ]);
-            const childIdSet = new Set(childIds);
-            const childInvoices = (allInvoices || []).filter((inv: any) => inv && childIds.includes(inv.studentId || inv.student_id));
-            setSchoolFeeInvoices(childInvoices);
-            setSchoolFeeReceipts((allReceipts || []).filter((r: any) => r && childIds.includes(r.studentId || r.student_id)));
-            setLibraryTransactions((allLibTxns || []).filter((t: any) => t && childIdSet.has(t.userId || t.user_id || t.studentId || t.student_id || t.borrowerId || t.borrower_id)));
-            setLibraryFines((allLibFines || []).filter((f: any) => f && childIdSet.has(f.userId || f.user_id || f.studentId || f.student_id || f.borrowerId || f.borrower_id)));
-            setLibraryBooks(allLibBooks || []);
-            const filtered = childInvoices.filter((inv: any) => 
-                inv.invoiceNumber?.startsWith('REMEDIAL-') || inv.items?.[0]?.description?.includes('Remedial')
+            const allInvoices = await apiService.fetchModuleRecords('invoices');
+            const filtered = (allInvoices || []).filter((inv: any) => 
+                inv && 
+                childIds.includes(inv.studentId) && 
+                (inv.invoiceNumber?.startsWith('REMEDIAL-') || inv.items?.[0]?.description?.includes('Remedial'))
             );
             setRemedialInvoices(filtered);
         } catch (e) {
@@ -665,7 +644,7 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                 period: period
             };
 
-            await apiService.saveModuleRecord('transport_subscription_requests', payload);
+            await apiService.saveModuleRecord('transport_subscription_requests', payload, instId);
 
             try {
                 const localKey = `eduai_transport_subscription_requests_${instId}`;
@@ -694,10 +673,10 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                 dueDate: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
                 institutionId: instId,
                 parentPhone: subParentPhone.trim()
-            } as TransportFeeInvoice;
+            };
 
             try {
-                await apiService.saveModuleRecord('transport_fee_invoices', newInvoice);
+                await apiService.saveModuleRecord('transport_fee_invoices', newInvoice, instId);
                 const invLocalKey = `eduai_transport_fee_invoices_${instId}`;
                 const existingInvs = JSON.parse(localStorage.getItem(invLocalKey) || '[]');
                 existingInvs.unshift(newInvoice);
@@ -933,68 +912,10 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
     };
 
     return (
-        <div className="space-y-8 py-6 pb-24 md:pb-6">
-            {/* Impersonation Return Banner for Bursar / Admin / Super Admin */}
-            {(props.onExitPerspective || (typeof window !== 'undefined' && (localStorage.getItem('eduai_super_admin_session') || sessionStorage.getItem('eduai_impersonated_by_admin') === 'true'))) && (() => {
-                let storedOrig: any = null;
-                try {
-                    const raw = localStorage.getItem('eduai_super_admin_session');
-                    if (raw) storedOrig = JSON.parse(raw);
-                } catch (_) {}
-                const origRole = String(storedOrig?.role || '').toLowerCase().trim();
-                const fallbackLabel = ['bursar', 'finance', 'finance_officer', 'accountant'].includes(origRole)
-                    ? 'Return to Bursar Portal'
-                    : (origRole === 'super_admin' || origRole === 'superadmin' || storedOrig?.isSuperAdmin)
-                        ? 'Return to Super Admin'
-                        : origRole
-                            ? `Return to ${origRole.replace(/_/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase())}`
-                            : 'Return to Admin';
-                const btnLabel = props.exitPerspectiveLabel || fallbackLabel;
-                const handleReturn = () => {
-                    if (props.onExitPerspective) {
-                        props.onExitPerspective();
-                        return;
-                    }
-                    if (storedOrig) {
-                        localStorage.removeItem('eduai_super_admin_session');
-                        localStorage.removeItem('eduai_impersonated_user');
-                        try { sessionStorage.removeItem('eduai_impersonated_by_admin'); } catch (_) {}
-                        apiService.storeSession(storedOrig);
-                        try {
-                            localStorage.setItem('eduai_user_session', JSON.stringify(storedOrig));
-                            localStorage.setItem('user', JSON.stringify(storedOrig));
-                            if (storedOrig.role) localStorage.setItem('eduai_active_role', storedOrig.role);
-                            if (storedOrig.institutionId) {
-                                localStorage.setItem('eduai_active_institution_id', storedOrig.institutionId);
-                                localStorage.setItem('activeInstitutionId', storedOrig.institutionId);
-                            }
-                        } catch (_) {}
-                        window.location.href = window.location.origin + window.location.pathname;
-                    }
-                };
-                return (
-                    <div className="bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-md flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                            <p className="text-[10px] font-black uppercase tracking-widest text-amber-300">Previewing Parent Portal</p>
-                            <p className="text-xs text-slate-300 truncate">
-                                Viewing as {user?.name || 'Parent'}{storedOrig?.name ? ` • Signed in from ${storedOrig.name}` : ''}
-                            </p>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={handleReturn}
-                            className="min-h-[44px] px-4 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 shrink-0 active:scale-95 cursor-pointer"
-                        >
-                            <ArrowLeft className="w-4 h-4" />
-                            <span>{btnLabel}</span>
-                        </button>
-                    </div>
-                );
-            })()}
-
+        <div className="space-y-10 py-6">
             {/* Contextual Navigation Bar */}
             <div className="border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-2xl shadow-sm px-2 flex justify-between items-center">
-                <nav className="-mb-px flex space-x-6 overflow-x-auto no-scrollbar">
+                <nav className="-mb-px flex space-x-8 overflow-x-auto no-scrollbar">
                     <button
                         onClick={() => setActivePanel('dashboard')}
                         className={`py-4 px-4 border-b-2 font-black text-xs uppercase tracking-widest transition-all whitespace-nowrap flex items-center gap-2 ${
@@ -1003,24 +924,6 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                     >
                         <Home className="w-4 h-4 text-indigo-500" />
                         Family Dashboard
-                    </button>
-                    <button
-                        onClick={() => setActivePanel('academics')}
-                        className={`py-4 px-4 border-b-2 font-black text-xs uppercase tracking-widest transition-all whitespace-nowrap flex items-center gap-2 ${
-                            activePanel === 'academics' ? 'border-indigo-650 text-indigo-650' : 'border-transparent text-slate-500 hover:text-slate-700'
-                        }`}
-                    >
-                        <BookOpen className="w-4 h-4 text-blue-500" />
-                        Academics
-                    </button>
-                    <button
-                        onClick={() => setActivePanel('finance')}
-                        className={`py-4 px-4 border-b-2 font-black text-xs uppercase tracking-widest transition-all whitespace-nowrap flex items-center gap-2 ${
-                            activePanel === 'finance' ? 'border-indigo-650 text-indigo-650' : 'border-transparent text-slate-500 hover:text-slate-700'
-                        }`}
-                    >
-                        <CreditCard className="w-4 h-4 text-emerald-600" />
-                        Finance
                     </button>
                     <button
                         onClick={() => setActivePanel('transport')}
@@ -1076,133 +979,7 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                         </button>
                     </div>
 
-            <div className="space-y-6">
-                {/* Android-First 2x2 Quick Action Grid */}
-                {(() => {
-                    const childIdSet = new Set(effectiveChildren.map(c => c.id));
-                    const schoolBal = (schoolFeeInvoices || [])
-                        .filter((inv: any) => inv && childIdSet.has(inv.studentId || inv.student_id))
-                        .reduce((s: number, inv: any) => {
-                            const b = inv.balance !== undefined ? Number(inv.balance) : Math.max(0, Number(inv.totalAmount ?? inv.amount ?? 0) - Number(inv.paidAmount ?? 0));
-                            return s + Math.max(0, b);
-                        }, 0);
-                    const trpBal = (effectiveTransportInvoices || [])
-                        .filter((inv: any) => inv && childIdSet.has(inv.studentId) && inv.status !== 'paid')
-                        .reduce((s: number, inv: any) => s + Number(inv.finalAmount ?? inv.baseAmount ?? 0), 0);
-                    const remBal = (remedialInvoices || [])
-                        .filter((inv: any) => inv && childIdSet.has(inv.studentId || inv.student_id) && inv.status !== 'paid')
-                        .reduce((s: number, inv: any) => s + Math.max(0, Number(inv.balance ?? (Number(inv.totalAmount ?? inv.amount ?? 0) - Number(inv.paidAmount ?? 0)))), 0);
-                    const totalBalanceDue = schoolBal + trpBal + remBal;
-
-                    const childAtts = (studentAttendances || []).filter(a => a && childIdSet.has(a.studentId));
-                    const attPct = childAtts.length > 0
-                        ? Math.round((childAtts.filter(a => a.status === 'present' || a.status === 'late').length / childAtts.length) * 100)
-                        : 100;
-                    const childMarksCount = (props.assessmentMarks || []).filter(m => m && childIdSet.has(m.studentId) && m.marks !== null && m.marks !== undefined).length;
-                    const todayName = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date().getDay()];
-                    const todayLessonsCount = (generatedTimetable || []).filter(t => t && String(t.day || '').toLowerCase() === todayName.toLowerCase()).length;
-
-                    return (
-                        <>
-                            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                                <button
-                                    type="button"
-                                    onClick={() => setActivePanel('academics')}
-                                    className="min-h-[68px] p-4 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm hover:border-indigo-400 text-left flex items-center gap-3 transition-all active:scale-95"
-                                >
-                                    <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
-                                        <BookOpen className="w-5 h-5" />
-                                    </div>
-                                    <div className="min-w-0">
-                                        <p className="font-black text-xs uppercase tracking-wider text-slate-900 dark:text-white">Academics</p>
-                                        <p className="text-[11px] text-slate-500 truncate">{childMarksCount} marks • Timetable</p>
-                                    </div>
-                                </button>
-
-                                <button
-                                    type="button"
-                                    onClick={() => setActivePanel('finance')}
-                                    className="min-h-[68px] p-4 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm hover:border-emerald-400 text-left flex items-center gap-3 transition-all active:scale-95"
-                                >
-                                    <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                                        <CreditCard className="w-5 h-5" />
-                                    </div>
-                                    <div className="min-w-0">
-                                        <p className="font-black text-xs uppercase tracking-wider text-slate-900 dark:text-white">Pay Fees</p>
-                                        <p className={`text-[11px] font-bold truncate ${totalBalanceDue > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
-                                            {totalBalanceDue > 0 ? `KES ${totalBalanceDue.toLocaleString()}` : 'Cleared'}
-                                        </p>
-                                    </div>
-                                </button>
-
-                                <button
-                                    type="button"
-                                    onClick={() => setActivePanel('pocket_money')}
-                                    className="min-h-[68px] p-4 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm hover:border-emerald-400 text-left flex items-center gap-3 transition-all active:scale-95"
-                                >
-                                    <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
-                                        <Wallet className="w-5 h-5" />
-                                    </div>
-                                    <div className="min-w-0">
-                                        <p className="font-black text-xs uppercase tracking-wider text-slate-900 dark:text-white">Pocket Money</p>
-                                        <p className="text-[11px] text-slate-500 truncate">Wallet &amp; Top-up</p>
-                                    </div>
-                                </button>
-
-                                <button
-                                    type="button"
-                                    onClick={() => setActivePanel('synergy')}
-                                    className="min-h-[68px] p-4 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-sm hover:border-amber-400 text-left flex items-center gap-3 transition-all active:scale-95"
-                                >
-                                    <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                                        <Sparkles className="w-5 h-5" />
-                                    </div>
-                                    <div className="min-w-0">
-                                        <p className="font-black text-xs uppercase tracking-wider text-slate-900 dark:text-white">Synergy Hub</p>
-                                        <p className="text-[11px] text-slate-500 truncate">Message School</p>
-                                    </div>
-                                </button>
-                            </div>
-
-                            {/* Today at a Glance: 2-Card Live Snapshot */}
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                <div className="bg-gradient-to-br from-slate-900 to-emerald-950 text-white p-5 rounded-3xl shadow-md flex items-center justify-between gap-4">
-                                    <div>
-                                        <p className="text-[10px] font-black uppercase tracking-widest text-emerald-300">Fee Balance Snapshot</p>
-                                        <p className="text-2xl font-black mt-1">KES {totalBalanceDue.toLocaleString()}</p>
-                                        <p className="text-[11px] text-slate-300 mt-0.5">
-                                            Tuition, Transport &amp; Remedial combined
-                                        </p>
-                                    </div>
-                                    <button
-                                        type="button"
-                                        onClick={() => setActivePanel('finance')}
-                                        className="min-h-[44px] px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-2xl text-xs font-black uppercase tracking-wider shrink-0 active:scale-95"
-                                    >
-                                        View / Pay
-                                    </button>
-                                </div>
-
-                                <div className="bg-gradient-to-br from-indigo-950 to-slate-900 text-white p-5 rounded-3xl shadow-md flex items-center justify-between gap-4">
-                                    <div>
-                                        <p className="text-[10px] font-black uppercase tracking-widest text-indigo-300">Today at a Glance</p>
-                                        <p className="text-2xl font-black mt-1">{attPct}% Attendance</p>
-                                        <p className="text-[11px] text-slate-300 mt-0.5">
-                                            {todayLessonsCount} lessons today • {childMarksCount} graded marks
-                                        </p>
-                                    </div>
-                                    <button
-                                        type="button"
-                                        onClick={() => setActivePanel('academics')}
-                                        className="min-h-[44px] px-4 py-2 bg-indigo-500 hover:bg-indigo-400 text-white rounded-2xl text-xs font-black uppercase tracking-wider shrink-0 active:scale-95"
-                                    >
-                                        Academics
-                                    </button>
-                                </div>
-                            </div>
-                        </>
-                    );
-                })()}
+            <div className="space-y-8">
 
                 {/* Transport Disruption Alert Banner */}
                 {effectiveTransportAlerts.filter((a: any) => a.status === 'active').length > 0 && (
@@ -1360,49 +1137,6 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                 )}
             </div>
             </>
-            ) : activePanel === 'academics' ? (
-                <ParentAcademicsTab
-                    childrenList={effectiveChildren}
-                    courses={courses}
-                    subjects={subjects}
-                    assessments={props.assessments || []}
-                    assessmentMarks={props.assessmentMarks || []}
-                    libraryTransactions={libraryTransactions}
-                    libraryFines={libraryFines}
-                    libraryBooks={libraryBooks}
-                    studentAttendances={studentAttendances}
-                    generatedTimetable={generatedTimetable}
-                    leaveOutRequests={localLeaveOuts}
-                    getSubjectById={getSubjectById}
-                    getLecturerById={getLecturerById}
-                    getRoomById={getRoomById}
-                    onOpenSynergy={() => setActivePanel('synergy')}
-                />
-            ) : activePanel === 'finance' ? (
-                <ParentFinanceTab
-                    childrenList={effectiveChildren}
-                    schoolInvoices={schoolFeeInvoices}
-                    schoolReceipts={schoolFeeReceipts}
-                    remedialInvoices={remedialInvoices}
-                    transportInvoices={transportInvoices}
-                    institutionName={props.companyDetails?.name}
-                    institutionAddress={props.companyDetails?.address}
-                    institutionPhone={props.companyDetails?.phoneNumber}
-                    institutionId={user?.institutionId || effectiveChildren[0]?.institutionId}
-                    parentPhone={user?.phoneNumber}
-                    onPayTransportInvoice={(inv) => {
-                        setSelectedInvoice(inv);
-                        setPaymentSuccess(false);
-                    }}
-                    onPayRemedialInvoice={(inv) => {
-                        setSelectedRemedialInvoice(inv);
-                        const bal = Math.max(0, Number(inv.balance ?? (Number(inv.totalAmount ?? inv.amount ?? 0) - Number(inv.paidAmount ?? 0))));
-                        setRemedialInstallmentAmount(String(bal));
-                        setPaymentSuccess(false);
-                        setIsRemedialPaymentModalOpen(true);
-                    }}
-                    onOpenPocketMoney={() => setActivePanel('pocket_money')}
-                />
             ) : activePanel === 'pocket_money' ? (
                 <ParentPocketMoneyPanel
                     parentUser={user}
@@ -2855,38 +2589,6 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                     </div>
                 );
             })()}
-
-            {/* Android-First Thumb-Zone Bottom Navigation Bar (Mobile) */}
-            <nav
-                aria-label="Parent Portal Mobile Navigation"
-                className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 flex items-center justify-around shadow-2xl"
-            >
-                {[
-                    { id: 'dashboard', label: 'Home', icon: Home },
-                    { id: 'academics', label: 'Academics', icon: BookOpen },
-                    { id: 'finance', label: 'Finance', icon: CreditCard },
-                    { id: 'transport', label: 'Bus', icon: Truck },
-                    { id: 'pocket_money', label: 'Wallet', icon: Wallet },
-                ].map(item => {
-                    const Icon = item.icon;
-                    const active = activePanel === item.id;
-                    return (
-                        <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => setActivePanel(item.id as any)}
-                            className={`min-h-[48px] flex-1 flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
-                                active
-                                    ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50/80 dark:bg-indigo-950/50'
-                                    : 'text-slate-500 dark:text-slate-400'
-                            }`}
-                        >
-                            <Icon className="w-5 h-5" />
-                            <span>{item.label}</span>
-                        </button>
-                    );
-                })}
-            </nav>
         </div>
     );
 };

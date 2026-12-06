@@ -1988,7 +1988,7 @@ export const DSStaffManager: React.FC<DSStaffManagerProps> = ({
                                                     </span>
                                                 </div>
                                                 <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium leading-relaxed">
-                                                    {tab.desc}
+                                                    {tab.description}
                                                 </p>
                                                 {isSettings && (
                                                     <span className="inline-block mt-1 text-[9px] font-bold text-amber-600 dark:text-amber-400">

@@ -64,22 +64,10 @@ function serveFile(res, filePath, contentType) {
 }
 
 const server = http.createServer((req, res) => {
-    // CORS allowlist (uses ALLOWED_ORIGINS env var when configured) & baseline security headers
-    const allowedOrigins = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
-    const reqOrigin = req.headers.origin;
-    if (allowedOrigins.length > 0) {
-        if (reqOrigin && allowedOrigins.includes(reqOrigin)) {
-            res.setHeader('Access-Control-Allow-Origin', reqOrigin);
-            res.setHeader('Vary', 'Origin');
-        }
-    } else {
-        res.setHeader('Access-Control-Allow-Origin', '*');
-    }
+    // CORS headers for all API and storage calls
+    res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
 
     if (req.method === 'OPTIONS') {
         res.writeHead(200);

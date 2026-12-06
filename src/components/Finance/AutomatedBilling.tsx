@@ -213,8 +213,8 @@ export const AutomatedBilling: React.FC<AutomatedBillingProps> = ({
         // Exclude students in the approval stage from automated billing
         const isApprovedActive = (s: User) => {
             const enr = studentEnrollmentMap.get(s.id);
-            const rawStatus = String(enr?.status || (s as any).enrollmentStatus || (s as any).enrollment_status || (s as any).status || '').toLowerCase().trim();
-            return !((rawStatus === 'enrolled' || rawStatus === 'pending' || rawStatus === 'pending_approval' || rawStatus === 'unapproved') && (rawStatus as string) !== 'active');
+            const rawStatus = String(enr?.status || (s as any).enrollmentStatus || (s as any).enrollment_status || s.status || '').toLowerCase().trim();
+            return !((rawStatus === 'enrolled' || rawStatus === 'pending' || rawStatus === 'pending_approval' || rawStatus === 'unapproved') && rawStatus !== 'active');
         };
 
         const activeStudents = students.filter(isApprovedActive);
