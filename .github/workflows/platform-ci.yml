@@ -32,6 +32,8 @@ jobs:
           - property
           - ds
           - logistics
+          - retail
+          - his
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
