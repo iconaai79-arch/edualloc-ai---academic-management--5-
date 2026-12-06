@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
     CreditCard, Receipt as ReceiptIcon, FileText, Printer,
-    CheckCircle2, AlertCircle, Wallet, Bus, BookOpen, Eye, X
+    CheckCircle2, AlertCircle, Wallet, Bus, BookOpen, Eye, X, Download
 } from 'lucide-react';
 import type { User } from '../types';
 import type { TransportFeeInvoice } from './TransportBillingManager';
@@ -51,6 +51,12 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
     const [selectedChildId, setSelectedChildId] = useState<string>('all');
     const [subSection, setSubSection] = useState<'invoices' | 'receipts' | 'other'>('invoices');
     const [viewingDocument, setViewingDocument] = useState<{ kind: 'invoice' | 'receipt'; record: any } | null>(null);
+    const [isStatementOpen, setIsStatementOpen] = useState<boolean>(false);
+    const [stmtFromDate, setStmtFromDate] = useState<string>(() => {
+        const d = new Date();
+        return `${d.getFullYear()}-01-01`;
+    });
+    const [stmtToDate, setStmtToDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
 
     const childIds = useMemo(() => {
         if (selectedChildId === 'all') return new Set(childrenList.map(c => c.id));
@@ -134,11 +140,11 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
                 <div className="flex items-center gap-2">
                     <button
                         type="button"
-                        onClick={() => window.print()}
+                        onClick={() => setIsStatementOpen(true)}
                         className="min-h-[44px] px-4 py-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200 flex items-center gap-2 shadow-sm active:scale-95"
                     >
-                        <Printer className="w-4 h-4 text-emerald-500" />
-                        <span>Print Statement</span>
+                        <FileText className="w-4 h-4 text-emerald-500" />
+                        <span>Fee Statement</span>
                     </button>
                     {onOpenPocketMoney && (
                         <button
@@ -605,6 +611,259 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
                                         </div>
                                     )}
                                 </div>
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
+
+            {/* Self-Service Fee Statement Generator Modal with Date Range Filters */}
+            {isStatementOpen && (() => {
+                const toIsoDay = (raw: any): string => {
+                    if (!raw) return '';
+                    const s = String(raw);
+                    return s.includes('T') ? s.split('T')[0] : s.slice(0, 10);
+                };
+
+                type LedgerRow = {
+                    id: string;
+                    date: string;
+                    type: 'Invoice' | 'Receipt';
+                    ref: string;
+                    description: string;
+                    debit: number;
+                    credit: number;
+                    balance: number;
+                };
+
+                const allEntries: Omit<LedgerRow, 'balance'>[] = [
+                    ...filteredSchoolInvoices.map(inv => ({
+                        id: `inv_${inv.id}`,
+                        date: toIsoDay(inv.issuedDate || inv.issueDate || inv.createdAt) || '1970-01-01',
+                        type: 'Invoice' as const,
+                        ref: inv.invoiceNumber || inv.id,
+                        description: `${inv.studentName || 'Student'} — ${inv.description || 'School Fee Invoice'}`,
+                        debit: Number(inv.totalAmount ?? inv.amount ?? 0),
+                        credit: 0,
+                    })),
+                    ...filteredReceipts.map(rec => ({
+                        id: `rec_${rec.id}`,
+                        date: toIsoDay(rec.paymentDate || rec.createdAt) || '1970-01-01',
+                        type: 'Receipt' as const,
+                        ref: rec.receiptNumber || rec.id,
+                        description: `${rec.studentName || 'Payment'} — ${rec.paymentMethod || 'M-Pesa'}${rec.referenceNumber ? ` (${rec.referenceNumber})` : ''}`,
+                        debit: 0,
+                        credit: Number(rec.amount ?? 0),
+                    })),
+                ].sort((a, b) => a.date.localeCompare(b.date));
+
+                let openingBalance = 0;
+                const inRange: Omit<LedgerRow, 'balance'>[] = [];
+                for (const entry of allEntries) {
+                    if (stmtFromDate && entry.date < stmtFromDate) {
+                        openingBalance += entry.debit - entry.credit;
+                    } else if (!stmtToDate || entry.date <= stmtToDate) {
+                        inRange.push(entry);
+                    }
+                }
+
+                let running = openingBalance;
+                const statementRows: LedgerRow[] = inRange.map(entry => {
+                    running += entry.debit - entry.credit;
+                    return { ...entry, balance: running };
+                });
+
+                const periodDebits = statementRows.reduce((s, r) => s + r.debit, 0);
+                const periodCredits = statementRows.reduce((s, r) => s + r.credit, 0);
+                const closingBalance = running;
+
+                const applyPreset = (preset: 'month' | '3m' | 'year' | 'all') => {
+                    const today = new Date();
+                    const toStr = today.toISOString().split('T')[0];
+                    if (preset === 'all') {
+                        setStmtFromDate('');
+                        setStmtToDate('');
+                        return;
+                    }
+                    setStmtToDate(toStr);
+                    if (preset === 'month') {
+                        setStmtFromDate(`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-01`);
+                    } else if (preset === '3m') {
+                        const d = new Date(today);
+                        d.setMonth(d.getMonth() - 3);
+                        setStmtFromDate(d.toISOString().split('T')[0]);
+                    } else {
+                        setStmtFromDate(`${today.getFullYear()}-01-01`);
+                    }
+                };
+
+                const handleDownloadCsv = () => {
+                    const header = ['Date', 'Type', 'Reference', 'Description', 'Billed (KES)', 'Paid (KES)', 'Balance (KES)'];
+                    const csvRows = [
+                        header.join(','),
+                        `"${stmtFromDate || 'Start'}","Opening","","Opening Balance","","","${openingBalance}"`,
+                        ...statementRows.map(r =>
+                            [
+                                `"${r.date}"`,
+                                `"${r.type}"`,
+                                `"${String(r.ref).replace(/"/g, '""')}"`,
+                                `"${String(r.description).replace(/"/g, '""')}"`,
+                                r.debit || 0,
+                                r.credit || 0,
+                                r.balance,
+                            ].join(',')
+                        ),
+                    ];
+                    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `Fee_Statement_${stmtFromDate || 'all'}_to_${stmtToDate || 'today'}.csv`;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                };
+
+                return (
+                    <div
+                        className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+                        onClick={() => setIsStatementOpen(false)}
+                    >
+                        <div
+                            className="bg-white dark:bg-slate-900 w-full sm:max-w-3xl max-h-[92vh] sm:rounded-3xl rounded-t-3xl shadow-2xl flex flex-col overflow-hidden"
+                            onClick={e => e.stopPropagation()}
+                        >
+                            {/* Sticky Modal Header */}
+                            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 bg-slate-50 dark:bg-slate-900">
+                                <div>
+                                    <h3 className="font-black text-sm uppercase tracking-wider text-slate-900 dark:text-white">
+                                        Self-Service Fee Statement
+                                    </h3>
+                                    <p className="text-[11px] text-slate-500">
+                                        {institutionName || 'School Finance'} • {selectedChildId === 'all' ? 'All Children' : (childrenList.find(c => c.id === selectedChildId)?.name || 'Student')}
+                                    </p>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={handleDownloadCsv}
+                                        className="min-h-[40px] px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 active:scale-95"
+                                    >
+                                        <Download className="w-3.5 h-3.5" />
+                                        <span className="hidden sm:inline">CSV</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => window.print()}
+                                        className="min-h-[40px] px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 active:scale-95"
+                                    >
+                                        <Printer className="w-3.5 h-3.5" />
+                                        <span className="hidden sm:inline">Print / PDF</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsStatementOpen(false)}
+                                        className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                                        aria-label="Close statement"
+                                    >
+                                        <X className="w-4 h-4" />
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* Date Range Filters & Quick Presets */}
+                            <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 space-y-3 bg-white dark:bg-slate-900">
+                                <div className="flex gap-2 overflow-x-auto no-scrollbar">
+                                    {[
+                                        { id: 'month', label: 'This Month' },
+                                        { id: '3m', label: 'Last 3 Months' },
+                                        { id: 'year', label: 'This Year' },
+                                        { id: 'all', label: 'All Time' },
+                                    ].map(p => (
+                                        <button
+                                            key={p.id}
+                                            type="button"
+                                            onClick={() => applyPreset(p.id as any)}
+                                            className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-50 dark:bg-slate-800 dark:hover:bg-indigo-950/50 text-slate-700 dark:text-slate-300 text-[11px] font-black uppercase tracking-wider whitespace-nowrap"
+                                        >
+                                            {p.label}
+                                        </button>
+                                    ))}
+                                </div>
+                                <div className="grid grid-cols-2 gap-3">
+                                    <div>
+                                        <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">From Date</label>
+                                        <input
+                                            type="date"
+                                            value={stmtFromDate}
+                                            onChange={e => setStmtFromDate(e.target.value)}
+                                            className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">To Date</label>
+                                        <input
+                                            type="date"
+                                            value={stmtToDate}
+                                            onChange={e => setStmtToDate(e.target.value)}
+                                            className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white"
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Statement Summary & Ledger */}
+                            <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800">
+                                        <span className="text-[10px] font-black uppercase text-slate-400 block">Opening Bal</span>
+                                        <span className="font-black text-slate-900 dark:text-white">KES {openingBalance.toLocaleString()}</span>
+                                    </div>
+                                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800">
+                                        <span className="text-[10px] font-black uppercase text-slate-400 block">Billed</span>
+                                        <span className="font-black text-slate-900 dark:text-white">KES {periodDebits.toLocaleString()}</span>
+                                    </div>
+                                    <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40">
+                                        <span className="text-[10px] font-black uppercase text-emerald-600 block">Paid</span>
+                                        <span className="font-black text-emerald-700 dark:text-emerald-300">KES {periodCredits.toLocaleString()}</span>
+                                    </div>
+                                    <div className="p-3 rounded-2xl bg-slate-900 text-white">
+                                        <span className="text-[10px] font-black uppercase text-amber-300 block">Closing Bal</span>
+                                        <span className="font-black">KES {closingBalance.toLocaleString()}</span>
+                                    </div>
+                                </div>
+
+                                {statementRows.length === 0 ? (
+                                    <div className="text-center py-8 text-xs text-slate-400 font-bold">
+                                        No invoices or receipts found within the selected date range.
+                                    </div>
+                                ) : (
+                                    <div className="space-y-2">
+                                        {statementRows.map(row => (
+                                            <div key={row.id} className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3 text-xs">
+                                                <div className="min-w-0">
+                                                    <div className="flex items-center gap-2">
+                                                        <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase ${
+                                                            row.type === 'Invoice' ? 'bg-indigo-100 text-indigo-700' : 'bg-emerald-100 text-emerald-700'
+                                                        }`}>
+                                                            {row.type}
+                                                        </span>
+                                                        <span className="font-mono font-bold text-slate-700 dark:text-slate-300">{row.ref}</span>
+                                                        <span className="text-slate-400">{row.date}</span>
+                                                    </div>
+                                                    <p className="text-slate-600 dark:text-slate-300 mt-1 truncate">{row.description}</p>
+                                                </div>
+                                                <div className="text-right shrink-0">
+                                                    <p className={`font-black ${row.debit > 0 ? 'text-slate-900 dark:text-white' : 'text-emerald-600'}`}>
+                                                        {row.debit > 0 ? `+KES ${row.debit.toLocaleString()}` : `-KES ${row.credit.toLocaleString()}`}
+                                                    </p>
+                                                    <p className="text-[10px] font-bold text-slate-400">Bal: KES {row.balance.toLocaleString()}</p>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
                         </div>
                     </div>
