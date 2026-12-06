@@ -10,7 +10,7 @@ import { SynergyHub } from './SynergyHub';
 import { 
     Sparkles, Home, Receipt, BadgeCheck, Clock, AlertCircle, Truck, FileText, X, 
     CreditCard, TrendingUp, Wallet, Calendar, ArrowLeft, CheckCircle2,
-    Bus, MapPin, Phone, Check, Plus, ChevronRight, CheckCircle, XCircle, ArrowRight, Loader2, Navigation, ShieldCheck, RefreshCw, Compass, Info, BookOpen
+    Bus, MapPin, Phone, Check, Plus, ChevronLeft, ChevronRight, CheckCircle, XCircle, ArrowRight, Loader2, Navigation, ShieldCheck, RefreshCw, Compass, Info, BookOpen
 } from 'lucide-react';
 import { ParentAcademicsTab } from './ParentAcademicsTab';
 import { ParentFinanceTab } from './ParentFinanceTab';
@@ -416,6 +416,35 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
     const demoChild = effectiveChildren[0];
 
     const [activePanel, setActivePanel] = useState<'dashboard' | 'academics' | 'finance' | 'synergy' | 'transport' | 'pocket_money'>('dashboard');
+    const navRef = React.useRef<HTMLElement | null>(null);
+    const [canScrollNavLeft, setCanScrollNavLeft] = useState(false);
+    const [canScrollNavRight, setCanScrollNavRight] = useState(false);
+
+    const updateNavScrollState = React.useCallback(() => {
+        const el = navRef.current;
+        if (!el) return;
+        setCanScrollNavLeft(el.scrollLeft > 4);
+        setCanScrollNavRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+    }, []);
+
+    useEffect(() => {
+        updateNavScrollState();
+        window.addEventListener('resize', updateNavScrollState);
+        const el = navRef.current;
+        let ro: ResizeObserver | null = null;
+        if (el && typeof ResizeObserver !== 'undefined') {
+            ro = new ResizeObserver(updateNavScrollState);
+            ro.observe(el);
+        }
+        return () => {
+            window.removeEventListener('resize', updateNavScrollState);
+            ro?.disconnect();
+        };
+    }, [updateNavScrollState]);
+
+    const scrollNavBy = (delta: number) => {
+        navRef.current?.scrollBy({ left: delta, behavior: 'smooth' });
+    };
 
     // ── Transport Invoice & Statement States ──────────────────────────────────
     const transportInvKey = user?.institutionId ? `eduai_transport_fee_invoices_${user.institutionId}` : null;
@@ -1252,8 +1281,22 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
             })()}
 
             {/* Contextual Navigation Bar */}
-            <div className="border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-2xl shadow-sm px-2 flex justify-between items-center">
-                <nav className="-mb-px flex space-x-6 overflow-x-auto no-scrollbar">
+            <div className="relative border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-2xl shadow-sm px-2 flex items-center">
+                {canScrollNavLeft && (
+                    <button
+                        type="button"
+                        onClick={() => scrollNavBy(-180)}
+                        aria-label="Scroll tabs left"
+                        className="shrink-0 mr-1 w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-700 hover:bg-indigo-50 dark:hover:bg-indigo-900/40 text-slate-700 dark:text-slate-200 flex items-center justify-center shadow-sm border border-slate-200/80 dark:border-slate-600 transition-all active:scale-95"
+                    >
+                        <ChevronLeft className="w-4 h-4" />
+                    </button>
+                )}
+                <nav
+                    ref={navRef}
+                    onScroll={updateNavScrollState}
+                    className="-mb-px flex-1 flex space-x-6 overflow-x-auto no-scrollbar scroll-smooth"
+                >
                     <button
                         onClick={() => setActivePanel('dashboard')}
                         className={`py-4 px-4 border-b-2 font-black text-xs uppercase tracking-widest transition-all whitespace-nowrap flex items-center gap-2 ${
@@ -1309,6 +1352,16 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                         EduAI Synergy Hub
                     </button>
                 </nav>
+                {canScrollNavRight && (
+                    <button
+                        type="button"
+                        onClick={() => scrollNavBy(180)}
+                        aria-label="Scroll tabs right"
+                        className="shrink-0 ml-1 w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-900/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/70 text-indigo-600 dark:text-indigo-300 flex items-center justify-center shadow-sm border border-indigo-200/80 dark:border-indigo-700/60 transition-all active:scale-95"
+                    >
+                        <ChevronRight className="w-4 h-4" />
+                    </button>
+                )}
             </div>
 
             {activePanel === 'dashboard' ? (
