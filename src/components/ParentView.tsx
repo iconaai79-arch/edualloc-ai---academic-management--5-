@@ -19,6 +19,7 @@ import { TransportDisruptionAlert } from './TransportDisruptionAlert';
 import type { TransportDisruption } from './TransportDisruptionAlert';
 import type { TransportFeeInvoice, RouteFeeSetting, TripPreference, BillingCycle } from './TransportBillingManager';
 import { resolveCalendarOpeningBalance, parseOpeningAmt } from '../utils/openingBalanceUtils';
+import { fetchParentPortalActivity, saveParentPortalActivity } from '../utils/parentCommsStorage';
 
 
 interface ParentViewProps {
@@ -816,11 +817,11 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
 
         (async () => {
             try {
-                const existingList = await apiService.fetchModuleRecords<any>('parent_portal_activity', instId).catch(() => []);
+                const existingList = await fetchParentPortalActivity(instId).catch(() => []);
                 const actId = `parent_act_${user.id}`;
                 const existing = (existingList || []).find((r: any) => r && (r.id === actId || r.parentId === user.id));
                 const nowIso = new Date().toISOString();
-                await apiService.saveModuleRecord('parent_portal_activity', {
+                await saveParentPortalActivity(instId, {
                     id: existing?.id || actId,
                     institutionId: instId,
                     parentId: user.id,

@@ -3,6 +3,7 @@ import {
     Inbox, Send, RefreshCw, Loader2, Reply, Search, Paperclip, FileText, X, Clock, User as UserIcon
 } from 'lucide-react';
 import { apiService } from '../services/apiService';
+import { fetchSchoolCommunications, saveSchoolCommunication } from '../utils/parentCommsStorage';
 import type { User } from '../types';
 import type { CommunicationAttachment } from './ParentCommunicationFeed';
 
@@ -130,7 +131,7 @@ export const StaffParentInbox: React.FC<StaffParentInboxProps> = ({
         else setIsRefreshing(true);
 
         try {
-            const raw = await apiService.fetchModuleRecords<any>('school_communications', instId).catch(() => []);
+            const raw = await fetchSchoolCommunications(instId).catch(() => []);
             const list = Array.isArray(raw) ? raw : [];
             setRecords(list);
 
@@ -217,7 +218,7 @@ export const StaffParentInbox: React.FC<StaffParentInboxProps> = ({
                 ? (thread.senderId || thread.sender_id)
                 : (thread.targetUserId || thread.target_user_id);
 
-            await apiService.saveModuleRecord('school_communications', {
+            await saveSchoolCommunication(instId, {
                 id: replyId,
                 institutionId: instId,
                 type: 'staff_reply',

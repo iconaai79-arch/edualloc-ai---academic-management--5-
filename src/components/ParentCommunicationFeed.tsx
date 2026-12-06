@@ -4,6 +4,7 @@ import {
     Loader2, Reply, Plus, X, Clock, User as UserIcon, Paperclip, FileText
 } from 'lucide-react';
 import { apiService } from '../services/apiService';
+import { fetchSchoolCommunications, saveSchoolCommunication } from '../utils/parentCommsStorage';
 import type { User } from '../types';
 
 export interface CommunicationAttachment {
@@ -192,16 +193,39 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
     }, [childrenList, selectedChildId]);
 
     const instId = institutionId || user?.institutionId || childrenList[0]?.institutionId || '';
+    const [fetchedStaff, setFetchedStaff] = useState<User[]>([]);
+
+    useEffect(() => {
+        if (!instId) return;
+        const hasStaffInProp = (users || []).some(
+            u => u && (!instId || u.institutionId === instId) && !['student', 'parent', 'alumni'].includes(String(u.role || '').toLowerCase())
+        );
+        if (hasStaffInProp) {
+            setFetchedStaff([]);
+            return;
+        }
+        apiService.fetchModuleRecords<User>('users', instId)
+            .then(list => setFetchedStaff(Array.isArray(list) ? list : []))
+            .catch(() => {});
+    }, [instId, users]);
+
+    const effectiveUsers = useMemo(() => {
+        const map = new Map<string, User>();
+        [...(users || []), ...fetchedStaff].forEach(u => {
+            if (u?.id) map.set(String(u.id), u);
+        });
+        return Array.from(map.values());
+    }, [users, fetchedStaff]);
 
     const staffCandidates = useMemo(() => {
-        const allStaff = (users || []).filter(u =>
+        const allStaff = effectiveUsers.filter(u =>
             u &&
             (!instId || u.institutionId === instId) &&
             !['student', 'parent', 'alumni'].includes(String(u.role || '').toLowerCase())
         );
         const roleMatched = allStaff.filter(u => roleMatchesTarget(String(u.role || ''), targetRole));
         return roleMatched.length > 0 ? roleMatched : allStaff;
-    }, [users, instId, targetRole]);
+    }, [effectiveUsers, instId, targetRole]);
 
     const handlePickFiles = (incoming: FileList | null, setter: React.Dispatch<React.SetStateAction<File[]>>) => {
         if (!incoming) return;
@@ -228,7 +252,7 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
 
         try {
             const [rawComms, rawNotifs, rawSms] = await Promise.all([
-                instId ? apiService.fetchModuleRecords<any>('school_communications', instId).catch(() => []) : Promise.resolve([]),
+                instId ? fetchSchoolCommunications(instId).catch(() => []) : Promise.resolve([]),
                 user?.id ? apiService.fetchNotifications(user.id).catch(() => []) : Promise.resolve([]),
                 instId ? apiService.fetchModuleRecords<any>('sms_logs', instId).catch(() => []) : Promise.resolve([]),
             ]);
@@ -368,20 +392,26 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
         roleKey: string,
         specificUserId?: string
     ) => {
+        let pool = effectiveUsers;
+        const hasStaff = pool.some(u => u && (!instId || u.institutionId === instId) && !['student', 'parent', 'alumni'].includes(String(u.role || '').toLowerCase()));
+        if (!hasStaff && instId) {
+            const loaded = await apiService.fetchModuleRecords<User>('users', instId).catch(() => []);
+            if (Array.isArray(loaded) && loaded.length > 0) pool = loaded;
+        }
         let recipients: User[] = [];
         if (specificUserId) {
-            const exact = (users || []).find(u => u && u.id === specificUserId);
+            const exact = pool.find(u => u && u.id === specificUserId);
             if (exact) recipients = [exact];
         }
         if (recipients.length === 0) {
-            recipients = (users || []).filter(u =>
+            recipients = pool.filter(u =>
                 u &&
                 (!instId || u.institutionId === instId) &&
                 roleMatchesTarget(String(u.role || ''), roleKey)
             );
         }
         if (recipients.length === 0) {
-            recipients = (users || []).filter(u =>
+            recipients = pool.filter(u =>
                 u &&
                 (!instId || u.institutionId === instId) &&
                 ['admin', 'headteacher', 'principal', 'super_admin'].includes(String(u.role || '').toLowerCase())
@@ -434,7 +464,7 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
                 status: 'sent',
                 createdAt: new Date().toISOString(),
             };
-            await apiService.saveModuleRecord('school_communications', newRecord);
+            await saveSchoolCommunication(instId, newRecord);
             await notifySchoolRecipients(
                 `Parent Reply: ${user?.name || 'Parent'}`,
                 `${(text || 'Sent attachment').slice(0, 120)}${childNames ? ` (${childNames})` : ''}`,
@@ -464,11 +494,11 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
             const attachments = newFiles.length > 0 ? await uploadCommAttachments(newFiles, instId) : [];
             const msgId = `comm_parent_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
             const targetChild = childrenList.find(c => c.id === selectedChildId) || childrenList[0];
-            const chosenStaff = targetUserId ? users.find(u => u.id === targetUserId) : undefined;
+            const chosenStaff = targetUserId ? effectiveUsers.find(u => u.id === targetUserId) : undefined;
             const roleLabel = ROLE_OPTIONS.find(r => r.id === targetRole)?.label || 'Administration';
             const subj = newSubject.trim() || `Message to ${chosenStaff?.name || roleLabel}`;
 
-            await apiService.saveModuleRecord('school_communications', {
+            await saveSchoolCommunication(instId, {
                 id: msgId,
                 institutionId: instId,
                 type: 'parent_inquiry',

@@ -3,6 +3,7 @@ import {
     Users, CheckCircle2, Clock, AlertCircle, Send, RefreshCw, Search, Loader2, UserPlus, TrendingUp, PhoneOff
 } from 'lucide-react';
 import { apiService } from '../services/apiService';
+import { fetchParentPortalActivity, saveParentPortalActivity } from '../utils/parentCommsStorage';
 import type { User, Course, Institution, SmsConfig } from '../types';
 
 interface ParentPortalAdoptionMonitorProps {
@@ -76,7 +77,7 @@ export const ParentPortalAdoptionMonitor: React.FC<ParentPortalAdoptionMonitorPr
                 enrollmentsProp && enrollmentsProp.length > 0
                     ? Promise.resolve(enrollmentsProp)
                     : apiService.fetchModuleRecords<any>('student_enrollments', instId).catch(() => []),
-                apiService.fetchModuleRecords<any>('parent_portal_activity', instId).catch(() => []),
+                fetchParentPortalActivity(instId).catch(() => []),
             ]);
             setEnrollments(Array.isArray(enrData) ? enrData : []);
             setActivityRows(Array.isArray(actData) ? actData : []);
@@ -267,7 +268,7 @@ export const ParentPortalAdoptionMonitor: React.FC<ParentPortalAdoptionMonitorPr
                 setBanner({ type: 'err', text: res.message || `Could not send SMS to ${row.guardianPhone}.` });
             } else {
                 const actId = row.parentUser ? `parent_act_${row.parentUser.id}` : `parent_inv_${normalizePhone9(row.guardianPhone)}`;
-                await apiService.saveModuleRecord('parent_portal_activity', {
+                await saveParentPortalActivity(instId, {
                     id: actId,
                     institutionId: instId,
                     parentId: row.parentUser?.id || actId,
