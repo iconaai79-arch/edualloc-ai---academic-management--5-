@@ -6137,6 +6137,15 @@ NOTIFY pgrst, 'reload schema';
                 } catch (_) {}
                 setCurrentUser(saUser);
                 apiService.storeSession(saUser);
+                try {
+                    localStorage.setItem('eduai_user_session', JSON.stringify(saUser));
+                    localStorage.setItem('user', JSON.stringify(saUser));
+                    if (saUser.role) localStorage.setItem('eduai_active_role', saUser.role);
+                    if (saUser.institutionId) {
+                        localStorage.setItem('eduai_active_institution_id', saUser.institutionId);
+                        localStorage.setItem('activeInstitutionId', saUser.institutionId);
+                    }
+                } catch (_) {}
                 setIsTransitioning(false);
                 window.location.href = window.location.origin + window.location.pathname;
             }, 100);
@@ -8662,19 +8671,6 @@ NOTIFY pgrst, 'reload schema';
         currentInstitution: activeInstitution!,
         farmers: coopFarmers,
         collections: coopCollections,
-        agrovetInventory: coopAgrovetInventory,
-        agrovetSales: coopAgrovetSales,
-        saccoAccounts,
-        saccoTransactions,
-        onLogAction: handleLogAction,
-    }), [currentUser, activeInstitution, coopFarmers, coopCollections, coopAgrovetInventory, coopAgrovetSales, saccoAccounts, saccoTransactions, handleLogAction]);
-
-    const riderPortalProps = useMemo(() => ({
-        currentUser: currentUser || undefined,
-        currentInstitution: activeInstitution!,
-        riders: coopRiders,
-        collections: coopCollections,
-        onLogAction: handleLogAction,
     }), [currentUser, activeInstitution, coopRiders, coopCollections, handleLogAction]);
 
     const tenantPortalProps = useMemo(() => ({
@@ -9295,13 +9291,26 @@ NOTIFY pgrst, 'reload schema';
                                     });
                                 } : undefined
                             }
-                            exitPerspectiveLabel={
-                                (originalResellerSession || localStorage.getItem('eduai_reseller_session'))
-                                    ? "Return to Reseller Portal"
-                                    : (originalSuperAdminSession || localStorage.getItem('eduai_super_admin_session'))
-                                        ? "Return to Super Admin"
-                                        : "Exit Perspective"
-                            }
+                            exitPerspectiveLabel={(() => {
+                                if (originalResellerSession || localStorage.getItem('eduai_reseller_session')) {
+                                    return "Return to Reseller Portal";
+                                }
+                                let orig: any = originalSuperAdminSession;
+                                if (!orig) {
+                                    try {
+                                        const raw = localStorage.getItem('eduai_super_admin_session');
+                                        if (raw) orig = JSON.parse(raw);
+                                    } catch (_) {}
+                                }
+                                if (orig) {
+                                    const r = String(orig.role || '').toLowerCase().trim();
+                                    if (isSuperAdminUser(orig) || r === 'super_admin' || r === 'superadmin') return "Return to Super Admin";
+                                    if (['bursar', 'finance', 'finance_officer', 'accountant'].includes(r)) return "Return to Bursar Portal";
+                                    const label = r ? r.replace(/_/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase()) : 'Admin';
+                                    return `Return to ${label}`;
+                                }
+                                return "Exit Perspective";
+                            })()}
                             onToggleHealthSystem={() => setIsHealthSystemOpen(!isHealthSystemOpen)}
                             onTogglePharmacySystem={() => setIsPharmacySystemOpen(!isPharmacySystemOpen)}
                             isHealthSystemOpen={isHealthSystemOpen}
@@ -9890,6 +9899,21 @@ NOTIFY pgrst, 'reload schema';
                                         ...parentProps,
                                         companyDetails,
                                         user: currentUser,
+                                        onExitPerspective: (originalResellerSession || localStorage.getItem('eduai_reseller_session')) ? onRestoreResellerSession : (originalSuperAdminSession || localStorage.getItem('eduai_super_admin_session')) ? onRestoreSuperAdminSession : undefined,
+                                        exitPerspectiveLabel: (() => {
+                                            let orig: any = originalSuperAdminSession;
+                                            if (!orig) {
+                                                try {
+                                                    const raw = localStorage.getItem('eduai_super_admin_session');
+                                                    if (raw) orig = JSON.parse(raw);
+                                                } catch (_) {}
+                                            }
+                                            const r = String(orig?.role || '').toLowerCase().trim();
+                                            if (['bursar', 'finance', 'finance_officer', 'accountant'].includes(r)) return 'Return to Bursar Portal';
+                                            if (orig && (isSuperAdminUser(orig) || r === 'super_admin' || r === 'superadmin')) return 'Return to Super Admin';
+                                            if (r) return `Return to ${r.replace(/_/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase())}`;
+                                            return 'Return to Admin';
+                                        })(),
                                         users,
                                         subjects,
                                         getSubjectById,

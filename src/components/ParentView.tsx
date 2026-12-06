@@ -48,6 +48,8 @@ interface ParentViewProps {
     isSimulatorMode?: boolean;
     companyDetails?: any;
     onLogAction?: (msg: string) => Promise<void> | void;
+    onExitPerspective?: () => void;
+    exitPerspectiveLabel?: string;
 }
 
 import { AttendanceAnalytics } from './AttendanceAnalytics';
@@ -932,6 +934,64 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
 
     return (
         <div className="space-y-8 py-6 pb-24 md:pb-6">
+            {/* Impersonation Return Banner for Bursar / Admin / Super Admin */}
+            {(props.onExitPerspective || (typeof window !== 'undefined' && (localStorage.getItem('eduai_super_admin_session') || sessionStorage.getItem('eduai_impersonated_by_admin') === 'true'))) && (() => {
+                let storedOrig: any = null;
+                try {
+                    const raw = localStorage.getItem('eduai_super_admin_session');
+                    if (raw) storedOrig = JSON.parse(raw);
+                } catch (_) {}
+                const origRole = String(storedOrig?.role || '').toLowerCase().trim();
+                const fallbackLabel = ['bursar', 'finance', 'finance_officer', 'accountant'].includes(origRole)
+                    ? 'Return to Bursar Portal'
+                    : (origRole === 'super_admin' || origRole === 'superadmin' || storedOrig?.isSuperAdmin)
+                        ? 'Return to Super Admin'
+                        : origRole
+                            ? `Return to ${origRole.replace(/_/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase())}`
+                            : 'Return to Admin';
+                const btnLabel = props.exitPerspectiveLabel || fallbackLabel;
+                const handleReturn = () => {
+                    if (props.onExitPerspective) {
+                        props.onExitPerspective();
+                        return;
+                    }
+                    if (storedOrig) {
+                        localStorage.removeItem('eduai_super_admin_session');
+                        localStorage.removeItem('eduai_impersonated_user');
+                        try { sessionStorage.removeItem('eduai_impersonated_by_admin'); } catch (_) {}
+                        apiService.storeSession(storedOrig);
+                        try {
+                            localStorage.setItem('eduai_user_session', JSON.stringify(storedOrig));
+                            localStorage.setItem('user', JSON.stringify(storedOrig));
+                            if (storedOrig.role) localStorage.setItem('eduai_active_role', storedOrig.role);
+                            if (storedOrig.institutionId) {
+                                localStorage.setItem('eduai_active_institution_id', storedOrig.institutionId);
+                                localStorage.setItem('activeInstitutionId', storedOrig.institutionId);
+                            }
+                        } catch (_) {}
+                        window.location.href = window.location.origin + window.location.pathname;
+                    }
+                };
+                return (
+                    <div className="bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-md flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                            <p className="text-[10px] font-black uppercase tracking-widest text-amber-300">Previewing Parent Portal</p>
+                            <p className="text-xs text-slate-300 truncate">
+                                Viewing as {user?.name || 'Parent'}{storedOrig?.name ? ` • Signed in from ${storedOrig.name}` : ''}
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={handleReturn}
+                            className="min-h-[44px] px-4 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 shrink-0 active:scale-95 cursor-pointer"
+                        >
+                            <ArrowLeft className="w-4 h-4" />
+                            <span>{btnLabel}</span>
+                        </button>
+                    </div>
+                );
+            })()}
+
             {/* Contextual Navigation Bar */}
             <div className="border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-2xl shadow-sm px-2 flex justify-between items-center">
                 <nav className="-mb-px flex space-x-6 overflow-x-auto no-scrollbar">

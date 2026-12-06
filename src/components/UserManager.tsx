@@ -955,7 +955,7 @@ export const UserManager: React.FC<UserManagerProps> = (props) => {
         if ((currentUser as any)?.isSuperAdmin || (currentUser as any)?.is_super_admin) return true;
         if ((currentUser as any)?.isImpersonated) return true;
         // Allow school leadership & administrators to login as teacher/staff for testing and marks support
-        if (['admin', 'head_teacher', 'principal', 'director', 'dos', 'deputy', 'managing_director', 'academics_officer'].includes(role)) return true;
+        if (['admin', 'head_teacher', 'principal', 'director', 'dos', 'deputy', 'managing_director', 'academics_officer', 'bursar', 'finance', 'finance_officer', 'accountant'].includes(role)) return true;
         try {
             const activeSession = apiService.getSession();
             if (activeSession && (isSuperAdminUser(activeSession) || activeSession.role === 'super_admin')) return true;
