@@ -1810,7 +1810,7 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
             </>
             ) : activePanel === 'academics' ? (
                 <ParentAcademicsTab
-                    childrenList={effectiveChildren}
+                    childrenList={enrichedChildren}
                     courses={courses}
                     subjects={subjects}
                     assessments={props.assessments || []}
@@ -1824,6 +1824,14 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                     getSubjectById={getSubjectById}
                     getLecturerById={getLecturerById}
                     getRoomById={getRoomById}
+                    institutionName={props.companyDetails?.name}
+                    institutionAddress={props.companyDetails?.address}
+                    institutionPhone={props.companyDetails?.phoneNumber || props.companyDetails?.phone}
+                    institutionEmail={props.companyDetails?.email}
+                    institutionLogoUrl={(props as any).logoUrl || props.companyDetails?.logoUrl}
+                    institutionLetterheadUrl={(props as any).letterheadConfig?.headerImageUrl || props.companyDetails?.letterheadConfig?.headerImageUrl}
+                    institutionObject={props.companyDetails}
+                    institutionId={user?.institutionId || enrichedChildren[0]?.institutionId}
                     onOpenSynergy={() => setActivePanel('synergy')}
                 />
             ) : activePanel === 'finance' ? (

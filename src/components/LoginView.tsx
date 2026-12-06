@@ -40,8 +40,8 @@ interface LoginViewProps {
     onOpenMarketplace: () => void;
     onOpenShowcase?: () => void;
     themeColor: string;
-    onParentRequestOtp: (phone: string) => { success: boolean; message: string };
-    onParentVerifyOtp: (phone: string, code: string) => { success: boolean; message: string };
+    onParentRequestOtp: (phone: string) => Promise<{ success: boolean; message: string }> | { success: boolean; message: string };
+    onParentVerifyOtp: (phone: string, code: string) => Promise<{ success: boolean; message: string }> | { success: boolean; message: string };
     companyDetails: CompanyDetails;
     onResetPassword?: (token: string, pass: string) => Promise<{ success: boolean; message: string }>;
     onForgotPassword?: (identifier: string, method: 'email' | 'phone') => Promise<{ success: boolean; message: string }>;
@@ -54,7 +54,7 @@ interface LoginViewProps {
 export const LoginView: React.FC<LoginViewProps> = ({
     onLogin, onInstitutionRegister, onCountyRegister, logoUrl, applicationTitle,
     onOpenGuestPortal, onOpenGuestFeedback, onOpenMarketplace, onOpenShowcase, companyDetails, onForgotPassword, onResetPassword,
-    onVerifyOtp, onResendOtp, onVerifyResetOtp, schoolRegistry = [], initialView = 'login', prefillModuleId, users = []
+    onVerifyOtp, onResendOtp, onVerifyResetOtp, onParentRequestOtp, onParentVerifyOtp, schoolRegistry = [], initialView = 'login', prefillModuleId, users = []
 }) => {
     const superAdmin = (users || []).find(u => u.role === 'super_admin') || (companyDetails as any)?.superAdmin || {
         name: (companyDetails as any)?.superAdmin?.name || companyDetails?.name || 'EduAi Administrator',
@@ -62,7 +62,19 @@ export const LoginView: React.FC<LoginViewProps> = ({
         role: 'super_admin' as const,
         profilePhotoUrl: (companyDetails as any)?.superAdmin?.profilePhotoUrl || companyDetails?.logoUrl || null
     };
-    const [view, setView] = useState<'login' | 'register' | 'forgot_password' | 'recovery_otp' | 'reg_success' | 'reset_sent' | 'reset_password' | 'otp'>(initialView);
+    const [view, setView] = useState<'login' | 'register' | 'forgot_password' | 'recovery_otp' | 'reg_success' | 'reset_sent' | 'reset_password' | 'otp' | 'parent_otp'>(() => {
+        try {
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('portal') === 'parent' || window.location.pathname.toLowerCase().endsWith('/parent')) {
+                return 'parent_otp';
+            }
+        } catch {}
+        return initialView;
+    });
+    const [parentOtpPhone, setParentOtpPhone] = useState('');
+    const [parentOtpCode, setParentOtpCode] = useState('');
+    const [parentOtpStep, setParentOtpStep] = useState<'request' | 'verify'>('request');
+    const [parentOtpNotice, setParentOtpNotice] = useState('');
     const [identifier, setIdentifier] = useState('');
     const [recoveryMethod, setRecoveryMethod] = useState<'email' | 'phone'>('email');
     const [phoneNumber, setPhoneNumber] = useState('');
@@ -628,6 +640,23 @@ export const LoginView: React.FC<LoginViewProps> = ({
                                         <span>Login as Support Staff</span>
                                         <span className="text-[10px] bg-emerald-800/60 text-emerald-100 px-2 py-0.5 rounded-full font-bold ml-1 uppercase tracking-tight">Mobile Portal</span>
                                     </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setError('');
+                                            setParentOtpNotice('');
+                                            setParentOtpStep('request');
+                                            setParentOtpCode('');
+                                            setView('parent_otp');
+                                        }}
+                                        disabled={isSubmitting}
+                                        className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-4 rounded-2xl transition-all shadow-md active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2 group border border-indigo-500/30 cursor-pointer"
+                                    >
+                                        <UserIcon className="w-5 h-5 text-indigo-100 group-hover:scale-110 transition-transform shrink-0" />
+                                        <span>Parent Portal</span>
+                                        <span className="text-[10px] bg-indigo-800/60 text-indigo-100 px-2 py-0.5 rounded-full font-bold ml-1 uppercase tracking-tight">Phone + SMS OTP</span>
+                                    </button>
                                 </form>
                             )}
                             <div className="mt-8 pt-6 border-t border-slate-100 dark:border-slate-700 grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -702,6 +731,135 @@ export const LoginView: React.FC<LoginViewProps> = ({
                                     </button>
                                 </div>
                             </form>
+                        </div>
+                    )}
+
+                    {view === 'parent_otp' && (
+                        <div className="animate-fade-in-up space-y-5">
+                            <div>
+                                <h3 className="text-xl font-bold text-slate-800 dark:text-white uppercase tracking-tighter">Parent Portal Access</h3>
+                                <p className="text-xs text-slate-500 mt-1">
+                                    {parentOtpStep === 'request'
+                                        ? 'Enter your registered guardian phone number to receive a 6-digit SMS login code.'
+                                        : `Enter the 6-digit code sent via SMS to ${parentOtpPhone}.`}
+                                </p>
+                            </div>
+
+                            {parentOtpNotice && (
+                                <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                                    {parentOtpNotice}
+                                </div>
+                            )}
+
+                            {parentOtpStep === 'request' ? (
+                                <form
+                                    onSubmit={async (e) => {
+                                        e.preventDefault();
+                                        setError('');
+                                        setParentOtpNotice('');
+                                        setIsSubmitting(true);
+                                        try {
+                                            const res = await onParentRequestOtp(parentOtpPhone);
+                                            if (res.success) {
+                                                setParentOtpNotice(res.message || `Verification code sent to ${parentOtpPhone}.`);
+                                                setParentOtpStep('verify');
+                                            } else {
+                                                setError(res.message || 'Could not find a parent or student linked to that phone number.');
+                                            }
+                                        } catch (err: any) {
+                                            setError(err?.message || 'Failed to send SMS OTP.');
+                                        } finally {
+                                            setIsSubmitting(false);
+                                        }
+                                    }}
+                                    className="space-y-4"
+                                >
+                                    <div>
+                                        <label className={labelClasses} htmlFor="parent-otp-phone">Guardian Phone Number</label>
+                                        <input
+                                            id="parent-otp-phone"
+                                            type="tel"
+                                            required
+                                            placeholder="0712345678"
+                                            value={parentOtpPhone}
+                                            onChange={e => setParentOtpPhone(e.target.value)}
+                                            className={inputClasses}
+                                        />
+                                    </div>
+                                    <button
+                                        type="submit"
+                                        disabled={isSubmitting}
+                                        className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-4 rounded-2xl transition-all shadow-lg active:scale-95 disabled:opacity-50"
+                                    >
+                                        {isSubmitting ? 'Sending SMS Code...' : 'Send SMS Login Code'}
+                                    </button>
+                                </form>
+                            ) : (
+                                <form
+                                    onSubmit={async (e) => {
+                                        e.preventDefault();
+                                        setError('');
+                                        setIsSubmitting(true);
+                                        try {
+                                            const res = await onParentVerifyOtp(parentOtpPhone, parentOtpCode.trim());
+                                            if (!res.success) {
+                                                setError(res.message || 'Invalid or expired verification code.');
+                                            }
+                                        } catch (err: any) {
+                                            setError(err?.message || 'Verification failed.');
+                                        } finally {
+                                            setIsSubmitting(false);
+                                        }
+                                    }}
+                                    className="space-y-4"
+                                >
+                                    <div>
+                                        <label className={labelClasses} htmlFor="parent-otp-code">6-Digit SMS Code</label>
+                                        <input
+                                            id="parent-otp-code"
+                                            type="text"
+                                            inputMode="numeric"
+                                            maxLength={6}
+                                            required
+                                            placeholder="123456"
+                                            value={parentOtpCode}
+                                            onChange={e => setParentOtpCode(e.target.value.replace(/\D/g, ''))}
+                                            className={`${inputClasses} text-center font-mono text-lg tracking-[0.4em]`}
+                                        />
+                                    </div>
+                                    <button
+                                        type="submit"
+                                        disabled={isSubmitting || parentOtpCode.length < 4}
+                                        className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-4 rounded-2xl transition-all shadow-lg active:scale-95 disabled:opacity-50"
+                                    >
+                                        {isSubmitting ? 'Verifying...' : 'Verify & Open Parent Portal'}
+                                    </button>
+                                    <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-widest">
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setParentOtpStep('request');
+                                                setParentOtpCode('');
+                                                setError('');
+                                            }}
+                                            className="text-indigo-600 hover:text-indigo-700"
+                                        >
+                                            Change Phone / Resend
+                                        </button>
+                                    </div>
+                                </form>
+                            )}
+
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setError('');
+                                    setView('login');
+                                }}
+                                className="w-full text-center text-[10px] font-bold uppercase tracking-widest text-slate-400 hover:opacity-80 py-2"
+                            >
+                                Back to Standard Sign In
+                            </button>
                         </div>
                     )}
 

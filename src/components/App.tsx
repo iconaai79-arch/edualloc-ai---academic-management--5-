@@ -7166,7 +7166,125 @@ NOTIFY pgrst, 'reload schema';
         },
         onBookDemo: () => setShowBookDemo(true),
         themeColor: companyDetails.themeColor || "#4f46e5",
-        onParentRequestOtp: () => ({ success: true, message: '' }), onParentVerifyOtp: () => ({ success: true, message: '' }), companyDetails: companyDetails,
+        onParentRequestOtp: async (phone: string) => {
+            const digits = String(phone || '').replace(/\D/g, '');
+            const phone9 = digits.length >= 9 ? digits.slice(-9) : digits;
+            if (phone9.length < 9) {
+                return { success: false, message: 'Please enter a valid 10-digit Kenyan phone number (e.g. 0712345678).' };
+            }
+            try {
+                const matchPhone9 = (v: any) => {
+                    const d = String(v || '').replace(/\D/g, '');
+                    return (d.length >= 9 ? d.slice(-9) : d) === phone9;
+                };
+                let pool: User[] = Array.isArray(users) ? [...users] : [];
+                let parentAccount = pool.find(u => u && u.role === 'parent' && matchPhone9(u.phoneNumber || (u as any).phone_number));
+                let linkedStudents = pool.filter(u =>
+                    u && u.role === 'student' && (
+                        matchPhone9(u.parentPhone) ||
+                        matchPhone9((u as any).parent_phone) ||
+                        matchPhone9(u.parentPhone2) ||
+                        (parentAccount && Array.isArray(u.parentIds) && u.parentIds.includes(parentAccount.id))
+                    )
+                );
+
+                if (!parentAccount && linkedStudents.length === 0) {
+                    const fetchedUsers = await apiService.fetchModuleRecords<User>('users').catch(() => []);
+                    if (Array.isArray(fetchedUsers) && fetchedUsers.length > 0) {
+                        pool = fetchedUsers;
+                        parentAccount = pool.find(u => u && u.role === 'parent' && matchPhone9(u.phoneNumber || (u as any).phone_number));
+                        linkedStudents = pool.filter(u =>
+                            u && u.role === 'student' && (
+                                matchPhone9(u.parentPhone) ||
+                                matchPhone9((u as any).parent_phone) ||
+                                matchPhone9(u.parentPhone2) ||
+                                (parentAccount && Array.isArray(u.parentIds) && u.parentIds.includes(parentAccount.id))
+                            )
+                        );
+                    }
+                }
+
+                if (!parentAccount && linkedStudents.length === 0) {
+                    return { success: false, message: 'No parent or student account found for that phone number. Please contact the school office.' };
+                }
+
+                const targetInstId = parentAccount?.institutionId || (parentAccount as any)?.institution_id || linkedStudents[0]?.institutionId || (linkedStudents[0] as any)?.institution_id || '';
+                if (!parentAccount && linkedStudents.length > 0) {
+                    const firstSt = linkedStudents[0];
+                    parentAccount = {
+                        id: `u_parent_${targetInstId || 'inst'}_${phone9}`,
+                        name: `Parent of ${linkedStudents.map(s => (s.name || 'Student').split(' ')[0]).join(' & ')}`,
+                        email: `parent.${phone9}@eduai.local`,
+                        phoneNumber: firstSt.parentPhone || phone,
+                        role: 'parent',
+                        institutionId: targetInstId,
+                        studentIds: linkedStudents.map(s => s.id),
+                        enrolledSubjectIds: [],
+                    } as User;
+                    apiService.saveUser(parentAccount as any).catch(() => {});
+                } else if (parentAccount && linkedStudents.length > 0) {
+                    const existingIds = new Set((parentAccount.studentIds || []).map(String));
+                    const missingIds = linkedStudents.map(s => s.id).filter(id => !existingIds.has(String(id)));
+                    if (missingIds.length > 0) {
+                        parentAccount = { ...parentAccount, studentIds: [...(parentAccount.studentIds || []), ...missingIds] };
+                    }
+                }
+
+                const code = Math.floor(100000 + Math.random() * 900000).toString();
+                try {
+                    sessionStorage.setItem('eduai_parent_otp_pending', JSON.stringify({
+                        phone9,
+                        code,
+                        user: parentAccount,
+                        expiresAt: Date.now() + 10 * 60 * 1000,
+                    }));
+                } catch {}
+
+                const instForSms = institutions.find(i => i.id === targetInstId);
+                const portalName = instForSms?.name || activeBranding.displayName || 'EduAI';
+                const effectiveSmsCfg = instForSms?.smsConfig || (instForSms as any)?.sms_config || companyDetails.smsConfig;
+                const formattedPhone = formatPhoneNumber(phone);
+                const otpMessage = `${portalName}: Your Parent Portal login code is ${code}. Valid for 10 minutes.`;
+
+                const smsRes = await apiService.sendSms(formattedPhone, otpMessage, effectiveSmsCfg, 1, targetInstId, parentAccount!.id, true).catch(() => ({ success: false }));
+                if (smsRes && smsRes.success === false) {
+                    return { success: false, message: smsRes.message || 'SMS gateway could not deliver OTP right now. Please try standard login or contact school.' };
+                }
+                return { success: true, message: `6-digit SMS code sent to ${phone}.` };
+            } catch (err: any) {
+                return { success: false, message: err?.message || 'Failed to request Parent OTP.' };
+            }
+        },
+        onParentVerifyOtp: async (phone: string, code: string) => {
+            const digits = String(phone || '').replace(/\D/g, '');
+            const phone9 = digits.length >= 9 ? digits.slice(-9) : digits;
+            try {
+                const raw = sessionStorage.getItem('eduai_parent_otp_pending');
+                if (!raw) return { success: false, message: 'No active OTP session. Please request a new code.' };
+                const pending = JSON.parse(raw);
+                if (pending.phone9 !== phone9) {
+                    return { success: false, message: 'Phone number does not match the requested code.' };
+                }
+                if (Date.now() > Number(pending.expiresAt || 0)) {
+                    sessionStorage.removeItem('eduai_parent_otp_pending');
+                    return { success: false, message: 'Code expired. Please request a new code.' };
+                }
+                if (String(pending.code) !== String(code).trim()) {
+                    return { success: false, message: 'Incorrect verification code. Please check the SMS and try again.' };
+                }
+                const normalizedParent: User = {
+                    ...pending.user,
+                    institutionId: pending.user.institutionId || (pending.user as any).institution_id,
+                };
+                sessionStorage.removeItem('eduai_parent_otp_pending');
+                setCurrentUser(normalizedParent);
+                apiService.storeSession(normalizedParent);
+                return { success: true, message: 'Signed in!' };
+            } catch {
+                return { success: false, message: 'Verification failed. Please request a new code.' };
+            }
+        },
+        companyDetails: companyDetails,
         schoolRegistry: schoolRegistry,
         onCountyRegister: async (data: CountyRegistrationData) => {
             try {

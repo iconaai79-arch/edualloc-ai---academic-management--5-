@@ -254,7 +254,7 @@ export const ParentPortalAdoptionMonitor: React.FC<ParentPortalAdoptionMonitorPr
             });
     }, [rows, statusFilter, classFilter, searchQuery]);
 
-    const portalUrl = typeof window !== 'undefined' ? window.location.origin : 'https://portal.eduai.co.ke';
+    const portalUrl = typeof window !== 'undefined' ? `${window.location.origin}/?portal=parent` : 'https://portal.eduai.co.ke/?portal=parent';
     const schoolName = currentInstitution?.name || 'School';
 
     const sendInviteToRow = async (row: StudentAdoptionRow) => {
