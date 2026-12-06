@@ -166,28 +166,32 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
     );
 
     const filteredRemedial = useMemo(
-        () => (remedialInvoices || []).filter(inv => inv && childIds.has(inv.studentId || inv.student_id)),
-        [remedialInvoices, childIds]
+        () => (remedialInvoices || []).filter(inv => matchesSelectedChild(inv)),
+        [remedialInvoices, selectedChildId, activeChildObj]
     );
 
     const filteredTransport = useMemo(
-        () => (transportInvoices || []).filter(inv => inv && childIds.has(inv.studentId)),
-        [transportInvoices, childIds]
+        () => (transportInvoices || []).filter(inv => matchesSelectedChild(inv)),
+        [transportInvoices, selectedChildId, activeChildObj]
     );
 
     const totals = useMemo(() => {
         const schoolBilled = filteredSchoolInvoices.reduce((s, inv) => s + Number(inv.totalAmount ?? inv.amount ?? 0), 0);
-        const schoolPaid = filteredSchoolInvoices.reduce((s, inv) => s + Number(inv.paidAmount ?? 0), 0);
-        const schoolBalance = Math.max(
-            0,
-            filteredSchoolInvoices.reduce((s, inv) => {
-                const bal = inv.balance !== undefined ? Number(inv.balance) : Math.max(0, Number(inv.totalAmount ?? inv.amount ?? 0) - Number(inv.paidAmount ?? 0));
-                return s + Math.max(0, bal);
-            }, 0)
-        );
+        const openingCredit = filteredReceipts
+            .filter((r: any) => r?.isOpeningBalance)
+            .reduce((s, r: any) => s + Math.abs(Number(r.amount ?? r.amountPaid ?? 0)), 0);
+        const schoolPaid = filteredSchoolInvoices.reduce((s, inv) => s + Number(inv.paidAmount ?? 0), 0) + openingCredit;
+        const rawSchoolBalance = filteredSchoolInvoices.reduce((s, inv) => {
+            const bal = inv.balance !== undefined ? Number(inv.balance) : Math.max(0, Number(inv.totalAmount ?? inv.amount ?? 0) - Number(inv.paidAmount ?? 0));
+            return s + Math.max(0, bal);
+        }, 0);
+        const schoolBalance = Math.max(0, rawSchoolBalance - openingCredit);
         const transportDue = filteredTransport
             .filter(t => t.status !== 'paid')
-            .reduce((s, t) => s + Number(t.finalAmount ?? t.baseAmount ?? 0), 0);
+            .reduce((s, t: any) => {
+                const amt = Number(t.finalAmount ?? t.baseAmount ?? 0);
+                return s + (t.balanceType === 'credit' ? -Math.abs(amt) : amt);
+            }, 0);
         const remedialDue = filteredRemedial
             .filter(r => r.status !== 'paid')
             .reduce((s, r) => s + Math.max(0, Number(r.balance ?? (Number(r.totalAmount ?? r.amount ?? 0) - Number(r.paidAmount ?? 0)))), 0);
@@ -196,11 +200,11 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
             schoolBilled,
             schoolPaid,
             schoolBalance,
-            transportDue,
+            transportDue: Math.max(0, transportDue),
             remedialDue,
-            totalOutstanding: schoolBalance + transportDue + remedialDue,
+            totalOutstanding: Math.max(0, schoolBalance + transportDue + remedialDue),
         };
-    }, [filteredSchoolInvoices, filteredTransport, filteredRemedial]);
+    }, [filteredSchoolInvoices, filteredReceipts, filteredTransport, filteredRemedial]);
 
     const nextPayableAction = useMemo(() => {
         const unpaidTuition = filteredSchoolInvoices.find(inv => {
@@ -747,22 +751,51 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
                     balance: number;
                 };
 
+                const transportOpeningEntries: Omit<LedgerRow, 'balance'>[] = filteredTransport
+                    .filter((t: any) => {
+                        const period = String(t.period || '').toLowerCase();
+                        const notes = String(t.notes || '').toLowerCase();
+                        return Boolean(t.isOpeningBalance) ||
+                            period.includes('opening') || period.includes('b/f') || period.includes('brought forward') ||
+                            notes.includes('opening balance') || notes.includes('b/f') || notes.includes('brought forward');
+                    })
+                    .map((t: any) => {
+                        const rawAmt = Number(t.finalAmount ?? t.baseAmount ?? 0);
+                        const isCredit = t.balanceType === 'credit' || rawAmt < 0;
+                        const absAmt = Math.abs(rawAmt);
+                        const routeSuffix = t.routeName ? ` · Route: ${t.routeName}` : '';
+                        return {
+                            id: `trp_bf_${t.id}`,
+                            date: toIsoDay(t.issuedDate || t.created_at || t.createdAt) || '1970-01-01',
+                            type: isCredit ? ('Receipt' as const) : ('Invoice' as const),
+                            ref: 'B/F (TR)',
+                            description: t.notes || (isCredit ? `Opening Balance Brought Forward (Transport Prepayment Credit)${routeSuffix}` : `Opening Balance Brought Forward (Transport Arrears)${routeSuffix}`),
+                            debit: isCredit ? 0 : absAmt,
+                            credit: isCredit ? absAmt : 0,
+                        };
+                    });
+
                 const allEntries: Omit<LedgerRow, 'balance'>[] = [
                     ...filteredSchoolInvoices.map(inv => ({
                         id: `inv_${inv.id}`,
                         date: toIsoDay(inv.issuedDate || inv.issueDate || inv.createdAt) || '1970-01-01',
                         type: 'Invoice' as const,
                         ref: inv.invoiceNumber || inv.id,
-                        description: `${inv.studentName || 'Student'} — ${inv.description || 'School Fee Invoice'}`,
+                        description: inv.isOpeningBalance
+                            ? (inv.description || inv.title || 'Opening Balance Brought Forward (Fee Arrears)')
+                            : `${inv.studentName || 'Student'} — ${inv.description || 'School Fee Invoice'}`,
                         debit: Number(inv.totalAmount ?? inv.amount ?? 0),
                         credit: 0,
                     })),
+                    ...transportOpeningEntries,
                     ...filteredReceipts.map(rec => ({
                         id: `rec_${rec.id}`,
                         date: toIsoDay(rec.paymentDate || rec.createdAt) || '1970-01-01',
                         type: 'Receipt' as const,
                         ref: rec.receiptNumber || rec.id,
-                        description: `${rec.studentName || 'Payment'} — ${rec.paymentMethod || 'M-Pesa'}${rec.referenceNumber ? ` (${rec.referenceNumber})` : ''}`,
+                        description: rec.isOpeningBalance
+                            ? 'Opening Balance Brought Forward (Prepayment Credit)'
+                            : `${rec.studentName || 'Payment'} — ${rec.paymentMethod || 'M-Pesa'}${rec.referenceNumber ? ` (${rec.referenceNumber})` : ''}`,
                         debit: 0,
                         credit: Number(rec.amount ?? 0),
                     })),

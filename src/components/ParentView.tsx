@@ -17,6 +17,7 @@ import { ParentFinanceTab } from './ParentFinanceTab';
 import { TransportDisruptionAlert } from './TransportDisruptionAlert';
 import type { TransportDisruption } from './TransportDisruptionAlert';
 import type { TransportFeeInvoice, RouteFeeSetting, TripPreference, BillingCycle } from './TransportBillingManager';
+import { resolveCalendarOpeningBalance, parseOpeningAmt } from '../utils/openingBalanceUtils';
 
 
 interface ParentViewProps {
@@ -457,13 +458,14 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
             if (rawIds.length === 0) return;
 
             const instId = user?.institutionId || effectiveChildren[0]?.institutionId;
-            const [allInvoices, allReceipts, allEnrollments, allLibTxns, allLibFines, allLibBooks] = await Promise.all([
+            const [allInvoices, allReceipts, allEnrollments, allLibTxns, allLibFines, allLibBooks, allTransportInvoices] = await Promise.all([
                 apiService.fetchModuleRecords('invoices', instId).catch(() => []),
                 apiService.fetchModuleRecords('receipts', instId).catch(() => []),
                 apiService.fetchModuleRecords('student_enrollments', instId).catch(() => []),
                 apiService.fetchModuleRecords('library_transactions', instId).catch(() => []),
                 apiService.fetchModuleRecords('library_fines', instId).catch(() => []),
                 apiService.fetchModuleRecords('books', instId).catch(() => []),
+                apiService.fetchModuleRecords('transport_invoices', instId).catch(() => []),
             ]);
 
             const childIdSet = new Set<string>();
@@ -541,8 +543,156 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                 };
             });
 
+            // Include Opening Balance Brought Forward (B/F & B/F (TR)) per child when not already stored as an invoice
+            const curYear = String(new Date().getFullYear());
+            const isPurePrepaymentReceipt = (r: any): boolean => {
+                let allocs: any[] = [];
+                try { allocs = typeof r.allocations === 'string' ? JSON.parse(r.allocations) : (r.allocations || []); } catch {}
+                return Array.isArray(allocs) && allocs.length > 0 && allocs.every((a: any) => a.invoiceNumber === 'Prepayment' || a.invoiceNumber === 'Prepayment / Credit');
+            };
+            const mergedReceipts = [...childReceipts];
+            const childTransportInvoices = (allTransportInvoices || []).filter((t: any) => matchesChild(t));
+            const mergedTransportMap = new Map<string, any>();
+            [...(props.transportInvoices || []).filter(matchesChild), ...childTransportInvoices].forEach((t: any) => {
+                if (t?.id) mergedTransportMap.set(String(t.id), t);
+            });
+
+            effectiveChildren.forEach(c => {
+                const cId = String(c.id || '').trim();
+                const cAdm = String(c.admissionNumber || (c as any).admission_number || (c as any).staffId || '').trim().toLowerCase();
+                const cName = String(c.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+                const matchingEnr = (allEnrollments || []).find((enr: any) => {
+                    if (!enr) return false;
+                    const sId = String(enr.studentId || enr.student_id || enr.userId || enr.user_id || '').trim();
+                    const eAdm = String(enr.admissionNumber || enr.admission_number || '').trim().toLowerCase();
+                    const eName = String(enr.studentName || enr.fullName || '').trim().toLowerCase().replace(/\s+/g, ' ');
+                    return (cId && (sId === cId || sId.replace(/^u_/, '') === cId.replace(/^u_/, ''))) ||
+                        (cAdm && eAdm && eAdm === cAdm) ||
+                        (cName && eName && eName === cName);
+                });
+                const mergedStudent: any = {
+                    ...matchingEnr,
+                    ...c,
+                    metadata: {
+                        ...(matchingEnr?.metadata || {}),
+                        ...((c as any)?.metadata || {}),
+                    },
+                };
+
+                const belongsToThisChild = (rec: any): boolean => {
+                    const rId = String(rec?.studentId || rec?.student_id || '').trim();
+                    if (rId && cId && (rId === cId || rId.replace(/^u_/, '') === cId.replace(/^u_/, ''))) return true;
+                    const rAdm = String(rec?.admissionNumber || rec?.admission_number || '').trim().toLowerCase();
+                    if (rAdm && cAdm && rAdm === cAdm) return true;
+                    const rName = String(rec?.studentName || rec?.student_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+                    if (rName && cName && rName === cName) return true;
+                    return false;
+                };
+
+                // 1. Tuition / Fee Opening Balance (B/F)
+                const hasExistingFeeBf = reconciledInvoices.some((inv: any) => {
+                    if (!belongsToThisChild(inv)) return false;
+                    const invNo = String(inv.invoiceNumber || inv.invoice_number || '').toUpperCase();
+                    const desc = String(inv.title || inv.description || '').toLowerCase();
+                    return Boolean(inv.isOpeningBalance) || invNo.startsWith('OPB') || invNo === 'B/F' || desc.includes('opening balance') || desc.includes('brought forward');
+                });
+                const rawFeeOpening = resolveCalendarOpeningBalance(mergedStudent, curYear) ||
+                    parseOpeningAmt(
+                        mergedStudent?.metadata?.openingBalance ??
+                        mergedStudent?.metadata?.opening_balance ??
+                        mergedStudent?.metadata?.balanceBf ??
+                        mergedStudent?.metadata?.balance_bf ??
+                        mergedStudent?.openingBalance ??
+                        mergedStudent?.opening_balance ??
+                        0
+                    );
+
+                if (!hasExistingFeeBf && Math.abs(rawFeeOpening) > 0) {
+                    if (rawFeeOpening > 0) {
+                        const linkedBfPaid = receiptSumByInvoice.get(`bf_${cId}`) || receiptSumByInvoice.get('B/F') || 0;
+                        reconciledInvoices.unshift({
+                            id: `bf_${cId}`,
+                            studentId: c.id,
+                            studentName: c.name,
+                            admissionNumber: c.admissionNumber,
+                            invoiceNumber: 'B/F',
+                            isOpeningBalance: true,
+                            title: 'Opening Balance Brought Forward (Fee Arrears)',
+                            description: 'Opening Balance Brought Forward (Fee Arrears)',
+                            issuedDate: `${curYear}-01-01`,
+                            totalAmount: rawFeeOpening,
+                            paidAmount: linkedBfPaid,
+                            balance: Math.max(0, rawFeeOpening - linkedBfPaid),
+                            status: linkedBfPaid >= rawFeeOpening ? 'Paid' : 'Pending',
+                        });
+                    } else {
+                        const creditAmt = Math.abs(rawFeeOpening);
+                        const hasMatchingPrepay = mergedReceipts.some((r: any) => {
+                            if (!belongsToThisChild(r)) return false;
+                            const amt = Number(r.amount || r.amountPaid || 0);
+                            return isPurePrepaymentReceipt(r) || Math.abs(amt - creditAmt) < 0.01;
+                        });
+                        if (!hasMatchingPrepay) {
+                            mergedReceipts.unshift({
+                                id: `bf_cr_${cId}`,
+                                studentId: c.id,
+                                studentName: c.name,
+                                admissionNumber: c.admissionNumber,
+                                receiptNumber: 'B/F',
+                                paymentMethod: 'Prepayment Credit',
+                                referenceNumber: 'Opening Balance Brought Forward',
+                                paymentDate: `${curYear}-01-01`,
+                                amount: creditAmt,
+                                isOpeningBalance: true,
+                            });
+                        }
+                    }
+                }
+
+                // 2. Transport Opening Balance (B/F (TR))
+                const hasExistingTransportBf = Array.from(mergedTransportMap.values()).some((t: any) => {
+                    if (!belongsToThisChild(t)) return false;
+                    return Boolean(t.isOpeningBalance) ||
+                        String(t.period || '').toLowerCase().includes('opening') ||
+                        String(t.period || '').toLowerCase().includes('b/f') ||
+                        String(t.notes || '').toLowerCase().includes('opening balance') ||
+                        String(t.notes || '').toLowerCase().includes('brought forward');
+                });
+                const rawTrpOpening = parseOpeningAmt(
+                    mergedStudent?.metadata?.transportOpeningBalance ??
+                    mergedStudent?.metadata?.transport_opening_balance ??
+                    mergedStudent?.metadata?.transportBalanceBf ??
+                    mergedStudent?.metadata?.transport_balance_bf ??
+                    mergedStudent?.transportOpeningBalance ??
+                    mergedStudent?.transport_opening_balance ??
+                    0
+                );
+                if (!hasExistingTransportBf && rawTrpOpening > 0) {
+                    const routeName = mergedStudent?.metadata?.routeName || mergedStudent?.assignedRouteName || mergedStudent?.routeName || '';
+                    mergedTransportMap.set(`trp_bf_${cId}`, {
+                        id: `trp_bf_${cId}`,
+                        studentId: c.id,
+                        studentName: c.name,
+                        admissionNumber: c.admissionNumber,
+                        routeId: mergedStudent?.metadata?.routeId || '',
+                        routeName,
+                        period: 'B/F (TR)',
+                        isOpeningBalance: true,
+                        notes: `Opening Balance Brought Forward (Transport Arrears)${routeName ? ` · Route: ${routeName}` : ''}`,
+                        baseAmount: rawTrpOpening,
+                        finalAmount: rawTrpOpening,
+                        status: 'pending',
+                        issuedDate: `${curYear}-01-01`,
+                    });
+                }
+            });
+
+            if (mergedTransportMap.size > 0) {
+                setTransportInvoices(Array.from(mergedTransportMap.values()));
+            }
+
             setSchoolFeeInvoices(reconciledInvoices);
-            setSchoolFeeReceipts(childReceipts);
+            setSchoolFeeReceipts(mergedReceipts);
             setLibraryTransactions((allLibTxns || []).filter(matchesChild));
             setLibraryFines((allLibFines || []).filter(matchesChild));
             setLibraryBooks(allLibBooks || []);
@@ -1172,19 +1322,26 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                 {/* Android-First 2x2 Quick Action Grid */}
                 {(() => {
                     const childIdSet = new Set(effectiveChildren.map(c => c.id));
-                    const schoolBal = (schoolFeeInvoices || [])
+                    const rawSchoolBal = (schoolFeeInvoices || [])
                         .filter((inv: any) => inv && childIdSet.has(inv.studentId || inv.student_id))
                         .reduce((s: number, inv: any) => {
                             const b = inv.balance !== undefined ? Number(inv.balance) : Math.max(0, Number(inv.totalAmount ?? inv.amount ?? 0) - Number(inv.paidAmount ?? 0));
                             return s + Math.max(0, b);
                         }, 0);
+                    const openingCreditBal = (schoolFeeReceipts || [])
+                        .filter((r: any) => r?.isOpeningBalance && childIdSet.has(r.studentId || r.student_id))
+                        .reduce((s: number, r: any) => s + Math.abs(Number(r.amount ?? r.amountPaid ?? 0)), 0);
+                    const schoolBal = Math.max(0, rawSchoolBal - openingCreditBal);
                     const trpBal = (effectiveTransportInvoices || [])
-                        .filter((inv: any) => inv && childIdSet.has(inv.studentId) && inv.status !== 'paid')
-                        .reduce((s: number, inv: any) => s + Number(inv.finalAmount ?? inv.baseAmount ?? 0), 0);
+                        .filter((inv: any) => inv && (childIdSet.has(inv.studentId) || childIdSet.has(inv.student_id)) && inv.status !== 'paid')
+                        .reduce((s: number, inv: any) => {
+                            const amt = Number(inv.finalAmount ?? inv.baseAmount ?? 0);
+                            return s + (inv.balanceType === 'credit' ? -Math.abs(amt) : amt);
+                        }, 0);
                     const remBal = (remedialInvoices || [])
                         .filter((inv: any) => inv && childIdSet.has(inv.studentId || inv.student_id) && inv.status !== 'paid')
                         .reduce((s: number, inv: any) => s + Math.max(0, Number(inv.balance ?? (Number(inv.totalAmount ?? inv.amount ?? 0) - Number(inv.paidAmount ?? 0)))), 0);
-                    const totalBalanceDue = schoolBal + trpBal + remBal;
+                    const totalBalanceDue = Math.max(0, schoolBal + trpBal + remBal);
 
                     const childAtts = (studentAttendances || []).filter(a => a && childIdSet.has(a.studentId));
                     const attPct = childAtts.length > 0
@@ -1476,7 +1633,7 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                     schoolInvoices={schoolFeeInvoices}
                     schoolReceipts={schoolFeeReceipts}
                     remedialInvoices={remedialInvoices}
-                    transportInvoices={transportInvoices}
+                    transportInvoices={effectiveTransportInvoices}
                     institutionName={props.companyDetails?.name}
                     institutionAddress={props.companyDetails?.address}
                     institutionPhone={props.companyDetails?.phoneNumber || props.companyDetails?.phone}
