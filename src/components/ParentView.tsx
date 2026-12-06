@@ -57,21 +57,30 @@ import { AttendanceAnalytics } from './AttendanceAnalytics';
 import { StudentTransportTracker } from './StudentTransportTracker';
 import { ParentPocketMoneyPanel } from './Finance/ParentPocketMoneyPanel';
 
-const ChildCard: React.FC<{ child: User, course?: Course, attendances: StudentAttendance[], timetable: TimetableEntry[], subjects: Subject[] }> = ({ child, course, attendances, timetable, subjects }) => {
+const ChildCard: React.FC<{ child: User, course?: Course, className?: string, admissionNumber?: string, attendances: StudentAttendance[], timetable: TimetableEntry[], subjects: Subject[] }> = ({ child, course, className, admissionNumber, attendances, timetable, subjects }) => {
     const childAttendances = attendances.filter(a => a.studentId === child.id);
     const totalLessons = timetable.filter(t => child.enrolledSubjectIds?.includes(t.subjectId)).length;
     const presentCount = childAttendances.filter(a => a.status === 'present' || a.status === 'late').length;
     const attendanceRate = totalLessons > 0 ? (presentCount / totalLessons) * 100 : 100;
+    const resolvedAdm = admissionNumber || child.admissionNumber || (child as any).admission_number || (child as any).admNumber || (child as any).admNo || (child as any).metadata?.admissionNumber || '';
+    const resolvedClass = className || course?.name || (child as any).className || (child as any).class_name || (child as any).gradeLevel || (child as any).grade || (child as any).stream || (child as any).metadata?.className || (child as any).metadata?.grade || '';
 
     return (
         <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700">
             <div className="flex items-center gap-4">
-                <div className="w-16 h-16 bg-slate-100 dark:bg-slate-700 rounded-full flex items-center justify-center">
+                <div className="w-16 h-16 bg-slate-100 dark:bg-slate-700 rounded-full flex items-center justify-center shrink-0">
                     <UserIcon className="w-8 h-8 text-slate-500" />
                 </div>
-                <div>
-                    <h4 className="font-black text-xl text-slate-900 dark:text-white uppercase tracking-tight">{child.name}</h4>
-                    <p className="text-sm text-slate-500 dark:text-slate-400 font-medium">{course?.name || 'N/A'}</p>
+                <div className="min-w-0">
+                    <h4 className="font-black text-xl text-slate-900 dark:text-white uppercase tracking-tight truncate">{child.name}</h4>
+                    <div className="flex flex-wrap items-center gap-2 mt-1">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-700/80 text-slate-700 dark:text-slate-200 text-xs font-bold font-mono">
+                            Adm: {resolvedAdm || '—'}
+                        </span>
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 text-xs font-bold">
+                            Class: {resolvedClass || '—'}
+                        </span>
+                    </div>
                 </div>
             </div>
             <div className="mt-6">
@@ -442,6 +451,7 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
     const [remedialInvoices, setRemedialInvoices] = useState<any[]>([]);
     const [schoolFeeInvoices, setSchoolFeeInvoices] = useState<any[]>([]);
     const [schoolFeeReceipts, setSchoolFeeReceipts] = useState<any[]>([]);
+    const [childEnrollmentMap, setChildEnrollmentMap] = useState<Record<string, any>>({});
     const [libraryTransactions, setLibraryTransactions] = useState<any[]>([]);
     const [libraryFines, setLibraryFines] = useState<any[]>([]);
     const [libraryBooks, setLibraryBooks] = useState<any[]>([]);
@@ -557,6 +567,7 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                 if (t?.id) mergedTransportMap.set(String(t.id), t);
             });
 
+            const nextEnrollmentMap: Record<string, any> = {};
             effectiveChildren.forEach(c => {
                 const cId = String(c.id || '').trim();
                 const cAdm = String(c.admissionNumber || (c as any).admission_number || (c as any).staffId || '').trim().toLowerCase();
@@ -570,6 +581,9 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                         (cAdm && eAdm && eAdm === cAdm) ||
                         (cName && eName && eName === cName);
                 });
+                if (matchingEnr && cId) {
+                    nextEnrollmentMap[cId] = matchingEnr;
+                }
                 const mergedStudent: any = {
                     ...matchingEnr,
                     ...c,
@@ -691,6 +705,9 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                 setTransportInvoices(Array.from(mergedTransportMap.values()));
             }
 
+            if (Object.keys(nextEnrollmentMap).length > 0) {
+                setChildEnrollmentMap(nextEnrollmentMap);
+            }
             setSchoolFeeInvoices(reconciledInvoices);
             setSchoolFeeReceipts(mergedReceipts);
             setLibraryTransactions((allLibTxns || []).filter(matchesChild));
@@ -1546,12 +1563,51 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                 {effectiveChildren.length > 0 ? (
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
                         {effectiveChildren.map(child => {
-                            const course = courses.find(c => c.id === child.courseId);
+                            const enr = childEnrollmentMap[String(child.id)] || {};
+                            const resolvedCourseId = child.courseId || enr.courseId || enr.course_id;
+                            const course = courses.find(c => c.id === resolvedCourseId);
+                            const rawClass =
+                                course?.name ||
+                                (child as any).className ||
+                                (child as any).class_name ||
+                                (child as any).gradeLevel ||
+                                (child as any).grade ||
+                                enr.className ||
+                                enr.class_name ||
+                                enr.gradeLevel ||
+                                enr.grade ||
+                                (child as any).metadata?.className ||
+                                (child as any).metadata?.grade ||
+                                enr.metadata?.className ||
+                                enr.metadata?.grade ||
+                                '';
+                            const rawStream = (child as any).stream || enr.stream || (child as any).metadata?.stream || enr.metadata?.stream || '';
+                            const resolvedClass = rawClass && rawStream && !String(rawClass).toLowerCase().includes(String(rawStream).toLowerCase())
+                                ? `${rawClass} (${rawStream})`
+                                : (rawClass || rawStream);
+                            const resolvedAdm =
+                                child.admissionNumber ||
+                                (child as any).admission_number ||
+                                (child as any).admNumber ||
+                                (child as any).admNo ||
+                                enr.admissionNumber ||
+                                enr.admission_number ||
+                                (child as any).metadata?.admissionNumber ||
+                                enr.metadata?.admissionNumber ||
+                                '';
+                            const enrichedChild: User = {
+                                ...child,
+                                courseId: resolvedCourseId || child.courseId,
+                                admissionNumber: resolvedAdm || child.admissionNumber,
+                                ...(resolvedClass ? { className: resolvedClass } : {}),
+                            };
                             return (
                                 <div key={child.id} className="space-y-6">
                                     <ChildCard
-                                        child={child}
+                                        child={enrichedChild}
                                         course={course}
+                                        className={resolvedClass}
+                                        admissionNumber={resolvedAdm}
                                         attendances={studentAttendances}
                                         timetable={generatedTimetable}
                                         subjects={subjects}
