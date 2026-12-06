@@ -214,6 +214,11 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                 if (n.link.startsWith('http://') || n.link.startsWith('https://')) {
                     window.open(n.link, '_blank');
                 } else {
+                    if (n.link.startsWith('/communications') || n.metadata?.source === 'parent_message' || n.metadata?.source === 'parent_reply') {
+                        try { sessionStorage.setItem('eduai_open_parent_inbox', '1'); } catch {}
+                        window.dispatchEvent(new CustomEvent('eduai_open_parent_inbox', { detail: n }));
+                        setIsOpen(false);
+                    }
                     window.location.hash = n.link;
                 }
             } catch (_) {}

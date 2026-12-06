@@ -3,6 +3,7 @@ import {
     Inbox, Send, RefreshCw, Loader2, Reply, Search, Paperclip, FileText, X, Clock, User as UserIcon, ThumbsUp, ThumbsDown
 } from 'lucide-react';
 import { apiService } from '../services/apiService';
+import { supabase } from '../lib/supabase';
 import {
     fetchSchoolCommunications,
     saveSchoolCommunication,
@@ -173,8 +174,31 @@ export const StaffParentInbox: React.FC<StaffParentInboxProps> = ({
     useEffect(() => {
         loadInbox(false);
         const timer = setInterval(() => loadInbox(true), 30000);
-        return () => clearInterval(timer);
-    }, [loadInbox]);
+
+        let rtChannel: any = null;
+        if (supabase && instId) {
+            rtChannel = supabase
+                .channel(`staff_inbox_${instId}`)
+                .on(
+                    'postgres_changes',
+                    {
+                        event: '*',
+                        schema: 'public',
+                        table: 'institution_module_states',
+                        filter: `institution_id=eq.${instId}`,
+                    },
+                    () => loadInbox(true)
+                )
+                .subscribe();
+        }
+
+        return () => {
+            clearInterval(timer);
+            if (rtChannel && supabase) {
+                supabase.removeChannel(rtChannel);
+            }
+        };
+    }, [loadInbox, instId]);
 
     const { threads, repliesByParent, resolveThreadMeta } = useMemo(() => {
         const userById = new Map<string, User>();

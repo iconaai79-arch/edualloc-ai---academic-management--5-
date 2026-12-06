@@ -4,6 +4,7 @@ import {
     Loader2, Reply, Plus, X, Clock, User as UserIcon, Paperclip, FileText, ThumbsUp, ThumbsDown
 } from 'lucide-react';
 import { apiService } from '../services/apiService';
+import { supabase } from '../lib/supabase';
 import {
     fetchSchoolCommunications,
     saveSchoolCommunication,
@@ -388,11 +389,32 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
         const interval = setInterval(() => loadFeed(true), 30000);
         const onNotifEvent = () => loadFeed(true);
         window.addEventListener('app_notification_created', onNotifEvent);
+
+        let rtChannel: any = null;
+        if (supabase && instId) {
+            rtChannel = supabase
+                .channel(`parent_feed_${instId}_${user?.id || 'guest'}`)
+                .on(
+                    'postgres_changes',
+                    {
+                        event: '*',
+                        schema: 'public',
+                        table: 'institution_module_states',
+                        filter: `institution_id=eq.${instId}`,
+                    },
+                    () => loadFeed(true)
+                )
+                .subscribe();
+        }
+
         return () => {
             clearInterval(interval);
             window.removeEventListener('app_notification_created', onNotifEvent);
+            if (rtChannel && supabase) {
+                supabase.removeChannel(rtChannel);
+            }
         };
-    }, [loadFeed]);
+    }, [loadFeed, instId, user?.id]);
 
     const notifySchoolRecipients = async (
         title: string,

@@ -26,6 +26,7 @@ interface ParentFinanceTabProps {
     onPayTransportInvoice?: (inv: TransportFeeInvoice) => void;
     onPayRemedialInvoice?: (inv: any) => void;
     onOpenPocketMoney?: () => void;
+    onPaymentConfirmed?: () => void;
 }
 
 function parseDocumentItems(rawItems: any): Array<{ description: string; amount: number }> {
@@ -61,6 +62,7 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
     onPayTransportInvoice,
     onPayRemedialInvoice,
     onOpenPocketMoney,
+    onPaymentConfirmed,
 }) => {
     const [selectedChildId, setSelectedChildId] = useState<string>(() =>
         childrenList.length === 1 ? childrenList[0].id : 'all'
@@ -83,10 +85,23 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
     const [payingTuitionInvoice, setPayingTuitionInvoice] = useState<any | null>(null);
     const [tuitionPayAmount, setTuitionPayAmount] = useState<string>('');
     const [tuitionPayPhone, setTuitionPayPhone] = useState<string>(() => parentPhone || '');
-    const [tuitionPayStatus, setTuitionPayStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+    const [tuitionPayStatus, setTuitionPayStatus] = useState<'idle' | 'sending' | 'sent' | 'polling' | 'confirmed' | 'error'>('idle');
     const [tuitionPayMessage, setTuitionPayMessage] = useState<string>('');
+    const stkPollTimerRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
+
+    const stopStkPolling = React.useCallback(() => {
+        if (stkPollTimerRef.current) {
+            clearInterval(stkPollTimerRef.current);
+            stkPollTimerRef.current = null;
+        }
+    }, []);
+
+    React.useEffect(() => {
+        return () => stopStkPolling();
+    }, [stopStkPolling]);
 
     const openTuitionMpesaModal = (inv: any, balance: number) => {
+        stopStkPolling();
         setPayingTuitionInvoice(inv);
         setTuitionPayAmount(String(Math.max(1, Math.round(balance))));
         setTuitionPayPhone(parentPhone || '');
@@ -143,10 +158,47 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
                 setTuitionPayStatus('error');
                 setTuitionPayMessage(res?.message || 'Could not initiate M-Pesa STK Push. Please try again.');
             } else {
-                setTuitionPayStatus('sent');
-                setTuitionPayMessage(
-                    res?.message || `M-Pesa prompt sent to ${cleanPhone} for KES ${amt.toLocaleString()}. Enter your PIN on your phone to complete payment.`
-                );
+                const checkoutId = res?.CheckoutRequestID || res?.checkoutRequestId || res?.data?.CheckoutRequestID;
+                if (checkoutId) {
+                    setTuitionPayStatus('polling');
+                    setTuitionPayMessage(
+                        `M-Pesa prompt sent to ${cleanPhone} for KES ${amt.toLocaleString()} (Ref: ${ref}). Waiting for your PIN confirmation...`
+                    );
+                    stopStkPolling();
+                    let attempts = 0;
+                    stkPollTimerRef.current = setInterval(async () => {
+                        attempts += 1;
+                        try {
+                            const statusRes = await apiService.checkPaymentStatus('mpesa', String(checkoutId));
+                            const st = String(statusRes?.status || '').toLowerCase();
+                            const rc = String(statusRes?.ResultCode ?? statusRes?.resultCode ?? '');
+                            if (st === 'completed' || rc === '0') {
+                                stopStkPolling();
+                                setTuitionPayStatus('confirmed');
+                                setTuitionPayMessage(`Payment of KES ${amt.toLocaleString()} confirmed! Your fee balance has been updated.`);
+                                onPaymentConfirmed?.();
+                            } else if (st === 'failed' || st === 'cancelled' || (rc && rc !== '0' && rc !== 'pending')) {
+                                stopStkPolling();
+                                setTuitionPayStatus('error');
+                                setTuitionPayMessage(statusRes?.message || statusRes?.ResultDesc || 'M-Pesa payment was cancelled or failed.');
+                            } else if (attempts >= 15) {
+                                stopStkPolling();
+                                setTuitionPayStatus('sent');
+                                setTuitionPayMessage(`Prompt sent to ${cleanPhone}. Once you enter your PIN, refresh if your balance takes a moment to update.`);
+                            }
+                        } catch {
+                            if (attempts >= 15) {
+                                stopStkPolling();
+                                setTuitionPayStatus('sent');
+                            }
+                        }
+                    }, 4000);
+                } else {
+                    setTuitionPayStatus('sent');
+                    setTuitionPayMessage(
+                        res?.message || `M-Pesa prompt sent to ${cleanPhone} for KES ${amt.toLocaleString()}. Enter your PIN on your phone to complete payment.`
+                    );
+                }
             }
         } catch (err: any) {
             setTuitionPayStatus('error');
@@ -1265,24 +1317,38 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
                             </div>
 
                             {tuitionPayMessage && (
-                                <div className={`p-3 rounded-2xl text-xs font-bold ${
-                                    tuitionPayStatus === 'sent'
+                                <div className={`p-3 rounded-2xl text-xs font-bold flex items-center gap-2 ${
+                                    tuitionPayStatus === 'confirmed' || tuitionPayStatus === 'sent'
                                         ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                        : tuitionPayStatus === 'polling'
+                                        ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
                                         : 'bg-rose-50 text-rose-700 border border-rose-200'
                                 }`}>
-                                    {tuitionPayMessage}
+                                    {tuitionPayStatus === 'polling' && <Loader2 className="w-4 h-4 animate-spin shrink-0" />}
+                                    {tuitionPayStatus === 'confirmed' && <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />}
+                                    <span>{tuitionPayMessage}</span>
                                 </div>
                             )}
 
                             <button
                                 type="submit"
-                                disabled={tuitionPayStatus === 'sending'}
+                                disabled={tuitionPayStatus === 'sending' || tuitionPayStatus === 'polling'}
                                 className="w-full min-h-[48px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-2xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-md active:scale-95"
                             >
                                 {tuitionPayStatus === 'sending' ? (
                                     <>
                                         <Loader2 className="w-4 h-4 animate-spin" />
                                         <span>Sending STK Prompt...</span>
+                                    </>
+                                ) : tuitionPayStatus === 'polling' ? (
+                                    <>
+                                        <Loader2 className="w-4 h-4 animate-spin" />
+                                        <span>Checking M-Pesa Confirmation...</span>
+                                    </>
+                                ) : tuitionPayStatus === 'confirmed' ? (
+                                    <>
+                                        <CheckCircle2 className="w-4 h-4" />
+                                        <span>Payment Confirmed — Pay Another</span>
                                     </>
                                 ) : (
                                     <>

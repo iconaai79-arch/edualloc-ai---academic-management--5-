@@ -107,7 +107,23 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
     const [message, setMessage] = useState('');
     const [status, setStatus] = useState<{ type: 'idle' | 'sending' | 'success' | 'error', message: string }>({ type: 'idle', message: '' });
     const [searchTerm, setSearchTerm] = useState('');
-    const [activeTab, setActiveTab] = useState<'compose' | 'history' | 'outbox' | 'transactions' | 'parent_inbox' | 'parent_adoption'>('compose');
+    const [activeTab, setActiveTab] = useState<'compose' | 'history' | 'outbox' | 'transactions' | 'parent_inbox' | 'parent_adoption'>(() => {
+        try {
+            if (sessionStorage.getItem('eduai_open_parent_inbox') === '1' || window.location.hash.includes('/communications#')) {
+                sessionStorage.removeItem('eduai_open_parent_inbox');
+                return 'parent_inbox';
+            }
+        } catch {}
+        return 'compose';
+    });
+    useEffect(() => {
+        const handleOpenInbox = () => {
+            try { sessionStorage.removeItem('eduai_open_parent_inbox'); } catch {}
+            setActiveTab('parent_inbox');
+        };
+        window.addEventListener('eduai_open_parent_inbox', handleOpenInbox);
+        return () => window.removeEventListener('eduai_open_parent_inbox', handleOpenInbox);
+    }, []);
     const [parentInboxCount, setParentInboxCount] = useState<number>(0);
     const [smsLogs, setSmsLogs] = useState<SmsLog[]>([]);
     const [smsOutbox, setSmsOutbox] = useState<SmsOutbox[]>([]);

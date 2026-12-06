@@ -1854,6 +1854,7 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                         setIsRemedialPaymentModalOpen(true);
                     }}
                     onOpenPocketMoney={() => setActivePanel('pocket_money')}
+                    onPaymentConfirmed={() => loadRemedialInvoices()}
                 />
             ) : activePanel === 'pocket_money' ? (
                 <ParentPocketMoneyPanel
