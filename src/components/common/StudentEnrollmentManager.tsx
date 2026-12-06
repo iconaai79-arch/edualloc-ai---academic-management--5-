@@ -245,10 +245,17 @@ const isEventTargetMatch = (target: string | undefined, enr: any, context?: stri
     return enr.metadata?.gradeLevel === target;
 };
 
-// Helper: unify grade keys (e.g. "PG", "PLAY GROUP", "Playgroup" -> "playgroup"; "1", "Grade 1", "1 East" -> "grade 1")
+// Helper: unify grade keys (e.g. "PG", "PLAY GROUP", "Playgroup" -> "playgroup"; "PP 2" -> "pp2"; "PP1 A" -> "pp1 a")
 const getNormalizedGradeKey = (raw: string): string => {
     if (!raw) return '';
-    let s = String(raw).trim().toLowerCase();
+    let s = String(raw).trim().toLowerCase().replace(/\s+/g, ' ');
+
+    // Preserve Pre-Primary grades (including PP 1 / PP1 A / PP1 B / PP 2 / PP 3) before generic stream/number parsing
+    const ppMatch = s.match(/^(?:pp|pre[-\s]?primary)\s*([1-3])(?:\s+([a-z]))?$/i);
+    if (ppMatch) {
+        return ppMatch[2] ? `pp${ppMatch[1]} ${ppMatch[2].toLowerCase()}` : `pp${ppMatch[1]}`;
+    }
+
     // Remove stream suffixes (East, West, North, South, Central, Red, Blue, etc.)
     s = s.replace(/\s+(east|west|north|south|central|red|blue|green|yellow|stream\s*[a-z0-9]*|[a-d])$/i, '').trim();
 
@@ -256,6 +263,7 @@ const getNormalizedGradeKey = (raw: string): string => {
     if (s.includes('daycare') || s.includes('day care')) return 'daycare';
     if (s === 'pp1' || s.includes('pre-primary 1') || s.includes('pre primary 1') || s.includes('preprimary 1') || s.includes('baby class')) return 'pp1';
     if (s === 'pp2' || s.includes('pre-primary 2') || s.includes('pre primary 2') || s.includes('preprimary 2')) return 'pp2';
+    if (s === 'pp3' || s.includes('pre-primary 3') || s.includes('pre primary 3') || s.includes('preprimary 3')) return 'pp3';
     if (s.includes('middle class')) return 'middle class';
     if (s.includes('top class')) return 'top class';
 
@@ -276,8 +284,10 @@ const normalizeGradeLabel = (raw: string, prefix = 'Grade'): string => {
     const key = getNormalizedGradeKey(trimmed);
     if (key === 'playgroup') return 'Playgroup';
     if (key === 'daycare') return 'Daycare';
-    if (key === 'pp1') return 'PP1';
-    if (key === 'pp2') return 'PP2';
+    const ppKeyMatch = key.match(/^pp([1-3])(?:\s+([a-z]))?$/);
+    if (ppKeyMatch) {
+        return ppKeyMatch[2] ? `PP${ppKeyMatch[1]} ${ppKeyMatch[2].toUpperCase()}` : `PP${ppKeyMatch[1]}`;
+    }
     if (key === 'middle class') return 'Middle Class';
     if (key === 'top class') return 'Top Class';
     if (key.startsWith('grade ')) {
@@ -6669,8 +6679,9 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                 const lc = g.toLowerCase();
                 if (lc.includes('daycare')) return -1;
                 if (lc.includes('play') || lc === 'pg') return 0;
-                if (/pp1|pre-primary\s*1/.test(lc)) return 1;
-                if (/pp2|pre-primary\s*2/.test(lc)) return 2;
+                if (/pp\s*1|pre-primary\s*1/.test(lc)) return 1;
+                if (/pp\s*2|pre-primary\s*2/.test(lc)) return 2;
+                if (/pp\s*3|pre-primary\s*3/.test(lc)) return 3;
                 const grm = lc.match(/grade\s*(\d+)/);
                 if (grm) return 10 + parseInt(grm[1]);
                 const stm = lc.match(/(?:std|class|standard)\s*(\d+)/);
