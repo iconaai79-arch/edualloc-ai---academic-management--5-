@@ -59,6 +59,9 @@ test('server.js serves /health, /ping, and CORS preflight on ephemeral port', as
 
         const healthRes = await fetch(`http://127.0.0.1:${port}/health`);
         assert.equal(healthRes.status, 200);
+        assert.equal(healthRes.headers.get('x-content-type-options'), 'nosniff');
+        assert.equal(healthRes.headers.get('x-frame-options'), 'SAMEORIGIN');
+        assert.equal(healthRes.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
         const healthJson = await healthRes.json();
         assert.equal(healthJson.status, 'ok');
         assert.equal(healthJson.app, 'EduAI Automation');

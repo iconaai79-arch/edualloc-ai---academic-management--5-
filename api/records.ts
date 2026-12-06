@@ -12,7 +12,6 @@ const getSupabase = (req?: VercelRequest) => {
   const key = 
     process.env.SUPABASE_SERVICE_ROLE_KEY || 
     process.env.VITE_SUPABASE_SERVICE_ROLE_KEY ||
-    (req?.headers?.['x-supabase-service-key'] as string) ||
     process.env.SUPABASE_ANON_KEY || 
     process.env.VITE_SUPABASE_ANON_KEY ||
     (req?.headers?.['x-supabase-key'] as string) ||
@@ -798,7 +797,7 @@ const ensureEssentialSchema = async (pool: any) => {
             b_tables text[] := ARRAY['building_floors', 'building_offices', 'building_visitor_logs', 'building_visitor_assets'];
         BEGIN
             FOREACH tbl IN ARRAY b_tables LOOP
-                EXECUTE format('GRANT ALL ON public.%I TO anon, authenticated, service_role, postgres', tbl);
+                EXECUTE format('GRANT ALL ON public.%I TO authenticated, service_role, postgres', tbl);
             END LOOP;
         EXCEPTION WHEN OTHERS THEN
             -- ignore grant errors on roles that might not exist in standalone environments
@@ -3763,8 +3762,10 @@ async function getAuthUser(supabase: any, authHeader?: string) {
 const RESTRICTED_MODULES = new Set([
   // Raw Supabase auth — never expose directly
   'auth_users', 'auth_sessions', 'auth_refresh_tokens',
-  // System-level secrets
+  // System-level secrets, tokens, and sensitive gateway configs
   'api_keys', 'webhook_secrets', 'encryption_keys',
+  'password_reset_tokens', 'otp_codes', 'whatsapp_configs',
+  'sms_configs', 'mpesa_configs', 'ncba_settings', 'payment_gateway_configs',
 ]);
 
 // Backward-compatible helper — everything NOT in RESTRICTED_MODULES is "public"
@@ -5235,12 +5236,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const isSocialInteraction = (req.method === 'POST' || req.method === 'PATCH') && (['alumni_posts', 'alumni_comments', 'alumni_messages'].includes(moduleName)) && user?.role === 'alumna';
         
         if (!user && !isPublicGet && !isPublicPost && !isPublicPatch && !isPublicDelete && !isSocialInteraction) {
-            const tokenSnippet = authHeader ? `${authHeader.substring(0, 15)}... (len: ${authHeader.length})` : 'NONE';
             return res.status(401).json({ 
                 success: false, 
                 error: 'Unauthorized', 
-                reason: 'No valid user session found',
-                debug: { token: tokenSnippet, module: moduleName, method: req.method }
+                reason: 'No valid user session found'
             });
         }
 
