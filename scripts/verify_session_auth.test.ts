@@ -5,6 +5,8 @@ import {
     verifySessionToken,
     checkLoginRateLimit,
     resetLoginRateLimit,
+    enforceTenantPayload,
+    buildPgSslConfig,
 } from '../api/_sessionAuth.ts';
 
 test('signSessionToken and verifySessionToken issue and validate HMAC tokens', () => {
@@ -51,4 +53,40 @@ test('checkLoginRateLimit blocks after maxAttempts and resets on success', () =>
     resetLoginRateLimit(key);
     const afterReset = checkLoginRateLimit(key, 3, 60_000);
     assert.equal(afterReset.allowed, true);
+});
+
+test('enforceTenantPayload locks institutionId/institution_id for single-tenant users', () => {
+    const locked = enforceTenantPayload(
+        { name: 'Alice', institutionId: 'inst_other', institution_id: 'inst_other' },
+        { role: 'admin', institutionId: 'inst_mosel' },
+        false
+    ) as Record<string, any>;
+    assert.equal(locked.institutionId, 'inst_mosel');
+    assert.equal(locked.institution_id, 'inst_mosel');
+
+    const superAdminUnchanged = enforceTenantPayload(
+        { name: 'Bob', institutionId: 'inst_other' },
+        { role: 'super_admin', institutionId: 'SYSTEM' },
+        false
+    ) as Record<string, any>;
+    assert.equal(superAdminUnchanged.institutionId, 'inst_other');
+});
+
+test('buildPgSslConfig respects disableSsl and strict verification env vars', () => {
+    assert.equal(buildPgSslConfig(true), false);
+    const prevReject = process.env.PG_SSL_REJECT_UNAUTHORIZED;
+    const prevCa = process.env.PG_SSL_CA;
+    try {
+        delete process.env.PG_SSL_CA;
+        process.env.PG_SSL_REJECT_UNAUTHORIZED = 'true';
+        assert.deepEqual(buildPgSslConfig(false), { rejectUnauthorized: true });
+
+        process.env.PG_SSL_CA = '---CERT---';
+        assert.deepEqual(buildPgSslConfig(false), { rejectUnauthorized: true, ca: '---CERT---' });
+    } finally {
+        if (prevReject === undefined) delete process.env.PG_SSL_REJECT_UNAUTHORIZED;
+        else process.env.PG_SSL_REJECT_UNAUTHORIZED = prevReject;
+        if (prevCa === undefined) delete process.env.PG_SSL_CA;
+        else process.env.PG_SSL_CA = prevCa;
+    }
 });

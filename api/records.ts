@@ -2,7 +2,7 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
 import { randomUUID } from 'crypto';
 import { ensureRecurringInvoicesTablePg, runDueRecurringInvoicesEngine } from './_recurringEngine';
-import { signSessionToken, verifySessionToken, checkLoginRateLimit, resetLoginRateLimit } from './_sessionAuth';
+import { signSessionToken, verifySessionToken, checkLoginRateLimit, resetLoginRateLimit, enforceTenantPayload, buildPgSslConfig, logSecurityAudit } from './_sessionAuth';
 
 // Self-contained Supabase service client factory to avoid external lib crashes
 const getSupabase = (req?: VercelRequest) => {
@@ -441,7 +441,7 @@ const getPgPool = async () => {
 
     _pgPool = new Pool({
       connectionString: cleanConnString,
-      ssl: disableSsl ? false : { rejectUnauthorized: false },
+      ssl: buildPgSslConfig(disableSsl),
       connectionTimeoutMillis: 7000,
       statement_timeout: 10000,
       max: 10,
@@ -8575,6 +8575,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     return res.status(400).json({ success: false, error: 'bulk_delete requires a non-empty ids array' });
                 }
 
+                logSecurityAudit({
+                    action: 'bulk_delete',
+                    module: moduleName,
+                    actorId: user?.id,
+                    actorRole: user?.role,
+                    institutionId: user?.institutionId,
+                    targetIds: idsArray.slice(0, 50),
+                });
+
                 if (!supabase) {
                     try {
                         const pool = await getPgPool();
@@ -8612,8 +8621,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 return res.status(200).json({ success: true, count: idsArray.length, module: moduleName });
             }
 
-            const { data: recordData } = req.body || {};
-            if (!recordData) return res.status(400).json({ success: false, error: 'No data' });
+            const { data: rawRecordData } = req.body || {};
+            if (!rawRecordData) return res.status(400).json({ success: false, error: 'No data' });
+            const isInstOrNoInstEarly = moduleName === 'institutions' || targetDbTable === 'institutions' || isTableWithoutInstitutionId(moduleName);
+            const recordData = enforceTenantPayload(rawRecordData, user, isInstOrNoInstEarly);
 
             // Fast-path: timetable_settings and exam_timetable_settings are saved to institutions table
             if (moduleName === 'timetable_settings' || moduleName === 'exam_timetable_settings') {
@@ -14316,6 +14327,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
                 const idsArray = Array.isArray(ids) ? ids : [ids];
                 let currentUpdateData = updateData && typeof updateData === 'object' ? stripUniversalTransientKeys(updateData) : updateData;
+                const isInstOrNoInstPatch = moduleName === 'institutions' || targetDbTable === 'institutions' || isTableWithoutInstitutionId(moduleName);
+                if (currentUpdateData && typeof currentUpdateData === 'object') {
+                    currentUpdateData = enforceTenantPayload(currentUpdateData, user, isInstOrNoInstPatch);
+                }
+                if (moduleName === 'users' && currentUpdateData && (currentUpdateData.role || currentUpdateData.roles || currentUpdateData.password || currentUpdateData.password_hash)) {
+                    logSecurityAudit({
+                        action: 'user_privilege_or_credential_update',
+                        module: moduleName,
+                        actorId: user?.id,
+                        actorRole: user?.role,
+                        institutionId: user?.institutionId,
+                        targetIds: idsArray.map(String).slice(0, 20),
+                    });
+                }
 
                 if (moduleName === 'timetable_settings' || moduleName === 'exam_timetable_settings') {
                     const patchTargetInstParam = getStrParam(req.query.institutionId)
@@ -16196,6 +16221,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             console.log("[API DELETE DEBUG] Extracted IDs:", idsArray);
 
             if (idsArray.length === 0) return res.status(400).json({ success: false, error: 'ID required. Pass ids in request body or query string.', debugQuery: req.query });
+
+            logSecurityAudit({
+                action: 'delete',
+                module: moduleName,
+                actorId: user?.id,
+                actorRole: user?.role,
+                institutionId: user?.institutionId,
+                targetIds: idsArray.slice(0, 50),
+            });
 
             if (!supabase) {
                 try {

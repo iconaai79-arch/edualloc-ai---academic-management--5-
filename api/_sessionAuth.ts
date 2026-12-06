@@ -139,3 +139,82 @@ export function checkLoginRateLimit(
 export function resetLoginRateLimit(key: string): void {
     _loginAttempts.delete(key);
 }
+
+const CROSS_TENANT_ROLES = new Set([
+    'super_admin',
+    'superadmin',
+    'super_administrator',
+    'superadministrator',
+    'system_admin',
+    'group_admin',
+    'reseller',
+    'county_admin',
+    'county_staff',
+    'constituency_admin',
+    'constituency_staff',
+]);
+
+/**
+ * Enforces server-side tenant isolation on POST/PATCH payloads for single-institution users.
+ */
+export function enforceTenantPayload<T extends Record<string, any>>(
+    payload: T | T[],
+    user: { role?: string; institutionId?: string } | null | undefined,
+    skipTenancy: boolean = false
+): T | T[] {
+    if (skipTenancy || !user?.institutionId) return payload;
+    const role = String(user.role || '').toLowerCase().trim();
+    if (CROSS_TENANT_ROLES.has(role)) return payload;
+    const inst = String(user.institutionId).trim();
+    if (!inst || inst === 'ALL' || inst === 'SYSTEM' || inst === 'GLOBAL') return payload;
+
+    const lockItem = (item: any) => {
+        if (!item || typeof item !== 'object') return item;
+        const copy = { ...item };
+        if ('institution_id' in copy || !('institutionId' in copy)) {
+            copy.institution_id = inst;
+        }
+        if ('institutionId' in copy) {
+            copy.institutionId = inst;
+        }
+        return copy;
+    };
+
+    return Array.isArray(payload) ? payload.map(lockItem) : lockItem(payload);
+}
+
+/**
+ * Builds Postgres TLS configuration, supporting strict CA verification via PG_SSL_CA or PG_SSL_REJECT_UNAUTHORIZED=true.
+ */
+export function buildPgSslConfig(disableSsl: boolean): false | { rejectUnauthorized: boolean; ca?: string } {
+    if (disableSsl) return false;
+    const ca = process.env.PG_SSL_CA?.trim();
+    if (ca) {
+        return { rejectUnauthorized: true, ca: ca.replace(/\\n/g, '\n') };
+    }
+    if (process.env.PG_SSL_REJECT_UNAUTHORIZED === 'true') {
+        return { rejectUnauthorized: true };
+    }
+    return { rejectUnauthorized: false };
+}
+
+/**
+ * Emits structured audit log entries for security-sensitive mutations.
+ */
+export function logSecurityAudit(event: {
+    action: string;
+    module: string;
+    actorId?: string;
+    actorRole?: string;
+    institutionId?: string;
+    targetIds?: string[];
+}): void {
+    console.info(
+        '[SECURITY AUDIT]',
+        JSON.stringify({
+            ts: new Date().toISOString(),
+            ...event,
+        })
+    );
+}
+
