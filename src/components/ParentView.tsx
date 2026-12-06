@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { ParentAcademicsTab } from './ParentAcademicsTab';
 import { ParentFinanceTab } from './ParentFinanceTab';
+import { ParentCommunicationFeed } from './ParentCommunicationFeed';
 import { TransportDisruptionAlert } from './TransportDisruptionAlert';
 import type { TransportDisruption } from './TransportDisruptionAlert';
 import type { TransportFeeInvoice, RouteFeeSetting, TripPreference, BillingCycle } from './TransportBillingManager';
@@ -1590,6 +1591,14 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                         </>
                     );
                 })()}
+
+                {/* Live School-to-Parent Communications Feed */}
+                <ParentCommunicationFeed
+                    user={user}
+                    users={users}
+                    childrenList={enrichedChildren}
+                    institutionId={user?.institutionId || enrichedChildren[0]?.institutionId}
+                />
 
                 {/* Transport Disruption Alert Banner */}
                 {effectiveTransportAlerts.filter((a: any) => a.status === 'active').length > 0 && (
