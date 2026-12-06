@@ -306,6 +306,8 @@ export const PostManualReceiptModal: React.FC<PostManualReceiptModalProps> = Rea
                 id: String(s.id || sId || `stu_${cleanName}`).trim(),
                 name: cleanName,
                 adm: displayAdm,
+                nameLower,
+                admLower,
                 searchKey: `${nameLower} ${admLower} ${sIdStripped}`
             };
         });
@@ -314,20 +316,30 @@ export const PostManualReceiptModal: React.FC<PostManualReceiptModalProps> = Rea
     // Deferred student search query to guarantee 0ms instantaneous typing & backspacing latency
     const deferredStudentSearch = React.useDeferredValue(manualPayStudentSearch);
 
-    // Instant, zero-lag search filter (< 0.05ms execution with zero heap allocations per keystroke)
+    // Instant, ranked search filter: exact & prefix admission number matches always appear first
     const manualFilteredStudents = useMemo(() => {
         const query = (deferredStudentSearch || '').trim().toLowerCase();
         if (!query || manualPayStudentId) return [];
 
-        const results: Array<{ id: string; name: string; adm: string; searchKey: string }> = [];
+        type SearchItem = { id: string; name: string; adm: string; nameLower: string; admLower: string; searchKey: string };
+        const tier0: SearchItem[] = []; // exact adm match
+        const tier1: SearchItem[] = []; // adm startsWith
+        const tier2: SearchItem[] = []; // name startsWith or adm/name includes
+        const tier3: SearchItem[] = []; // id/fallback match
+
         for (let i = 0; i < searchableStudents.length; i++) {
             const item = searchableStudents[i];
-            if (item.searchKey.includes(query)) {
-                results.push(item);
-                if (results.length >= 15) break;
+            if (item.admLower && item.admLower === query) {
+                tier0.push(item);
+            } else if (item.admLower && item.admLower.startsWith(query)) {
+                tier1.push(item);
+            } else if ((item.admLower && item.admLower.includes(query)) || item.nameLower.includes(query)) {
+                tier2.push(item);
+            } else if (item.searchKey.includes(query)) {
+                tier3.push(item);
             }
         }
-        return results;
+        return [...tier0, ...tier1, ...tier2, ...tier3].slice(0, 15);
     }, [deferredStudentSearch, manualPayStudentId, searchableStudents]);
 
     // Memoize receipts belonging to the selected student once for fast lookup
