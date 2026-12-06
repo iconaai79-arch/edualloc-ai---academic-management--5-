@@ -4,6 +4,7 @@ import {
     CheckCircle2, AlertCircle, Wallet, Bus, BookOpen, Eye, X, Download, Phone, Loader2
 } from 'lucide-react';
 import { apiService } from '../services/apiService';
+import { KenyanOfficialStamp } from './common/KenyanOfficialStamp';
 import type { User } from '../types';
 import type { TransportFeeInvoice } from './TransportBillingManager';
 
@@ -16,6 +17,10 @@ interface ParentFinanceTabProps {
     institutionName?: string;
     institutionAddress?: string;
     institutionPhone?: string;
+    institutionEmail?: string;
+    institutionLogoUrl?: string;
+    institutionLetterheadUrl?: string;
+    institutionObject?: any;
     institutionId?: string;
     parentPhone?: string;
     onPayTransportInvoice?: (inv: TransportFeeInvoice) => void;
@@ -47,6 +52,10 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
     institutionName,
     institutionAddress,
     institutionPhone,
+    institutionEmail,
+    institutionLogoUrl,
+    institutionLetterheadUrl,
+    institutionObject,
     institutionId,
     parentPhone,
     onPayTransportInvoice,
@@ -915,57 +924,204 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
                                 </div>
                             </div>
 
-                            {/* Statement Summary & Ledger */}
-                            <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
-                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800">
-                                        <span className="text-[10px] font-black uppercase text-slate-400 block">Opening Bal</span>
-                                        <span className="font-black text-slate-900 dark:text-white">KES {openingBalance.toLocaleString()}</span>
-                                    </div>
-                                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800">
-                                        <span className="text-[10px] font-black uppercase text-slate-400 block">Billed</span>
-                                        <span className="font-black text-slate-900 dark:text-white">KES {periodDebits.toLocaleString()}</span>
-                                    </div>
-                                    <div className="p-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40">
-                                        <span className="text-[10px] font-black uppercase text-emerald-600 block">Paid</span>
-                                        <span className="font-black text-emerald-700 dark:text-emerald-300">KES {periodCredits.toLocaleString()}</span>
-                                    </div>
-                                    <div className="p-3 rounded-2xl bg-slate-900 text-white">
-                                        <span className="text-[10px] font-black uppercase text-amber-300 block">Closing Bal</span>
-                                        <span className="font-black">KES {closingBalance.toLocaleString()}</span>
-                                    </div>
-                                </div>
-
-                                {statementRows.length === 0 ? (
-                                    <div className="text-center py-8 text-xs text-slate-400 font-bold">
-                                        No invoices or receipts found within the selected date range.
-                                    </div>
-                                ) : (
-                                    <div className="space-y-2">
-                                        {statementRows.map(row => (
-                                            <div key={row.id} className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3 text-xs">
-                                                <div className="min-w-0">
-                                                    <div className="flex items-center gap-2">
-                                                        <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase ${
-                                                            row.type === 'Invoice' ? 'bg-indigo-100 text-indigo-700' : 'bg-emerald-100 text-emerald-700'
-                                                        }`}>
-                                                            {row.type}
-                                                        </span>
-                                                        <span className="font-mono font-bold text-slate-700 dark:text-slate-300">{row.ref}</span>
-                                                        <span className="text-slate-400">{row.date}</span>
+                            {/* Statement Preview Body (Official A4 Letterhead + Stamp) */}
+                            <div className="p-4 sm:p-6 overflow-y-auto bg-slate-100 dark:bg-slate-950/60">
+                                <div className="bg-white text-slate-900 shadow-lg rounded-2xl border border-slate-200 p-5 sm:p-8 space-y-5 font-sans print:shadow-none print:border-none print:p-0">
+                                    {/* School Letterhead Header */}
+                                    {(() => {
+                                        const letterheadUrl =
+                                            institutionLetterheadUrl ||
+                                            institutionObject?.letterheadConfig?.headerImageUrl ||
+                                            institutionObject?.letterheadUrl ||
+                                            institutionObject?.letterhead_url;
+                                        if (letterheadUrl) {
+                                            return (
+                                                <div className="w-full flex justify-center pb-3 border-b border-slate-200">
+                                                    <img src={letterheadUrl} alt="Institution Letterhead" className="max-h-24 sm:max-h-28 w-auto object-contain" />
+                                                </div>
+                                            );
+                                        }
+                                        const instLogo = institutionLogoUrl || institutionObject?.logoUrl || institutionObject?.logo_url;
+                                        const instName = institutionName || institutionObject?.name || 'Institution Finance Office';
+                                        return (
+                                            <div className="flex flex-col items-center text-center pb-4 border-b-2 border-slate-800 space-y-1">
+                                                {instLogo ? (
+                                                    <img src={instLogo} alt="Institution Logo" className="w-16 h-16 object-contain rounded-xl mb-1" />
+                                                ) : (
+                                                    <div className="w-14 h-14 rounded-xl bg-slate-100 flex items-center justify-center font-black text-slate-500 text-lg mb-1">
+                                                        {instName.slice(0, 2).toUpperCase()}
                                                     </div>
-                                                    <p className="text-slate-600 dark:text-slate-300 mt-1 truncate">{row.description}</p>
-                                                </div>
-                                                <div className="text-right shrink-0">
-                                                    <p className={`font-black ${row.debit > 0 ? 'text-slate-900 dark:text-white' : 'text-emerald-600'}`}>
-                                                        {row.debit > 0 ? `+KES ${row.debit.toLocaleString()}` : `-KES ${row.credit.toLocaleString()}`}
+                                                )}
+                                                <h2 className="text-lg sm:text-xl font-black tracking-tight text-slate-900 uppercase">{instName}</h2>
+                                                {institutionAddress && <p className="text-xs text-slate-600 font-medium">{institutionAddress}</p>}
+                                                {(institutionPhone || institutionEmail) && (
+                                                    <p className="text-xs text-slate-600 font-medium">
+                                                        {[institutionPhone ? `TEL: ${institutionPhone}` : '', institutionEmail ? `EMAIL: ${institutionEmail}` : ''].filter(Boolean).join(' • ')}
                                                     </p>
-                                                    <p className="text-[10px] font-bold text-slate-400">Bal: KES {row.balance.toLocaleString()}</p>
-                                                </div>
+                                                )}
                                             </div>
-                                        ))}
+                                        );
+                                    })()}
+
+                                    {/* Big Centered Title */}
+                                    <div className="text-center pt-1">
+                                        <h3 className="text-lg sm:text-xl font-black tracking-wide text-slate-950 uppercase">
+                                            STUDENT STATEMENT OF ACCOUNT
+                                        </h3>
                                     </div>
-                                )}
+
+                                    {/* Student Metadata Box */}
+                                    {(() => {
+                                        const activeChild = selectedChildId === 'all'
+                                            ? childrenList[0]
+                                            : (childrenList.find(c => c.id === selectedChildId) || childrenList[0]);
+                                        const displayName = selectedChildId === 'all' && childrenList.length > 1
+                                            ? `${childrenList.map(c => c.name).join(', ')}`
+                                            : (activeChild?.name || 'Student');
+                                        const admNo = activeChild?.admissionNumber || (activeChild as any)?.admission_number || (activeChild as any)?.staffId || '—';
+                                        const instName = institutionName || institutionObject?.name || 'School';
+                                        const stampInst = institutionObject || {
+                                            id: institutionId || 'inst',
+                                            name: instName,
+                                            address: institutionAddress,
+                                            phoneNumber: institutionPhone,
+                                            email: institutionEmail,
+                                            logoUrl: institutionLogoUrl,
+                                        };
+                                        return (
+                                            <>
+                                                <div className="bg-slate-50/90 rounded-2xl p-4 border border-slate-200/90 text-xs space-y-3">
+                                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                                        <div>
+                                                            <p className="text-[9px] font-black uppercase tracking-widest text-slate-400 mb-0.5">STUDENT FULL NAME</p>
+                                                            <p className="font-black text-slate-900">{displayName}</p>
+                                                        </div>
+                                                        <div>
+                                                            <p className="text-[9px] font-black uppercase tracking-widest text-slate-400 mb-0.5">ADMISSION NUMBER</p>
+                                                            <p className="font-black text-slate-900">{admNo}</p>
+                                                        </div>
+                                                        <div>
+                                                            <p className="text-[9px] font-black uppercase tracking-widest text-slate-400 mb-0.5">PERIOD</p>
+                                                            <p className="font-bold text-slate-800">
+                                                                {stmtFromDate || 'Start'} → {stmtToDate || 'Today'}
+                                                            </p>
+                                                        </div>
+                                                        <div className="sm:text-right">
+                                                            <p className="text-[9px] font-black uppercase tracking-widest text-slate-400 mb-0.5">ACCOUNT STATUS</p>
+                                                            <span className={`font-black ${closingBalance > 0 ? 'text-rose-600' : closingBalance < 0 ? 'text-emerald-600' : 'text-blue-600'}`}>
+                                                                {closingBalance > 0
+                                                                    ? `KSh ${closingBalance.toLocaleString()} OWING`
+                                                                    : closingBalance < 0
+                                                                        ? `KSh ${Math.abs(closingBalance).toLocaleString()} CREDIT`
+                                                                        : '✓ FULLY PAID'}
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                    <div className="flex flex-wrap justify-between items-center pt-2 border-t border-slate-200/60 text-[10px] text-slate-400 font-bold gap-2">
+                                                        <span>Reference: STMT-{new Date().getFullYear()}/{admNo}</span>
+                                                        <span>Issue Date: {new Date().toLocaleDateString('en-KE', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                                                    </div>
+                                                </div>
+
+                                                {/* Summary Bar */}
+                                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 border border-indigo-200/80 rounded-2xl p-3.5 bg-indigo-50/50 text-center">
+                                                    <div>
+                                                        <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest">OPENING BAL</p>
+                                                        <p className="text-sm font-black text-slate-900 mt-0.5">KSh {openingBalance.toLocaleString()}</p>
+                                                    </div>
+                                                    <div>
+                                                        <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest">TOTAL INVOICED (DR)</p>
+                                                        <p className="text-sm font-black text-slate-900 mt-0.5">KSh {periodDebits.toLocaleString()}</p>
+                                                    </div>
+                                                    <div>
+                                                        <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest">TOTAL PAYMENTS (CR)</p>
+                                                        <p className="text-sm font-black text-emerald-600 mt-0.5">KSh {periodCredits.toLocaleString()}</p>
+                                                    </div>
+                                                    <div>
+                                                        <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest">NET BALANCE</p>
+                                                        <p className={`text-sm font-black mt-0.5 ${closingBalance > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                                                            KSh {Math.abs(closingBalance).toLocaleString()} {closingBalance > 0 ? 'Dr' : 'Cr'}
+                                                        </p>
+                                                    </div>
+                                                </div>
+
+                                                {/* Ledger Table */}
+                                                {statementRows.length === 0 ? (
+                                                    <div className="text-center py-8 text-xs text-slate-400 font-bold border border-dashed border-slate-200 rounded-2xl">
+                                                        No invoices or receipts found within the selected date range.
+                                                    </div>
+                                                ) : (
+                                                    <div className="border border-slate-200 rounded-xl overflow-x-auto shadow-xs">
+                                                        <table className="w-full text-left text-xs min-w-[540px]">
+                                                            <thead>
+                                                                <tr className="bg-indigo-600 text-white">
+                                                                    {['Date', 'Reference', 'Particulars / Description', 'Charges (Dr)', 'Payments (Cr)', 'Running Balance'].map((h, idx) => (
+                                                                        <th key={h} className={`py-2.5 px-3 font-black uppercase tracking-wider text-[9px] ${idx >= 3 ? 'text-right' : ''}`}>{h}</th>
+                                                                    ))}
+                                                                </tr>
+                                                            </thead>
+                                                            <tbody>
+                                                                {statementRows.map((row, i) => (
+                                                                    <tr key={row.id} className={`border-b border-slate-100 ${row.type === 'Receipt' ? 'bg-emerald-50/40' : i % 2 === 0 ? 'bg-white' : 'bg-slate-50/40'}`}>
+                                                                        <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap font-mono text-[10px]">{row.date}</td>
+                                                                        <td className="py-2.5 px-3 font-mono font-bold text-slate-700 whitespace-nowrap text-[10px]">{row.ref}</td>
+                                                                        <td className="py-2.5 px-3 font-medium text-slate-800 text-[11px]">{row.description}</td>
+                                                                        <td className="py-2.5 px-3 font-black text-slate-700 text-[11px] text-right">{row.debit > 0 ? `KSh ${row.debit.toLocaleString()}` : '—'}</td>
+                                                                        <td className="py-2.5 px-3 font-black text-emerald-600 text-[11px] text-right">{row.credit > 0 ? `KSh ${row.credit.toLocaleString()}` : '—'}</td>
+                                                                        <td className={`py-2.5 px-3 font-black whitespace-nowrap text-[11px] text-right ${row.balance > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                                                                            KSh {Math.abs(row.balance).toLocaleString()} <span className="text-[9px] opacity-70">{row.balance > 0 ? 'Dr' : 'Cr'}</span>
+                                                                        </td>
+                                                                    </tr>
+                                                                ))}
+                                                                <tr className="bg-slate-50 border-t-2 border-slate-300 font-black text-xs">
+                                                                    <td className="py-2.5 px-3" />
+                                                                    <td className="py-2.5 px-3" />
+                                                                    <td className="py-2.5 px-3 text-slate-900 uppercase tracking-widest text-[9px]">ACCOUNT TOTALS</td>
+                                                                    <td className="py-2.5 px-3 text-slate-900 text-[11px] text-right">KSh {periodDebits.toLocaleString()}</td>
+                                                                    <td className="py-2.5 px-3 text-emerald-600 text-[11px] text-right">KSh {periodCredits.toLocaleString()}</td>
+                                                                    <td className={`py-2.5 px-3 text-[11px] text-right ${closingBalance > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                                                                        KSh {Math.abs(closingBalance).toLocaleString()} <span className="text-[9px] opacity-70">{closingBalance > 0 ? 'Dr' : 'Cr'}</span>
+                                                                    </td>
+                                                                </tr>
+                                                            </tbody>
+                                                        </table>
+                                                    </div>
+                                                )}
+
+                                                {/* Sign-off & Official KenyanOfficialStamp Section */}
+                                                <div className="pt-5 border-t border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-6">
+                                                    <div className="space-y-1 text-left">
+                                                        <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">ISSUED BY FINANCE OFFICE</p>
+                                                        <p className="text-sm font-black text-slate-900 uppercase tracking-tight">
+                                                            {instName} ACCOUNTS
+                                                        </p>
+                                                        <div className="w-44 border-b-2 border-dashed border-slate-300 my-2 pt-2" />
+                                                        <p className="text-[10px] text-slate-400 font-bold">Official Parent Portal Copy</p>
+                                                        <p className="text-[9px] text-slate-400 font-medium pt-0.5">
+                                                            Computer-generated official statement from {instName} Finance ERP.
+                                                        </p>
+                                                    </div>
+
+                                                    <div className="shrink-0 relative">
+                                                        <div className="border-2 border-indigo-200 bg-indigo-50/60 rounded-2xl px-8 py-5 flex flex-col items-center justify-center min-w-[210px] min-h-[110px] text-center shadow-xs relative overflow-hidden">
+                                                            <p className="text-[10px] font-black text-indigo-700 uppercase tracking-widest">OFFICIAL STAMP</p>
+                                                            <p className="text-xs font-black text-indigo-900 mt-1">Finance Department</p>
+                                                            <p className="text-[8px] font-bold text-indigo-400 uppercase tracking-wider mt-3">VERIFIED DOCUMENT</p>
+                                                            <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-85">
+                                                                <KenyanOfficialStamp
+                                                                    institution={stampInst as any}
+                                                                    departmentOverride="FINANCE"
+                                                                    size={110}
+                                                                    showDate={true}
+                                                                />
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </>
+                                        );
+                                    })()}
+                                </div>
                             </div>
                         </div>
                     </div>

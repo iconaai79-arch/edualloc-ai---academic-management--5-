@@ -1479,7 +1479,11 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                     transportInvoices={transportInvoices}
                     institutionName={props.companyDetails?.name}
                     institutionAddress={props.companyDetails?.address}
-                    institutionPhone={props.companyDetails?.phoneNumber}
+                    institutionPhone={props.companyDetails?.phoneNumber || props.companyDetails?.phone}
+                    institutionEmail={props.companyDetails?.email}
+                    institutionLogoUrl={(props as any).logoUrl || props.companyDetails?.logoUrl}
+                    institutionLetterheadUrl={(props as any).letterheadConfig?.headerImageUrl || props.companyDetails?.letterheadConfig?.headerImageUrl}
+                    institutionObject={props.companyDetails}
                     institutionId={user?.institutionId || effectiveChildren[0]?.institutionId}
                     parentPhone={user?.phoneNumber}
                     onPayTransportInvoice={(inv) => {
