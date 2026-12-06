@@ -2,6 +2,7 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
 import { randomUUID } from 'crypto';
 import { ensureRecurringInvoicesTablePg, runDueRecurringInvoicesEngine } from './_recurringEngine';
+import { signSessionToken, verifySessionToken, checkLoginRateLimit, resetLoginRateLimit } from './_sessionAuth';
 
 // Self-contained Supabase service client factory to avoid external lib crashes
 const getSupabase = (req?: VercelRequest) => {
@@ -3582,21 +3583,22 @@ async function getAuthUser(supabase: any, authHeader?: string) {
     return user;
   };
 
-  // 1. Fast Super Admin explicit bypass tokens (e.g. system background jobs, superadmin session, or dev scripts)
-  const lowerToken = token.toLowerCase();
+  // 0. Cryptographically signed HMAC-SHA256 session tokens (`eduai_v1.<payload>.<sig>`)
+  if (token.startsWith('eduai_v1.')) {
+    const verified = verifySessionToken(token);
+    return verified ? cacheUser(verified) : null;
+  }
+
+  // When REQUIRE_SIGNED_TOKENS=true, reject unsigned raw user IDs and legacy bypass tokens
+  if (process.env.REQUIRE_SIGNED_TOKENS === 'true' && !token.includes('.')) {
+    return null;
+  }
+
+  // 1. Fast Super Admin explicit bypass tokens (legacy compatibility when REQUIRE_SIGNED_TOKENS !== 'true')
   const isSuperAdminToken = 
     token === 'temp_admin_bypass' || 
-    token === 'super_admin' || 
-    token === 'superadmin' || 
     token === 'u_super_admin' ||
-    token === 'u_super' ||
-    token === 'super' ||
-    token.startsWith('temp_superadmin_') ||
-    lowerToken === 'global_superadmin' ||
-    lowerToken === 'u_super' ||
-    lowerToken === 'u_super_admin' ||
-    lowerToken.includes('super_admin') ||
-    lowerToken.includes('superadmin');
+    token.startsWith('temp_superadmin_');
   if (isSuperAdminToken) {
     console.log(`[getAuthUser] SuperAdmin bypass active for ${token.substring(0, 15)}...`);
     return cacheUser({ id: token, institutionId: 'GLOBAL', role: 'super_admin' });
@@ -4772,6 +4774,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             }
 
             const cleanId = rawIdentifier.toLowerCase();
+            const forwardedFor = req.headers['x-forwarded-for'];
+            const clientIp = (Array.isArray(forwardedFor) ? forwardedFor[0] : String(forwardedFor || req.socket?.remoteAddress || 'unknown')).split(',')[0].trim();
+            const loginRateKey = `${clientIp}:${cleanId}`;
+            const rateCheck = checkLoginRateLimit(loginRateKey, 10, 15 * 60 * 1000);
+            if (!rateCheck.allowed) {
+                res.setHeader('Retry-After', String(rateCheck.retryAfterSec));
+                return res.status(429).json({
+                    success: false,
+                    error: 'rate_limited',
+                    message: `Too many login attempts. Please try again in ${rateCheck.retryAfterSec} seconds.`
+                });
+            }
             const isSuperAlias = [
                 'super_admin', 'superadmin', 'u_super_admin', 'admin', 'super', 
                 'super@app.com', 'admin@app.com', 'iconaai79@gmail.com'
@@ -5138,8 +5152,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     } catch (_) {}
                 }
 
+                resetLoginRateLimit(loginRateKey);
+                const signedToken = signSessionToken({
+                    sub: String(targetUser.id),
+                    role: String(targetUser.role || 'user'),
+                    institutionId: instIdVal ? String(instIdVal) : undefined,
+                    branchId: branchVal ? String(branchVal) : undefined,
+                });
+
                 return res.status(200).json({
                     success: true,
+                    token: signedToken,
                     user: targetUser,
                     ...(foundInstitution ? { institution: foundInstitution } : {})
                 });
@@ -5150,7 +5173,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             }
 
             // If user not in database, but identifier is a super admin alias and password matches default:
-            if (isSuperAlias && (standardSuperPasswords.includes(cleanRawPass) || standardSuperPasswords.includes(cleanRawPass.toLowerCase()) || cleanRawPass === 'password123')) {
+            if (isSuperAlias && (standardSuperPasswords.includes(cleanRawPass) || standardSuperPasswords.includes(cleanRawPass.toLowerCase()))) {
                 const defaultSuperUser: any = {
                     id: cleanId.includes('icona') ? 'u_icona_super_admin' : 'u_super_admin',
                     name: cleanId.includes('icona') ? 'System Super Administrator' : 'System Super Admin',
@@ -5176,7 +5199,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     } catch (_) {}
                 }
 
-                return res.status(200).json({ success: true, user: defaultSuperUser });
+                resetLoginRateLimit(loginRateKey);
+                const signedToken = signSessionToken({
+                    sub: String(defaultSuperUser.id),
+                    role: 'super_admin',
+                    institutionId: 'SYSTEM',
+                });
+                return res.status(200).json({ success: true, token: signedToken, user: defaultSuperUser });
             }
 
             return res.status(401).json({ success: false, error: 'user_not_found', message: 'Account not found.' });
