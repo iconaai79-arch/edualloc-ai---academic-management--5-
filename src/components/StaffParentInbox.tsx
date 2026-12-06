@@ -9,12 +9,15 @@ import {
     fetchCommReactions,
     type CommReactionMap
 } from '../utils/parentCommsStorage';
-import type { User } from '../types';
+import type { User, Course } from '../types';
 import type { CommunicationAttachment } from './ParentCommunicationFeed';
 
 interface StaffParentInboxProps {
     currentUser?: User;
     institutionId?: string;
+    users?: User[];
+    courses?: Course[];
+    studentEnrollments?: any[];
     onCountChange?: (count: number) => void;
 }
 
@@ -111,9 +114,13 @@ const InboxAttachments: React.FC<{ attachments?: CommunicationAttachment[] }> = 
 export const StaffParentInbox: React.FC<StaffParentInboxProps> = ({
     currentUser,
     institutionId,
+    users = [],
+    courses = [],
+    studentEnrollments: enrollmentsProp,
     onCountChange,
 }) => {
     const [records, setRecords] = useState<any[]>([]);
+    const [enrollments, setEnrollments] = useState<any[]>(enrollmentsProp || []);
     const [reactionsMap, setReactionsMap] = useState<CommReactionMap>({});
     const [isLoading, setIsLoading] = useState<boolean>(true);
     const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
@@ -137,13 +144,17 @@ export const StaffParentInbox: React.FC<StaffParentInboxProps> = ({
         else setIsRefreshing(true);
 
         try {
-            const [raw, rx] = await Promise.all([
+            const [raw, rx, enr] = await Promise.all([
                 fetchSchoolCommunications(instId).catch(() => []),
                 fetchCommReactions(instId).catch(() => ({})),
+                enrollmentsProp && enrollmentsProp.length > 0
+                    ? Promise.resolve(enrollmentsProp)
+                    : apiService.fetchModuleRecords<any>('student_enrollments', instId).catch(() => []),
             ]);
             const list = Array.isArray(raw) ? raw : [];
             setRecords(list);
             setReactionsMap(rx || {});
+            setEnrollments(Array.isArray(enr) ? enr : []);
 
             const parentMsgsCount = list.filter((r: any) =>
                 r &&
@@ -165,7 +176,75 @@ export const StaffParentInbox: React.FC<StaffParentInboxProps> = ({
         return () => clearInterval(timer);
     }, [loadInbox]);
 
-    const { threads, repliesByParent } = useMemo(() => {
+    const { threads, repliesByParent, resolveThreadMeta } = useMemo(() => {
+        const userById = new Map<string, User>();
+        const studentByName = new Map<string, User>();
+        (users || []).forEach(u => {
+            if (!u) return;
+            if (u.id) {
+                userById.set(String(u.id), u);
+                userById.set(String(u.id).replace(/^u_/, ''), u);
+            }
+            if (u.role === 'student' && u.name) {
+                studentByName.set(u.name.trim().toLowerCase(), u);
+            }
+        });
+        const courseMap = new Map<string, string>();
+        (courses || []).forEach(c => {
+            if (c?.id) courseMap.set(String(c.id), c.name);
+        });
+        const enrByStudentId = new Map<string, any>();
+        (enrollments || []).forEach(e => {
+            const sid = String(e?.studentId || e?.student_id || e?.userId || '').trim();
+            if (sid) enrByStudentId.set(sid.replace(/^u_/, ''), e);
+        });
+
+        const resolveThreadMeta = (item: any) => {
+            const isParentSender = String(item.senderRole || '').toLowerCase() === 'parent' || String(item.type || '').toLowerCase() === 'parent_inquiry';
+            const parentUserId = isParentSender ? (item.senderId || item.sender_id) : (item.targetUserId || item.target_user_id);
+            const parentUser = parentUserId ? (userById.get(String(parentUserId)) || userById.get(String(parentUserId).replace(/^u_/, ''))) : undefined;
+            const parentName = (isParentSender ? item.senderName : undefined) || parentUser?.name || '';
+
+            const rawSid = String(item.studentId || item.student_id || '').trim();
+            let studentUser = rawSid ? (userById.get(rawSid) || userById.get(rawSid.replace(/^u_/, ''))) : undefined;
+            if (!studentUser && item.studentName) {
+                studentUser = studentByName.get(String(item.studentName).trim().toLowerCase());
+            }
+            if (!studentUser && parentUser?.studentIds?.length) {
+                const firstSid = String(parentUser.studentIds[0]);
+                studentUser = userById.get(firstSid) || userById.get(firstSid.replace(/^u_/, ''));
+            }
+            const cleanSid = String(studentUser?.id || rawSid || '').replace(/^u_/, '');
+            const enr = cleanSid ? (enrByStudentId.get(cleanSid) || {}) : {};
+
+            const studentName = item.studentName || item.student_name || studentUser?.name || enr.studentName || '';
+            const admNo =
+                item.admissionNumber ||
+                item.admission_number ||
+                studentUser?.admissionNumber ||
+                (studentUser as any)?.admission_number ||
+                (studentUser as any)?.admNumber ||
+                enr.admissionNumber ||
+                enr.admission_number ||
+                '';
+            const courseId = studentUser?.courseId || enr.courseId || enr.course_id;
+            const rawGrade =
+                (courseId ? courseMap.get(String(courseId)) : '') ||
+                (studentUser as any)?.className ||
+                (studentUser as any)?.gradeLevel ||
+                (studentUser as any)?.grade ||
+                enr.className ||
+                enr.gradeLevel ||
+                enr.grade ||
+                '';
+            const stream = (studentUser as any)?.stream || enr.stream || '';
+            const grade = rawGrade && stream && !String(rawGrade).toLowerCase().includes(String(stream).toLowerCase())
+                ? `${rawGrade} (${stream})`
+                : (rawGrade || stream);
+
+            return { parentName, studentName, admNo, grade };
+        };
+
         const replyMap = new Map<string, any[]>();
         const topList: any[] = [];
 
@@ -213,8 +292,8 @@ export const StaffParentInbox: React.FC<StaffParentInboxProps> = ({
             })
             .sort((a, b) => Date.parse(b.createdAt || b.created_at || '') - Date.parse(a.createdAt || a.created_at || ''));
 
-        return { threads: filtered, repliesByParent: replyMap };
-    }, [records, roleFilter, searchQuery, currentUser?.id, currentUser?.role]);
+        return { threads: filtered, repliesByParent: replyMap, resolveThreadMeta };
+    }, [records, roleFilter, searchQuery, currentUser?.id, currentUser?.role, users, courses, enrollments]);
 
     const handleSendReply = async (thread: any) => {
         const text = replyText.trim();
@@ -354,6 +433,7 @@ export const StaffParentInbox: React.FC<StaffParentInboxProps> = ({
                         const isReplying = replyingToId === String(thread.id);
                         const targetBadge = thread.targetUserName || ROLE_LABELS[String(thread.targetRole || '').toLowerCase()] || 'Administration';
                         const createdAt = thread.createdAt || thread.created_at || '';
+                        const meta = resolveThreadMeta(thread);
 
                         return (
                             <div
@@ -365,14 +445,24 @@ export const StaffParentInbox: React.FC<StaffParentInboxProps> = ({
                                         <div className="flex flex-wrap items-center gap-2">
                                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[10px] font-black uppercase tracking-wider">
                                                 <UserIcon className="w-3 h-3" />
-                                                {thread.senderName || 'Parent'}
+                                                {meta.parentName || thread.senderName || 'Parent'}
                                             </span>
                                             <span className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-700 text-[10px] font-bold text-slate-700 dark:text-slate-200">
                                                 To: {targetBadge}
                                             </span>
-                                            {thread.studentName && (
-                                                <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
-                                                    Student: {thread.studentName}
+                                            {meta.studentName && (
+                                                <span className="inline-flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                                                    <span>Student: {meta.studentName}</span>
+                                                    {meta.admNo && (
+                                                        <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 font-mono text-[10px]">
+                                                            Adm: {meta.admNo}
+                                                        </span>
+                                                    )}
+                                                    {meta.grade && (
+                                                        <span className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-[10px]">
+                                                            {meta.grade}
+                                                        </span>
+                                                    )}
                                                 </span>
                                             )}
                                         </div>
@@ -421,23 +511,50 @@ export const StaffParentInbox: React.FC<StaffParentInboxProps> = ({
 
                                 {replies.length > 0 && (
                                     <div className="pl-3 border-l-2 border-indigo-200 dark:border-indigo-800 space-y-2">
-                                        {replies.map((r: any) => (
-                                            <div key={r.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700 text-xs">
-                                                <div className="flex items-center justify-between gap-2 mb-0.5">
-                                                    <span className="font-black text-[10px] uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-                                                        {r.senderName || 'Staff'}
-                                                    </span>
-                                                    <span className="text-[10px] text-slate-400">{formatInboxTime(r.createdAt || r.created_at || '')}</span>
+                                        {replies.map((r: any) => {
+                                            const rMeta = resolveThreadMeta(r);
+                                            const rStudent = rMeta.studentName || meta.studentName;
+                                            const rAdm = rMeta.admNo || meta.admNo;
+                                            const rGrade = rMeta.grade || meta.grade;
+                                            const rParent = rMeta.parentName || meta.parentName;
+                                            return (
+                                                <div key={r.id} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700 text-xs">
+                                                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            <span className="font-black text-[10px] uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                                                                {r.senderName || 'Staff'}
+                                                            </span>
+                                                            {rParent && String(r.senderName || '').trim().toLowerCase() !== rParent.trim().toLowerCase() && (
+                                                                <span className="text-[10px] text-slate-500 font-semibold">
+                                                                    → Parent: {rParent}
+                                                                </span>
+                                                            )}
+                                                            {rStudent && (
+                                                                <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-semibold">
+                                                                    • {rStudent}{rAdm ? ` (Adm: ${rAdm})` : ''}{rGrade ? ` • ${rGrade}` : ''}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <span className="text-[10px] text-slate-400">{formatInboxTime(r.createdAt || r.created_at || '')}</span>
+                                                    </div>
+                                                    <p className="text-slate-700 dark:text-slate-200">{r.content || r.message}</p>
+                                                    <InboxAttachments attachments={r.attachments} />
                                                 </div>
-                                                <p className="text-slate-700 dark:text-slate-200">{r.content || r.message}</p>
-                                                <InboxAttachments attachments={r.attachments} />
-                                            </div>
-                                        ))}
+                                            );
+                                        })}
                                     </div>
                                 )}
 
                                 {isReplying && (
                                     <div className="space-y-2 pt-1">
+                                        {(meta.parentName || meta.studentName || meta.admNo || meta.grade) && (
+                                            <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-900/50 text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                                                {meta.parentName && <span>Parent: <strong className="text-indigo-700 dark:text-indigo-300">{meta.parentName}</strong></span>}
+                                                {meta.studentName && <span>• Student: <strong className="text-emerald-700 dark:text-emerald-400">{meta.studentName}</strong></span>}
+                                                {meta.admNo && <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">Adm: {meta.admNo}</span>}
+                                                {meta.grade && <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300">{meta.grade}</span>}
+                                            </div>
+                                        )}
                                         <div className="flex flex-wrap gap-2 items-center">
                                             <input
                                                 type="text"

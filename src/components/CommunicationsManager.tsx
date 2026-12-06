@@ -1901,6 +1901,9 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
                     <StaffParentInbox
                         currentUser={currentUser}
                         institutionId={currentInstitution?.id || currentUser?.institutionId}
+                        users={users}
+                        courses={courses}
+                        studentEnrollments={studentEnrollments}
                         onCountChange={setParentInboxCount}
                     />
                 </div>
