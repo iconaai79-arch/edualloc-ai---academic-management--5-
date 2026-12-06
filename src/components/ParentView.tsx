@@ -10,8 +10,10 @@ import { SynergyHub } from './SynergyHub';
 import { 
     Sparkles, Home, Receipt, BadgeCheck, Clock, AlertCircle, Truck, FileText, X, 
     CreditCard, TrendingUp, Wallet, Calendar, ArrowLeft, CheckCircle2,
-    Bus, MapPin, Phone, Check, Plus, ChevronRight, CheckCircle, XCircle, ArrowRight, Loader2, Navigation, ShieldCheck, RefreshCw, Compass, Info
+    Bus, MapPin, Phone, Check, Plus, ChevronRight, CheckCircle, XCircle, ArrowRight, Loader2, Navigation, ShieldCheck, RefreshCw, Compass, Info, BookOpen
 } from 'lucide-react';
+import { ParentAcademicsTab } from './ParentAcademicsTab';
+import { ParentFinanceTab } from './ParentFinanceTab';
 import { TransportDisruptionAlert } from './TransportDisruptionAlert';
 import type { TransportDisruption } from './TransportDisruptionAlert';
 import type { TransportFeeInvoice, RouteFeeSetting, TripPreference, BillingCycle } from './TransportBillingManager';
@@ -390,7 +392,7 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
 
     const demoChild = effectiveChildren[0];
 
-    const [activePanel, setActivePanel] = useState<'dashboard' | 'synergy' | 'transport' | 'pocket_money'>('dashboard');
+    const [activePanel, setActivePanel] = useState<'dashboard' | 'academics' | 'finance' | 'synergy' | 'transport' | 'pocket_money'>('dashboard');
 
     // ── Transport Invoice & Statement States ──────────────────────────────────
     const transportInvKey = user?.institutionId ? `eduai_transport_fee_invoices_${user.institutionId}` : null;
@@ -424,6 +426,8 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
 
     // Remedial Billing States
     const [remedialInvoices, setRemedialInvoices] = useState<any[]>([]);
+    const [schoolFeeInvoices, setSchoolFeeInvoices] = useState<any[]>([]);
+    const [schoolFeeReceipts, setSchoolFeeReceipts] = useState<any[]>([]);
     const [selectedRemedialInvoice, setSelectedRemedialInvoice] = useState<any | null>(null);
     const [isRemedialPaymentModalOpen, setIsRemedialPaymentModalOpen] = useState(false);
     const [remedialInstallmentAmount, setRemedialInstallmentAmount] = useState<string>('');
@@ -431,11 +435,16 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
     const loadRemedialInvoices = async () => {
         try {
             const childIds = effectiveChildren.map(c => c.id);
-            const allInvoices = await apiService.fetchModuleRecords('invoices');
-            const filtered = (allInvoices || []).filter((inv: any) => 
-                inv && 
-                childIds.includes(inv.studentId) && 
-                (inv.invoiceNumber?.startsWith('REMEDIAL-') || inv.items?.[0]?.description?.includes('Remedial'))
+            const instId = user?.institutionId || effectiveChildren[0]?.institutionId;
+            const [allInvoices, allReceipts] = await Promise.all([
+                apiService.fetchModuleRecords('invoices', instId).catch(() => []),
+                apiService.fetchModuleRecords('receipts', instId).catch(() => []),
+            ]);
+            const childInvoices = (allInvoices || []).filter((inv: any) => inv && childIds.includes(inv.studentId || inv.student_id));
+            setSchoolFeeInvoices(childInvoices);
+            setSchoolFeeReceipts((allReceipts || []).filter((r: any) => r && childIds.includes(r.studentId || r.student_id)));
+            const filtered = childInvoices.filter((inv: any) => 
+                inv.invoiceNumber?.startsWith('REMEDIAL-') || inv.items?.[0]?.description?.includes('Remedial')
             );
             setRemedialInvoices(filtered);
         } catch (e) {
@@ -912,10 +921,10 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
     };
 
     return (
-        <div className="space-y-10 py-6">
+        <div className="space-y-8 py-6 pb-24 md:pb-6">
             {/* Contextual Navigation Bar */}
             <div className="border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-2xl shadow-sm px-2 flex justify-between items-center">
-                <nav className="-mb-px flex space-x-8 overflow-x-auto no-scrollbar">
+                <nav className="-mb-px flex space-x-6 overflow-x-auto no-scrollbar">
                     <button
                         onClick={() => setActivePanel('dashboard')}
                         className={`py-4 px-4 border-b-2 font-black text-xs uppercase tracking-widest transition-all whitespace-nowrap flex items-center gap-2 ${
@@ -924,6 +933,24 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                     >
                         <Home className="w-4 h-4 text-indigo-500" />
                         Family Dashboard
+                    </button>
+                    <button
+                        onClick={() => setActivePanel('academics')}
+                        className={`py-4 px-4 border-b-2 font-black text-xs uppercase tracking-widest transition-all whitespace-nowrap flex items-center gap-2 ${
+                            activePanel === 'academics' ? 'border-indigo-650 text-indigo-650' : 'border-transparent text-slate-500 hover:text-slate-700'
+                        }`}
+                    >
+                        <BookOpen className="w-4 h-4 text-blue-500" />
+                        Academics
+                    </button>
+                    <button
+                        onClick={() => setActivePanel('finance')}
+                        className={`py-4 px-4 border-b-2 font-black text-xs uppercase tracking-widest transition-all whitespace-nowrap flex items-center gap-2 ${
+                            activePanel === 'finance' ? 'border-indigo-650 text-indigo-650' : 'border-transparent text-slate-500 hover:text-slate-700'
+                        }`}
+                    >
+                        <CreditCard className="w-4 h-4 text-emerald-600" />
+                        Finance
                     </button>
                     <button
                         onClick={() => setActivePanel('transport')}
@@ -1137,6 +1164,41 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                 )}
             </div>
             </>
+            ) : activePanel === 'academics' ? (
+                <ParentAcademicsTab
+                    childrenList={effectiveChildren}
+                    courses={courses}
+                    subjects={subjects}
+                    assessments={props.assessments || []}
+                    assessmentMarks={props.assessmentMarks || []}
+                    studentAttendances={studentAttendances}
+                    generatedTimetable={generatedTimetable}
+                    leaveOutRequests={localLeaveOuts}
+                    getSubjectById={getSubjectById}
+                    getLecturerById={getLecturerById}
+                    getRoomById={getRoomById}
+                    onOpenSynergy={() => setActivePanel('synergy')}
+                />
+            ) : activePanel === 'finance' ? (
+                <ParentFinanceTab
+                    childrenList={effectiveChildren}
+                    schoolInvoices={schoolFeeInvoices}
+                    schoolReceipts={schoolFeeReceipts}
+                    remedialInvoices={remedialInvoices}
+                    transportInvoices={transportInvoices}
+                    onPayTransportInvoice={(inv) => {
+                        setSelectedInvoice(inv);
+                        setPaymentSuccess(false);
+                    }}
+                    onPayRemedialInvoice={(inv) => {
+                        setSelectedRemedialInvoice(inv);
+                        const bal = Math.max(0, Number(inv.balance ?? (Number(inv.totalAmount ?? inv.amount ?? 0) - Number(inv.paidAmount ?? 0))));
+                        setRemedialInstallmentAmount(String(bal));
+                        setPaymentSuccess(false);
+                        setIsRemedialPaymentModalOpen(true);
+                    }}
+                    onOpenPocketMoney={() => setActivePanel('pocket_money')}
+                />
             ) : activePanel === 'pocket_money' ? (
                 <ParentPocketMoneyPanel
                     parentUser={user}
@@ -2589,6 +2651,38 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                     </div>
                 );
             })()}
+
+            {/* Android-First Thumb-Zone Bottom Navigation Bar (Mobile) */}
+            <nav
+                aria-label="Parent Portal Mobile Navigation"
+                className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 flex items-center justify-around shadow-2xl"
+            >
+                {[
+                    { id: 'dashboard', label: 'Home', icon: Home },
+                    { id: 'academics', label: 'Academics', icon: BookOpen },
+                    { id: 'finance', label: 'Finance', icon: CreditCard },
+                    { id: 'transport', label: 'Bus', icon: Truck },
+                    { id: 'pocket_money', label: 'Wallet', icon: Wallet },
+                ].map(item => {
+                    const Icon = item.icon;
+                    const active = activePanel === item.id;
+                    return (
+                        <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => setActivePanel(item.id as any)}
+                            className={`min-h-[48px] flex-1 flex flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
+                                active
+                                    ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50/80 dark:bg-indigo-950/50'
+                                    : 'text-slate-500 dark:text-slate-400'
+                            }`}
+                        >
+                            <Icon className="w-5 h-5" />
+                            <span>{item.label}</span>
+                        </button>
+                    );
+                })}
+            </nav>
         </div>
     );
 };
