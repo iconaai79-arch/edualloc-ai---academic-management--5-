@@ -353,7 +353,7 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
 
                 // 5. Fire parent callback if provided
                 if (onUpdateInstitution && currentInstitution?.id) {
-                    onUpdateInstitution(currentInstitution.id, payload).catch(() => {});
+                    Promise.resolve(onUpdateInstitution(currentInstitution.id, payload)).catch(() => {});
                 }
 
                 // 6. Persist to backend database via apiService
@@ -1038,9 +1038,9 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
             institutionId: currentInstitution?.id || account.institutionId || '',
             vehicleId: account.vehiclePlate,
             isImpersonated: true,
-            driverType: 'sacco',
+            driverType: 'sacco' as any,
             passwordLastUpdated: matchedUser?.passwordLastUpdated || new Date().toISOString()
-        };
+        } as UserType;
 
         try {
             sessionStorage.setItem('eduai_impersonated_by_admin', 'true');
@@ -1194,7 +1194,7 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
     const [saccoLoanApplications, setSaccoLoanApplications] = useState<SaccoLoanApplication[]>(() => {
         if (!currentInstitution?.id) return DEFAULT_SACCO_LOANS;
         const key = `eduai_sacco_loan_applications_${currentInstitution.id}`;
-        const saved = safeGetLocalItem(key, null);
+        const saved: any = safeGetLocalItem(key, null);
         return saved && Array.isArray(saved) && saved.length > 0 ? saved : DEFAULT_SACCO_LOANS;
     });
 
@@ -1210,7 +1210,7 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
             } : l);
             if (currentInstitution?.id) {
                 safeSetLocalItem(`eduai_sacco_loan_applications_${currentInstitution.id}`, updated);
-                persistHubToCloud({ saccoLoanApplications: updated });
+                persistHubToCloud({ saccoLoanApplications: updated } as any);
             }
             return updated;
         });
@@ -1232,7 +1232,7 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
             } : l);
             if (currentInstitution?.id) {
                 safeSetLocalItem(`eduai_sacco_loan_applications_${currentInstitution.id}`, updated);
-                persistHubToCloud({ saccoLoanApplications: updated });
+                persistHubToCloud({ saccoLoanApplications: updated } as any);
             }
             return updated;
         });
@@ -1251,7 +1251,7 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
             } : l);
             if (currentInstitution?.id) {
                 safeSetLocalItem(`eduai_sacco_loan_applications_${currentInstitution.id}`, updated);
-                persistHubToCloud({ saccoLoanApplications: updated });
+                persistHubToCloud({ saccoLoanApplications: updated } as any);
             }
             return updated;
         });
@@ -5543,15 +5543,15 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
         // SACCO Aggregations
         const totalSavingsOnly = saccoAccounts.reduce((sum, acc) => sum + (acc.savingsBalance || 0), 0);
         const totalShareCapital = saccoAccounts.reduce((sum, acc) => sum + (acc.shareCapital || 0), 0);
-        const totalSinkingFund = saccoAccounts.reduce((sum, acc) => sum + (acc.sinkingFundBalance || 0), 0);
+        const totalSinkingFund = saccoAccounts.reduce((sum, acc) => sum + ((acc as any).sinkingFundBalance || 0), 0);
         const totalWelfare = saccoAccounts.reduce((sum, acc) => sum + (acc.welfareBalance || 0), 0);
         const totalConsolidatedSavings = totalSavingsOnly + totalShareCapital;
 
         const dateTargetRemittanceRecords = remittanceRecords.filter(r => !reportDateFilter || r.scheduledDate === reportDateFilter);
-        const totalRemittanceTarget = dateTargetRemittanceRecords.reduce((sum, r) => sum + (r.targetAmount || 0), 0);
-        const totalRemittancePaid = dateTargetRemittanceRecords.reduce((sum, r) => sum + (r.paidAmount || 0), 0);
-        const totalRemittanceShortfall = dateTargetRemittanceRecords.reduce((sum, r) => sum + (r.shortfall || 0), 0);
-        const totalRemittancePenalty = dateTargetRemittanceRecords.reduce((sum, r) => sum + (r.penaltyAmount || 0), 0);
+        const totalRemittanceTarget = dateTargetRemittanceRecords.reduce((sum, r: any) => sum + (r.targetAmount || 0), 0);
+        const totalRemittancePaid = dateTargetRemittanceRecords.reduce((sum, r: any) => sum + (r.paidAmount || 0), 0);
+        const totalRemittanceShortfall = dateTargetRemittanceRecords.reduce((sum, r: any) => sum + (r.shortfall || 0), 0);
+        const totalRemittancePenalty = dateTargetRemittanceRecords.reduce((sum, r: any) => sum + (r.penaltyAmount || 0), 0);
         const remittanceComplianceRate = totalRemittanceTarget > 0 ? Math.round((totalRemittancePaid / totalRemittanceTarget) * 100) : 0;
 
         // Educational Billing Aggregations
@@ -5573,8 +5573,8 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
             const matchesDate = !reportDateFilter || r.scheduledDate === reportDateFilter;
             const matchesSearch = !reportSearch ||
                 r.vehiclePlate.toLowerCase().includes(reportSearch.toLowerCase()) ||
-                r.driverName.toLowerCase().includes(reportSearch.toLowerCase()) ||
-                (r.mpesaCode || '').toLowerCase().includes(reportSearch.toLowerCase());
+                (r.driverName || '').toLowerCase().includes(reportSearch.toLowerCase()) ||
+                ((r as any).mpesaCode || '').toLowerCase().includes(reportSearch.toLowerCase());
             const matchesStatus = reportStatusFilter === 'ALL' || (r.status || '').toLowerCase() === reportStatusFilter.toLowerCase();
             return matchesDate && matchesSearch && matchesStatus;
         });
@@ -5629,7 +5629,7 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
         const handleExportExcel = () => {
             if (reportSubTab === 'sacco_savings') {
                 const data = filteredSaccoAccounts.map((acc, idx) => {
-                    const totalEquity = (acc.savingsBalance || 0) + (acc.shareCapital || 0) + (acc.sinkingFundBalance || 0) + (acc.welfareBalance || 0);
+                    const totalEquity = (acc.savingsBalance || 0) + (acc.shareCapital || 0) + ((acc as any).sinkingFundBalance || 0) + (acc.welfareBalance || 0);
                     return {
                         '#': idx + 1,
                         'Member Number': acc.memberNumber,
@@ -5638,7 +5638,7 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
                         'Vehicle Plate': acc.vehiclePlate || 'Unassigned',
                         'Phone Number': acc.phoneNumber,
                         'Share Capital (KES)': acc.shareCapital || 0,
-                        'Sinking Fund (KES)': acc.sinkingFundBalance || 0,
+                        'Sinking Fund (KES)': (acc as any).sinkingFundBalance || 0,
                         'Voluntary Thrift (KES)': acc.savingsBalance || 0,
                         'Welfare Fund (KES)': acc.welfareBalance || 0,
                         'Total Equity (KES)': totalEquity,
@@ -5653,7 +5653,7 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
                 XLSX.utils.book_append_sheet(wb, ws, 'SACCO Savings');
                 XLSX.writeFile(wb, `SACCO_Member_Savings_Ledger_${new Date().toISOString().split('T')[0]}.xlsx`);
             } else if (reportSubTab === 'sacco_remittance') {
-                const data = filteredRemittanceRecords.map((r, idx) => ({
+                const data = filteredRemittanceRecords.map((r: any, idx) => ({
                     '#': idx + 1,
                     'Date': r.scheduledDate,
                     'Vehicle Plate': r.vehiclePlate,
@@ -5673,7 +5673,7 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
             } else if (reportSubTab === 'sacco_sinking_fund') {
                 const data = filteredSaccoAccounts.map((acc, idx) => {
                     const matchedVehicle = dbVehicles.find(v => v.plateNumber?.toLowerCase() === acc.vehiclePlate?.toLowerCase());
-                    const buffer = acc.sinkingFundBalance || 0;
+                    const buffer = (acc as any).sinkingFundBalance || 0;
                     return {
                         '#': idx + 1,
                         'Vehicle Plate': acc.vehiclePlate || 'Unassigned',
@@ -6136,7 +6136,7 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
                                         </tr>
                                     ) : (
                                         filteredSaccoAccounts.map(acc => {
-                                            const totalEquity = (acc.savingsBalance || 0) + (acc.shareCapital || 0) + (acc.sinkingFundBalance || 0) + (acc.welfareBalance || 0);
+                                            const totalEquity = (acc.savingsBalance || 0) + (acc.shareCapital || 0) + ((acc as any).sinkingFundBalance || 0) + (acc.welfareBalance || 0);
                                             const loanCeiling = (acc.savingsBalance || 0) * 3;
                                             return (
                                                 <tr key={acc.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-750/30 transition-colors">
@@ -6160,7 +6160,7 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
                                                         KES {(acc.shareCapital || 0).toLocaleString()}
                                                     </td>
                                                     <td className="p-4 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                                                        KES {(acc.sinkingFundBalance || 0).toLocaleString()}
+                                                        KES {((acc as any).sinkingFundBalance || 0).toLocaleString()}
                                                     </td>
                                                     <td className="p-4 text-right font-mono font-bold text-indigo-600 dark:text-indigo-400">
                                                         KES {(acc.savingsBalance || 0).toLocaleString()}
@@ -6216,8 +6216,9 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
                                             <td colSpan={8} className="p-12 text-center text-slate-400 font-bold">No remittance check-off records for date {reportDateFilter}.</td>
                                         </tr>
                                     ) : (
-                                        filteredRemittanceRecords.map(r => {
+                                        filteredRemittanceRecords.map((r: any) => {
                                             const status = (r.status || 'pending').toLowerCase();
+                                            const acc = saccoAccounts.find(a => a.vehiclePlate === r.vehiclePlate || a.memberName === r.driverName);
                                             return (
                                                 <tr key={r.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-750/30 transition-colors">
                                                     <td className="p-4 font-mono font-black text-slate-900 dark:text-white">
@@ -6251,9 +6252,10 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
                                                     </td>
                                                     <td className="p-4 text-right">
                                                         <button
-                                                            onClick={() => handleOpenMemberStatement(acc)}
-                                                            className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-black text-[10px] uppercase tracking-wider transition-all flex items-center gap-1.5 ml-auto active:scale-95"
-                                                            title={`View sinking fund statement for ${acc.memberName}`}
+                                                            onClick={() => acc && handleOpenMemberStatement(acc)}
+                                                            disabled={!acc}
+                                                            className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-black text-[10px] uppercase tracking-wider transition-all flex items-center gap-1.5 ml-auto active:scale-95 disabled:opacity-40"
+                                                            title={acc ? `View sinking fund statement for ${acc.memberName}` : 'No linked SACCO member account'}
                                                         >
                                                             <FileText className="w-3 h-3 text-emerald-600" />
                                                             <span>Statement</span>
@@ -6293,7 +6295,7 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
                                     ) : (
                                         filteredSaccoAccounts.map(acc => {
                                             const matchedVehicle = dbVehicles.find(v => v.plateNumber?.toLowerCase() === acc.vehiclePlate?.toLowerCase());
-                                            const buffer = acc.sinkingFundBalance || 0;
+                                            const buffer = (acc as any).sinkingFundBalance || 0;
                                             const health = buffer >= 20000 ? 'Healthy' : buffer >= 8000 ? 'Adequate' : 'Critical Low';
                                             return (
                                                 <tr key={acc.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-750/30 transition-colors">
@@ -6474,7 +6476,7 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
                                                     </td>
                                                     <td className="p-4">
                                                         <div className="flex flex-wrap gap-1 max-w-xs">
-                                                            {(r.stops || []).map((st: any, i: number) => (
+                                                            {((r as any).stops || []).map((st: any, i: number) => (
                                                                 <span key={i} className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[9px] font-medium text-slate-600 dark:text-slate-300">
                                                                     {typeof st === 'string' ? st : (st.name || st.stage || 'Stop')}
                                                                 </span>
@@ -6573,7 +6575,7 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
                                                 <td className="p-4 text-center">
                                                     <span className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase ${
                                                         t.status === 'completed' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' :
-                                                        t.status === 'in_progress' ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300' :
+                                                        (t.status as string) === 'in_progress' ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300' :
                                                         t.status === 'cancelled' ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300' :
                                                         'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
                                                     }`}>
@@ -9837,11 +9839,14 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
                                 initialDriverId={selectedDriverForApp || undefined}
                                 onRecordRemittance={(rec) => {
                                     setRemittanceRecords(prev => [rec, ...prev.filter(r => r.id !== rec.id)]);
-                                    persistHubToCloud({ remittanceRecords: [rec, ...remittanceRecords] });
-                                    toastSuccess(`Remittance of KES ${rec.amountPaid} recorded for ${rec.vehicleRegNumber}`);
+                                    persistHubToCloud({ saccoRemittanceRecords: [rec, ...remittanceRecords] });
+                                    toastSuccess(`Remittance of KES ${rec.amountPaid} recorded for ${(rec as any).vehicleRegNumber || rec.vehiclePlate}`);
                                 }}
-                                onRecordSavingsDeposit={(accId, amt, method, ref, notes) => {
-                                    handleRecordSavingsDeposit(accId, amt, method, ref, notes);
+                                onRecordSavingsDeposit={(accId, amt, method, ref) => {
+                                    const acc = saccoAccounts.find(a => a.id === accId);
+                                    if (!acc || amt <= 0) return;
+                                    setSaccoAccounts(prev => prev.map(a => a.id === accId ? { ...a, savingsBalance: (a.savingsBalance || 0) + amt } : a));
+                                    toastSuccess(`Savings deposit of KES ${amt.toLocaleString()} recorded (${method || 'M-Pesa'}${ref ? ` - ${ref}` : ''})!`);
                                 }}
                                 onApplyLoan={(loanApp) => {
                                     toastSuccess(`Loan application for KES ${loanApp.amount?.toLocaleString()} received by SACCO Credit Desk!`);
@@ -9872,7 +9877,6 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
                                 vehicles={dbVehicles}
                                 routes={busRoutes}
                                 users={users}
-                                currentUser={currentUser}
                                 institutionId={currentInstitution?.id}
                             />
                         )}

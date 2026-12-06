@@ -27,6 +27,11 @@ jobs:
           - inventory
           - security
           - edupulse
+          - boarding
+          - hospitality
+          - property
+          - ds
+          - logistics
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
