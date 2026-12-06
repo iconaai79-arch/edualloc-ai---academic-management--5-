@@ -190,6 +190,41 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
     const [selectedChildId, setSelectedChildId] = useState<string>(() => childrenList[0]?.id || '');
     const [isSendingNew, setIsSendingNew] = useState<boolean>(false);
     const [statusNotice, setStatusNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+    const [notifPermission, setNotifPermission] = useState<string>(() =>
+        typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
+    );
+    const seenIdsRef = useRef<Set<string>>(new Set());
+    const initialLoadDoneRef = useRef<boolean>(false);
+
+    const requestBrowserAlerts = async () => {
+        if (typeof Notification === 'undefined') return;
+        try {
+            const perm = await Notification.requestPermission();
+            setNotifPermission(perm);
+        } catch {}
+    };
+
+    const showBrowserNotification = async (item: FeedItem) => {
+        if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+        const title = item.title || 'New School Update';
+        const body = `${item.senderName}: ${(item.content || '').slice(0, 120)}`;
+        try {
+            if ('serviceWorker' in navigator) {
+                const reg = await navigator.serviceWorker.ready;
+                if (reg?.showNotification) {
+                    await reg.showNotification(title, {
+                        body,
+                        icon: '/favicon.png',
+                        badge: '/favicon.png',
+                        tag: item.id,
+                        data: { url: '/?portal=parent' },
+                    });
+                    return;
+                }
+            }
+            new Notification(title, { body, icon: '/favicon.png', tag: item.id });
+        } catch {}
+    };
 
     const newFileInputRef = useRef<HTMLInputElement | null>(null);
     const replyFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -375,6 +410,15 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
             });
 
             normalized.sort((a, b) => b.timestampMs - a.timestampMs);
+            if (initialLoadDoneRef.current) {
+                const newlyArrived = normalized.filter(i => !seenIdsRef.current.has(i.id) && !i.isFromParent && !i.isRead);
+                if (newlyArrived.length > 0) {
+                    showBrowserNotification(newlyArrived[0]);
+                }
+            } else {
+                initialLoadDoneRef.current = true;
+            }
+            seenIdsRef.current = new Set(normalized.map(i => i.id));
             setItems(normalized);
         } catch (err) {
             console.warn('Failed to load parent communication feed:', err);
@@ -646,7 +690,18 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
                     </div>
                 </div>
 
-                <div className="flex items-center gap-2 self-start sm:self-auto">
+                <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                    {notifPermission === 'default' && (
+                        <button
+                            type="button"
+                            onClick={requestBrowserAlerts}
+                            className="min-h-[40px] px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs font-black text-amber-700 dark:text-amber-300 hover:bg-amber-100 flex items-center gap-1.5 transition-all active:scale-95"
+                            title="Enable instant browser/phone alerts"
+                        >
+                            <Bell className="w-3.5 h-3.5" />
+                            <span>Enable Alerts</span>
+                        </button>
+                    )}
                     <button
                         type="button"
                         onClick={() => loadFeed(true)}
