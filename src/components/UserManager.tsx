@@ -65,9 +65,10 @@ interface ManageParentsModalProps {
     onClose: () => void;
     onAddParent?: (studentId: string, parentData: { name: string, email: string, phone: string }) => Promise<{ success: boolean, message: string, credentials?: { email: string, password: string } }>;
     onDeleteParent?: (studentId: string, parentId: string) => void;
+    onLoginAsParent?: (parent: User) => void;
 }
 
-const ManageParentsModal: React.FC<ManageParentsModalProps> = ({ student, allUsers = [], isPrimaryOrSecondary = false, onClose, onAddParent, onDeleteParent }: ManageParentsModalProps) => {
+const ManageParentsModal: React.FC<ManageParentsModalProps> = ({ student, allUsers = [], isPrimaryOrSecondary = false, onClose, onAddParent, onDeleteParent, onLoginAsParent }: ManageParentsModalProps) => {
     const [parentName, setParentName] = useState('');
     const [parentEmail, setParentEmail] = useState('');
     const [parentPhone, setParentPhone] = useState('');
@@ -117,7 +118,18 @@ const ManageParentsModal: React.FC<ManageParentsModalProps> = ({ student, allUse
                                         <p className="font-medium text-slate-800 dark:text-slate-100">{parent.name}</p>
                                         <p className="text-xs text-slate-500 dark:text-slate-400">{parent.email} | {parent.phoneNumber}</p>
                                     </div>
-                                    <button onClick={() => onDeleteParent?.(student.id, parent.id)} className="text-sm font-medium text-red-600 hover:text-red-800">Unlink</button>
+                                    <div className="flex items-center gap-3">
+                                        {onLoginAsParent && (
+                                            <button
+                                                type="button"
+                                                onClick={() => onLoginAsParent(parent)}
+                                                className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-xs font-bold transition-all"
+                                            >
+                                                Login as Parent
+                                            </button>
+                                        )}
+                                        <button onClick={() => onDeleteParent?.(student.id, parent.id)} className="text-sm font-medium text-red-600 hover:text-red-800">Unlink</button>
+                                    </div>
                                 </div>
                             )) : (
                                 <p className="text-sm text-slate-500 italic">No parents are linked to this student.</p>
@@ -1018,6 +1030,29 @@ export const UserManager: React.FC<UserManagerProps> = (props) => {
         window.location.href = window.location.origin + window.location.pathname;
     };
     const handleLoginAsTeacher = handleLoginAsUser;
+
+    const handleLoginAsParent = (student: User, specificParent?: User) => {
+        const linkedParent = specificParent || (users || []).find(p =>
+            p &&
+            (p.role === 'parent' || (Array.isArray(p.roles) && p.roles.includes('parent'))) &&
+            (student.parentIds?.includes(p.id) || (Array.isArray(p.studentIds) && p.studentIds.includes(student.id)))
+        );
+        const mergedStudentIds = Array.from(new Set([...(linkedParent?.studentIds || []), student.id].filter(Boolean)));
+        const parentSessionUser: User = {
+            ...(linkedParent || {}),
+            id: linkedParent?.id || `parent_preview_${student.id}`,
+            name: linkedParent?.name || (student as any).parentName || `${student.name} (Parent)`,
+            email: linkedParent?.email || (student as any).parentEmail || `parent.${String(student.id).replace(/[^a-zA-Z0-9_-]/g, '')}@portal.local`,
+            phoneNumber: linkedParent?.phoneNumber || (student as any).parentPhone || student.phoneNumber || '',
+            institutionId: linkedParent?.institutionId || student.institutionId || currentInstitution?.id || '',
+            role: 'parent' as Role,
+            roles: ['parent' as Role],
+            studentIds: mergedStudentIds,
+            isImpersonated: true,
+            passwordLastUpdated: linkedParent?.passwordLastUpdated || new Date().toISOString()
+        };
+        handleLoginAsUser(parentSessionUser);
+    };
 
     useEffect(() => {
         if (isSuperAdmin) {
@@ -1938,6 +1973,16 @@ export const UserManager: React.FC<UserManagerProps> = (props) => {
                                         <div className="flex justify-end items-center gap-2">
                                             {activeTab === 'student' && (
                                                 <>
+                                                    {isSuperAdmin && (
+                                                        <button
+                                                            onClick={() => handleLoginAsParent(u)}
+                                                            className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 text-white hover:bg-indigo-700 rounded-md text-xs font-bold transition-all"
+                                                            title={`Login as Parent of ${u.name} (Parent Portal)`}
+                                                        >
+                                                            <ArrowRightOnRectangleIcon className="w-3.5 h-3.5" />
+                                                            Parent Portal
+                                                        </button>
+                                                    )}
                                                     <button
                                                         onClick={() => setManagingParentsFor(u)}
                                                         className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 dark:bg-indigo-900/30 dark:text-indigo-300 rounded-md text-xs font-bold transition-all"
@@ -2137,6 +2182,7 @@ export const UserManager: React.FC<UserManagerProps> = (props) => {
                     onClose={() => setManagingParentsFor(null)}
                     onAddParent={onAddParent || (async () => ({ success: false, message: 'Not implemented' }))}
                     onDeleteParent={onDeleteParent || (() => { })}
+                    onLoginAsParent={isSuperAdmin ? (p) => handleLoginAsParent(managingParentsFor, p) : undefined}
                 />
             )}
 
