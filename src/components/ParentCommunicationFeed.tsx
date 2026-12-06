@@ -1,10 +1,18 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
     Bell, MessageSquare, Send, RefreshCw, CheckCheck, Megaphone, Smartphone,
-    Loader2, Reply, Plus, X, Clock, User as UserIcon
+    Loader2, Reply, Plus, X, Clock, User as UserIcon, Paperclip, FileText
 } from 'lucide-react';
 import { apiService } from '../services/apiService';
 import type { User } from '../types';
+
+export interface CommunicationAttachment {
+    id: string;
+    name: string;
+    type: string;
+    size: number;
+    url: string;
+}
 
 interface ParentCommunicationFeedProps {
     user?: User;
@@ -20,6 +28,7 @@ interface FeedItem {
     content: string;
     senderName: string;
     senderId?: string;
+    targetLabel?: string;
     createdAt: string;
     timestampMs: number;
     isRead: boolean;
@@ -27,8 +36,31 @@ interface FeedItem {
     replyToId?: string;
     studentName?: string;
     isFromParent: boolean;
+    attachments?: CommunicationAttachment[];
     raw?: any;
 }
+
+const ROLE_OPTIONS = [
+    { id: 'admin', label: 'General Administration' },
+    { id: 'principal', label: 'Principal / Headteacher' },
+    { id: 'deputy', label: 'Deputy Principal' },
+    { id: 'bursar', label: 'Bursar / Finance Office' },
+    { id: 'teacher', label: 'Class Teacher' },
+] as const;
+
+const ROLE_LABEL_MAP: Record<string, string> = {
+    admin: 'Administration',
+    principal: 'Principal',
+    headteacher: 'Principal / Headteacher',
+    head_teacher: 'Principal / Headteacher',
+    deputy: 'Deputy Principal',
+    bursar: 'Bursar / Finance',
+    teacher: 'Class Teacher',
+    lecturer: 'Class Teacher',
+};
+
+const MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024;
+const MAX_ATTACHMENTS = 3;
 
 const normalizePhone9 = (val: any): string => {
     const digits = String(val || '').replace(/\D/g, '');
@@ -51,6 +83,80 @@ const formatFeedTime = (iso: string): string => {
     });
 };
 
+const roleMatchesTarget = (userRole: string, targetRole: string): boolean => {
+    const r = userRole.toLowerCase();
+    if (targetRole === 'principal') return ['principal', 'headteacher', 'head_teacher', 'director'].includes(r);
+    if (targetRole === 'deputy') return ['deputy', 'deputy_principal', 'dos'].includes(r);
+    if (targetRole === 'bursar') return ['bursar', 'finance', 'accountant', 'accounts'].includes(r);
+    if (targetRole === 'teacher') return ['teacher', 'lecturer', 'class_teacher', 'hod'].includes(r);
+    return ['admin', 'super_admin', 'principal', 'headteacher', 'head_teacher'].includes(r);
+};
+
+const uploadCommAttachments = async (files: File[], instId: string): Promise<CommunicationAttachment[]> => {
+    const uploaded: CommunicationAttachment[] = [];
+    for (const file of files.slice(0, MAX_ATTACHMENTS)) {
+        const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+        const path = `communications/${instId || 'general'}/${Date.now()}_${safeName}`;
+        let url = await apiService.uploadFile(file, 'eduai', path).catch(() => null);
+        if (!url && file.size <= 500 * 1024) {
+            url = await new Promise<string | null>(resolve => {
+                const reader = new FileReader();
+                reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+                reader.onerror = () => resolve(null);
+                reader.readAsDataURL(file);
+            });
+        }
+        if (url) {
+            uploaded.push({
+                id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                name: file.name,
+                type: file.type || 'application/octet-stream',
+                size: file.size,
+                url,
+            });
+        }
+    }
+    return uploaded;
+};
+
+const AttachmentPreviewList: React.FC<{ attachments?: CommunicationAttachment[] }> = ({ attachments }) => {
+    if (!attachments || attachments.length === 0) return null;
+    return (
+        <div className="mt-2 flex flex-wrap gap-2">
+            {attachments.map(att => {
+                const isImg = String(att.type || '').startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(att.name);
+                if (isImg) {
+                    return (
+                        <a
+                            key={att.id || att.url}
+                            href={att.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="group block rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xs hover:ring-2 hover:ring-indigo-400 transition-all"
+                            title={`View ${att.name}`}
+                        >
+                            <img src={att.url} alt={att.name} className="w-24 h-16 object-cover" />
+                            <p className="px-1.5 py-0.5 text-[9px] font-semibold text-slate-500 truncate max-w-[96px]">{att.name}</p>
+                        </a>
+                    );
+                }
+                return (
+                    <a
+                        key={att.id || att.url}
+                        href={att.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40"
+                    >
+                        <FileText className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate max-w-[160px]">{att.name}</span>
+                    </a>
+                );
+            })}
+        </div>
+    );
+};
+
 export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = ({
     user,
     users = [],
@@ -63,14 +169,21 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
     const [filterSource, setFilterSource] = useState<'all' | 'school_comm' | 'sms' | 'notification'>('all');
     const [replyingToId, setReplyingToId] = useState<string | null>(null);
     const [replyText, setReplyText] = useState<string>('');
+    const [replyFiles, setReplyFiles] = useState<File[]>([]);
     const [isSendingReply, setIsSendingReply] = useState<boolean>(false);
 
     const [isComposingNew, setIsComposingNew] = useState<boolean>(false);
+    const [targetRole, setTargetRole] = useState<string>('admin');
+    const [targetUserId, setTargetUserId] = useState<string>('');
     const [newSubject, setNewSubject] = useState<string>('');
     const [newMessage, setNewMessage] = useState<string>('');
+    const [newFiles, setNewFiles] = useState<File[]>([]);
     const [selectedChildId, setSelectedChildId] = useState<string>(() => childrenList[0]?.id || '');
     const [isSendingNew, setIsSendingNew] = useState<boolean>(false);
     const [statusNotice, setStatusNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+    const newFileInputRef = useRef<HTMLInputElement | null>(null);
+    const replyFileInputRef = useRef<HTMLInputElement | null>(null);
 
     useEffect(() => {
         if (!selectedChildId && childrenList[0]?.id) {
@@ -79,6 +192,31 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
     }, [childrenList, selectedChildId]);
 
     const instId = institutionId || user?.institutionId || childrenList[0]?.institutionId || '';
+
+    const staffCandidates = useMemo(() => {
+        const allStaff = (users || []).filter(u =>
+            u &&
+            (!instId || u.institutionId === instId) &&
+            !['student', 'parent', 'alumni'].includes(String(u.role || '').toLowerCase())
+        );
+        const roleMatched = allStaff.filter(u => roleMatchesTarget(String(u.role || ''), targetRole));
+        return roleMatched.length > 0 ? roleMatched : allStaff;
+    }, [users, instId, targetRole]);
+
+    const handlePickFiles = (incoming: FileList | null, setter: React.Dispatch<React.SetStateAction<File[]>>) => {
+        if (!incoming) return;
+        const accepted: File[] = [];
+        for (const f of Array.from(incoming)) {
+            if (f.size > MAX_ATTACHMENT_BYTES) {
+                setStatusNotice({ type: 'err', text: `${f.name} exceeds 3 MB limit.` });
+                continue;
+            }
+            accepted.push(f);
+        }
+        if (accepted.length > 0) {
+            setter(prev => [...prev, ...accepted].slice(0, MAX_ATTACHMENTS));
+        }
+    };
 
     const loadFeed = useCallback(async (silent = false) => {
         if (!user?.id && !instId) {
@@ -113,29 +251,28 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
 
             const normalized: FeedItem[] = [];
 
-            // 1. School Communications (notices, circulars, & replies)
             (rawComms || []).forEach((c: any) => {
                 if (!c) return;
-                const targetRole = String(c.targetRole || c.target_role || c.targetGroup || '').toLowerCase();
-                const targetUserId = String(c.targetUserId || c.target_user_id || c.recipientId || '').trim();
+                const tRole = String(c.targetRole || c.target_role || c.targetGroup || '').toLowerCase();
+                const tUserId = String(c.targetUserId || c.target_user_id || c.recipientId || '').trim();
                 const senderId = String(c.senderId || c.sender_id || '').trim();
                 const recStudentId = String(c.studentId || c.student_id || '').trim();
-                const isOwn = Boolean(user?.id && (senderId === user.id || targetUserId === user.id));
+                const isOwn = Boolean(user?.id && (senderId === user.id || tUserId === user.id));
                 const isChildMatch = Boolean(recStudentId && (childIdSet.has(recStudentId) || childIdSet.has(recStudentId.replace(/^u_/, ''))));
                 const isParentTarget =
-                    targetRole === 'parent' ||
-                    targetRole === 'parents' ||
-                    targetRole === 'all' ||
-                    targetRole === 'parents_and_students' ||
-                    (!targetRole && !targetUserId);
+                    tRole === 'parent' ||
+                    tRole === 'parents' ||
+                    tRole === 'all' ||
+                    tRole === 'parents_and_students' ||
+                    (!tRole && !tUserId);
 
                 if (!isOwn && !isChildMatch && !isParentTarget && !c.replyToId && !c.reply_to_id) return;
-                // Exclude purely internal admin/staff workflow notices unless addressed to this parent
-                if (!isOwn && !isChildMatch && ['headteacher', 'principal', 'staff', 'teachers', 'bursar', 'admin'].includes(targetRole)) {
+                if (!isOwn && !isChildMatch && ['headteacher', 'principal', 'deputy', 'bursar', 'teacher', 'staff', 'teachers', 'admin'].includes(tRole)) {
                     return;
                 }
 
                 const createdAt = c.createdAt || c.created_at || new Date().toISOString();
+                const targetLabel = c.targetUserName || (tRole && ROLE_LABEL_MAP[tRole]) || undefined;
                 normalized.push({
                     id: String(c.id),
                     source: 'school_comm',
@@ -143,6 +280,7 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
                     content: c.content || c.message || '',
                     senderName: c.senderName || c.sender_name || (isOwn ? (user?.name || 'Parent') : 'School Administration'),
                     senderId,
+                    targetLabel,
                     createdAt,
                     timestampMs: Date.parse(createdAt) || 0,
                     isRead: Boolean(c.read || c.isRead || isOwn),
@@ -150,11 +288,11 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
                     replyToId: c.replyToId || c.reply_to_id,
                     studentName: c.studentName || c.student_name,
                     isFromParent: Boolean(user?.id && senderId === user.id) || String(c.senderRole || '').toLowerCase() === 'parent',
+                    attachments: Array.isArray(c.attachments) ? c.attachments : [],
                     raw: c,
                 });
             });
 
-            // 2. App Notifications for this parent
             (rawNotifs || []).forEach((n: any) => {
                 if (!n) return;
                 const createdAt = n.createdAt || n.created_at || n.timestamp || new Date().toISOString();
@@ -173,7 +311,6 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
                 });
             });
 
-            // 3. SMS Logs sent to parent's phone or linked child
             (rawSms || []).forEach((s: any) => {
                 if (!s) return;
                 const recPhone9 = normalizePhone9(s.recipient || s.phone || s.phoneNumber || s.to);
@@ -224,22 +361,42 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
         };
     }, [loadFeed]);
 
-    const notifySchoolAdmins = async (title: string, message: string, linkId: string) => {
-        const recipients = (users || []).filter(u =>
-            u &&
-            (!instId || u.institutionId === instId) &&
-            ['admin', 'headteacher', 'principal', 'bursar', 'super_admin'].includes(String(u.role || '').toLowerCase())
-        );
+    const notifySchoolRecipients = async (
+        title: string,
+        message: string,
+        linkId: string,
+        roleKey: string,
+        specificUserId?: string
+    ) => {
+        let recipients: User[] = [];
+        if (specificUserId) {
+            const exact = (users || []).find(u => u && u.id === specificUserId);
+            if (exact) recipients = [exact];
+        }
+        if (recipients.length === 0) {
+            recipients = (users || []).filter(u =>
+                u &&
+                (!instId || u.institutionId === instId) &&
+                roleMatchesTarget(String(u.role || ''), roleKey)
+            );
+        }
+        if (recipients.length === 0) {
+            recipients = (users || []).filter(u =>
+                u &&
+                (!instId || u.institutionId === instId) &&
+                ['admin', 'headteacher', 'principal', 'super_admin'].includes(String(u.role || '').toLowerCase())
+            );
+        }
         await Promise.all(
-            recipients.slice(0, 5).map(admin =>
+            recipients.slice(0, 6).map(staff =>
                 apiService.createNotification({
-                    userId: admin.id,
+                    userId: staff.id,
                     institutionId: instId,
                     title,
                     message,
                     type: 'info',
                     link: `/communications#${linkId}`,
-                    metadata: { source: 'parent_reply', parentId: user?.id, parentName: user?.name },
+                    metadata: { source: 'parent_message', parentId: user?.id, parentName: user?.name, targetRole: roleKey },
                 }).catch(() => {})
             )
         );
@@ -247,37 +404,48 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
 
     const handleSendReply = async (parentItem: FeedItem) => {
         const text = replyText.trim();
-        if (!text || !instId) return;
+        if ((!text && replyFiles.length === 0) || !instId) return;
         setIsSendingReply(true);
         setStatusNotice(null);
         try {
+            const attachments = replyFiles.length > 0 ? await uploadCommAttachments(replyFiles, instId) : [];
             const replyId = `comm_reply_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
             const childNames = childrenList.map(c => c.name).filter(Boolean).join(', ');
+            const replyRole = String(parentItem.raw?.targetRole || 'admin');
+            const replyTargetUserId = parentItem.raw?.senderId && !parentItem.isFromParent
+                ? String(parentItem.raw.senderId)
+                : parentItem.raw?.targetUserId;
             const newRecord = {
                 id: replyId,
                 institutionId: instId,
                 type: 'parent_reply',
                 title: `Re: ${parentItem.title}`,
-                content: text,
+                content: text || (attachments.length > 0 ? 'Sent attachment(s)' : ''),
                 senderId: user?.id || 'parent',
                 senderName: user?.name || 'Parent',
                 senderRole: 'parent',
-                targetRole: 'admin',
+                targetRole: replyRole,
+                targetUserId: replyTargetUserId || undefined,
+                targetUserName: parentItem.isFromParent ? parentItem.targetLabel : parentItem.senderName,
                 replyToId: parentItem.id,
                 studentName: parentItem.studentName || childNames || undefined,
+                attachments,
                 priority: 'normal',
                 status: 'sent',
                 createdAt: new Date().toISOString(),
             };
             await apiService.saveModuleRecord('school_communications', newRecord);
-            await notifySchoolAdmins(
+            await notifySchoolRecipients(
                 `Parent Reply: ${user?.name || 'Parent'}`,
-                `${text.slice(0, 120)}${childNames ? ` (${childNames})` : ''}`,
-                replyId
+                `${(text || 'Sent attachment').slice(0, 120)}${childNames ? ` (${childNames})` : ''}`,
+                replyId,
+                replyRole,
+                replyTargetUserId
             );
             setReplyText('');
+            setReplyFiles([]);
             setReplyingToId(null);
-            setStatusNotice({ type: 'ok', text: 'Reply sent to the school office.' });
+            setStatusNotice({ type: 'ok', text: 'Reply sent.' });
             await loadFeed(true);
         } catch (err: any) {
             setStatusNotice({ type: 'err', text: err?.message || 'Failed to send reply.' });
@@ -289,38 +457,49 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
     const handleSendNewMessage = async (e: React.FormEvent) => {
         e.preventDefault();
         const msg = newMessage.trim();
-        if (!msg || !instId) return;
+        if ((!msg && newFiles.length === 0) || !instId) return;
         setIsSendingNew(true);
         setStatusNotice(null);
         try {
+            const attachments = newFiles.length > 0 ? await uploadCommAttachments(newFiles, instId) : [];
             const msgId = `comm_parent_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
             const targetChild = childrenList.find(c => c.id === selectedChildId) || childrenList[0];
-            const subj = newSubject.trim() || `Message from ${user?.name || 'Parent'}`;
+            const chosenStaff = targetUserId ? users.find(u => u.id === targetUserId) : undefined;
+            const roleLabel = ROLE_OPTIONS.find(r => r.id === targetRole)?.label || 'Administration';
+            const subj = newSubject.trim() || `Message to ${chosenStaff?.name || roleLabel}`;
+
             await apiService.saveModuleRecord('school_communications', {
                 id: msgId,
                 institutionId: instId,
                 type: 'parent_inquiry',
                 title: subj,
-                content: msg,
+                content: msg || (attachments.length > 0 ? 'Sent attachment(s)' : ''),
                 senderId: user?.id || 'parent',
                 senderName: user?.name || 'Parent',
                 senderRole: 'parent',
-                targetRole: 'admin',
+                targetRole,
+                targetUserId: chosenStaff?.id || undefined,
+                targetUserName: chosenStaff ? `${chosenStaff.name} (${ROLE_LABEL_MAP[String(chosenStaff.role || '').toLowerCase()] || chosenStaff.role})` : roleLabel,
                 studentId: targetChild?.id,
                 studentName: targetChild?.name,
+                attachments,
                 priority: 'normal',
                 status: 'sent',
                 createdAt: new Date().toISOString(),
             });
-            await notifySchoolAdmins(
-                `New Parent Message: ${subj}`,
-                `${user?.name || 'Parent'}: ${msg.slice(0, 120)}${targetChild?.name ? ` (${targetChild.name})` : ''}`,
-                msgId
+            await notifySchoolRecipients(
+                `Parent Message (${chosenStaff?.name || roleLabel}): ${subj}`,
+                `${user?.name || 'Parent'}: ${(msg || 'Sent attachment').slice(0, 120)}${targetChild?.name ? ` (${targetChild.name})` : ''}`,
+                msgId,
+                targetRole,
+                chosenStaff?.id
             );
             setNewSubject('');
             setNewMessage('');
+            setNewFiles([]);
+            setTargetUserId('');
             setIsComposingNew(false);
-            setStatusNotice({ type: 'ok', text: 'Message sent to school administration.' });
+            setStatusNotice({ type: 'ok', text: `Message sent to ${chosenStaff?.name || roleLabel}.` });
             await loadFeed(true);
         } catch (err: any) {
             setStatusNotice({ type: 'err', text: err?.message || 'Could not send message.' });
@@ -364,7 +543,7 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
                         <Megaphone className="w-5 h-5" />
                     </div>
                     <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                             <h3 className="text-base sm:text-lg font-black uppercase tracking-tight text-slate-900 dark:text-white">
                                 School Communications Live Feed
                             </h3>
@@ -379,7 +558,7 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
                             )}
                         </div>
                         <p className="text-xs text-slate-500 dark:text-slate-400">
-                            Latest notices, SMS alerts, and updates from school — reply directly below.
+                            Latest notices, SMS alerts, and direct messages — reply or attach files below.
                         </p>
                     </div>
                 </div>
@@ -420,49 +599,120 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
                 </div>
             )}
 
-            {/* Quick Compose New Message to School */}
+            {/* Quick Compose New Message to Specific Role / Staff */}
             {isComposingNew && (
                 <form onSubmit={handleSendNewMessage} className="p-5 border-b border-slate-100 dark:border-slate-700 bg-indigo-50/40 dark:bg-indigo-950/20 space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <input
-                            type="text"
-                            placeholder="Subject (e.g. Fee Inquiry, Absence Note)"
-                            value={newSubject}
-                            onChange={e => setNewSubject(e.target.value)}
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-900 dark:text-white"
-                        />
-                        {childrenList.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                            <label className="block text-[10px] font-black uppercase tracking-wider text-slate-500 mb-1">
+                                Send To Office / Role
+                            </label>
                             <select
-                                value={selectedChildId}
-                                onChange={e => setSelectedChildId(e.target.value)}
-                                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-900 dark:text-white"
+                                value={targetRole}
+                                onChange={e => {
+                                    setTargetRole(e.target.value);
+                                    setTargetUserId('');
+                                }}
+                                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-white"
                             >
-                                {childrenList.map(c => (
-                                    <option key={c.id} value={c.id}>
-                                        Regarding: {c.name}{c.admissionNumber ? ` (Adm: ${c.admissionNumber})` : ''}
+                                {ROLE_OPTIONS.map(r => (
+                                    <option key={r.id} value={r.id}>{r.label}</option>
+                                ))}
+                            </select>
+                        </div>
+                        <div>
+                            <label className="block text-[10px] font-black uppercase tracking-wider text-slate-500 mb-1">
+                                Specific Staff (Optional)
+                            </label>
+                            <select
+                                value={targetUserId}
+                                onChange={e => setTargetUserId(e.target.value)}
+                                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-900 dark:text-white"
+                            >
+                                <option value="">Any {ROLE_OPTIONS.find(r => r.id === targetRole)?.label}</option>
+                                {staffCandidates.map(s => (
+                                    <option key={s.id} value={s.id}>
+                                        {s.name} ({ROLE_LABEL_MAP[String(s.role || '').toLowerCase()] || s.role})
                                     </option>
                                 ))}
                             </select>
+                        </div>
+                        {childrenList.length > 0 && (
+                            <div>
+                                <label className="block text-[10px] font-black uppercase tracking-wider text-slate-500 mb-1">
+                                    Regarding Student
+                                </label>
+                                <select
+                                    value={selectedChildId}
+                                    onChange={e => setSelectedChildId(e.target.value)}
+                                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-900 dark:text-white"
+                                >
+                                    {childrenList.map(c => (
+                                        <option key={c.id} value={c.id}>
+                                            {c.name}{c.admissionNumber ? ` (Adm: ${c.admissionNumber})` : ''}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
                         )}
                     </div>
-                    <div className="flex gap-2">
+                    <input
+                        type="text"
+                        placeholder="Subject (e.g. Fee Slip, Sick-off Note, Bus Inquiry)"
+                        value={newSubject}
+                        onChange={e => setNewSubject(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-900 dark:text-white"
+                    />
+                    <div className="flex flex-wrap gap-2 items-center">
                         <input
                             type="text"
-                            required
-                            placeholder="Write your message to the school administration..."
+                            placeholder="Write your message..."
                             value={newMessage}
                             onChange={e => setNewMessage(e.target.value)}
-                            className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-900 dark:text-white"
+                            className="flex-1 min-w-[200px] px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-900 dark:text-white"
+                        />
+                        <input
+                            ref={newFileInputRef}
+                            type="file"
+                            multiple
+                            accept="image/*,.pdf"
+                            className="hidden"
+                            onChange={e => {
+                                handlePickFiles(e.target.files, setNewFiles);
+                                e.target.value = '';
+                            }}
                         />
                         <button
+                            type="button"
+                            onClick={() => newFileInputRef.current?.click()}
+                            className="px-3 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 flex items-center gap-1.5"
+                            title="Attach image or PDF (max 3 MB)"
+                        >
+                            <Paperclip className="w-3.5 h-3.5 text-indigo-600" />
+                            <span>Attach</span>
+                        </button>
+                        <button
                             type="submit"
-                            disabled={isSendingNew || !newMessage.trim()}
+                            disabled={isSendingNew || (!newMessage.trim() && newFiles.length === 0)}
                             className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1.5"
                         >
                             {isSendingNew ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
                             Send
                         </button>
                     </div>
+                    {newFiles.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                            {newFiles.map((f, idx) => (
+                                <span key={`${f.name}_${idx}`} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold">
+                                    <Paperclip className="w-3 h-3 text-indigo-500" />
+                                    <span className="truncate max-w-[160px]">{f.name}</span>
+                                    <button type="button" onClick={() => setNewFiles(prev => prev.filter((_, i) => i !== idx))} className="text-rose-500">
+                                        <X className="w-3 h-3" />
+                                    </button>
+                                </span>
+                            ))}
+                        </div>
+                    )}
                 </form>
             )}
 
@@ -532,6 +782,11 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
                                                 <BadgeIcon className="w-3 h-3" />
                                                 {sourceBadge.label}
                                             </span>
+                                            {item.isFromParent && item.targetLabel && (
+                                                <span className="px-2 py-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-700 text-[10px] font-bold text-slate-700 dark:text-slate-200">
+                                                    To: {item.targetLabel}
+                                                </span>
+                                            )}
                                             {item.studentName && (
                                                 <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
                                                     • {item.studentName}
@@ -547,6 +802,7 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
                                         <p className="text-xs text-slate-600 dark:text-slate-300 whitespace-pre-line leading-relaxed">
                                             {item.content}
                                         </p>
+                                        <AttachmentPreviewList attachments={item.attachments} />
                                         <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-slate-400">
                                             <span className="font-semibold text-slate-500 dark:text-slate-400">
                                                 From: {item.senderName}
@@ -575,6 +831,7 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
                                             onClick={() => {
                                                 setReplyingToId(isReplying ? null : item.id);
                                                 setReplyText('');
+                                                setReplyFiles([]);
                                             }}
                                             className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-black uppercase tracking-wider text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 flex items-center gap-1"
                                         >
@@ -596,6 +853,7 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
                                                     <span className="text-[10px] text-slate-400">{formatFeedTime(r.createdAt)}</span>
                                                 </div>
                                                 <p className="text-slate-700 dark:text-slate-200">{r.content}</p>
+                                                <AttachmentPreviewList attachments={r.attachments} />
                                             </div>
                                         ))}
                                     </div>
@@ -603,30 +861,64 @@ export const ParentCommunicationFeed: React.FC<ParentCommunicationFeedProps> = (
 
                                 {/* Inline Reply Input */}
                                 {isReplying && (
-                                    <div className="mt-3 flex gap-2">
-                                        <input
-                                            type="text"
-                                            autoFocus
-                                            placeholder={`Reply to ${item.senderName}...`}
-                                            value={replyText}
-                                            onChange={e => setReplyText(e.target.value)}
-                                            onKeyDown={e => {
-                                                if (e.key === 'Enter' && !e.shiftKey) {
-                                                    e.preventDefault();
-                                                    handleSendReply(item);
-                                                }
-                                            }}
-                                            className="flex-1 px-3 py-2 rounded-xl border border-indigo-200 dark:border-indigo-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
-                                        />
-                                        <button
-                                            type="button"
-                                            disabled={isSendingReply || !replyText.trim()}
-                                            onClick={() => handleSendReply(item)}
-                                            className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1"
-                                        >
-                                            {isSendingReply ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                                            Send
-                                        </button>
+                                    <div className="mt-3 space-y-2">
+                                        <div className="flex flex-wrap gap-2 items-center">
+                                            <input
+                                                type="text"
+                                                autoFocus
+                                                placeholder={`Reply to ${item.senderName}...`}
+                                                value={replyText}
+                                                onChange={e => setReplyText(e.target.value)}
+                                                onKeyDown={e => {
+                                                    if (e.key === 'Enter' && !e.shiftKey) {
+                                                        e.preventDefault();
+                                                        handleSendReply(item);
+                                                    }
+                                                }}
+                                                className="flex-1 min-w-[180px] px-3 py-2 rounded-xl border border-indigo-200 dark:border-indigo-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
+                                            />
+                                            <input
+                                                ref={replyFileInputRef}
+                                                type="file"
+                                                multiple
+                                                accept="image/*,.pdf"
+                                                className="hidden"
+                                                onChange={e => {
+                                                    handlePickFiles(e.target.files, setReplyFiles);
+                                                    e.target.value = '';
+                                                }}
+                                            />
+                                            <button
+                                                type="button"
+                                                onClick={() => replyFileInputRef.current?.click()}
+                                                className="px-2.5 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 flex items-center gap-1"
+                                                title="Attach image or PDF"
+                                            >
+                                                <Paperclip className="w-3.5 h-3.5 text-indigo-600" />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={isSendingReply || (!replyText.trim() && replyFiles.length === 0)}
+                                                onClick={() => handleSendReply(item)}
+                                                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider flex items-center gap-1"
+                                            >
+                                                {isSendingReply ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                                                Send
+                                            </button>
+                                        </div>
+                                        {replyFiles.length > 0 && (
+                                            <div className="flex flex-wrap gap-2">
+                                                {replyFiles.map((f, idx) => (
+                                                    <span key={`${f.name}_${idx}`} className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-semibold">
+                                                        <Paperclip className="w-3 h-3 text-indigo-500" />
+                                                        <span className="truncate max-w-[140px]">{f.name}</span>
+                                                        <button type="button" onClick={() => setReplyFiles(prev => prev.filter((_, i) => i !== idx))} className="text-rose-500">
+                                                            <X className="w-3 h-3" />
+                                                        </button>
+                                                    </span>
+                                                ))}
+                                            </div>
+                                        )}
                                     </div>
                                 )}
                             </div>

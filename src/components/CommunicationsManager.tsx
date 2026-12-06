@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { BuySMSModal } from './BuySMSModal';
 import { PlusIcon } from './icons/PlusIcon';
+import { StaffParentInbox } from './StaffParentInbox';
 
 import type { User, Department, Course, Institution, MpesaConfig, SmsConfig, SmsLog, SmsOutbox, MpesaTransaction, WhatsAppLog } from '../types';
 import { RETAIL_SUBTYPES } from '../constants';
@@ -105,7 +106,8 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
     const [message, setMessage] = useState('');
     const [status, setStatus] = useState<{ type: 'idle' | 'sending' | 'success' | 'error', message: string }>({ type: 'idle', message: '' });
     const [searchTerm, setSearchTerm] = useState('');
-    const [activeTab, setActiveTab] = useState<'compose' | 'history' | 'outbox' | 'transactions'>('compose');
+    const [activeTab, setActiveTab] = useState<'compose' | 'history' | 'outbox' | 'transactions' | 'parent_inbox'>('compose');
+    const [parentInboxCount, setParentInboxCount] = useState<number>(0);
     const [smsLogs, setSmsLogs] = useState<SmsLog[]>([]);
     const [smsOutbox, setSmsOutbox] = useState<SmsOutbox[]>([]);
     const [isLoadingLogs, setIsLoadingLogs] = useState(false);
@@ -1610,6 +1612,12 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
                         >
                             Purchases
                         </button>
+                        <button
+                            onClick={() => setActiveTab('parent_inbox')}
+                            className={`text-xs font-black uppercase tracking-widest pb-1 border-b-2 transition-all ${activeTab === 'parent_inbox' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-400 hover:text-slate-600'}`}
+                        >
+                            Parent Inbox {parentInboxCount > 0 && <span className="ml-1 bg-indigo-600 text-white text-[8px] px-1.5 py-0.5 rounded-full">{parentInboxCount}</span>}
+                        </button>
                     </div>
                 </div>
                 {(smsBalance !== undefined || ['admin', 'head_teacher', 'hod', 'tto', 'dos', 'deputy', 'super_admin', 'academics_officer', 'boarding_master', 'property_admin', 'carwash_admin', 'agrovet_admin', 'transport_admin'].includes(currentUser?.role || '')) && (
@@ -1880,6 +1888,14 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
             ) : activeTab === 'outbox' ? (
                 <div className="mt-4">
                     {renderOutboxTab()}
+                </div>
+            ) : activeTab === 'parent_inbox' ? (
+                <div className="mt-4">
+                    <StaffParentInbox
+                        currentUser={currentUser}
+                        institutionId={currentInstitution?.id || currentUser?.institutionId}
+                        onCountChange={setParentInboxCount}
+                    />
                 </div>
             ) : (
                 <div className="mt-4">
