@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
     BookOpen, Calendar, CheckCircle2, Clock, Award, TrendingUp,
-    Printer, AlertCircle, MapPin, User as UserIcon
+    Printer, AlertCircle, MapPin, User as UserIcon, BookMarked
 } from 'lucide-react';
 import type {
     User, Course, StudentAttendance, TimetableEntry,
@@ -20,6 +20,9 @@ interface ParentAcademicsTabProps {
     getSubjectById: (id: string) => Subject | undefined;
     getLecturerById: (id: string) => User | undefined;
     getRoomById: (id: string) => Room | undefined;
+    libraryTransactions?: any[];
+    libraryFines?: any[];
+    libraryBooks?: any[];
     onOpenSynergy?: () => void;
 }
 
@@ -51,10 +54,13 @@ export const ParentAcademicsTab: React.FC<ParentAcademicsTabProps> = ({
     getSubjectById,
     getLecturerById,
     getRoomById,
+    libraryTransactions = [],
+    libraryFines = [],
+    libraryBooks = [],
     onOpenSynergy,
 }) => {
     const [selectedChildId, setSelectedChildId] = useState<string>(() => childrenList[0]?.id || '');
-    const [subSection, setSubSection] = useState<'results' | 'timetable' | 'attendance' | 'leave_outs'>('results');
+    const [subSection, setSubSection] = useState<'results' | 'timetable' | 'attendance' | 'leave_outs' | 'library'>('results');
     const todayIdx = Math.max(0, Math.min(5, new Date().getDay() - 1));
     const [selectedDay, setSelectedDay] = useState<string>(DAYS[todayIdx] || 'Monday');
 
@@ -134,6 +140,55 @@ export const ParentAcademicsTab: React.FC<ParentAcademicsTabProps> = ({
         if (!activeChild) return [];
         return (leaveOutRequests || []).filter(l => l && l.studentId === activeChild.id);
     }, [activeChild, leaveOutRequests]);
+
+    const bookTitleMap = useMemo(() => {
+        const map = new Map<string, string>();
+        (libraryBooks || []).forEach((b: any) => {
+            if (b?.id && b?.title) map.set(String(b.id), String(b.title));
+        });
+        return map;
+    }, [libraryBooks]);
+
+    const childLibraryData = useMemo(() => {
+        if (!activeChild) return { active: [], returned: [], overdueCount: 0, fines: [], unpaidFinesTotal: 0 };
+        const txns = (libraryTransactions || []).filter(t => {
+            const uid = t?.userId || t?.user_id || t?.studentId || t?.student_id || t?.borrowerId || t?.borrower_id;
+            return uid === activeChild.id;
+        });
+        const active: any[] = [];
+        const returned: any[] = [];
+        let overdueCount = 0;
+        const todayMs = Date.now();
+
+        txns.forEach((t: any) => {
+            const status = String(t.status || '').toLowerCase();
+            const isReturned = status === 'returned' || Boolean(t.returnDate || t.return_date || t.returnedAt);
+            const title = t.bookTitle || t.book_title || bookTitleMap.get(String(t.bookId || t.book_id || '')) || 'Library Book';
+            const dueRaw = t.dueDate || t.due_date;
+            const dueMs = dueRaw ? Date.parse(dueRaw) : NaN;
+            const daysDiff = !Number.isNaN(dueMs) ? Math.ceil((dueMs - todayMs) / (1000 * 60 * 60 * 24)) : null;
+            const enriched = { ...t, _title: title, _dueRaw: dueRaw, _daysDiff: daysDiff };
+            if (isReturned) {
+                returned.push(enriched);
+            } else {
+                if (daysDiff !== null && daysDiff < 0) overdueCount += 1;
+                active.push(enriched);
+            }
+        });
+
+        const fines = (libraryFines || []).filter(f => {
+            const uid = f?.userId || f?.user_id || f?.studentId || f?.student_id || f?.borrowerId || f?.borrower_id;
+            return uid === activeChild.id;
+        });
+        const unpaidFinesTotal = fines.reduce((sum: number, f: any) => {
+            if (String(f.status || '').toLowerCase() === 'paid') return sum;
+            const total = Number(f.amount ?? f.fineAmount ?? 0);
+            const paid = Number(f.paidAmount ?? f.paid_amount ?? 0);
+            return sum + Math.max(0, total - paid);
+        }, 0);
+
+        return { active, returned, overdueCount, fines, unpaidFinesTotal };
+    }, [activeChild, libraryTransactions, libraryFines, bookTitleMap]);
 
     if (!activeChild) {
         return (
@@ -246,6 +301,7 @@ export const ParentAcademicsTab: React.FC<ParentAcademicsTabProps> = ({
                     { id: 'timetable', label: 'Timetable', icon: Calendar },
                     { id: 'attendance', label: 'Attendance', icon: CheckCircle2 },
                     { id: 'leave_outs', label: 'Leave-Outs', icon: Clock },
+                    { id: 'library', label: 'Library', icon: BookMarked },
                 ].map(tab => {
                     const Icon = tab.icon;
                     const active = subSection === tab.id;
@@ -413,6 +469,136 @@ export const ParentAcademicsTab: React.FC<ParentAcademicsTabProps> = ({
                                 </span>
                             </div>
                         ))
+                    )}
+                </div>
+            )}
+
+            {subSection === 'library' && (
+                <div className="space-y-4">
+                    {/* End-of-Term Clearance Banner */}
+                    {(() => {
+                        const isCleared = childLibraryData.active.length === 0 && childLibraryData.unpaidFinesTotal <= 0;
+                        return (
+                            <div className={`p-4 rounded-2xl border flex items-center justify-between gap-4 ${
+                                isCleared
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/60'
+                                    : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/60'
+                            }`}>
+                                <div>
+                                    <p className={`text-[10px] font-black uppercase tracking-widest ${isCleared ? 'text-emerald-600' : 'text-amber-600'}`}>
+                                        End-of-Term Library Clearance
+                                    </p>
+                                    <p className="font-black text-slate-900 dark:text-white text-sm mt-0.5">
+                                        {isCleared
+                                            ? 'Cleared — No unreturned books or pending fines'
+                                            : `${childLibraryData.active.length} unreturned book(s) • KES ${childLibraryData.unpaidFinesTotal.toLocaleString()} unpaid fine(s)`}
+                                    </p>
+                                </div>
+                                <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase shrink-0 ${
+                                    isCleared ? 'bg-emerald-600 text-white' : 'bg-amber-600 text-white'
+                                }`}>
+                                    {isCleared ? 'Cleared' : 'Action Needed'}
+                                </span>
+                            </div>
+                        );
+                    })()}
+
+                    {/* Library KPI Strip */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                        <div className="bg-white dark:bg-slate-800 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700">
+                            <span className="text-[10px] font-black uppercase text-slate-400 block">Borrowed</span>
+                            <span className="text-xl font-black text-slate-900 dark:text-white">{childLibraryData.active.length}</span>
+                        </div>
+                        <div className="bg-white dark:bg-slate-800 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700">
+                            <span className="text-[10px] font-black uppercase text-rose-500 block">Overdue</span>
+                            <span className="text-xl font-black text-rose-600">{childLibraryData.overdueCount}</span>
+                        </div>
+                        <div className="bg-white dark:bg-slate-800 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700">
+                            <span className="text-[10px] font-black uppercase text-emerald-500 block">Books Returned</span>
+                            <span className="text-xl font-black text-emerald-600">{childLibraryData.returned.length}</span>
+                        </div>
+                        <div className="bg-white dark:bg-slate-800 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700">
+                            <span className="text-[10px] font-black uppercase text-amber-500 block">Unpaid Fines</span>
+                            <span className="text-xl font-black text-amber-600">KES {childLibraryData.unpaidFinesTotal.toLocaleString()}</span>
+                        </div>
+                    </div>
+
+                    {/* Active Borrowed Books */}
+                    <div className="space-y-2">
+                        <h4 className="text-[11px] font-black uppercase tracking-widest text-slate-500">Currently Borrowed Books</h4>
+                        {childLibraryData.active.length === 0 ? (
+                            <div className="bg-white dark:bg-slate-800 rounded-2xl p-6 text-center border border-slate-200 dark:border-slate-700 text-xs text-slate-400 font-bold">
+                                No books currently checked out.
+                            </div>
+                        ) : (
+                            childLibraryData.active.map((b: any) => {
+                                const isOverdue = b._daysDiff !== null && b._daysDiff < 0;
+                                return (
+                                    <div key={b.id} className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-4">
+                                        <div>
+                                            <p className="font-black text-slate-900 dark:text-white text-sm">{b._title}</p>
+                                            <p className="text-xs text-slate-500 mt-0.5">
+                                                {b.accessionNumber || b.copyId ? `Copy: ${b.accessionNumber || b.copyId} • ` : ''}
+                                                Due: {b._dueRaw ? String(b._dueRaw).split('T')[0] : 'N/A'}
+                                            </p>
+                                        </div>
+                                        <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase shrink-0 ${
+                                            isOverdue ? 'bg-rose-100 text-rose-700' : 'bg-indigo-100 text-indigo-700'
+                                        }`}>
+                                            {b._daysDiff === null
+                                                ? 'Checked Out'
+                                                : isOverdue
+                                                    ? `Overdue ${Math.abs(b._daysDiff)}d`
+                                                    : b._daysDiff === 0
+                                                        ? 'Due Today'
+                                                        : `Due in ${b._daysDiff}d`}
+                                        </span>
+                                    </div>
+                                );
+                            })
+                        )}
+                    </div>
+
+                    {/* Library Fines */}
+                    {childLibraryData.fines.length > 0 && (
+                        <div className="space-y-2">
+                            <h4 className="text-[11px] font-black uppercase tracking-widest text-slate-500">Library Fines &amp; Charges</h4>
+                            {childLibraryData.fines.map((f: any) => {
+                                const amt = Number(f.amount ?? f.fineAmount ?? 0);
+                                const paid = Number(f.paidAmount ?? f.paid_amount ?? 0);
+                                const rem = Math.max(0, amt - paid);
+                                const isPaid = String(f.status || '').toLowerCase() === 'paid' || rem <= 0;
+                                return (
+                                    <div key={f.id} className="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-4">
+                                        <div>
+                                            <p className="font-bold text-slate-900 dark:text-white text-sm">{f.reason || 'Library Fine'}</p>
+                                            <p className="text-xs text-slate-500">Total: KES {amt.toLocaleString()} • Paid: KES {paid.toLocaleString()}</p>
+                                        </div>
+                                        <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase shrink-0 ${
+                                            isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
+                                        }`}>
+                                            {isPaid ? 'Paid' : `KES ${rem.toLocaleString()} Due`}
+                                        </span>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+
+                    {/* Returned Reading History */}
+                    {childLibraryData.returned.length > 0 && (
+                        <div className="space-y-2">
+                            <h4 className="text-[11px] font-black uppercase tracking-widest text-slate-500">Reading History (Returned)</h4>
+                            {childLibraryData.returned.slice(0, 15).map((b: any) => (
+                                <div key={b.id} className="bg-white dark:bg-slate-800 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-4 text-xs">
+                                    <div>
+                                        <p className="font-bold text-slate-900 dark:text-white">{b._title}</p>
+                                        <p className="text-slate-400">Returned: {String(b.returnDate || b.return_date || b.returnedAt || '').split('T')[0] || 'Recorded'}</p>
+                                    </div>
+                                    <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-black uppercase">Returned</span>
+                                </div>
+                            ))}
+                        </div>
                     )}
                 </div>
             )}

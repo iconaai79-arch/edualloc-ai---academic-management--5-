@@ -428,6 +428,9 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
     const [remedialInvoices, setRemedialInvoices] = useState<any[]>([]);
     const [schoolFeeInvoices, setSchoolFeeInvoices] = useState<any[]>([]);
     const [schoolFeeReceipts, setSchoolFeeReceipts] = useState<any[]>([]);
+    const [libraryTransactions, setLibraryTransactions] = useState<any[]>([]);
+    const [libraryFines, setLibraryFines] = useState<any[]>([]);
+    const [libraryBooks, setLibraryBooks] = useState<any[]>([]);
     const [selectedRemedialInvoice, setSelectedRemedialInvoice] = useState<any | null>(null);
     const [isRemedialPaymentModalOpen, setIsRemedialPaymentModalOpen] = useState(false);
     const [remedialInstallmentAmount, setRemedialInstallmentAmount] = useState<string>('');
@@ -436,13 +439,20 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
         try {
             const childIds = effectiveChildren.map(c => c.id);
             const instId = user?.institutionId || effectiveChildren[0]?.institutionId;
-            const [allInvoices, allReceipts] = await Promise.all([
+            const [allInvoices, allReceipts, allLibTxns, allLibFines, allLibBooks] = await Promise.all([
                 apiService.fetchModuleRecords('invoices', instId).catch(() => []),
                 apiService.fetchModuleRecords('receipts', instId).catch(() => []),
+                apiService.fetchModuleRecords('library_transactions', instId).catch(() => []),
+                apiService.fetchModuleRecords('library_fines', instId).catch(() => []),
+                apiService.fetchModuleRecords('books', instId).catch(() => []),
             ]);
+            const childIdSet = new Set(childIds);
             const childInvoices = (allInvoices || []).filter((inv: any) => inv && childIds.includes(inv.studentId || inv.student_id));
             setSchoolFeeInvoices(childInvoices);
             setSchoolFeeReceipts((allReceipts || []).filter((r: any) => r && childIds.includes(r.studentId || r.student_id)));
+            setLibraryTransactions((allLibTxns || []).filter((t: any) => t && childIdSet.has(t.userId || t.user_id || t.studentId || t.student_id || t.borrowerId || t.borrower_id)));
+            setLibraryFines((allLibFines || []).filter((f: any) => f && childIdSet.has(f.userId || f.user_id || f.studentId || f.student_id || f.borrowerId || f.borrower_id)));
+            setLibraryBooks(allLibBooks || []);
             const filtered = childInvoices.filter((inv: any) => 
                 inv.invoiceNumber?.startsWith('REMEDIAL-') || inv.items?.[0]?.description?.includes('Remedial')
             );
@@ -1297,6 +1307,9 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                     subjects={subjects}
                     assessments={props.assessments || []}
                     assessmentMarks={props.assessmentMarks || []}
+                    libraryTransactions={libraryTransactions}
+                    libraryFines={libraryFines}
+                    libraryBooks={libraryBooks}
                     studentAttendances={studentAttendances}
                     generatedTimetable={generatedTimetable}
                     leaveOutRequests={localLeaveOuts}
