@@ -967,6 +967,9 @@ export const UserManager: React.FC<UserManagerProps> = (props) => {
         return false;
     }, [currentUser]);
 
+    // Show cross-institution filter & column ONLY in global Super Admin directory (never inside an active institution account)
+    const isGlobalDirectoryView = !isDS && !currentInstitution?.id && isActualSuperAdmin;
+
     const handleLoginAsUser = (targetUser: User) => {
         try {
             const saStored = localStorage.getItem('eduai_super_admin_session');
@@ -1157,8 +1160,8 @@ export const UserManager: React.FC<UserManagerProps> = (props) => {
     const filteredUsers = useMemo(() => {
         let list = [];
 
-        // Determine target institution when Super Admin selects institution filter
-        const targetInst = isSuperAdmin && institutionFilter !== 'all'
+        // Determine target institution when Super Admin selects institution filter in global directory
+        const targetInst = isGlobalDirectoryView && institutionFilter !== 'all'
             ? (institutions || []).find(i => i.id === institutionFilter)
             : currentInstitution;
 
@@ -1171,7 +1174,10 @@ export const UserManager: React.FC<UserManagerProps> = (props) => {
             list = (users || []).filter(u => {
                 if (!u || isSuperAdminUser(u)) return false;
 
-                if (isSuperAdmin && institutionFilter !== 'all' && u.institutionId !== institutionFilter) {
+                if (currentInstitution?.id && (u.institutionId !== currentInstitution.id && (u as any).institution_id !== currentInstitution.id)) {
+                    return false;
+                }
+                if (isGlobalDirectoryView && institutionFilter !== 'all' && u.institutionId !== institutionFilter) {
                     return false;
                 }
 
@@ -1216,7 +1222,9 @@ export const UserManager: React.FC<UserManagerProps> = (props) => {
                 return roleVal === 'student' || roleVal === 'member' || roleVal === 'church_member';
             });
 
-            if (isSuperAdmin && institutionFilter !== 'all') {
+            if (currentInstitution?.id) {
+                list = list.filter(u => u.institutionId === currentInstitution.id || (u as any).institution_id === currentInstitution.id);
+            } else if (isGlobalDirectoryView && institutionFilter !== 'all') {
                 list = list.filter(u => u.institutionId === institutionFilter);
             }
         }
@@ -1867,7 +1875,7 @@ export const UserManager: React.FC<UserManagerProps> = (props) => {
                             className="w-full bg-white dark:bg-slate-800 border-2 border-slate-100 dark:border-slate-700 rounded-[2rem] pl-12 pr-6 py-4 text-[10px] font-black uppercase tracking-widest outline-none focus:border-blue-500 transition-all text-slate-900 dark:text-white shadow-sm hover:shadow-md"
                         />
                     </div>
-                    {!isDS && isSuperAdmin && (institutions || []).length > 0 && (
+                    {isGlobalDirectoryView && (institutions || []).length > 0 && (
                         <div className="w-full sm:w-64 flex-shrink-0">
                             <select
                                 value={institutionFilter}
@@ -1890,7 +1898,7 @@ export const UserManager: React.FC<UserManagerProps> = (props) => {
                             <tr>
                                 <th className="px-6 py-3 text-left text-xs font-bold text-slate-500 uppercase">Name & Details</th>
                                 <th className="px-6 py-3 text-left text-xs font-bold text-slate-500 uppercase">Roles</th>
-                                {(!isDS && isSuperAdmin) && <th className="px-6 py-3 text-left text-xs font-bold text-slate-500 uppercase">Institution</th>}
+                                {isGlobalDirectoryView && <th className="px-6 py-3 text-left text-xs font-bold text-slate-500 uppercase">Institution</th>}
                                 <th className="px-6 py-3 text-right text-xs font-bold text-slate-500 uppercase">Actions</th>
                             </tr>
                         </thead>
@@ -1919,7 +1927,7 @@ export const UserManager: React.FC<UserManagerProps> = (props) => {
                                             ))}
                                         </div>
                                     </td>
-                                    {(!isDS && isSuperAdmin) && (
+                                    {isGlobalDirectoryView && (
                                         <td className="px-6 py-4">
                                             <div className="text-xs text-indigo-600 dark:text-indigo-400 font-medium">
                                                 {institutionMap.get(u.institutionId) || 'Unknown'}
