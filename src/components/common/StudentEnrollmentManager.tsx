@@ -252,9 +252,12 @@ const getNormalizedGradeKey = (raw: string): string => {
     // Remove stream suffixes (East, West, North, South, Central, Red, Blue, etc.)
     s = s.replace(/\s+(east|west|north|south|central|red|blue|green|yellow|stream\s*[a-z0-9]*|[a-d])$/i, '').trim();
 
-    if (s === 'pg' || s.includes('playgroup') || s.includes('play group') || s.includes('daycare') || s.includes('day care')) return 'playgroup';
+    if (s === 'pg' || s.includes('playgroup') || s.includes('play group')) return 'playgroup';
+    if (s.includes('daycare') || s.includes('day care')) return 'daycare';
     if (s === 'pp1' || s.includes('pre-primary 1') || s.includes('pre primary 1') || s.includes('preprimary 1') || s.includes('baby class')) return 'pp1';
-    if (s === 'pp2' || s.includes('pre-primary 2') || s.includes('pre primary 2') || s.includes('preprimary 2') || s.includes('top class') || s.includes('middle class')) return 'pp2';
+    if (s === 'pp2' || s.includes('pre-primary 2') || s.includes('pre primary 2') || s.includes('preprimary 2')) return 'pp2';
+    if (s.includes('middle class')) return 'middle class';
+    if (s.includes('top class')) return 'top class';
 
     const numMatch = s.match(/(?:grade|class|std|standard|form|year)?\s*(\d{1,2})/i);
     if (numMatch) {
@@ -272,8 +275,11 @@ const normalizeGradeLabel = (raw: string, prefix = 'Grade'): string => {
     if (!trimmed) return trimmed;
     const key = getNormalizedGradeKey(trimmed);
     if (key === 'playgroup') return 'Playgroup';
+    if (key === 'daycare') return 'Daycare';
     if (key === 'pp1') return 'PP1';
     if (key === 'pp2') return 'PP2';
+    if (key === 'middle class') return 'Middle Class';
+    if (key === 'top class') return 'Top Class';
     if (key.startsWith('grade ')) {
         const num = key.replace('grade ', '');
         return `Grade ${num}`;
@@ -6545,15 +6551,22 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
         }
 
         const rawGradesSet = new Set<string>();
+        const explicitRegisteredSet = new Set<string>();
         const targetInstId = currentInstitution?.id;
+        const normInst = (v: any) => String(v || '').trim().toLowerCase().replace(/^inst_/, '');
+        const targetInstNorm = normInst(targetInstId);
+        const matchesInst = (v: any) => !v || !targetInstNorm || normInst(v) === targetInstNorm;
 
         // 1. From academicLevels (scoped to institution)
         if (academicLevels && academicLevels.length > 0) {
             academicLevels.forEach(al => {
                 const alInst = (al as any).institutionId || (al as any).institution_id;
-                if (!alInst || !targetInstId || String(alInst).toLowerCase() === String(targetInstId).toLowerCase()) {
+                if (matchesInst(alInst)) {
                     const name = typeof al === 'string' ? al : (al.name || (al as any).title || al.code);
-                    if (name && name.trim()) rawGradesSet.add(name.trim());
+                    if (name && name.trim()) {
+                        rawGradesSet.add(name.trim());
+                        explicitRegisteredSet.add(name.trim());
+                    }
                 }
             });
         }
@@ -6562,25 +6575,35 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
         const scopedCourses = (courses || []).filter(c => {
             if (!c) return false;
             const cInst = c.institutionId || (c as any).institution_id;
-            return !cInst || !targetInstId || String(cInst).toLowerCase() === String(targetInstId).toLowerCase();
+            return matchesInst(cInst);
         });
 
         if (scopedCourses.length > 0) {
             scopedCourses.forEach(c => {
                 const name = c.name || (c as any).title || c.code;
-                if (name && name.trim()) rawGradesSet.add(name.trim());
+                if (name && name.trim()) {
+                    rawGradesSet.add(name.trim());
+                    explicitRegisteredSet.add(name.trim());
+                }
             });
         }
 
         // 3. From currentInstitution
         if (currentInstitution) {
-            const instClasses = (currentInstitution as any).classes || (currentInstitution as any).courses;
-            if (Array.isArray(instClasses)) {
-                instClasses.forEach((c: any) => {
-                    const name = typeof c === 'string' ? c : (c.name || c.title);
-                    if (name && name.trim()) rawGradesSet.add(name.trim());
-                });
-            }
+            const instClasses = [
+                ...((currentInstitution as any).classes || []),
+                ...((currentInstitution as any).courses || []),
+                ...((currentInstitution as any).gradeLevels || []),
+                ...((currentInstitution as any).academicLevels || []),
+                ...((currentInstitution as any).classDefinitions || []),
+            ];
+            instClasses.forEach((c: any) => {
+                const name = typeof c === 'string' ? c : (c?.name || c?.title || c?.label);
+                if (name && String(name).trim()) {
+                    rawGradesSet.add(String(name).trim());
+                    explicitRegisteredSet.add(String(name).trim());
+                }
+            });
         }
 
         // 4. From registered student users (scoped to institution)
@@ -6588,7 +6611,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
             for (let i = 0; i < users.length; i++) {
                 const u = users[i];
                 const uInst = u.institutionId || (u as any).institution_id;
-                if (!uInst || !targetInstId || String(uInst).toLowerCase() === String(targetInstId).toLowerCase()) {
+                if (matchesInst(uInst)) {
                     const cl = u.studentClass || (u as any).classLevel || (u as any).class_name || (u as any).class || (u as any).metadata?.gradeLevel;
                     if (cl && typeof cl === 'string' && cl.trim()) {
                         rawGradesSet.add(cl.trim());
@@ -6602,7 +6625,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
             for (let i = 0; i < enrollments.length; i++) {
                 const e = enrollments[i];
                 const eInst = e.institutionId || (e as any).institution_id;
-                if (!eInst || !targetInstId || String(eInst).toLowerCase() === String(targetInstId).toLowerCase()) {
+                if (matchesInst(eInst)) {
                     const cl = e.metadata?.gradeLevel || (e as any).gradeLevel || (e as any).studentClass || (e as any).classLevel || (e as any).className;
                     if (cl && typeof cl === 'string' && cl.trim()) {
                         const parsed = extractClassAndStream(cl);
@@ -6616,8 +6639,8 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
             }
         }
 
-        // Configured course names for explicit exemption
-        const configuredCourseNames = scopedCourses.map(c => c.name || (c as any).title || c.code).filter(Boolean);
+        // Configured course & academic level names for explicit exemption
+        const configuredCourseNames = Array.from(explicitRegisteredSet);
 
         // Filter registered grades according to institution type (e.g. Primary schools never display Form 1-4)
         const validRegisteredGrades = filterGradesForInstitution(
