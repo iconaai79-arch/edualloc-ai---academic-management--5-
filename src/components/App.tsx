@@ -1691,34 +1691,48 @@ export const App: React.FC = () => {
             let brs: any[] = [];
 
             if (!isOffline) {
-                if (!silent) setLoadStatus("Connecting...");
-                try {
-                    const healthPromise = apiService.testDatabaseConnection().catch(() => ({ status: (typeof navigator !== 'undefined' && navigator.onLine) ? 'online' : 'offline' }));
-                    const timeoutPromise = new Promise<{ status: string }>((resolve) =>
-                        setTimeout(() => resolve({ status: (typeof navigator !== 'undefined' && navigator.onLine) ? 'online' : 'offline' }), 4000)
-                    );
-                    const health = await Promise.race([healthPromise, timeoutPromise]);
-                    if (health.status === 'setup_required') {
-                        setIsSchemaInitializationRequired(true);
-                        setIsApiOnline(true);
-                        setAppInitializing(false);
-                        return;
-                    }
-                    if (health.status === 'offline' && (!navigator.onLine || !apiService.isConfigured())) {
-                        isOffline = true;
-                        setIsApiOnline(false);
-                    } else {
-                        isOffline = false;
-                        setIsApiOnline(true);
-                        setIsSchemaInitializationRequired(false);
-                    }
-                } catch (e) {
-                    if (!navigator.onLine || !apiService.isConfigured()) {
-                        isOffline = true;
-                        setIsApiOnline(false);
-                    } else {
-                        isOffline = false;
-                        setIsApiOnline(true);
+                if (currentUser && apiService.isConfigured()) {
+                    // Non-blocking health check for authenticated users so login/sync starts immediately
+                    isOffline = false;
+                    setIsApiOnline(true);
+                    setIsSchemaInitializationRequired(false);
+                    apiService.testDatabaseConnection()
+                        .then(health => {
+                            if (health.status === 'setup_required') {
+                                setIsSchemaInitializationRequired(true);
+                            }
+                        })
+                        .catch(() => {});
+                } else {
+                    if (!silent) setLoadStatus("Connecting...");
+                    try {
+                        const healthPromise = apiService.testDatabaseConnection().catch(() => ({ status: (typeof navigator !== 'undefined' && navigator.onLine) ? 'online' : 'offline' }));
+                        const timeoutPromise = new Promise<{ status: string }>((resolve) =>
+                            setTimeout(() => resolve({ status: (typeof navigator !== 'undefined' && navigator.onLine) ? 'online' : 'offline' }), 2500)
+                        );
+                        const health = await Promise.race([healthPromise, timeoutPromise]);
+                        if (health.status === 'setup_required') {
+                            setIsSchemaInitializationRequired(true);
+                            setIsApiOnline(true);
+                            setAppInitializing(false);
+                            return;
+                        }
+                        if (health.status === 'offline' && (!navigator.onLine || !apiService.isConfigured())) {
+                            isOffline = true;
+                            setIsApiOnline(false);
+                        } else {
+                            isOffline = false;
+                            setIsApiOnline(true);
+                            setIsSchemaInitializationRequired(false);
+                        }
+                    } catch (e) {
+                        if (!navigator.onLine || !apiService.isConfigured()) {
+                            isOffline = true;
+                            setIsApiOnline(false);
+                        } else {
+                            isOffline = false;
+                            setIsApiOnline(true);
+                        }
                     }
                 }
             }
@@ -2072,19 +2086,37 @@ NOTIFY pgrst, 'reload schema';
 
                 const isGuestMode = !currentUser;
                 const isSuperAdmin = isSuperAdminUser(currentUser);
-                const identityTimeout = isSuperAdmin ? 30000 : 15000;
+                const isCountyRole = Boolean(currentUser?.role && currentUser.role.startsWith('county_'));
+                const isTenantScopedFastBoot = Boolean(currentUser && !isSuperAdmin && currentUser.role !== 'super_admin' && !isCountyRole && currentUser.institutionId && !showAlumnaeRegister && !showInstitutionClaim && !showAlumnaeActivation);
+                const identityTimeout = isSuperAdmin ? 15000 : 8000;
+                const scopedInstId = isTenantScopedFastBoot ? currentUser?.institutionId : undefined;
 
                 const results = await Promise.all([
-                    withTimeout(apiService.fetchInstitutions(undefined, force).catch(() => []), identityTimeout, []),
-                    (isGuestMode || (isAlumnaeMode && !currentUser)) ? Promise.resolve([]) : withTimeout(apiService.fetchModuleRecords<County>('counties', undefined, undefined, { limit: 10000 }).catch(() => []), identityTimeout, []),
+                    withTimeout(apiService.fetchInstitutions(scopedInstId, force).catch(() => []), identityTimeout, []),
+                    (isGuestMode || isTenantScopedFastBoot || (isAlumnaeMode && !currentUser)) ? Promise.resolve([]) : withTimeout(apiService.fetchModuleRecords<County>('counties', undefined, undefined, { limit: 10000 }).catch(() => []), identityTimeout, []),
                     withTimeout(apiService.fetchCompanySettings().catch(() => null), identityTimeout, null),
-                    (isGuestMode || (isAlumnaeMode && !currentUser)) ? Promise.resolve([]) : (isSuperAdmin || currentUser?.role === 'super_admin' || currentUser?.role?.startsWith('county_')) ? withTimeout(apiService.fetchModuleRecords<User>('users', undefined, undefined, { limit: 100000 }).catch(() => []), identityTimeout, []) : withTimeout(apiService.fetchUsers(currentUser?.institutionId).catch(() => []), identityTimeout, []),
-                    (currentUser || showAlumnaeRegister || showInstitutionClaim || showAlumnaeActivation) ? withTimeout(apiService.fetchFullRegistry().catch(() => []), identityTimeout, []) : Promise.resolve([]),
+                    (isGuestMode || (isAlumnaeMode && !currentUser)) ? Promise.resolve([]) : (isSuperAdmin || currentUser?.role === 'super_admin' || isCountyRole) ? withTimeout(apiService.fetchModuleRecords<User>('users', undefined, undefined, { limit: 100000 }).catch(() => []), identityTimeout, []) : withTimeout(apiService.fetchUsers(currentUser?.institutionId).catch(() => []), identityTimeout, []),
+                    (!isTenantScopedFastBoot && (currentUser || showAlumnaeRegister || showInstitutionClaim || showAlumnaeActivation)) ? withTimeout(apiService.fetchFullRegistry().catch(() => []), identityTimeout, []) : Promise.resolve([]),
                     !currentUser ? Promise.resolve([]) : withTimeout(apiService.fetchModuleRecords<InstitutionModuleState>('institution_module_states', (!isSuperAdmin && currentUser?.institutionId) ? currentUser.institutionId : undefined, undefined, { limit: 1000 }).catch(() => []), identityTimeout, []),
-                    isGuestMode ? Promise.resolve([]) : withTimeout(apiService.fetchModuleRecords<any>('events', undefined, undefined, { limit: 10000 }).catch(() => []), identityTimeout, []),
-                    (currentUser || showAlumnaeRegister || showInstitutionClaim || showAlumnaeActivation) ? withTimeout(apiService.fetchModuleRecords<Constituency>('constituencies', undefined, undefined, { limit: 10000 }).catch(() => []), identityTimeout, []) : Promise.resolve([]),
+                    (isGuestMode || isTenantScopedFastBoot) ? Promise.resolve([]) : withTimeout(apiService.fetchModuleRecords<any>('events', undefined, undefined, { limit: 10000 }).catch(() => []), identityTimeout, []),
+                    (!isTenantScopedFastBoot && (currentUser || showAlumnaeRegister || showInstitutionClaim || showAlumnaeActivation)) ? withTimeout(apiService.fetchModuleRecords<Constituency>('constituencies', undefined, undefined, { limit: 10000 }).catch(() => []), identityTimeout, []) : Promise.resolve([]),
                     isGuestMode ? Promise.resolve([]) : withTimeout(apiService.fetchModuleRecords<Branch>('branches', (!isSuperAdmin && currentUser?.institutionId) ? currentUser.institutionId : undefined, undefined, { limit: 500 }).catch(() => []), identityTimeout, []),
                 ]);
+
+                // Non-blocking background sync of secondary platform reference data for tenant users
+                if (isTenantScopedFastBoot) {
+                    setTimeout(() => {
+                        Promise.all([
+                            apiService.fetchModuleRecords<County>('counties', undefined, undefined, { limit: 10000 }).catch(() => []),
+                            apiService.fetchModuleRecords<Constituency>('constituencies', undefined, undefined, { limit: 10000 }).catch(() => []),
+                            apiService.fetchModuleRecords<any>('events', currentUser?.institutionId, undefined, { limit: 2000 }).catch(() => []),
+                        ]).then(([bgCounties, bgConstituencies, bgEvents]) => {
+                            if (bgCounties?.length) setCounties(bgCounties);
+                            if (bgConstituencies?.length) setConstituencies(bgConstituencies);
+                            if (bgEvents?.length) setEvents(bgEvents);
+                        }).catch(() => {});
+                    }, 50);
+                }
                 insts = results[0];
                 cnts = results[1];
                 sett = results[2];
