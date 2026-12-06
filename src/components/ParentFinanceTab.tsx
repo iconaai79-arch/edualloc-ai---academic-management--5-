@@ -691,21 +691,52 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
                             </div>
 
                             {/* Scrollable Document Body */}
-                            <div className="p-5 sm:p-7 overflow-y-auto space-y-5 text-sm">
-                                {/* Institution Header */}
-                                <div className="text-center border-b border-dashed border-slate-200 dark:border-slate-700 pb-4">
-                                    <h3 className="text-lg font-black uppercase tracking-tight text-slate-900 dark:text-white">
-                                        {institutionName || 'Institution Finance Office'}
-                                    </h3>
-                                    {(institutionAddress || institutionPhone) && (
-                                        <p className="text-xs text-slate-500 mt-0.5">
-                                            {[institutionAddress, institutionPhone].filter(Boolean).join(' • ')}
-                                        </p>
-                                    )}
-                                    <p className="mt-2 inline-block px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                                        {isInv ? `Invoice #${docNo}` : `Receipt #${docNo}`}
-                                    </p>
-                                </div>
+                            <div className="p-5 sm:p-7 overflow-y-auto space-y-5 text-sm bg-white text-slate-900">
+                                {/* Official School Letterhead */}
+                                {(() => {
+                                    const letterheadUrl =
+                                        institutionLetterheadUrl ||
+                                        institutionObject?.letterheadConfig?.headerImageUrl ||
+                                        institutionObject?.letterheadUrl ||
+                                        institutionObject?.letterhead_url;
+                                    const instLogo = institutionLogoUrl || institutionObject?.logoUrl || institutionObject?.logo_url;
+                                    const instName = institutionName || institutionObject?.name || 'Institution Finance Office';
+                                    if (letterheadUrl) {
+                                        return (
+                                            <div className="w-full flex flex-col items-center pb-3 border-b border-slate-200 space-y-2">
+                                                <img src={letterheadUrl} alt="Institution Letterhead" className="max-h-24 sm:max-h-28 w-auto object-contain" />
+                                                <p className="inline-block px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest bg-slate-100 text-slate-700">
+                                                    {isInv ? `Invoice #${docNo}` : `Receipt #${docNo}`}
+                                                </p>
+                                            </div>
+                                        );
+                                    }
+                                    return (
+                                        <div className="flex flex-col items-center text-center border-b-2 border-slate-800 pb-4 space-y-1">
+                                            {instLogo ? (
+                                                <img src={instLogo} alt="Institution Logo" className="w-16 h-16 object-contain rounded-xl mb-1" />
+                                            ) : (
+                                                <div className="w-14 h-14 rounded-xl bg-slate-100 flex items-center justify-center font-black text-slate-500 text-lg mb-1">
+                                                    {instName.slice(0, 2).toUpperCase()}
+                                                </div>
+                                            )}
+                                            <h3 className="text-lg font-black uppercase tracking-tight text-slate-900">
+                                                {instName}
+                                            </h3>
+                                            {institutionAddress && (
+                                                <p className="text-xs text-slate-600 font-medium">{institutionAddress}</p>
+                                            )}
+                                            {(institutionPhone || institutionEmail) && (
+                                                <p className="text-xs text-slate-600 font-medium">
+                                                    {[institutionPhone ? `TEL: ${institutionPhone}` : '', institutionEmail ? `EMAIL: ${institutionEmail}` : ''].filter(Boolean).join(' • ')}
+                                                </p>
+                                            )}
+                                            <p className="mt-2 inline-block px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest bg-slate-100 text-slate-700">
+                                                {isInv ? `Invoice #${docNo}` : `Receipt #${docNo}`}
+                                            </p>
+                                        </div>
+                                    );
+                                })()}
 
                                 {/* Student & Metadata Grid */}
                                 <div className="grid grid-cols-2 gap-3 bg-slate-50 dark:bg-slate-800/60 p-4 rounded-2xl text-xs">
@@ -812,6 +843,39 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
                                         </div>
                                     )}
                                 </div>
+
+                                {/* Sign-off & Official Stamp */}
+                                {(() => {
+                                    const instName = institutionName || institutionObject?.name || 'School';
+                                    const stampInst = institutionObject || {
+                                        id: institutionId || 'inst',
+                                        name: instName,
+                                        address: institutionAddress,
+                                        phoneNumber: institutionPhone,
+                                        email: institutionEmail,
+                                        logoUrl: institutionLogoUrl,
+                                    };
+                                    return (
+                                        <div className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
+                                            <div className="space-y-1 text-left">
+                                                <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">ISSUED BY FINANCE OFFICE</p>
+                                                <p className="text-sm font-black text-slate-900 uppercase tracking-tight">
+                                                    {instName} ACCOUNTS
+                                                </p>
+                                                <div className="w-40 border-b-2 border-dashed border-slate-300 my-2 pt-2" />
+                                                <p className="text-[10px] text-slate-400 font-bold">Official Parent Portal Copy</p>
+                                            </div>
+                                            <div className="shrink-0 flex items-center justify-center p-1">
+                                                <KenyanOfficialStamp
+                                                    institution={stampInst as any}
+                                                    departmentOverride="FINANCE"
+                                                    size={110}
+                                                    showDate={true}
+                                                />
+                                            </div>
+                                        </div>
+                                    );
+                                })()}
                             </div>
                         </div>
                     </div>
@@ -1221,20 +1285,13 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
                                                         </p>
                                                     </div>
 
-                                                    <div className="shrink-0 relative">
-                                                        <div className="border-2 border-indigo-200 bg-indigo-50/60 rounded-2xl px-8 py-5 flex flex-col items-center justify-center min-w-[210px] min-h-[110px] text-center shadow-xs relative overflow-hidden">
-                                                            <p className="text-[10px] font-black text-indigo-700 uppercase tracking-widest">OFFICIAL STAMP</p>
-                                                            <p className="text-xs font-black text-indigo-900 mt-1">Finance Department</p>
-                                                            <p className="text-[8px] font-bold text-indigo-400 uppercase tracking-wider mt-3">VERIFIED DOCUMENT</p>
-                                                            <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-85">
-                                                                <KenyanOfficialStamp
-                                                                    institution={stampInst as any}
-                                                                    departmentOverride="FINANCE"
-                                                                    size={110}
-                                                                    showDate={true}
-                                                                />
-                                                            </div>
-                                                        </div>
+                                                    <div className="shrink-0 flex items-center justify-center p-1">
+                                                        <KenyanOfficialStamp
+                                                            institution={stampInst as any}
+                                                            departmentOverride="FINANCE"
+                                                            size={115}
+                                                            showDate={true}
+                                                        />
                                                     </div>
                                                 </div>
                                             </>
