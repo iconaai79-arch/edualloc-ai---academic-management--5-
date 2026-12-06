@@ -373,7 +373,18 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
     };
 
     const effectiveChildren = React.useMemo<User[]>(() => {
-        const matched = users.filter(u => u && user?.studentIds?.includes(u.id));
+        const sidSet = new Set((user?.studentIds || []).map(String));
+        const cleanSidSet = new Set((user?.studentIds || []).map(id => String(id).replace(/^u_/, '')));
+        const matched = users.filter(u => {
+            if (!u) return false;
+            const rawId = String(u.id || '');
+            const cleanId = rawId.replace(/^u_/, '');
+            const adm = String(u.admissionNumber || (u as any).admission_number || '').trim();
+            if (sidSet.has(rawId) || cleanSidSet.has(cleanId)) return true;
+            if (adm && (sidSet.has(adm) || cleanSidSet.has(adm))) return true;
+            if (user?.id && Array.isArray(u.parentIds) && u.parentIds.includes(user.id)) return true;
+            return false;
+        });
         if (matched.length > 0) return matched;
         if (isSimulator) {
             return [{
@@ -439,23 +450,103 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
 
     const loadRemedialInvoices = async () => {
         try {
-            const childIds = effectiveChildren.map(c => c.id);
+            const rawIds = [
+                ...effectiveChildren.map(c => c.id),
+                ...(user?.studentIds || []),
+            ].filter(Boolean).map(String);
+            if (rawIds.length === 0) return;
+
             const instId = user?.institutionId || effectiveChildren[0]?.institutionId;
-            const [allInvoices, allReceipts, allLibTxns, allLibFines, allLibBooks] = await Promise.all([
+            const [allInvoices, allReceipts, allEnrollments, allLibTxns, allLibFines, allLibBooks] = await Promise.all([
                 apiService.fetchModuleRecords('invoices', instId).catch(() => []),
                 apiService.fetchModuleRecords('receipts', instId).catch(() => []),
+                apiService.fetchModuleRecords('student_enrollments', instId).catch(() => []),
                 apiService.fetchModuleRecords('library_transactions', instId).catch(() => []),
                 apiService.fetchModuleRecords('library_fines', instId).catch(() => []),
                 apiService.fetchModuleRecords('books', instId).catch(() => []),
             ]);
-            const childIdSet = new Set(childIds);
-            const childInvoices = (allInvoices || []).filter((inv: any) => inv && childIds.includes(inv.studentId || inv.student_id));
-            setSchoolFeeInvoices(childInvoices);
-            setSchoolFeeReceipts((allReceipts || []).filter((r: any) => r && childIds.includes(r.studentId || r.student_id)));
-            setLibraryTransactions((allLibTxns || []).filter((t: any) => t && childIdSet.has(t.userId || t.user_id || t.studentId || t.student_id || t.borrowerId || t.borrower_id)));
-            setLibraryFines((allLibFines || []).filter((f: any) => f && childIdSet.has(f.userId || f.user_id || f.studentId || f.student_id || f.borrowerId || f.borrower_id)));
+
+            const childIdSet = new Set<string>();
+            const childAdmSet = new Set<string>();
+            const childNameSet = new Set<string>();
+
+            const addIdVariants = (val: any) => {
+                const s = String(val || '').trim();
+                if (!s) return;
+                childIdSet.add(s);
+                childIdSet.add(s.replace(/^u_/, ''));
+                childIdSet.add(s.startsWith('u_') ? s : `u_${s}`);
+            };
+
+            rawIds.forEach(addIdVariants);
+            effectiveChildren.forEach(c => {
+                addIdVariants(c.id);
+                const adm = String(c.admissionNumber || (c as any).admission_number || (c as any).staffId || '').trim().toLowerCase();
+                if (adm) childAdmSet.add(adm);
+                const nm = String(c.name || (c as any).fullName || '').trim().toLowerCase().replace(/\s+/g, ' ');
+                if (nm) childNameSet.add(nm);
+            });
+
+            // Include enrollment IDs & enrollment admission numbers linked to these students
+            (allEnrollments || []).forEach((enr: any) => {
+                if (!enr) return;
+                const sId = String(enr.studentId || enr.student_id || enr.userId || enr.user_id || '').trim();
+                const enrAdm = String(enr.admissionNumber || enr.admission_number || '').trim().toLowerCase();
+                const enrName = String(enr.studentName || enr.fullName || '').trim().toLowerCase().replace(/\s+/g, ' ');
+                if (childIdSet.has(sId) || (enrAdm && childAdmSet.has(enrAdm)) || (enrName && childNameSet.has(enrName))) {
+                    addIdVariants(enr.id);
+                    if (sId) addIdVariants(sId);
+                    if (enrAdm) childAdmSet.add(enrAdm);
+                }
+            });
+
+            const matchesChild = (rec: any): boolean => {
+                if (!rec) return false;
+                const recId = String(rec.studentId || rec.student_id || rec.userId || rec.user_id || rec.borrowerId || rec.borrower_id || '').trim();
+                if (recId && (childIdSet.has(recId) || childIdSet.has(recId.replace(/^u_/, '')))) return true;
+                const recAdm = String(rec.admissionNumber || rec.admission_number || rec.admNo || '').trim().toLowerCase();
+                if (recAdm && (childAdmSet.has(recAdm) || childIdSet.has(recAdm))) return true;
+                const recName = String(rec.studentName || rec.student_name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+                if (recName && childNameSet.has(recName)) return true;
+                return false;
+            };
+
+            const childReceipts = (allReceipts || []).filter((r: any) => matchesChild(r) && String(r.status || '').toLowerCase() !== 'voided' && String(r.status || '').toLowerCase() !== 'cancelled');
+            const rawChildInvoices = (allInvoices || []).filter((inv: any) => matchesChild(inv) && String(inv.status || '').toLowerCase() !== 'voided' && String(inv.status || '').toLowerCase() !== 'cancelled');
+
+            // Reconcile paidAmount & balance using linked receipts when invoice fields aren't pre-summed
+            const receiptSumByInvoice = new Map<string, number>();
+            childReceipts.forEach((r: any) => {
+                const amt = Number(r.amount || 0);
+                const invKey = String(r.invoiceId || r.invoice_id || r.invoiceNumber || r.invoice_number || '').trim();
+                if (invKey && amt > 0) {
+                    receiptSumByInvoice.set(invKey, (receiptSumByInvoice.get(invKey) || 0) + amt);
+                }
+            });
+
+            const reconciledInvoices = rawChildInvoices.map((inv: any) => {
+                const totalAmt = Number(inv.totalAmount ?? inv.total_amount ?? inv.amount ?? 0);
+                const storedPaid = inv.paidAmount ?? inv.paid_amount;
+                const linkedPaid = receiptSumByInvoice.get(String(inv.id || '')) || receiptSumByInvoice.get(String(inv.invoiceNumber || inv.invoice_number || '')) || 0;
+                const paidAmt = storedPaid !== undefined && storedPaid !== null ? Math.max(Number(storedPaid) || 0, linkedPaid) : linkedPaid;
+                const balAmt = inv.balance !== undefined && inv.balance !== null
+                    ? Math.max(0, Number(inv.balance) || 0)
+                    : Math.max(0, totalAmt - paidAmt);
+                return {
+                    ...inv,
+                    studentId: inv.studentId || inv.student_id || effectiveChildren[0]?.id,
+                    totalAmount: totalAmt,
+                    paidAmount: paidAmt,
+                    balance: balAmt,
+                };
+            });
+
+            setSchoolFeeInvoices(reconciledInvoices);
+            setSchoolFeeReceipts(childReceipts);
+            setLibraryTransactions((allLibTxns || []).filter(matchesChild));
+            setLibraryFines((allLibFines || []).filter(matchesChild));
             setLibraryBooks(allLibBooks || []);
-            const filtered = childInvoices.filter((inv: any) => 
+            const filtered = reconciledInvoices.filter((inv: any) => 
                 inv.invoiceNumber?.startsWith('REMEDIAL-') || inv.items?.[0]?.description?.includes('Remedial')
             );
             setRemedialInvoices(filtered);
@@ -464,9 +555,10 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
         }
     };
 
+    const effectiveChildKey = effectiveChildren.map(c => c.id).join(',') + '|' + (user?.studentIds || []).join(',');
     useEffect(() => {
         loadRemedialInvoices();
-    }, [users, user?.studentIds]);
+    }, [effectiveChildKey, user?.id, user?.institutionId]);
 
     // ── Transport Subscriptions & Routes ──────────────────────────────────────
     const [transportRoutes, setTransportRoutes] = useState<RouteFeeSetting[]>([]);

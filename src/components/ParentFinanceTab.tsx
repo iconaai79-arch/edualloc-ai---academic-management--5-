@@ -123,17 +123,37 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
         return new Set([selectedChildId]);
     }, [childrenList, selectedChildId]);
 
+    const activeChildObj = useMemo(
+        () => (selectedChildId === 'all' ? null : childrenList.find(c => c.id === selectedChildId) || null),
+        [childrenList, selectedChildId]
+    );
+
+    const matchesSelectedChild = (rec: any): boolean => {
+        if (!rec) return false;
+        if (selectedChildId === 'all' || !activeChildObj) return true;
+        const sid = String(rec.studentId || rec.student_id || '').trim();
+        const targetId = String(activeChildObj.id || '').trim();
+        if (sid && (sid === targetId || sid.replace(/^u_/, '') === targetId.replace(/^u_/, ''))) return true;
+        const recAdm = String(rec.admissionNumber || rec.admission_number || '').trim().toLowerCase();
+        const childAdm = String(activeChildObj.admissionNumber || (activeChildObj as any).admission_number || '').trim().toLowerCase();
+        if (recAdm && childAdm && recAdm === childAdm) return true;
+        const recName = String(rec.studentName || rec.student_name || '').trim().toLowerCase();
+        const childName = String(activeChildObj.name || '').trim().toLowerCase();
+        if (recName && childName && recName === childName) return true;
+        return false;
+    };
+
     const filteredSchoolInvoices = useMemo(
-        () => (schoolInvoices || []).filter(inv => inv && childIds.has(inv.studentId || inv.student_id)),
-        [schoolInvoices, childIds]
+        () => (schoolInvoices || []).filter(matchesSelectedChild),
+        [schoolInvoices, selectedChildId, activeChildObj]
     );
 
     const filteredReceipts = useMemo(
         () =>
             (schoolReceipts || [])
-                .filter(r => r && childIds.has(r.studentId || r.student_id))
+                .filter(matchesSelectedChild)
                 .sort((a, b) => Date.parse(b.paymentDate || b.createdAt || '') - Date.parse(a.paymentDate || a.createdAt || '')),
-        [schoolReceipts, childIds]
+        [schoolReceipts, selectedChildId, activeChildObj]
     );
 
     const filteredRemedial = useMemo(
