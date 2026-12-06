@@ -1405,62 +1405,34 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                 <nav
                     ref={navRef}
                     onScroll={updateNavScrollState}
-                    className="-mb-px flex-1 flex space-x-6 overflow-x-auto no-scrollbar scroll-smooth"
+                    className="flex-1 flex items-center gap-2 py-2 overflow-x-auto no-scrollbar scroll-smooth"
                 >
-                    <button
-                        onClick={() => setActivePanel('dashboard')}
-                        className={`py-4 px-4 border-b-2 font-black text-xs uppercase tracking-widest transition-all whitespace-nowrap flex items-center gap-2 ${
-                            activePanel === 'dashboard' ? 'border-indigo-650 text-indigo-650' : 'border-transparent text-slate-500 hover:text-slate-700'
-                        }`}
-                    >
-                        <Home className="w-4 h-4 text-indigo-500" />
-                        Family Dashboard
-                    </button>
-                    <button
-                        onClick={() => setActivePanel('academics')}
-                        className={`py-4 px-4 border-b-2 font-black text-xs uppercase tracking-widest transition-all whitespace-nowrap flex items-center gap-2 ${
-                            activePanel === 'academics' ? 'border-indigo-650 text-indigo-650' : 'border-transparent text-slate-500 hover:text-slate-700'
-                        }`}
-                    >
-                        <BookOpen className="w-4 h-4 text-blue-500" />
-                        Academics
-                    </button>
-                    <button
-                        onClick={() => setActivePanel('finance')}
-                        className={`py-4 px-4 border-b-2 font-black text-xs uppercase tracking-widest transition-all whitespace-nowrap flex items-center gap-2 ${
-                            activePanel === 'finance' ? 'border-indigo-650 text-indigo-650' : 'border-transparent text-slate-500 hover:text-slate-700'
-                        }`}
-                    >
-                        <CreditCard className="w-4 h-4 text-emerald-600" />
-                        Finance
-                    </button>
-                    <button
-                        onClick={() => setActivePanel('transport')}
-                        className={`py-4 px-4 border-b-2 font-black text-xs uppercase tracking-widest transition-all whitespace-nowrap flex items-center gap-2 ${
-                            activePanel === 'transport' ? 'border-indigo-650 text-indigo-650' : 'border-transparent text-slate-500 hover:text-slate-700'
-                        }`}
-                    >
-                        <Truck className="w-4 h-4 text-orange-500" />
-                        Transport Tracker
-                    </button>
-                    <button
-                        onClick={() => setActivePanel('pocket_money')}
-                        className={`py-4 px-4 border-b-2 font-black text-xs uppercase tracking-widest transition-all whitespace-nowrap flex items-center gap-2 ${
-                            activePanel === 'pocket_money' ? 'border-indigo-650 text-indigo-650' : 'border-transparent text-slate-500 hover:text-slate-700'
-                        }`}
-                    >
-                        <Wallet className="w-4 h-4 text-emerald-500" />
-                        Pocket Money
-                    </button>
-                    <button
-                        onClick={() => setActivePanel('synergy')}
-                        className={`py-4 px-4 border-b-2 font-black text-xs uppercase tracking-widest transition-all whitespace-nowrap flex items-center gap-2 ${
-                            activePanel === 'synergy' ? 'border-indigo-650 text-indigo-650' : 'border-transparent text-slate-500 hover:text-slate-700'
-                        }`}
-                    >
-                        <Sparkles className="w-4 h-4 text-amber-500 animate-pulse" />
-                        EduAI Synergy Hub
-                    </button>
+                    {[
+                        { id: 'dashboard' as const, label: 'Family Dashboard', Icon: Home, activeCls: 'bg-indigo-600 text-white shadow-md shadow-indigo-600/25', iconCls: 'text-indigo-500' },
+                        { id: 'academics' as const, label: 'Academics', Icon: BookOpen, activeCls: 'bg-blue-600 text-white shadow-md shadow-blue-600/25', iconCls: 'text-blue-500' },
+                        { id: 'finance' as const, label: 'Finance', Icon: CreditCard, activeCls: 'bg-emerald-600 text-white shadow-md shadow-emerald-600/25', iconCls: 'text-emerald-600' },
+                        { id: 'transport' as const, label: 'Transport Tracker', Icon: Truck, activeCls: 'bg-orange-500 text-white shadow-md shadow-orange-500/25', iconCls: 'text-orange-500' },
+                        { id: 'pocket_money' as const, label: 'Pocket Money', Icon: Wallet, activeCls: 'bg-teal-600 text-white shadow-md shadow-teal-600/25', iconCls: 'text-teal-500' },
+                        { id: 'synergy' as const, label: 'EduAI Synergy Hub', Icon: Sparkles, activeCls: 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/25', iconCls: 'text-amber-500 animate-pulse' },
+                    ].map(tab => {
+                        const isActive = activePanel === tab.id;
+                        const TabIcon = tab.Icon;
+                        return (
+                            <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => setActivePanel(tab.id)}
+                                className={`py-2.5 px-4 rounded-xl font-black text-xs uppercase tracking-widest transition-all whitespace-nowrap flex items-center gap-2 shrink-0 ${
+                                    isActive
+                                        ? tab.activeCls
+                                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60'
+                                }`}
+                            >
+                                <TabIcon className={`w-4 h-4 ${isActive ? 'text-current' : tab.iconCls}`} />
+                                {tab.label}
+                            </button>
+                        );
+                    })}
                 </nav>
                 {canScrollNavRight && (
                     <button
