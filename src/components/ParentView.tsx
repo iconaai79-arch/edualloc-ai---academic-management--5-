@@ -481,6 +481,49 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
     const [schoolFeeInvoices, setSchoolFeeInvoices] = useState<any[]>([]);
     const [schoolFeeReceipts, setSchoolFeeReceipts] = useState<any[]>([]);
     const [childEnrollmentMap, setChildEnrollmentMap] = useState<Record<string, any>>({});
+
+    const enrichedChildren = React.useMemo<User[]>(() => {
+        return effectiveChildren.map(child => {
+            const enr = childEnrollmentMap[String(child.id)] || {};
+            const resolvedCourseId = child.courseId || enr.courseId || enr.course_id;
+            const course = courses.find(c => c.id === resolvedCourseId);
+            const rawClass =
+                course?.name ||
+                (child as any).className ||
+                (child as any).class_name ||
+                (child as any).gradeLevel ||
+                (child as any).grade ||
+                enr.className ||
+                enr.class_name ||
+                enr.gradeLevel ||
+                enr.grade ||
+                (child as any).metadata?.className ||
+                (child as any).metadata?.grade ||
+                enr.metadata?.className ||
+                enr.metadata?.grade ||
+                '';
+            const rawStream = (child as any).stream || enr.stream || (child as any).metadata?.stream || enr.metadata?.stream || '';
+            const resolvedClass = rawClass && rawStream && !String(rawClass).toLowerCase().includes(String(rawStream).toLowerCase())
+                ? `${rawClass} (${rawStream})`
+                : (rawClass || rawStream);
+            const resolvedAdm =
+                child.admissionNumber ||
+                (child as any).admission_number ||
+                (child as any).admNumber ||
+                (child as any).admNo ||
+                enr.admissionNumber ||
+                enr.admission_number ||
+                (child as any).metadata?.admissionNumber ||
+                enr.metadata?.admissionNumber ||
+                '';
+            return {
+                ...child,
+                courseId: resolvedCourseId || child.courseId,
+                admissionNumber: resolvedAdm || child.admissionNumber,
+                ...(resolvedClass ? { className: resolvedClass } : {}),
+            };
+        });
+    }, [effectiveChildren, childEnrollmentMap, courses]);
     const [libraryTransactions, setLibraryTransactions] = useState<any[]>([]);
     const [libraryFines, setLibraryFines] = useState<any[]>([]);
     const [libraryBooks, setLibraryBooks] = useState<any[]>([]);
@@ -1763,7 +1806,7 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                 />
             ) : activePanel === 'finance' ? (
                 <ParentFinanceTab
-                    childrenList={effectiveChildren}
+                    childrenList={enrichedChildren}
                     schoolInvoices={schoolFeeInvoices}
                     schoolReceipts={schoolFeeReceipts}
                     remedialInvoices={remedialInvoices}

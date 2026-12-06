@@ -113,12 +113,30 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
         setTuitionPayMessage('');
         try {
             const instId = institutionId || payingTuitionInvoice.institutionId || payingTuitionInvoice.institution_id || childrenList[0]?.institutionId || '';
-            const ref = payingTuitionInvoice.invoiceNumber || payingTuitionInvoice.invoice_number || payingTuitionInvoice.id;
+            const matchingChild = childrenList.find(c =>
+                c.id === payingTuitionInvoice.studentId ||
+                c.id === payingTuitionInvoice.student_id ||
+                String(c.id).replace(/^u_/, '') === String(payingTuitionInvoice.studentId || payingTuitionInvoice.student_id || '').replace(/^u_/, '') ||
+                (payingTuitionInvoice.studentName && c.name && c.name.trim().toLowerCase() === String(payingTuitionInvoice.studentName).trim().toLowerCase())
+            );
+            const studentAdm = String(
+                payingTuitionInvoice.admissionNumber ||
+                payingTuitionInvoice.admission_number ||
+                payingTuitionInvoice.admNo ||
+                matchingChild?.admissionNumber ||
+                (matchingChild as any)?.admission_number ||
+                (matchingChild as any)?.admNumber ||
+                (matchingChild as any)?.admNo ||
+                (matchingChild as any)?.metadata?.admissionNumber ||
+                ''
+            ).trim();
+            const fallbackRef = payingTuitionInvoice.invoiceNumber || payingTuitionInvoice.invoice_number || payingTuitionInvoice.id;
+            const ref = studentAdm || fallbackRef;
             const res = await apiService.triggerMpesaStkPush({
                 amount: amt,
                 phoneNumber: cleanPhone,
                 reference: String(ref),
-                description: `School Fees - ${payingTuitionInvoice.studentName || 'Student'}`,
+                description: `School Fees - ${payingTuitionInvoice.studentName || matchingChild?.name || 'Student'}${studentAdm ? ` (Adm: ${studentAdm})` : ''}`,
                 institutionId: String(instId),
             });
             if (res?.success === false) {
@@ -1210,6 +1228,11 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
                                 </p>
                                 <p className="text-slate-500">
                                     {payingTuitionInvoice.studentName || 'Student'}
+                                    {(() => {
+                                        const mc = childrenList.find(c => c.id === payingTuitionInvoice.studentId || c.id === payingTuitionInvoice.student_id);
+                                        const adm = payingTuitionInvoice.admissionNumber || payingTuitionInvoice.admission_number || mc?.admissionNumber || (mc as any)?.admission_number;
+                                        return adm ? ` • Adm No: ${adm}` : '';
+                                    })()}
                                 </p>
                             </div>
 
