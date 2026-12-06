@@ -798,6 +798,46 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
         loadRemedialInvoices();
     }, [effectiveChildKey, user?.id, user?.institutionId]);
 
+    // Record parent portal activation & login timestamp (skip when admin is previewing)
+    useEffect(() => {
+        if (!user?.id || user.role !== 'parent') return;
+        const instId = user.institutionId || effectiveChildren[0]?.institutionId;
+        if (!instId) return;
+        try {
+            const isImpersonating = Boolean(
+                sessionStorage.getItem('eduai_impersonate_original_user') ||
+                localStorage.getItem('eduai_impersonate_original_user')
+            );
+            if (isImpersonating) return;
+            const sessKey = `eduai_parent_act_logged_${user.id}`;
+            if (sessionStorage.getItem(sessKey)) return;
+            sessionStorage.setItem(sessKey, '1');
+        } catch {}
+
+        (async () => {
+            try {
+                const existingList = await apiService.fetchModuleRecords<any>('parent_portal_activity', instId).catch(() => []);
+                const actId = `parent_act_${user.id}`;
+                const existing = (existingList || []).find((r: any) => r && (r.id === actId || r.parentId === user.id));
+                const nowIso = new Date().toISOString();
+                await apiService.saveModuleRecord('parent_portal_activity', {
+                    id: existing?.id || actId,
+                    institutionId: instId,
+                    parentId: user.id,
+                    parentName: user.name,
+                    phoneNumber: user.phoneNumber || '',
+                    studentIds: effectiveChildren.map(c => c.id),
+                    portalActivatedAt: existing?.portalActivatedAt || nowIso,
+                    lastLoginAt: nowIso,
+                    loginCount: Number(existing?.loginCount || 0) + 1,
+                    invitedAt: existing?.invitedAt,
+                });
+            } catch (e) {
+                console.warn('Could not record parent portal activity:', e);
+            }
+        })();
+    }, [user?.id, user?.role, user?.institutionId]);
+
     // ── Transport Subscriptions & Routes ──────────────────────────────────────
     const [transportRoutes, setTransportRoutes] = useState<RouteFeeSetting[]>([]);
     const [isLoadingRoutes, setIsLoadingRoutes] = useState<boolean>(false);

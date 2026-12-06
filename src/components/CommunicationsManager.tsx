@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { BuySMSModal } from './BuySMSModal';
 import { PlusIcon } from './icons/PlusIcon';
 import { StaffParentInbox } from './StaffParentInbox';
+import { ParentPortalAdoptionMonitor } from './ParentPortalAdoptionMonitor';
 
 import type { User, Department, Course, Institution, MpesaConfig, SmsConfig, SmsLog, SmsOutbox, MpesaTransaction, WhatsAppLog } from '../types';
 import { RETAIL_SUBTYPES } from '../constants';
@@ -106,7 +107,7 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
     const [message, setMessage] = useState('');
     const [status, setStatus] = useState<{ type: 'idle' | 'sending' | 'success' | 'error', message: string }>({ type: 'idle', message: '' });
     const [searchTerm, setSearchTerm] = useState('');
-    const [activeTab, setActiveTab] = useState<'compose' | 'history' | 'outbox' | 'transactions' | 'parent_inbox'>('compose');
+    const [activeTab, setActiveTab] = useState<'compose' | 'history' | 'outbox' | 'transactions' | 'parent_inbox' | 'parent_adoption'>('compose');
     const [parentInboxCount, setParentInboxCount] = useState<number>(0);
     const [smsLogs, setSmsLogs] = useState<SmsLog[]>([]);
     const [smsOutbox, setSmsOutbox] = useState<SmsOutbox[]>([]);
@@ -1618,6 +1619,12 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
                         >
                             Parent Inbox {parentInboxCount > 0 && <span className="ml-1 bg-indigo-600 text-white text-[8px] px-1.5 py-0.5 rounded-full">{parentInboxCount}</span>}
                         </button>
+                        <button
+                            onClick={() => setActiveTab('parent_adoption')}
+                            className={`text-xs font-black uppercase tracking-widest pb-1 border-b-2 transition-all ${activeTab === 'parent_adoption' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-400 hover:text-slate-600'}`}
+                        >
+                            Parent Adoption
+                        </button>
                     </div>
                 </div>
                 {(smsBalance !== undefined || ['admin', 'head_teacher', 'hod', 'tto', 'dos', 'deputy', 'super_admin', 'academics_officer', 'boarding_master', 'property_admin', 'carwash_admin', 'agrovet_admin', 'transport_admin'].includes(currentUser?.role || '')) && (
@@ -1895,6 +1902,18 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
                         currentUser={currentUser}
                         institutionId={currentInstitution?.id || currentUser?.institutionId}
                         onCountChange={setParentInboxCount}
+                    />
+                </div>
+            ) : activeTab === 'parent_adoption' ? (
+                <div className="mt-4">
+                    <ParentPortalAdoptionMonitor
+                        users={users}
+                        courses={courses}
+                        studentEnrollments={studentEnrollments}
+                        currentInstitution={currentInstitution}
+                        smsConfig={smsConfig}
+                        onSendSms={onSendSms}
+                        onRefreshData={onRefreshData}
                     />
                 </div>
             ) : (
