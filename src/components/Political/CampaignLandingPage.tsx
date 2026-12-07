@@ -55,6 +55,7 @@ export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
     onBookDemo,
 }) => {
     const [previewSeat, setPreviewSeat] = useState<'mca' | 'mp' | 'governor'>('mp');
+    const [demoSenderId, setDemoSenderId] = useState<string>('HON_KIPROP');
     const activePreview = SEAT_PREVIEWS[previewSeat];
 
     const features = [
@@ -160,12 +161,11 @@ export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
                         </div>
                     </div>
 
-                    <nav className="hidden md:flex items-center gap-7 text-xs font-bold uppercase tracking-wider text-slate-300">
+                    <nav className="hidden md:flex items-center gap-6 text-xs font-bold uppercase tracking-wider text-slate-300">
                         <a href="#capabilities" className="hover:text-white transition-colors">Capabilities</a>
+                        <a href="#messaging" className="hover:text-white transition-colors text-emerald-300">SMS &amp; Sender ID</a>
                         <a href="#townhall" className="hover:text-white transition-colors">Events &amp; Wall</a>
-                        <a href="#workflow" className="hover:text-white transition-colors">How It Works</a>
                         <a href="#packages" className="hover:text-white transition-colors">Packages</a>
-                        <a href="#security" className="hover:text-white transition-colors">Security</a>
                     </nav>
 
                     <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -402,6 +402,118 @@ export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
                                 <p className="text-xs text-slate-400 leading-relaxed">{item.desc}</p>
                             </div>
                         ))}
+                    </div>
+                </div>
+            </section>
+
+            {/* Political Messaging & Sender ID Branding Showcase */}
+            <section id="messaging" className="py-16 sm:py-24 border-t border-white/10 bg-gradient-to-b from-slate-950 via-indigo-950/30 to-slate-950">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+                    <div className="lg:col-span-6 space-y-6">
+                        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-400/30 text-amber-300 text-[10px] font-black uppercase tracking-widest">
+                            <Smartphone className="w-3.5 h-3.5" />
+                            Political Bulk SMS &amp; Branded Sender ID
+                        </div>
+                        <h2 className="text-3xl sm:text-4xl font-black tracking-tight leading-tight">
+                            Speak Directly to Voters Under{' '}
+                            <span className="text-emerald-400">Your Own Name</span>
+                        </h2>
+                        <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
+                            Replace anonymous numbers with an official <strong>11-character Alphanumeric Sender ID</strong> (like <span className="font-mono text-emerald-300">{demoSenderId || 'HON_KIPROP'}</span>) registered across Safaricom &amp; Airtel—so every voter recognizes your campaign the instant their phone lights up.
+                        </p>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            {[
+                                { title: 'Safaricom & Airtel Approved', desc: 'Official campaign Sender ID registration & fast-track compliance.' },
+                                { title: 'Ward & Center Targeting', desc: 'Send rallies, manifestos & GOTV reminders only to your target wards.' },
+                                { title: 'High-Speed Dispatch', desc: 'Deliver thousands of rally invites & agent alerts in minutes.' },
+                                { title: 'M-Pesa Unit Top-Ups', desc: 'Instant Pay-As-You-Go SMS fuel with real-time delivery reports.' },
+                            ].map(item => (
+                                <div key={item.title} className="p-4 rounded-2xl bg-slate-900/90 border border-white/10 space-y-1">
+                                    <p className="text-xs font-black text-white flex items-center gap-1.5">
+                                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                        {item.title}
+                                    </p>
+                                    <p className="text-[11px] text-slate-400 leading-relaxed">{item.desc}</p>
+                                </div>
+                            ))}
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row gap-3 pt-1">
+                            <button
+                                type="button"
+                                onClick={onLaunchRegister}
+                                className="w-full sm:w-auto min-h-[46px] px-6 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase tracking-widest flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 active:scale-95 transition-all"
+                            >
+                                <span>Register Your Sender ID</span>
+                                <ArrowRight className="w-4 h-4" />
+                            </button>
+                            {onBookDemo && (
+                                <button
+                                    type="button"
+                                    onClick={onBookDemo}
+                                    className="w-full sm:w-auto min-h-[46px] px-5 py-3 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-black text-xs uppercase tracking-widest flex items-center justify-center"
+                                >
+                                    Request Bulk SMS Quote
+                                </button>
+                            )}
+                        </div>
+                    </div>
+
+                    {/* Interactive Phone Sender ID Preview */}
+                    <div className="lg:col-span-6 flex flex-col items-center">
+                        <div className="w-full max-w-md bg-slate-900 border border-white/15 rounded-[2rem] p-5 sm:p-6 shadow-2xl space-y-4">
+                            <div>
+                                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5">
+                                    Try Your Campaign Sender ID (Max 11 Chars)
+                                </label>
+                                <div className="flex gap-2">
+                                    <input
+                                        type="text"
+                                        maxLength={11}
+                                        value={demoSenderId}
+                                        onChange={e => setDemoSenderId(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, ''))}
+                                        placeholder="HON_KIPROP"
+                                        className="flex-1 min-h-[42px] px-3.5 py-2 rounded-xl bg-slate-950 border border-indigo-500/40 font-mono text-xs font-black text-emerald-300 tracking-wider"
+                                    />
+                                    <div className="flex gap-1">
+                                        {['HON_KIPROP', 'TEAM_NJERI'].map(preset => (
+                                            <button
+                                                key={preset}
+                                                type="button"
+                                                onClick={() => setDemoSenderId(preset)}
+                                                className="px-2.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[9px] font-mono font-bold text-slate-300"
+                                            >
+                                                {preset}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Phone SMS Mockup */}
+                            <div className="rounded-3xl bg-slate-950 border-4 border-slate-800 p-4 space-y-3">
+                                <div className="flex items-center justify-between text-[10px] text-slate-500 font-bold border-b border-white/5 pb-2">
+                                    <span>9:41 AM</span>
+                                    <span className="font-mono text-emerald-400">5G • Safaricom</span>
+                                </div>
+                                <div className="flex items-center gap-2.5">
+                                    <div className="w-9 h-9 rounded-full bg-gradient-to-br from-indigo-500 to-emerald-500 flex items-center justify-center font-black text-xs text-white shrink-0">
+                                        {(demoSenderId || 'C')[0]}
+                                    </div>
+                                    <div>
+                                        <p className="text-xs font-black font-mono text-white tracking-wider">
+                                            {demoSenderId || 'CAMPAIGN_ID'}
+                                        </p>
+                                        <p className="text-[10px] text-emerald-400 font-bold">Verified Sender ID</p>
+                                    </div>
+                                </div>
+                                <div className="p-3.5 rounded-2xl rounded-tl-sm bg-slate-800/90 border border-white/10 text-xs text-slate-200 leading-relaxed">
+                                    Habari Voter! Join <strong className="text-white">{demoSenderId || 'OUR TEAM'}</strong> this Saturday 10:00 AM at Central Grounds for our Ward Development Town Hall. Together we build a better tomorrow!
+                                </div>
+                                <p className="text-[10px] text-slate-500 text-right font-mono">Delivered • 1 SMS Unit</p>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </section>
