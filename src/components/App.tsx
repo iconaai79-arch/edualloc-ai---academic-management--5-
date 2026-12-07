@@ -10017,6 +10017,7 @@ NOTIFY pgrst, 'reload schema';
                                 ) : activeRole === 'parent' ? (
                                     <ParentView {...{
                                         ...parentProps,
+                                        currentInstitution: activeInstitution,
                                         companyDetails,
                                         user: currentUser,
                                         onExitPerspective: (originalResellerSession || localStorage.getItem('eduai_reseller_session')) ? onRestoreResellerSession : (originalSuperAdminSession || localStorage.getItem('eduai_super_admin_session')) ? onRestoreSuperAdminSession : undefined,

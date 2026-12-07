@@ -49,6 +49,7 @@ interface ParentViewProps {
     onAcknowledgeAlert?: (id: string, parentId: string) => void;
     transportInvoices?: TransportFeeInvoice[];
     isSimulatorMode?: boolean;
+    currentInstitution?: any;
     companyDetails?: any;
     onLogAction?: (msg: string) => Promise<void> | void;
     onExitPerspective?: () => void;
@@ -483,6 +484,25 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
     const [schoolFeeInvoices, setSchoolFeeInvoices] = useState<any[]>([]);
     const [schoolFeeReceipts, setSchoolFeeReceipts] = useState<any[]>([]);
     const [childEnrollmentMap, setChildEnrollmentMap] = useState<Record<string, any>>({});
+    const [fetchedInstitution, setFetchedInstitution] = useState<any>(null);
+
+    const targetInstId = user?.institutionId || effectiveChildren[0]?.institutionId || props.currentInstitution?.id || '';
+    useEffect(() => {
+        if (props.currentInstitution && (!targetInstId || props.currentInstitution.id === targetInstId)) {
+            setFetchedInstitution(props.currentInstitution);
+            return;
+        }
+        if (!targetInstId) return;
+        apiService.fetchModuleRecords<any>('institutions', undefined, undefined, { filter: { id: targetInstId } })
+            .then(rows => {
+                if (Array.isArray(rows) && rows.length > 0) {
+                    setFetchedInstitution(rows[0]);
+                }
+            })
+            .catch(() => {});
+    }, [props.currentInstitution, targetInstId]);
+
+    const resolvedInstitution = fetchedInstitution || props.currentInstitution || null;
 
     const enrichedChildren = React.useMemo<User[]>(() => {
         return effectiveChildren.map(child => {
@@ -1824,14 +1844,14 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                     getSubjectById={getSubjectById}
                     getLecturerById={getLecturerById}
                     getRoomById={getRoomById}
-                    institutionName={props.companyDetails?.name}
-                    institutionAddress={props.companyDetails?.address}
-                    institutionPhone={props.companyDetails?.phoneNumber || props.companyDetails?.phone}
-                    institutionEmail={props.companyDetails?.email}
-                    institutionLogoUrl={(props as any).logoUrl || props.companyDetails?.logoUrl}
-                    institutionLetterheadUrl={(props as any).letterheadConfig?.headerImageUrl || props.companyDetails?.letterheadConfig?.headerImageUrl}
-                    institutionObject={props.companyDetails}
-                    institutionId={user?.institutionId || enrichedChildren[0]?.institutionId}
+                    institutionName={resolvedInstitution?.name || props.companyDetails?.name}
+                    institutionAddress={resolvedInstitution?.address || props.companyDetails?.address}
+                    institutionPhone={resolvedInstitution?.phoneNumber || resolvedInstitution?.phone || props.companyDetails?.phoneNumber || props.companyDetails?.phone}
+                    institutionEmail={resolvedInstitution?.email || props.companyDetails?.email}
+                    institutionLogoUrl={resolvedInstitution?.logoUrl || resolvedInstitution?.logo_url || (props as any).logoUrl || props.companyDetails?.logoUrl}
+                    institutionLetterheadUrl={resolvedInstitution?.letterheadConfig?.headerImageUrl || (props as any).letterheadConfig?.headerImageUrl || props.companyDetails?.letterheadConfig?.headerImageUrl}
+                    institutionObject={resolvedInstitution || props.companyDetails}
+                    institutionId={targetInstId}
                     onOpenSynergy={() => setActivePanel('synergy')}
                 />
             ) : activePanel === 'finance' ? (
@@ -1841,14 +1861,14 @@ export const ParentView: React.FC<ParentViewProps> = (props) => {
                     schoolReceipts={schoolFeeReceipts}
                     remedialInvoices={remedialInvoices}
                     transportInvoices={effectiveTransportInvoices}
-                    institutionName={props.companyDetails?.name}
-                    institutionAddress={props.companyDetails?.address}
-                    institutionPhone={props.companyDetails?.phoneNumber || props.companyDetails?.phone}
-                    institutionEmail={props.companyDetails?.email}
-                    institutionLogoUrl={(props as any).logoUrl || props.companyDetails?.logoUrl}
-                    institutionLetterheadUrl={(props as any).letterheadConfig?.headerImageUrl || props.companyDetails?.letterheadConfig?.headerImageUrl}
-                    institutionObject={props.companyDetails}
-                    institutionId={user?.institutionId || effectiveChildren[0]?.institutionId}
+                    institutionName={resolvedInstitution?.name || props.companyDetails?.name}
+                    institutionAddress={resolvedInstitution?.address || props.companyDetails?.address}
+                    institutionPhone={resolvedInstitution?.phoneNumber || resolvedInstitution?.phone || props.companyDetails?.phoneNumber || props.companyDetails?.phone}
+                    institutionEmail={resolvedInstitution?.email || props.companyDetails?.email}
+                    institutionLogoUrl={resolvedInstitution?.logoUrl || resolvedInstitution?.logo_url || (props as any).logoUrl || props.companyDetails?.logoUrl}
+                    institutionLetterheadUrl={resolvedInstitution?.letterheadConfig?.headerImageUrl || (props as any).letterheadConfig?.headerImageUrl || props.companyDetails?.letterheadConfig?.headerImageUrl}
+                    institutionObject={resolvedInstitution || props.companyDetails}
+                    institutionId={targetInstId}
                     parentPhone={user?.phoneNumber}
                     onPayTransportInvoice={(inv) => {
                         setSelectedInvoice(inv);
