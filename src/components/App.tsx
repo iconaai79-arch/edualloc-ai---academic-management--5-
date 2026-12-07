@@ -573,6 +573,7 @@ export const App: React.FC = () => {
                 host === 'app.eduai.co.ke' || host === 'app.edual.co.ke' ||
                 host === 'eduai.co.ke' || host === 'edual.co.ke' ||
                 host === 'www.eduai.co.ke' || host === 'www.edual.co.ke' ||
+                host.startsWith('campaign.') || host.startsWith('www.campaign.') ||
                 host.includes('vercel.app') || host.includes('talksasa') || host.includes('netlify.app')
             ) {
                 return null;
@@ -585,7 +586,7 @@ export const App: React.FC = () => {
                     'www', 'app', 'erp', 'portal', 'admin', 'system', 'core', 'auth', 'hub', 'main', 'login',
                     'marketplace', 'showcase', 'marketing', 'api', 'localhost', '127',
                     'alumni', 'alumnae', 'almamater', 'drivingschool', 'driving', 'transport', 'shuttle',
-                    'community', 'social', 'showroom', 'carshowroom'
+                    'community', 'social', 'showroom', 'carshowroom', 'campaign', 'campaigns'
                 ];
                 const isReserved = reserved.includes(sub) ||
                     sub.includes('portal') || sub.includes('admin') || sub.includes('alma') ||
@@ -682,7 +683,7 @@ export const App: React.FC = () => {
             if (hostname === 'transport.eduai.co.ke' || hostname.includes('shuttle')) return 'logistics';
             if (hostname.includes('community')) return 'community';
             if (hostname.includes('showroom')) return 'showroom';
-            if (hostname.startsWith('campaign.')) return 'campaign';
+            if (hostname.startsWith('campaign.') || hostname.startsWith('www.campaign.')) return 'campaign';
             return null;
         } catch (e) { return null; }
     });
@@ -714,7 +715,7 @@ export const App: React.FC = () => {
 
             // Subdomain detection for Alumnae & Campaign Portals
             const isAlumnaeSubdomain = hostname.startsWith('alumnae.') || hostname.startsWith('alumni.') || hostname.startsWith('network.') || hostname.startsWith('circle.') || hostname.includes('almamater') || hostname.includes('alma_mater');
-            const isCampaignSubdomain = hostname.startsWith('campaign.');
+            const isCampaignSubdomain = hostname.startsWith('campaign.') || hostname.startsWith('www.campaign.');
             
             const isLessonManageLink = !!window.location.pathname.match(/^\/ds\/lesson\/([^\/]+)\/manage\/?$/);
             if (isAlumnaeSubdomain || isCampaignSubdomain || isLessonManageLink) return false; // Don't show marketing if on alumnae/campaign subdomain or lesson link
@@ -3642,7 +3643,7 @@ NOTIFY pgrst, 'reload schema';
             const portal = params.get('portal');
             const host = window.location.hostname.toLowerCase();
             if (params.get('resetToken') || view === 'campaign_social' || view === 'campaign_portal') return false;
-            return !currentUser && (host.startsWith('campaign.') || view === 'campaign_landing' || portal === 'campaign');
+            return !currentUser && (host.startsWith('campaign.') || host.startsWith('www.campaign.') || view === 'campaign_landing' || portal === 'campaign');
         } catch { return false; }
     });
     const [activeCampaignProfile, setActiveCampaignProfile] = useState<CampaignProfile | null>(null);
@@ -8652,19 +8653,6 @@ NOTIFY pgrst, 'reload schema';
             if (!u) return false;
             const r = String(u.role || '').toLowerCase();
             return ['student', 'learner', 'pupil', 'cadet', 'scholar'].includes(r) ||
-                   (!['super_admin', 'admin', 'teacher', 'lecturer', 'instructor', 'driving_instructor', 'parent', 'driver', 'librarian', 'accountant', 'staff', 'support_staff', 'nurse', 'doctor', 'receptionist', 'cook', 'security', 'prefect_coordinator'].includes(r) && (u.admissionNumber || (u as any).admission_number || (u as any).admNo || (u as any).studentClass));
-        }),
-        studentEnrollments,
-        academicYears,
-        semesters,
-        receiptLimit,
-        setReceiptLimit,
-        transactionLimit,
-        setTransactionLimit,
-        transactions,
-        onLogAction: handleLogAction
-    }), [currentUser, activeInstitution, invoices, receipts, expenses, financialGoals, feeStructures, users, studentEnrollments, academicYears, semesters, receiptLimit, transactionLimit, transactions]);
-
     const supportStaffProps = useMemo<Partial<SupportStaffProps>>(() => ({
         user: currentUser || undefined,
         currentUser: currentUser || undefined,
