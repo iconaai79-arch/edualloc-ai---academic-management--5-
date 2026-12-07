@@ -22,6 +22,8 @@ import { SparklesIcon } from './icons/SparklesIcon';
 import { ExclamationTriangleIcon } from './icons/ExclamationTriangleIcon';
 import { CheckCircleIcon } from './icons/CheckCircleIcon';
 import { PdfPreviewModal } from './PdfPreviewModal';
+import { TimetableAvatarTutorial } from './TimetableAvatarTutorial';
+import * as XLSX from 'xlsx';
 import { generateMasterCourseTimetablePdf, generateMasterFacilityGridPdf, generateLecturerTimetablePdf, generateStudentTimetablePdf } from '../services/pdfService';
 import { apiService } from '../services/apiService';
 import { generatePeriodLabels, timeToMinutes, minutesToTime } from '../utils/timeUtils';
@@ -58,10 +60,13 @@ export interface TimetablesViewProps {
     onLogAction?: (action: string) => void;
     timetableConflicts?: Conflict[];
     allUsers?: User[];
-    preSelectedViewMode?: 'grid' | 'workload' | 'relations' | 'master_course' | 'master_department' | 'master_building' | 'lecturer_schedule' | 'master_staff' | 'subjects' | 'test';
+    preSelectedViewMode?: 'grid' | 'workload' | 'relations' | 'master_course' | 'master_department' | 'master_building' | 'lecturer_schedule' | 'master_staff' | 'subjects' | 'test' | 'options';
     preSelectedLecturerId?: string;
     preSelectedCourseId?: string;
     onClearPreSelected?: () => void;
+    onOpenImport?: () => void;
+    onExportExcel?: () => void;
+    onOpenTutorial?: () => void;
 }
 
 export const TimetablesView: React.FC<TimetablesViewProps> = (props) => {
@@ -73,7 +78,9 @@ export const TimetablesView: React.FC<TimetablesViewProps> = (props) => {
         allUsers = []
     } = props;
 
-    const [viewMode, setViewMode] = useState<'grid' | 'workload' | 'relations' | 'master_course' | 'master_department' | 'master_building' | 'lecturer_schedule' | 'master_staff' | 'subjects' | 'test'>('master_course');
+    const [viewMode, setViewMode] = useState<'grid' | 'workload' | 'relations' | 'master_course' | 'master_department' | 'master_building' | 'lecturer_schedule' | 'master_staff' | 'subjects' | 'test' | 'options'>('master_course');
+    const [optionsSubTab, setOptionsSubTab] = useState<'import' | 'export' | 'tutorials'>('import');
+    const [localTutorialOpen, setLocalTutorialOpen] = useState(false);
     const [selectedCourseForMasterView, setSelectedCourseForMasterView] = useState<string>('all');
     const [selectedLevelIdForMasterView, setSelectedLevelIdForMasterView] = useState<string>('all');
     const [selectedLecturerId, setSelectedLecturerId] = useState<string>('');
@@ -505,6 +512,9 @@ export const TimetablesView: React.FC<TimetablesViewProps> = (props) => {
                     <button onClick={() => setViewMode('test')} className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${viewMode === 'test' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-100' : 'text-slate-500 hover:bg-slate-50'}`}>
                         Test
                     </button>
+                    <button onClick={() => setViewMode('options')} className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${viewMode === 'options' ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-100' : 'text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-slate-700'}`}>
+                        Options
+                    </button>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3">
@@ -649,7 +659,142 @@ export const TimetablesView: React.FC<TimetablesViewProps> = (props) => {
             </div>
 
             <div className="printable-area">
-                {viewMode === 'master_course' ? (
+                {viewMode === 'options' ? (
+                    <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm space-y-6 animate-fade-in">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-700 pb-4">
+                            <div>
+                                <h3 className="text-xl font-black uppercase tracking-tighter">Timetable Options</h3>
+                                <p className="text-xs text-slate-500 mt-0.5">Import schedules from aSc XML/Excel, export reports, or launch the Avatar Tutorial.</p>
+                            </div>
+                            <div className="flex gap-2 bg-slate-100 dark:bg-slate-900 p-1.5 rounded-2xl">
+                                {([
+                                    { id: 'import', label: 'Import' },
+                                    { id: 'export', label: 'Export' },
+                                    { id: 'tutorials', label: 'Tutorials' },
+                                ] as const).map(st => (
+                                    <button
+                                        key={st.id}
+                                        type="button"
+                                        onClick={() => setOptionsSubTab(st.id)}
+                                        className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${
+                                            optionsSubTab === st.id
+                                                ? 'bg-indigo-600 text-white shadow'
+                                                : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                                        }`}
+                                    >
+                                        {st.label}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        {optionsSubTab === 'import' && (
+                            <div className="p-6 rounded-2xl border border-indigo-100 dark:border-indigo-900/50 bg-indigo-50/50 dark:bg-indigo-950/20 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                                <div className="space-y-1.5">
+                                    <h4 className="text-base font-black uppercase tracking-tight">Import from aSc XML or Excel</h4>
+                                    <p className="text-xs text-slate-600 dark:text-slate-300 max-w-2xl">
+                                        Upload an exported <strong>aSc TimeTables XML (.xml)</strong> or <strong>Excel (.xlsx / .xls)</strong> file. For XML imports, you can link existing EduAI teachers, subjects, classes, and default rooms before importing.
+                                    </p>
+                                </div>
+                                {props.onOpenImport ? (
+                                    <button
+                                        type="button"
+                                        onClick={props.onOpenImport}
+                                        className="px-5 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black uppercase tracking-wider shrink-0 shadow-lg"
+                                    >
+                                        Open Importer (.xml / .xlsx)
+                                    </button>
+                                ) : (
+                                    <span className="text-xs font-bold text-slate-500">Use Smart Timetable Generator to import into an active term.</span>
+                                )}
+                            </div>
+                        )}
+
+                        {optionsSubTab === 'export' && (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
+                                    <h4 className="text-sm font-black uppercase tracking-tight">Export Official Timetable PDF</h4>
+                                    <p className="text-xs text-slate-500">Generate a printable master PDF with your institution letterhead and schedule grid.</p>
+                                    <button
+                                        type="button"
+                                        disabled={isGeneratingPdf || generatedTimetable.length === 0}
+                                        onClick={handleDownloadMasterCoursePdf}
+                                        className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider"
+                                    >
+                                        {isGeneratingPdf ? 'Generating PDF...' : 'Download Master PDF'}
+                                    </button>
+                                </div>
+                                <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">
+                                    <h4 className="text-sm font-black uppercase tracking-tight">Export to Excel (.xlsx)</h4>
+                                    <p className="text-xs text-slate-500">Download all {generatedTimetable.length} scheduled lessons as an Excel workbook for editing or backup.</p>
+                                    <button
+                                        type="button"
+                                        disabled={generatedTimetable.length === 0}
+                                        onClick={() => {
+                                            if (props.onExportExcel) {
+                                                props.onExportExcel();
+                                                return;
+                                            }
+                                            const rows = generatedTimetable.map(e => ({
+                                                Day: e.day,
+                                                Start: e.startTime,
+                                                End: e.endTime,
+                                                Subject: getSubjectById(e.subjectId)?.name || e.subjectId,
+                                                Teacher: getLecturerById(e.lecturerId)?.name || e.lecturerId,
+                                                Room: getRoomById(e.roomId)?.name || e.roomId,
+                                            }));
+                                            const ws = XLSX.utils.json_to_sheet(rows);
+                                            const wb = XLSX.utils.book_new();
+                                            XLSX.utils.book_append_sheet(wb, ws, 'Timetable');
+                                            XLSX.writeFile(wb, `Timetable_${activeSemester?.name || 'Export'}.xlsx`);
+                                        }}
+                                        className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider"
+                                    >
+                                        Export Excel (.xlsx)
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
+                        {optionsSubTab === 'tutorials' && (
+                            <div className="space-y-4">
+                                <div className="p-5 rounded-2xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/50 dark:bg-emerald-950/20 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                                    <div className="space-y-1">
+                                        <h4 className="text-base font-black uppercase tracking-tight">Interactive AI Avatar Walkthrough</h4>
+                                        <p className="text-xs text-slate-600 dark:text-slate-300">
+                                            Let the EduAI Avatar guide you step-by-step with voice narration through exporting from aSc, linking teachers, and publishing.
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            if (props.onOpenTutorial) props.onOpenTutorial();
+                                            else setLocalTutorialOpen(true);
+                                        }}
+                                        className="px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black uppercase tracking-wider shrink-0 shadow-lg"
+                                    >
+                                        Launch Avatar Guide
+                                    </button>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                                    <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-1">
+                                        <p className="font-black text-indigo-600 dark:text-indigo-400">Step 1: Export aSc XML</p>
+                                        <p className="text-slate-500">In aSc TimeTables, open your <code>.roz</code> file and choose <strong>File → Export → aSc TimeTables XML</strong>.</p>
+                                    </div>
+                                    <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-1">
+                                        <p className="font-black text-indigo-600 dark:text-indigo-400">Step 2: Link Staff &amp; Subjects</p>
+                                        <p className="text-slate-500">Open <strong>Options → Import</strong>, upload the <code>.xml</code>, and verify the auto-matched teachers, subjects &amp; classes.</p>
+                                    </div>
+                                    <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-1">
+                                        <p className="font-black text-indigo-600 dark:text-indigo-400">Step 3: Preview &amp; Publish</p>
+                                        <p className="text-slate-500">Preview all expanded cards, click <strong>Import Entries</strong>, then click <strong>Commit &amp; Authorise</strong>.</p>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                ) : viewMode === 'master_course' ? (
                     (() => {
                         const isSingleCourse = selectedCourseForMasterView !== 'all';
                         const effectiveSettings = getEffectiveSettings(isSingleCourse ? selectedCourseForMasterView : undefined);
@@ -947,6 +1092,13 @@ export const TimetablesView: React.FC<TimetablesViewProps> = (props) => {
             </div>
 
             {previewPdfUrl && <PdfPreviewModal url={previewPdfUrl} onClose={() => setPreviewPdfUrl(null)} />}
+            {!props.onOpenTutorial && (
+                <TimetableAvatarTutorial
+                    isOpen={localTutorialOpen}
+                    onClose={() => setLocalTutorialOpen(false)}
+                    onOpenImporter={props.onOpenImport}
+                />
+            )}
         </div>
     );
 };

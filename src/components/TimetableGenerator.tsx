@@ -570,6 +570,9 @@ export const TimetableGenerator: React.FC<TimetableGeneratorProps> = ({
                                     activeSemester={activeSemester || null}
                                     onLogAction={onLogAction}
                                     timetableConflicts={timetableConflicts}
+                                    onOpenImport={() => setIsImportModalOpen(true)}
+                                    onExportExcel={exportToExcel}
+                                    onOpenTutorial={() => setIsTutorialOpen(true)}
                                 />
                             </div>
                         )}
