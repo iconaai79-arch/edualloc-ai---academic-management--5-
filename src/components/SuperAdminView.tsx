@@ -29,6 +29,7 @@ import { DepartmentManager } from './DepartmentManager';
 import { BuildingManager } from './BuildingManager';
 import { SettingsManager } from './SettingsManager';
 import { SuperAdminWhatsAppSettings } from './common/SuperAdminWhatsAppSettings';
+import { CampaignSponsorshipManager } from './Political/CampaignSponsorshipManager';
 import { CheckCircleIcon } from './icons/CheckCircleIcon';
 import { ChatBubbleBottomCenterTextIcon } from './icons/ChatBubbleBottomCenterTextIcon';
 import { KcbIcon } from './icons/KcbIcon';
@@ -598,7 +599,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = (props: SuperAdminV
         if (view === 'showroom' || params.get('showroom')) return 'auto_marketplace';
         return 'dashboard';
     });
-    const [institutionsSubTab, setInstitutionsSubTab] = useState<'list' | 'grouped' | 'counties' | 'resellers' | 'business' | 'requests' | 'transactions' | 'withdrawals' | 'external_links' | 'registry' | 'scouting' | 'branding' | 'political' | 'medical' | 'business_profile' | 'invoices' | 'constituencies' | 'student_packages'>('list');
+    const [institutionsSubTab, setInstitutionsSubTab] = useState<'list' | 'grouped' | 'counties' | 'resellers' | 'business' | 'requests' | 'transactions' | 'withdrawals' | 'external_links' | 'registry' | 'scouting' | 'branding' | 'political' | 'campaign_sponsorships' | 'medical' | 'business_profile' | 'invoices' | 'constituencies' | 'student_packages'>('list');
     const [invoicingMode, setInvoicingMode] = useState<'corporate' | 'tenant_subscriptions' | 'auto_renewals'>('corporate');
     const [academicsSubTab, setAcademicsSubTab] = useState<'subjects' | 'courses' | 'registry' | 'calendar' | 'timetable' | 'discipline' | 'insights' | 'reports'>('subjects');
     const [schoolRegistry, setSchoolRegistry] = useState<SchoolRegistry[]>([]);
@@ -2864,6 +2865,12 @@ Please change it after login.`;
                                 Political Data
                             </button>
                             <button
+                                onClick={() => setInstitutionsSubTab('campaign_sponsorships')}
+                                className={`px-6 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap ${institutionsSubTab === 'campaign_sponsorships' ? 'bg-amber-400 text-slate-950 shadow-lg' : 'text-amber-400 hover:bg-amber-400/10'}`}
+                            >
+                                Campaign Sponsorships
+                            </button>
+                            <button
                                 onClick={() => setInstitutionsSubTab('medical')}
                                 className={`px-4 py-2 text-[10px] font-black uppercase tracking-widest rounded-xl transition-all ${institutionsSubTab === 'medical' ? 'bg-indigo-600 text-white shadow-lg' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
                             >
@@ -3087,6 +3094,10 @@ Please change it after login.`;
 
                         {institutionsSubTab === 'political' && (
                             <PoliticalMetadataManager />
+                        )}
+
+                        {institutionsSubTab === 'campaign_sponsorships' && (
+                            <CampaignSponsorshipManager />
                         )}
 
                         {institutionsSubTab === 'medical' && (
