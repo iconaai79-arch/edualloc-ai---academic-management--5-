@@ -4,6 +4,7 @@ import {
     CheckCircle2, ArrowRight, Lock, MapPin, Smartphone, FileCheck2, Megaphone, Radio
 } from 'lucide-react';
 import { LocationTownHallWall } from './LocationTownHallWall';
+import { FeaturedAspirantsSlider } from './FeaturedAspirantsSlider';
 
 interface CampaignLandingPageProps {
     onCandidateLogin: () => void;
@@ -352,6 +353,9 @@ export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
                     </div>
                 </div>
             </section>
+
+            {/* Featured Aspirants & Manifestos Graphical Slides */}
+            <FeaturedAspirantsSlider onLaunchRegister={onLaunchRegister} />
 
             {/* 6 Core Capabilities */}
             <section id="capabilities" className="py-16 sm:py-24 border-t border-white/10 bg-slate-900/40">
