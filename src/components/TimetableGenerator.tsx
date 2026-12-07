@@ -13,6 +13,7 @@ import { PrinterIcon } from './icons/PrinterIcon';
 import { CheckCircleIcon } from './icons/CheckCircleIcon';
 import { TimetablesView } from './TimetablesView';
 import { TimetableImporter } from './TimetableImporter';
+import { TimetableAvatarTutorial } from './TimetableAvatarTutorial';
 import { Tooltip } from './Tooltip';
 import { ExamTimetableGrid } from './ExamTimetableGrid';
 import { isSchoolInstitution } from '../utils/roleUtils';
@@ -67,6 +68,7 @@ export const TimetableGenerator: React.FC<TimetableGeneratorProps> = ({
     const [publishSuccess, setPublishSuccess] = useState(false);
     const [notifications, setNotifications] = useState<string[]>([]);
     const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+    const [isTutorialOpen, setIsTutorialOpen] = useState(false);
     const [publishFile, setPublishFile] = useState<File | null>(null);
     const [isUploading, setIsUploading] = useState(false);
     const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
@@ -388,6 +390,12 @@ export const TimetableGenerator: React.FC<TimetableGeneratorProps> = ({
                             </div>
                             <div className="flex flex-wrap gap-3">
                                 <button
+                                    onClick={() => setIsTutorialOpen(true)}
+                                    className="btn-secondary h-11 flex items-center gap-2 text-xs font-black uppercase bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30"
+                                >
+                                    <SparklesIcon className="w-4 h-4" /> Avatar Guide
+                                </button>
+                                <button
                                     onClick={() => setIsImportModalOpen(true)}
                                     disabled={isLoading || !activeAcademicYear || !activeSemester}
                                     className="btn-secondary h-11 flex items-center gap-2 text-xs font-black uppercase"
@@ -642,7 +650,7 @@ export const TimetableGenerator: React.FC<TimetableGeneratorProps> = ({
                     courses={courses}
                     onImport={async (entries) => {
                         await onTimetableGenerated?.(entries, activeAcademicYear.id, activeSemester.id);
-                        onLogAction?.('Imported Timetable from Excel');
+                        onLogAction?.('Imported Timetable from aSc XML / Excel');
                     }}
                     academicYearId={activeAcademicYear.id}
                     semesterId={activeSemester.id}
@@ -650,6 +658,16 @@ export const TimetableGenerator: React.FC<TimetableGeneratorProps> = ({
                     aiModelTier={currentInstitution?.aiModelTier}
                 />
             )}
+
+            <TimetableAvatarTutorial
+                isOpen={isTutorialOpen}
+                onClose={() => setIsTutorialOpen(false)}
+                onOpenImporter={
+                    activeAcademicYear && activeSemester
+                        ? () => setIsImportModalOpen(true)
+                        : undefined
+                }
+            />
         </div>
     );
 };
