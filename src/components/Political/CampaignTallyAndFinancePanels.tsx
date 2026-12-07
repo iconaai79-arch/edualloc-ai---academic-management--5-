@@ -254,7 +254,7 @@ export const CampaignTallyPanel: React.FC<{
 
                 {/* Stations Table */}
                 <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-700">
-                    <table className="w-full text-left text-xs">
+                    <table className="w-full text-left text-xs min-w-[540px]">
                         <thead className="bg-slate-50 dark:bg-slate-800/70 text-[10px] font-black uppercase tracking-wider text-slate-500 border-b border-slate-200 dark:border-slate-700">
                             <tr>
                                 <th className="py-3 px-4">Polling Station</th>
@@ -470,7 +470,7 @@ export const CampaignFinancePanel: React.FC<{
                 )}
 
                 <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-700">
-                    <table className="w-full text-left text-xs">
+                    <table className="w-full text-left text-xs min-w-[540px]">
                         <thead className="bg-slate-50 dark:bg-slate-800/70 text-[10px] font-black uppercase tracking-wider text-slate-500 border-b border-slate-200 dark:border-slate-700">
                             <tr>
                                 <th className="py-3 px-4">Party / Category</th>

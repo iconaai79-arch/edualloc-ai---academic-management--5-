@@ -315,7 +315,7 @@ export const CampaignCommandView: React.FC<CampaignCommandViewProps> = ({ user }
 
 
     return (
-        <div className="min-h-screen bg-slate-50 dark:bg-slate-930 p-3 md:p-6 space-y-4 md:space-y-8 animate-fade-in">
+        <div className="min-h-screen bg-slate-50 dark:bg-slate-930 p-3 md:p-6 pb-24 md:pb-8 space-y-4 md:space-y-8 animate-fade-in overflow-x-hidden">
             {/* War Room Header */}
             <div className="bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 rounded-[2rem] md:rounded-[3rem] p-5 md:p-8 shadow-2xl border border-indigo-500/20 flex flex-col md:flex-row items-center justify-between gap-6 relative overflow-hidden">
                 <div className="absolute top-0 right-0 w-72 h-72 bg-emerald-500/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3 pointer-events-none"></div>
@@ -1578,6 +1578,30 @@ export const CampaignCommandView: React.FC<CampaignCommandViewProps> = ({ user }
                     institutionId={user.institutionId || profile?.id || 'default_campaign'}
                 />
             )}
+
+            {/* Mobile Sticky Bottom Quick-Nav */}
+            <div className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-slate-950/95 backdrop-blur-lg border-t border-white/10 px-2 py-1.5 grid grid-cols-5 gap-1">
+                {[
+                    { id: 'dashboard', label: 'War Room' },
+                    { id: 'voters', label: 'Voters' },
+                    { id: 'tally', label: 'Tally' },
+                    { id: 'finance', label: 'Funds' },
+                    { id: 'sms_broadcast', label: 'SMS' },
+                ].map(item => (
+                    <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setActiveTab(item.id as any)}
+                        className={`min-h-[44px] rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
+                            activeTab === item.id
+                                ? 'bg-indigo-600 text-white shadow-sm'
+                                : 'text-slate-400 hover:text-white'
+                        }`}
+                    >
+                        {item.label}
+                    </button>
+                ))}
+            </div>
 
             {isSetupModalOpen && (
                 <CampaignProfileModal 

@@ -138,7 +138,7 @@ export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
     ];
 
     return (
-        <div className="min-h-screen bg-slate-950 text-white selection:bg-indigo-500 selection:text-white">
+        <div className="min-h-screen bg-slate-950 text-white selection:bg-indigo-500 selection:text-white overflow-x-hidden">
             {/* Subtle Kenyan-Inspired Top Hairline */}
             <div className="h-1 w-full bg-gradient-to-r from-slate-950 via-rose-600 via-50% to-emerald-500" />
 
@@ -166,27 +166,27 @@ export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
                         <a href="#security" className="hover:text-white transition-colors">Security</a>
                     </nav>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                         <button
                             type="button"
                             onClick={onSupporterLogin}
-                            className="hidden sm:inline-flex px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-slate-200 transition-all"
+                            className="hidden sm:inline-flex min-h-[40px] items-center px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-slate-200 transition-all"
                         >
                             Supporter Portal
                         </button>
                         <button
                             type="button"
                             onClick={onCandidateLogin}
-                            className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-black uppercase tracking-wider text-white transition-all"
+                            className="min-h-[40px] px-3 sm:px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] sm:text-xs font-black uppercase tracking-wider text-white transition-all"
                         >
                             Sign In
                         </button>
                         <button
                             type="button"
                             onClick={onLaunchRegister}
-                            className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:brightness-110 text-slate-950 text-xs font-black uppercase tracking-wider shadow-lg shadow-emerald-500/20 transition-all active:scale-95"
+                            className="min-h-[40px] px-3 sm:px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:brightness-110 text-slate-950 text-[11px] sm:text-xs font-black uppercase tracking-wider shadow-lg shadow-emerald-500/20 transition-all active:scale-95"
                         >
-                            Launch War Room
+                            Launch
                         </button>
                     </div>
                 </div>
@@ -224,11 +224,11 @@ export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
                             The executive Political Command Center for <strong className="text-white">MCA, MP, Women Rep, Senator, and Governor</strong> campaigns—combining Voter CRM, Parallel Tallying (Form 34A/34B), AI Manifesto &amp; Pulse, Targeted Bulk SMS, and War Chest Finance.
                         </p>
 
-                        <div className="flex flex-wrap items-center gap-3 pt-2">
+                        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 pt-2">
                             <button
                                 type="button"
                                 onClick={onLaunchRegister}
-                                className="px-6 py-4 rounded-2xl bg-gradient-to-r from-indigo-600 via-blue-600 to-emerald-500 hover:brightness-110 text-white font-black text-xs uppercase tracking-widest flex items-center gap-2 shadow-xl shadow-indigo-600/30 active:scale-95 transition-all"
+                                className="w-full sm:w-auto min-h-[48px] justify-center px-6 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 via-blue-600 to-emerald-500 hover:brightness-110 text-white font-black text-xs uppercase tracking-widest flex items-center gap-2 shadow-xl shadow-indigo-600/30 active:scale-95 transition-all"
                             >
                                 <span>Create Campaign War Room</span>
                                 <ArrowRight className="w-4 h-4" />
@@ -236,7 +236,7 @@ export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
                             <button
                                 type="button"
                                 onClick={onCandidateLogin}
-                                className="px-6 py-4 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-black text-xs uppercase tracking-widest transition-all"
+                                className="w-full sm:w-auto min-h-[48px] justify-center px-6 py-3.5 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-black text-xs uppercase tracking-widest flex items-center transition-all"
                             >
                                 Candidate / Manager Login
                             </button>
@@ -244,7 +244,7 @@ export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
                                 <button
                                     type="button"
                                     onClick={onBookDemo}
-                                    className="px-5 py-4 rounded-2xl text-slate-300 hover:text-white font-bold text-xs uppercase tracking-wider underline underline-offset-4"
+                                    className="w-full sm:w-auto min-h-[44px] justify-center px-5 py-3 rounded-2xl text-slate-300 hover:text-white font-bold text-xs uppercase tracking-wider underline underline-offset-4 flex items-center"
                                 >
                                     Book Strategy Demo
                                 </button>
