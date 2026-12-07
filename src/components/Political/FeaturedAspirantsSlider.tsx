@@ -434,8 +434,8 @@ export const FeaturedAspirantsSlider: React.FC<FeaturedAspirantsSliderProps> = (
                 {/* Main Graphical Poster Slide */}
                 <div className="relative rounded-[2rem] border border-white/15 bg-slate-900/95 overflow-hidden shadow-2xl shadow-indigo-950/60">
                     <div className="grid grid-cols-1 lg:grid-cols-12">
-                        {/* Left Graphical Poster / Portrait Column — full uncropped display */}
-                        <div className="lg:col-span-6 relative min-h-[420px] sm:min-h-[500px] lg:min-h-[540px] bg-slate-950 overflow-hidden flex flex-col justify-between p-4 sm:p-6">
+                        {/* Left Graphical Poster / Portrait Column — portrait-friendly on phone, full uncropped in landscape & desktop */}
+                        <div className="lg:col-span-6 relative min-h-[260px] lg:min-h-[540px] bg-slate-950 overflow-hidden flex flex-col justify-between p-3 sm:p-5 lg:p-6">
                             {currentSlide.posterImage || currentSlide.profilePicture ? (
                                 <>
                                     {/* Ambient blurred backdrop so any aspect ratio looks studio-framed */}
@@ -446,11 +446,11 @@ export const FeaturedAspirantsSlider: React.FC<FeaturedAspirantsSliderProps> = (
                                         className="absolute inset-0 w-full h-full object-cover opacity-30 blur-2xl scale-110 pointer-events-none"
                                     />
                                     {/* Full uncropped poster / portrait */}
-                                    <div className="relative z-10 flex-1 flex items-center justify-center py-8 sm:py-10">
+                                    <div className="relative z-10 flex-1 flex items-center justify-center pt-11 pb-2 lg:py-10">
                                         <img
                                             src={currentSlide.posterImage || currentSlide.profilePicture}
                                             alt={currentSlide.candidateName}
-                                            className="w-full max-h-[440px] sm:max-h-[480px] object-contain rounded-2xl shadow-2xl"
+                                            className="w-full aspect-[3/4] lg:aspect-auto max-h-[72vh] lg:max-h-[480px] object-contain rounded-2xl shadow-2xl"
                                         />
                                     </div>
                                 </>
