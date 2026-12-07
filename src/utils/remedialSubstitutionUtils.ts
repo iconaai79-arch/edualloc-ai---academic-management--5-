@@ -302,7 +302,7 @@ export function rankSubstituteCandidates(params: {
 
     // Normalize teacher preferences map
     const prefsMap: Record<string, TeacherDayPreference> = Array.isArray(teacherPreferences)
-        ? teacherPreferences.reduce((acc, p) => ({ ...acc, [p.teacherId || '']: p }), {})
+        ? Object.fromEntries(teacherPreferences.map(p => [p.teacherId || '', p]))
         : teacherPreferences;
 
     // Filter out:
@@ -573,7 +573,7 @@ export function isTeacherQualifiedForLesson(params: TeacherQualificationParams):
 
     // 2. Preferences map normalization
     const prefsMap: Record<string, TeacherDayPreference> = Array.isArray(teacherPreferences)
-        ? teacherPreferences.reduce((acc, p) => ({ ...acc, [p.teacherId || '']: p }), {})
+        ? Object.fromEntries(teacherPreferences.map(p => [p.teacherId || '', p]))
         : (teacherPreferences || {});
 
     const teacherPref = prefsMap[teacher.id];

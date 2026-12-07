@@ -10442,7 +10442,7 @@ NOTIFY pgrst, 'reload schema';
                                             onLogAction={handleLogAction}
                                         />
                                     ) : activeRole === 'rider' ? (
-                                        <RiderPortal {...({} as any)} {...riderPortalProps as any}
+                                        <RiderPortal {...({} as any)} {...farmerPortalProps as any}
                                             currentUser={currentUser}
                                             currentInstitution={activeInstitution!}
                                             onLogAction={handleLogAction}

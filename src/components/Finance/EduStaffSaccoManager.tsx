@@ -18,7 +18,7 @@ import {
     normalizeSaccoLoan,
     normalizeSaccoTransaction,
     generateNextSaccoMemberNumber,
-} from '../../utils/eduSaccoUtils.ts';
+} from '../../utils/eduSaccoUtils';
 
 export interface EduSaccoMember {
     id: string;

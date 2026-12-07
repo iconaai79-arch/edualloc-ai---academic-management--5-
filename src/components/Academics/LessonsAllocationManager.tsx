@@ -17,7 +17,7 @@ import { isSubjectApplicableToClass, isSubjectAssignedToClassStream, resolveAppl
 import { extractClassAndStream, normalizeStreamName, resolveRealStudentStream } from '../../utils/academicUtils';
 import { extractStreamOnly } from './BroadsheetReportView';
 
-const ClassSubjectAllocationModal = React.lazy(() => import('../ClassSubjectAllocationModal').then(m => ({ default: m?.ClassSubjectAllocationModal || m?.default || m })));
+const ClassSubjectAllocationModal = React.lazy(() => import('../ClassSubjectAllocationModal').then(m => ({ default: (m?.ClassSubjectAllocationModal || m?.default || m) as React.ComponentType<any> })));
 
 /**
  * Accurately matches candidate class/grade against target class/grade,

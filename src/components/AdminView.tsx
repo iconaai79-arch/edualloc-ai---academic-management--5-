@@ -817,9 +817,9 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                     const meta = (typeof enr.metadata === 'object' && enr.metadata !== null) ? enr.metadata : {};
                     const gLvl = enr.gradeLevel || enr.grade_level || enr.studentClass || enr.student_class || meta.gradeLevel || meta.studentClass;
                     const strm = enr.stream || enr.streamName || meta.stream;
-                    if (gLvl && !matchedUser.studentClass && !matchedUser.gradeLevel) {
+                    if (gLvl && !matchedUser.studentClass && !(matchedUser as any).gradeLevel) {
                         matchedUser.studentClass = gLvl;
-                        matchedUser.gradeLevel = gLvl;
+                        (matchedUser as any).gradeLevel = gLvl;
                     }
                     if (strm && !matchedUser.stream) {
                         matchedUser.stream = strm;

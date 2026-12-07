@@ -1,5 +1,5 @@
 import type { Subject, Course } from '../types';
-import { extractClassAndStream } from './academicUtils.ts';
+import { extractClassAndStream } from './academicUtils';
 
 const matchesClassNamePrefix = (a: string, b: string): boolean => {
     if (!a || !b) return false;

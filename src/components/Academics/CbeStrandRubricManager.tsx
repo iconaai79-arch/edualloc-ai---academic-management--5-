@@ -264,8 +264,9 @@ export const CbeStrandRubricManager: React.FC<CbeStrandRubricManagerProps> = ({
 
     // Active Strands list for selected subject
     const strandsList = useMemo(() => {
-        if (selectedSubject.cbeStrands && selectedSubject.cbeStrands.length > 0) {
-            return selectedSubject.cbeStrands;
+        const subStrands = (selectedSubject as any)?.cbeStrands;
+        if (Array.isArray(subStrands) && subStrands.length > 0) {
+            return subStrands;
         }
         const nameLower = (selectedSubject.name || '').toLowerCase();
         if (nameLower.includes('lang') || nameLower.includes('english') || nameLower.includes('kiswahili')) {

@@ -2374,7 +2374,7 @@ export const ExamOverviewDashboard: React.FC<ExamOverviewDashboardProps> = ({
         const examCandidates: typeof allExamsList = [];
 
         if (selectedExamObj) {
-            examCandidates.push(selectedExamObj);
+            examCandidates.push(selectedExamObj as any);
         }
 
         allExamsList.forEach(ex => {

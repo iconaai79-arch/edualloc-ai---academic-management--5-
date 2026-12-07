@@ -23,7 +23,7 @@ import { apiService } from '../services/apiService';
 import { isSubjectApplicableToClass } from '../utils/academicSubjectUtils';
 import { extractClassAndStream, naturalClassSort } from '../utils/academicUtils';
 
-const ClassSubjectAllocationModal = React.lazy(() => import('./ClassSubjectAllocationModal').then(m => ({ default: m?.ClassSubjectAllocationModal || m?.default || m })));
+const ClassSubjectAllocationModal = React.lazy(() => import('./ClassSubjectAllocationModal').then(m => ({ default: (m?.ClassSubjectAllocationModal || m?.default || m) as React.ComponentType<any> })));
 
 import * as XLSX from 'xlsx';
 

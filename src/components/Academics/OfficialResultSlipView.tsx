@@ -866,8 +866,9 @@ export const OfficialResultSlipView: React.FC<OfficialResultSlipViewProps> = ({
     const yearGroupsList = useMemo(() => {
         const set = new Set<string>();
 
-        if (selectedExamObj?.targetClasses && Array.isArray(selectedExamObj.targetClasses) && selectedExamObj.targetClasses.length > 0) {
-            selectedExamObj.targetClasses.forEach((cl: string) => {
+        const examTargetClasses = (selectedExamObj as any)?.targetClasses;
+        if (examTargetClasses && Array.isArray(examTargetClasses) && examTargetClasses.length > 0) {
+            examTargetClasses.forEach((cl: string) => {
                 if (cl && typeof cl === 'string' && cl.trim()) {
                     const clean = cl.replace(/\s+(east|west|north|south|central|stream\s*[a-z0-9]*|[a-d])$/i, '').trim();
                     set.add(clean || cl.trim());
@@ -982,7 +983,7 @@ export const OfficialResultSlipView: React.FC<OfficialResultSlipViewProps> = ({
         }
 
         // 3. Target classes from selectedExamObj
-        (selectedExamObj?.targetClasses || []).forEach((tc: string) => {
+        ((selectedExamObj as any)?.targetClasses || []).forEach((tc: string) => {
             const tcClean = String(tc || '').trim();
             if (tcClean.toLowerCase().includes(yearGroupClean)) {
                 const parsed = extractClassAndStream(tcClean);
