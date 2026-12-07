@@ -7,11 +7,13 @@ import {
     PhotoIcon, PlusIcon, XIcon, VideoCameraIcon, CameraIcon, DevicePhoneMobileIcon,
     ArrowUpTrayIcon, PaperAirplaneIcon, TrashIcon
 } from './icons';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { SmartPoliticalImporterModal } from './SmartPoliticalImporterModal';
 import { CampaignProfile, VoterOutreach, CampaignEvent, User, PoliticalParty, County, Constituency, Ward, CampaignVillage, CampaignGroup, CampaignGroupMember, Role } from '../types';
 import { apiService } from '../services/apiService';
 import { generateAIContent, generateManifestoAgendas } from '../services/geminiService';
 import { LeadScoutManager } from './LeadScoutManager';
+import { CampaignTallyPanel, CampaignFinancePanel } from './Political/CampaignTallyAndFinancePanels';
 
 interface CampaignCommandViewProps {
     user: User;
@@ -24,7 +26,23 @@ export const CampaignCommandView: React.FC<CampaignCommandViewProps> = ({ user }
     const [uploading, setUploading] = useState(false);
     const [loading, setLoading] = useState(true);
     const [generatingManifesto, setGeneratingManifesto] = useState(false);
-    const [activeTab, setActiveTab] = useState<'dashboard' | 'voters' | 'events' | 'manifesto' | 'ai_pulse' | 'branding' | 'settings' | 'team' | 'sms_broadcast' | 'groups'>('dashboard');
+    const [activeTab, setActiveTab] = useState<'dashboard' | 'voters' | 'events' | 'manifesto' | 'ai_pulse' | 'tally' | 'finance' | 'branding' | 'settings' | 'team' | 'sms_broadcast' | 'groups'>('dashboard');
+    const tabBarRef = React.useRef<HTMLDivElement | null>(null);
+    const [canScrollTabsLeft, setCanScrollTabsLeft] = useState(false);
+    const [canScrollTabsRight, setCanScrollTabsRight] = useState(false);
+
+    const updateTabScroll = React.useCallback(() => {
+        const el = tabBarRef.current;
+        if (!el) return;
+        setCanScrollTabsLeft(el.scrollLeft > 4);
+        setCanScrollTabsRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+    }, []);
+
+    useEffect(() => {
+        updateTabScroll();
+        window.addEventListener('resize', updateTabScroll);
+        return () => window.removeEventListener('resize', updateTabScroll);
+    }, [updateTabScroll, loading]);
     const [showProfileModal, setShowProfileModal] = useState(false);
     const [showVoterImportModal, setShowVoterImportModal] = useState(false);
     const [selectedGroupIdForImport, setSelectedGroupIdForImport] = useState<string | null>(null);
@@ -329,30 +347,58 @@ export const CampaignCommandView: React.FC<CampaignCommandViewProps> = ({ user }
                         Edit Profile
                     </button>
                     
-                    {/* Tactical Tabs - Scrollable on mobile */}
-                    <div className="overflow-x-auto no-scrollbar -mx-4 px-4 md:mx-0 md:px-0">
-                        <div className="flex flex-nowrap md:flex-wrap gap-2 bg-slate-100 dark:bg-slate-800 p-2 rounded-2xl min-w-max">
-                            {[
-                                {id: 'dashboard', label: 'War Room'},
-                                {id: 'voters', label: 'Voters'},
-                                {id: 'groups', label: 'Groups'},
-                                {id: 'events', label: 'Events'},
-                                {id: 'sms_broadcast', label: 'SMS'},
-                                {id: 'manifesto', label: 'Manifesto'},
-                                {id: 'ai_pulse', label: 'AI Pulse'},
-                                {id: 'team', label: 'Team'},
-                                {id: 'branding', label: 'Media'},
-                                {id: 'settings', label: 'Setup'}
-                            ].map(t => (
-                                <button 
-                                    key={t.id}
-                                    onClick={() => setActiveTab(t.id as any)}
-                                    className={`px-4 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === t.id ? 'bg-white dark:bg-slate-700 text-indigo-600 shadow-md' : 'text-slate-400 hover:text-slate-600'}`}
-                                >
-                                    {t.label}
-                                </button>
-                            ))}
+                    {/* Tactical Tabs - Scrollable on mobile with arrow cues */}
+                    <div className="flex items-center gap-1.5">
+                        {canScrollTabsLeft && (
+                            <button
+                                type="button"
+                                onClick={() => tabBarRef.current?.scrollBy({ left: -180, behavior: 'smooth' })}
+                                aria-label="Scroll campaign tabs left"
+                                className="shrink-0 w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300"
+                            >
+                                <ChevronLeft className="w-4 h-4" />
+                            </button>
+                        )}
+                        <div
+                            ref={tabBarRef}
+                            onScroll={updateTabScroll}
+                            className="overflow-x-auto no-scrollbar scroll-smooth flex-1"
+                        >
+                            <div className="flex flex-nowrap md:flex-wrap gap-2 bg-slate-100 dark:bg-slate-800 p-2 rounded-2xl min-w-max">
+                                {[
+                                    {id: 'dashboard', label: 'War Room'},
+                                    {id: 'voters', label: 'Voters'},
+                                    {id: 'groups', label: 'Groups'},
+                                    {id: 'events', label: 'Events'},
+                                    {id: 'tally', label: 'Tally & Agents'},
+                                    {id: 'finance', label: 'War Chest'},
+                                    {id: 'sms_broadcast', label: 'SMS'},
+                                    {id: 'manifesto', label: 'Manifesto'},
+                                    {id: 'ai_pulse', label: 'AI Pulse'},
+                                    {id: 'team', label: 'Team'},
+                                    {id: 'branding', label: 'Media'},
+                                    {id: 'settings', label: 'Setup'}
+                                ].map(t => (
+                                    <button 
+                                        key={t.id}
+                                        onClick={() => setActiveTab(t.id as any)}
+                                        className={`px-4 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === t.id ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20' : 'text-slate-500 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700/60'}`}
+                                    >
+                                        {t.label}
+                                    </button>
+                                ))}
+                            </div>
                         </div>
+                        {canScrollTabsRight && (
+                            <button
+                                type="button"
+                                onClick={() => tabBarRef.current?.scrollBy({ left: 180, behavior: 'smooth' })}
+                                aria-label="Scroll campaign tabs right"
+                                className="shrink-0 w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center text-indigo-600 dark:text-indigo-300"
+                            >
+                                <ChevronRight className="w-4 h-4" />
+                            </button>
+                        )}
                     </div>
                 </div>
             </div>
@@ -473,12 +519,23 @@ export const CampaignCommandView: React.FC<CampaignCommandViewProps> = ({ user }
                                 <div className="space-y-6">
                                     <h4 className="text-[10px] font-black uppercase text-indigo-600 tracking-[0.2em]">Strategic Sentiment Analysis</h4>
                                     <div className="space-y-4">
-                                        {[
-                                            { label: 'Youth Engagement', val: 78, color: 'bg-indigo-500' },
-                                            { label: 'Ward Penetration', val: 45, color: 'bg-emerald-500' },
-                                            { label: 'Sentiment Index', val: 82, color: 'bg-amber-500' },
-                                            { label: 'Supporter Loyalty', val: 91, color: 'bg-red-500' }
-                                        ].map(s => (
+                                        {(() => {
+                                            const totalV = voters.length;
+                                            const supporters = voters.filter(v => v.status === 'supporter').length;
+                                            const contacted = voters.filter(v => v.status !== 'uncontacted').length;
+                                            const uniqueWardsHit = new Set(voters.map(v => String(v.ward || '').trim().toLowerCase()).filter(Boolean)).size;
+                                            const totalWardsScope = Math.max(1, politicalWards.length || uniqueWardsHit || 1);
+                                            const wardPen = Math.min(100, Math.round((uniqueWardsHit / totalWardsScope) * 100));
+                                            const supporterShare = totalV > 0 ? Math.round((supporters / totalV) * 100) : 0;
+                                            const contactRate = totalV > 0 ? Math.round((contacted / totalV) * 100) : 0;
+                                            const mobilizationScore = Math.min(100, Math.round(((events.length * 10) + (groups.length * 15) + (villages.length * 5))));
+                                            return [
+                                                { label: 'Supporter Share', val: supporterShare, color: 'bg-indigo-500' },
+                                                { label: 'Ward Penetration', val: wardPen, color: 'bg-emerald-500' },
+                                                { label: 'Voter Contact Rate', val: contactRate, color: 'bg-amber-500' },
+                                                { label: 'Ground Mobilization', val: mobilizationScore, color: 'bg-red-500' }
+                                            ];
+                                        })().map(s => (
                                             <div key={s.label} className="space-y-2">
                                                 <div className="flex justify-between items-end">
                                                     <span className="text-[10px] font-black uppercase text-slate-500">{s.label}</span>
@@ -1508,6 +1565,20 @@ export const CampaignCommandView: React.FC<CampaignCommandViewProps> = ({ user }
                     }}
                 />
             )}
+            {activeTab === 'tally' && (
+                <CampaignTallyPanel
+                    institutionId={user.institutionId || profile?.id || 'default_campaign'}
+                    candidateName={profile?.candidateName || user.name}
+                    defaultWard={profile?.ward || profile?.constituencyWard || ''}
+                />
+            )}
+
+            {activeTab === 'finance' && (
+                <CampaignFinancePanel
+                    institutionId={user.institutionId || profile?.id || 'default_campaign'}
+                />
+            )}
+
             {isSetupModalOpen && (
                 <CampaignProfileModal 
                     profile={profile}
