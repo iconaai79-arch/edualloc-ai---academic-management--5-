@@ -9114,6 +9114,54 @@ NOTIFY pgrst, 'reload schema';
         );
     }
 
+    // ── FAST BOOT: Bypass school/ERP registry loader on campaign.eduai.co.ke ──
+    if (showCampaignLanding && !currentUser && !showCampaignLogin && !showCampaignPortal && !showBookDemo) {
+        return (
+            <Suspense
+                fallback={
+                    <div className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 relative overflow-hidden">
+                        <div className="absolute -top-24 left-1/4 w-80 h-80 bg-indigo-600/20 rounded-full blur-3xl pointer-events-none" />
+                        <div className="absolute -bottom-24 right-1/4 w-80 h-80 bg-emerald-500/20 rounded-full blur-3xl pointer-events-none" />
+                        <div className="relative flex flex-col items-center gap-4 text-center">
+                            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-600 via-emerald-500 to-amber-400 p-[2px] shadow-2xl shadow-emerald-500/20 animate-pulse">
+                                <div className="w-full h-full rounded-[14px] bg-slate-950 flex items-center justify-center">
+                                    <span className="text-xl font-black tracking-tighter bg-gradient-to-r from-indigo-400 via-emerald-400 to-amber-300 bg-clip-text text-transparent">
+                                        KE
+                                    </span>
+                                </div>
+                            </div>
+                            <div className="space-y-1">
+                                <p className="text-sm font-black uppercase tracking-[0.25em] text-white">
+                                    Campaign AI
+                                </p>
+                                <p className="text-xs font-semibold text-emerald-400">
+                                    Opening Political Command &amp; Voter Hub...
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                }
+            >
+                <CampaignLandingPage
+                    onCandidateLogin={() => {
+                        setShowCampaignLanding(false);
+                        setLoginInitialView('login');
+                    }}
+                    onLaunchRegister={() => {
+                        setShowCampaignLanding(false);
+                        setRegistrationModuleId('campaign');
+                        setLoginInitialView('register');
+                    }}
+                    onSupporterLogin={() => {
+                        setShowCampaignLanding(false);
+                        setShowCampaignLogin(true);
+                    }}
+                    onBookDemo={() => setShowBookDemo(true)}
+                />
+            </Suspense>
+        );
+    }
+
     if (appInitializing || isTransitioning) return (
         <SystemPulseLoader 
             message={isTransitioning ? "Establishing secure perspective link..." : (loadError ? "System Handshake Compromised" : (isAlumnaeMode ? "Connecting to Alumnae Network..." : "Establishing secure cloud registry link..."))} 
