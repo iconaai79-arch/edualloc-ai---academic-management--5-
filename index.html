@@ -63,6 +63,10 @@
   <script>
     (function() {
       var hostname = window.location.hostname.toLowerCase();
+      if (window.location.protocol === 'http:' && (hostname === 'eduai.co.ke' || hostname.endsWith('.eduai.co.ke'))) {
+        window.location.replace('https://' + window.location.host + window.location.pathname + window.location.search + window.location.hash);
+        return;
+      }
       var pathname = window.location.pathname.toLowerCase();
       var search = window.location.search.toLowerCase();
       var hash = window.location.hash.toLowerCase();
