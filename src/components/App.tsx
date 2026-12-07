@@ -8653,6 +8653,19 @@ NOTIFY pgrst, 'reload schema';
             if (!u) return false;
             const r = String(u.role || '').toLowerCase();
             return ['student', 'learner', 'pupil', 'cadet', 'scholar'].includes(r) ||
+                   (!['super_admin', 'admin', 'teacher', 'lecturer', 'instructor', 'driving_instructor', 'parent', 'driver', 'librarian', 'accountant', 'staff', 'support_staff', 'nurse', 'doctor', 'receptionist', 'cook', 'security', 'prefect_coordinator'].includes(r) && (u.admissionNumber || (u as any).admission_number || (u as any).admNo || (u as any).studentClass));
+        }),
+        studentEnrollments,
+        academicYears,
+        semesters,
+        receiptLimit,
+        setReceiptLimit,
+        transactionLimit,
+        setTransactionLimit,
+        transactions,
+        onLogAction: handleLogAction
+    }), [currentUser, activeInstitution, invoices, receipts, expenses, financialGoals, feeStructures, users, studentEnrollments, academicYears, semesters, receiptLimit, transactionLimit, transactions]);
+
     const supportStaffProps = useMemo<Partial<SupportStaffProps>>(() => ({
         user: currentUser || undefined,
         currentUser: currentUser || undefined,
