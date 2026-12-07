@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { apiService } from '../services/apiService';
 import type { Institution, CampaignProfile } from '../types';
+import { LocationTownHallWall } from './Political/LocationTownHallWall';
 
 interface CampaignSocialPortalProps {
     currentMember: any;
@@ -192,6 +193,15 @@ export const CampaignSocialPortal: React.FC<CampaignSocialPortalProps> = ({ curr
 
                 {/* Main Battleground Feed */}
                 <main className="lg:col-span-6 space-y-8 pb-20 lg:pb-0">
+                    {/* Location-Mapped Events & Citizen Issue Discussion Wall */}
+                    <LocationTownHallWall
+                        institutionId={campaignProfile?.institutionId || 'global_campaign_hub'}
+                        authorName={currentMember?.name || currentMember?.fullName}
+                        authorId={currentMember?.id}
+                        allowGuestPost={true}
+                        darkTheme={true}
+                    />
+
                     {/* Strategy Broadcast Area */}
                     <div className="bg-white/5 backdrop-blur-xl rounded-[3rem] p-8 border border-white/10 shadow-2xl relative overflow-hidden">
                         <div className="flex items-center gap-4 mb-8">

@@ -3,6 +3,7 @@ import {
     Flag, ShieldCheck, Users, BarChart3, MessageSquare, Wallet, Sparkles,
     CheckCircle2, ArrowRight, Lock, MapPin, Smartphone, FileCheck2, Megaphone, Radio
 } from 'lucide-react';
+import { LocationTownHallWall } from './LocationTownHallWall';
 
 interface CampaignLandingPageProps {
     onCandidateLogin: () => void;
@@ -161,6 +162,7 @@ export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
 
                     <nav className="hidden md:flex items-center gap-7 text-xs font-bold uppercase tracking-wider text-slate-300">
                         <a href="#capabilities" className="hover:text-white transition-colors">Capabilities</a>
+                        <a href="#townhall" className="hover:text-white transition-colors">Events &amp; Wall</a>
                         <a href="#workflow" className="hover:text-white transition-colors">How It Works</a>
                         <a href="#packages" className="hover:text-white transition-colors">Packages</a>
                         <a href="#security" className="hover:text-white transition-colors">Security</a>
@@ -401,6 +403,25 @@ export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
                             </div>
                         ))}
                     </div>
+                </div>
+            </section>
+
+            {/* Location-Mapped Events & Citizen Issue Wall */}
+            <section id="townhall" className="py-16 sm:py-20 border-t border-white/10 bg-slate-950">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+                    <div className="text-center max-w-2xl mx-auto space-y-2">
+                        <p className="text-[11px] font-black uppercase tracking-[0.25em] text-emerald-400">Live Public Town Hall</p>
+                        <h2 className="text-2xl sm:text-3xl font-black tracking-tight">Find Events &amp; Discuss Issues in Your Area</h2>
+                        <p className="text-xs sm:text-sm text-slate-400">
+                            Select your County, Constituency, or Ward to discover upcoming rallies and join local priority discussions.
+                        </p>
+                    </div>
+                    <LocationTownHallWall
+                        institutionId="global_campaign_hub"
+                        allowGuestPost={true}
+                        darkTheme={true}
+                        onRequireSignIn={onSupporterLogin}
+                    />
                 </div>
             </section>
 
