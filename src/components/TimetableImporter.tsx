@@ -23,10 +23,33 @@ interface TimetableImporterProps {
     aiModelTier?: string;
 }
 
-type ImportStep = 'upload' | 'mapping' | 'preview' | 'importing' | 'error';
+type ImportStep = 'upload' | 'mapping' | 'xml_mapping' | 'preview' | 'importing' | 'error';
 type MappingField = 'day' | 'startTime' | 'endTime' | 'subjectCode' | 'lecturerName' | 'roomName';
 const ALL_MAPPING_FIELDS: MappingField[] = ['day', 'startTime', 'endTime', 'subjectCode', 'lecturerName', 'roomName'];
 const MANDATORY_FIELDS: MappingField[] = ['startTime', 'subjectCode', 'lecturerName', 'roomName'];
+
+interface AscXmlParsed {
+    periods: Record<string, { startTime: string; endTime: string }>;
+    dayLabels: string[];
+    subjects: Array<{ id: string; name: string; short: string }>;
+    teachers: Array<{ id: string; name: string; short: string }>;
+    classes: Array<{ id: string; name: string; short: string }>;
+    classrooms: Array<{ id: string; name: string; short: string }>;
+    lessons: Record<string, { id: string; subjectId: string; classIds: string[]; teacherIds: string[]; classroomIds: string[] }>;
+    cards: Array<{ lessonId: string; period: string; days: string; classroomIds: string[] }>;
+}
+
+const padTime = (raw: string): string => {
+    const m = String(raw || '').match(/(\d{1,2}):(\d{2})/);
+    return m ? `${m[1].padStart(2, '0')}:${m[2]}` : raw;
+};
+
+const normalizeToken = (s: string) =>
+    String(s || '')
+        .toLowerCase()
+        .replace(/\b(mr|mrs|ms|miss|dr|prof|tr|sir|madam)\b\.?/g, '')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
 
 
 export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, onClose, subjects, lecturers, rooms, courses, onImport, academicYearId, semesterId, timetableSettings, aiModelTier }) => {
@@ -38,15 +61,190 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
     const [parsedData, setParsedData] = useState<{ valid: any[], invalid: { row: any, error: string }[] } | null>(null);
     const [errorMessage, setErrorMessage] = useState<string>('');
     const [rawData, setRawData] = useState<any[]>([]);
+    const [ascXml, setAscXml] = useState<AscXmlParsed | null>(null);
+    const [xmlTeacherMap, setXmlTeacherMap] = useState<Record<string, string>>({});
+    const [xmlSubjectMap, setXmlSubjectMap] = useState<Record<string, string>>({});
+    const [xmlClassMap, setXmlClassMap] = useState<Record<string, string>>({});
+    const [xmlRoomMap, setXmlRoomMap] = useState<Record<string, string>>({});
+    const [defaultXmlRoomId, setDefaultXmlRoomId] = useState<string>(() => rooms[0]?.id || '');
+    const [xmlMapTab, setXmlMapTab] = useState<'teachers' | 'subjects' | 'classes'>('teachers');
 
     const subjectMap = useMemo(() => new Map(subjects.map(s => [s.code.toLowerCase(), s.id])), [subjects]);
     const lecturerMap = useMemo(() => new Map(lecturers.map(l => [l.name.toLowerCase(), l.id])), [lecturers]);
     const roomMap = useMemo(() => new Map(rooms.map(r => [r.name.toLowerCase(), r.id])), [rooms]);
 
+    const courseLevelOptions = useMemo(() => {
+        const opts: Array<{ key: string; label: string; courseId: string; levelId: string }> = [];
+        courses.forEach(c => {
+            if (Array.isArray(c.levels) && c.levels.length > 0) {
+                c.levels.forEach(l => {
+                    opts.push({
+                        key: `${c.id}::${l.id}`,
+                        label: `${c.name} — ${l.name}`,
+                        courseId: c.id,
+                        levelId: l.id,
+                    });
+                });
+            } else {
+                opts.push({ key: `${c.id}::`, label: c.name, courseId: c.id, levelId: '' });
+            }
+        });
+        return opts;
+    }, [courses]);
+
+    const parseAscXmlFile = (xmlText: string) => {
+        const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
+        if (doc.querySelector('parsererror')) {
+            throw new Error('Invalid XML file. Please export using aSc TimeTables -> Export -> aSc TimeTables XML.');
+        }
+
+        const periods: AscXmlParsed['periods'] = {};
+        doc.querySelectorAll('periods > period').forEach(el => {
+            const p = el.getAttribute('period') || el.getAttribute('short') || el.getAttribute('name') || '';
+            const st = padTime(el.getAttribute('starttime') || '');
+            const et = padTime(el.getAttribute('endtime') || '');
+            if (p && st && et) periods[p] = { startTime: st, endTime: et };
+        });
+
+        const dayLabels: string[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+        doc.querySelectorAll('daysdefs > daysdef').forEach(el => {
+            const days = el.getAttribute('days') || '';
+            const name = el.getAttribute('name') || '';
+            if (/^0*10*$/.test(days) && name) {
+                const idx = days.indexOf('1');
+                if (idx >= 0) dayLabels[idx] = name;
+            }
+        });
+
+        const xmlSubjects = Array.from(doc.querySelectorAll('subjects > subject')).map(el => ({
+            id: el.getAttribute('id') || '',
+            name: el.getAttribute('name') || '',
+            short: el.getAttribute('short') || '',
+        })).filter(x => x.id);
+
+        const xmlTeachers = Array.from(doc.querySelectorAll('teachers > teacher')).map(el => ({
+            id: el.getAttribute('id') || '',
+            name: el.getAttribute('name') || `${el.getAttribute('firstname') || ''} ${el.getAttribute('lastname') || ''}`.trim(),
+            short: el.getAttribute('short') || '',
+        })).filter(x => x.id);
+
+        const xmlClasses = Array.from(doc.querySelectorAll('classes > class')).map(el => ({
+            id: el.getAttribute('id') || '',
+            name: el.getAttribute('name') || '',
+            short: el.getAttribute('short') || '',
+        })).filter(x => x.id);
+
+        const xmlClassrooms = Array.from(doc.querySelectorAll('classrooms > classroom')).map(el => ({
+            id: el.getAttribute('id') || '',
+            name: el.getAttribute('name') || '',
+            short: el.getAttribute('short') || '',
+        })).filter(x => x.id);
+
+        const lessons: AscXmlParsed['lessons'] = {};
+        doc.querySelectorAll('lessons > lesson').forEach(el => {
+            const id = el.getAttribute('id') || '';
+            if (!id) return;
+            lessons[id] = {
+                id,
+                subjectId: el.getAttribute('subjectid') || '',
+                classIds: (el.getAttribute('classids') || '').split(',').map(s => s.trim()).filter(Boolean),
+                teacherIds: (el.getAttribute('teacherids') || '').split(',').map(s => s.trim()).filter(Boolean),
+                classroomIds: (el.getAttribute('classroomids') || '').split(',').map(s => s.trim()).filter(Boolean),
+            };
+        });
+
+        const cards: AscXmlParsed['cards'] = Array.from(doc.querySelectorAll('cards > card')).map(el => ({
+            lessonId: el.getAttribute('lessonid') || '',
+            period: el.getAttribute('period') || '',
+            days: el.getAttribute('days') || '',
+            classroomIds: (el.getAttribute('classroomids') || '').split(',').map(s => s.trim()).filter(Boolean),
+        })).filter(c => c.lessonId);
+
+        if (cards.length === 0) {
+            throw new Error('No <card> entries found in this aSc XML file.');
+        }
+
+        // Auto-match teachers by normalized name / surname token
+        const tMap: Record<string, string> = {};
+        xmlTeachers.forEach(xt => {
+            const normX = normalizeToken(xt.name);
+            const tokensX = normX.split(' ').filter(t => t.length >= 3);
+            const exact = lecturers.find(l => normalizeToken(l.name) === normX);
+            if (exact) {
+                tMap[xt.id] = exact.id;
+                return;
+            }
+            const fuzzy = lecturers.find(l => {
+                const normL = normalizeToken(l.name);
+                return tokensX.some(tok => normL.includes(tok));
+            });
+            if (fuzzy) tMap[xt.id] = fuzzy.id;
+        });
+
+        // Auto-match subjects by code or name
+        const sMap: Record<string, string> = {};
+        xmlSubjects.forEach(xs => {
+            const codeLow = xs.short.toLowerCase().trim();
+            const nameLow = xs.name.toLowerCase().trim();
+            const match = subjects.find(
+                s => s.code.toLowerCase().trim() === codeLow || s.name.toLowerCase().trim() === nameLow
+            );
+            if (match) sMap[xs.id] = match.id;
+        });
+
+        // Auto-match classes to Course / Level
+        const cMap: Record<string, string> = {};
+        xmlClasses.forEach(xc => {
+            const nLow = xc.name.toLowerCase().trim();
+            const sLow = xc.short.toLowerCase().trim();
+            const match = courseLevelOptions.find(opt => {
+                const lLow = opt.label.toLowerCase();
+                return lLow.includes(nLow) || (sLow && lLow.includes(sLow));
+            });
+            if (match) cMap[xc.id] = match.key;
+            else if (courseLevelOptions.length === 1) cMap[xc.id] = courseLevelOptions[0].key;
+        });
+
+        // Auto-match rooms
+        const rMap: Record<string, string> = {};
+        xmlClassrooms.forEach(xr => {
+            const nLow = xr.name.toLowerCase().trim();
+            const sLow = xr.short.toLowerCase().trim();
+            const match = rooms.find(
+                r => r.name.toLowerCase().trim() === nLow || (sLow && r.name.toLowerCase().includes(sLow))
+            );
+            if (match) rMap[xr.id] = match.id;
+        });
+
+        setAscXml({ periods, dayLabels, subjects: xmlSubjects, teachers: xmlTeachers, classes: xmlClasses, classrooms: xmlClassrooms, lessons, cards });
+        setXmlTeacherMap(tMap);
+        setXmlSubjectMap(sMap);
+        setXmlClassMap(cMap);
+        setXmlRoomMap(rMap);
+        if (!defaultXmlRoomId && rooms[0]?.id) setDefaultXmlRoomId(rooms[0].id);
+        setXmlMapTab('teachers');
+        setStep('xml_mapping');
+    };
+
     const handleFileSelect = (selectedFile: File) => {
+        if (!selectedFile) return;
         setFile(selectedFile);
         setStep('importing');
         setErrorMessage('');
+
+        if (selectedFile.name.toLowerCase().endsWith('.xml')) {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    parseAscXmlFile(String(e.target?.result || ''));
+                } catch (error: any) {
+                    setErrorMessage(error.message || 'Failed to parse aSc XML file.');
+                    setStep('error');
+                }
+            };
+            reader.readAsText(selectedFile);
+            return;
+        }
 
         const reader = new FileReader();
         reader.onload = async (e) => {
@@ -79,6 +277,117 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
 
     const handleMappingChange = (field: MappingField, value: string) => {
         setUserMapping(prev => ({ ...prev!, [field]: value }));
+    };
+
+    const handleConfirmXmlMapping = () => {
+        if (!ascXml) return;
+        const validEntries: Omit<TimetableEntry, 'id' | 'institutionId' | 'academicYearId' | 'semesterId'>[] = [];
+        const invalidRows: { row: any; error: string }[] = [];
+
+        ascXml.cards.forEach((card, idx) => {
+            const lesson = ascXml.lessons[card.lessonId];
+            if (!lesson) {
+                invalidRows.push({ row: { rowIndex: idx + 1 }, error: `Lesson ${card.lessonId} not found.` });
+                return;
+            }
+            const periodInfo = ascXml.periods[card.period];
+            if (!periodInfo) {
+                invalidRows.push({ row: { rowIndex: idx + 1 }, error: `Period "${card.period}" not defined.` });
+                return;
+            }
+
+            const subjectId = xmlSubjectMap[lesson.subjectId];
+            if (!subjectId) {
+                const xs = ascXml.subjects.find(s => s.id === lesson.subjectId);
+                invalidRows.push({ row: { rowIndex: idx + 1 }, error: `Subject "${xs?.name || lesson.subjectId}" is not linked.` });
+                return;
+            }
+
+            const roomIds = card.classroomIds.length > 0 ? card.classroomIds : lesson.classroomIds;
+            const resolvedRoomId = (roomIds[0] && xmlRoomMap[roomIds[0]]) || defaultXmlRoomId || rooms[0]?.id || '';
+            if (!resolvedRoomId) {
+                invalidRows.push({ row: { rowIndex: idx + 1 }, error: 'No room linked or default room selected.' });
+                return;
+            }
+
+            const activeDays: string[] = [];
+            for (let i = 0; i < card.days.length; i++) {
+                if (card.days[i] === '1') {
+                    activeDays.push(ascXml.dayLabels[i] || `Day ${i + 1}`);
+                }
+            }
+            if (activeDays.length === 0) {
+                invalidRows.push({ row: { rowIndex: idx + 1 }, error: 'Card has no active day bit.' });
+                return;
+            }
+
+            const linkedTeachers = lesson.teacherIds.map(tid => ({
+                tid,
+                lecturerId: xmlTeacherMap[tid],
+            }));
+            const validTeachers = linkedTeachers.filter(x => Boolean(x.lecturerId));
+            if (validTeachers.length === 0) {
+                const names = lesson.teacherIds
+                    .map(tid => ascXml.teachers.find(t => t.id === tid)?.name || tid)
+                    .join(', ');
+                invalidRows.push({ row: { rowIndex: idx + 1 }, error: `Teacher(s) "${names}" not linked to existing staff.` });
+                return;
+            }
+
+            const classList = lesson.classIds.length > 0 ? lesson.classIds : [''];
+            let pushedForCard = false;
+
+            classList.forEach(cid => {
+                const mappedClassKey = cid ? xmlClassMap[cid] : '';
+                let courseId = '';
+                let courseLevelId = '';
+                if (mappedClassKey) {
+                    const [cId, lId] = mappedClassKey.split('::');
+                    courseId = cId || '';
+                    courseLevelId = lId || '';
+                } else {
+                    for (const course of courses) {
+                        const level = course.levels.find(l => l.subjectIds.includes(subjectId));
+                        if (level) {
+                            courseId = course.id;
+                            courseLevelId = level.id;
+                            break;
+                        }
+                    }
+                }
+                if (!courseId) return;
+
+                activeDays.forEach(day => {
+                    validTeachers.forEach(({ lecturerId }) => {
+                        pushedForCard = true;
+                        validEntries.push({
+                            day,
+                            startTime: periodInfo.startTime,
+                            endTime: periodInfo.endTime,
+                            subjectId,
+                            lecturerId,
+                            roomId: resolvedRoomId,
+                            courseId,
+                            courseLevelId,
+                            start_time: periodInfo.startTime,
+                            end_time: periodInfo.endTime,
+                            subject_id: subjectId,
+                            lecturer_id: lecturerId,
+                            room_id: resolvedRoomId,
+                            course_id: courseId,
+                            course_level_id: courseLevelId,
+                        });
+                    });
+                });
+            });
+
+            if (!pushedForCard) {
+                invalidRows.push({ row: { rowIndex: idx + 1 }, error: 'Class/Course is not linked.' });
+            }
+        });
+
+        setParsedData({ valid: validEntries, invalid: invalidRows });
+        setStep('preview');
     };
 
     const handleConfirmMapping = () => {
@@ -250,19 +559,18 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
                         <div>
                             <div className="text-center p-8 border-2 border-dashed border-slate-300 dark:border-slate-600 rounded-lg">
                                 <h4 className="mt-4 text-lg font-semibold">Upload Timetable File</h4>
-                                <p className="mt-2 text-sm text-slate-500">Select an Excel (.xlsx, .xls) file to begin.</p>
-                                <input type="file" onChange={e => handleFileSelect(e.target.files![0])} accept=".xlsx, .xls" className="mt-6 file-input" />
+                                <p className="mt-2 text-sm text-slate-500">Select an aSc XML (<strong>.xml</strong>) or Excel (<strong>.xlsx, .xls</strong>) file to begin.</p>
+                                <input type="file" onChange={e => handleFileSelect(e.target.files![0])} accept=".xlsx, .xls, .xml" className="mt-6 file-input" />
                             </div>
                             <div className="mt-6 bg-blue-50 dark:bg-blue-900/50 p-4 rounded-lg text-left">
                                 <h5 className="font-semibold text-blue-800 dark:text-blue-200">Using aSc Timetables? (.roz files)</h5>
                                 <p className="mt-1 text-sm text-blue-700 dark:text-blue-300">
-                                    This tool imports from Excel files. To use your aSc Timetables file, please export it first:
+                                    Export your timetable as <strong>aSc XML</strong> (recommended — lets you link existing teachers, subjects &amp; classes) or Excel:
                                 </p>
                                 <ol className="mt-2 list-decimal list-inside text-sm text-blue-700 dark:text-blue-300 space-y-1">
                                     <li>Open your <strong>.roz</strong> file in the aSc Timetables application.</li>
-                                    <li>Go to <strong>File &rarr; Export &rarr; Timetable to Excel</strong>.</li>
-                                    <li>Save the exported Excel file to your computer.</li>
-                                    <li>Upload that new Excel file here.</li>
+                                    <li>Go to <strong>File &rarr; Export &rarr; aSc TimeTables XML</strong> (or <strong>Timetable to Excel</strong>).</li>
+                                    <li>Upload that exported <strong>.xml</strong> or <strong>.xlsx</strong> file here.</li>
                                 </ol>
                             </div>
                         </div>
@@ -272,6 +580,132 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
                     )}
                     {step === 'error' && (
                         <div className="text-center p-10 bg-red-50 dark:bg-red-900/50 rounded-lg"><h4 className="text-lg font-semibold text-red-700 dark:text-red-300">An Error Occurred</h4><p className="text-sm text-red-600 dark:text-red-400 mt-2">{errorMessage}</p><button onClick={() => setStep('upload')} className="mt-6 btn-secondary">Try Again</button></div>
+                    )}
+                    {step === 'xml_mapping' && ascXml && (
+                        <div className="space-y-5">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div>
+                                    <h4 className="font-semibold text-lg flex items-center gap-2">
+                                        <SparklesIcon className="w-5 h-5 text-teal-500" />
+                                        Link aSc XML Data to Existing Records
+                                    </h4>
+                                    <p className="text-xs text-slate-500">
+                                        {ascXml.cards.length} cards • {Object.keys(ascXml.lessons).length} lessons • {ascXml.teachers.length} teachers • {ascXml.subjects.length} subjects • {ascXml.classes.length} classes
+                                    </p>
+                                </div>
+                                <div className="flex gap-1 bg-slate-100 dark:bg-slate-700 p-1 rounded-lg text-xs font-semibold">
+                                    <button
+                                        type="button"
+                                        onClick={() => setXmlMapTab('teachers')}
+                                        className={`px-3 py-1.5 rounded-md ${xmlMapTab === 'teachers' ? 'bg-white dark:bg-slate-900 shadow text-[var(--color-primary)]' : 'text-slate-600 dark:text-slate-300'}`}
+                                    >
+                                        Teachers ({Object.keys(xmlTeacherMap).filter(k => xmlTeacherMap[k]).length}/{ascXml.teachers.length})
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setXmlMapTab('subjects')}
+                                        className={`px-3 py-1.5 rounded-md ${xmlMapTab === 'subjects' ? 'bg-white dark:bg-slate-900 shadow text-[var(--color-primary)]' : 'text-slate-600 dark:text-slate-300'}`}
+                                    >
+                                        Subjects ({Object.keys(xmlSubjectMap).filter(k => xmlSubjectMap[k]).length}/{ascXml.subjects.length})
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setXmlMapTab('classes')}
+                                        className={`px-3 py-1.5 rounded-md ${xmlMapTab === 'classes' ? 'bg-white dark:bg-slate-900 shadow text-[var(--color-primary)]' : 'text-slate-600 dark:text-slate-300'}`}
+                                    >
+                                        Classes &amp; Rooms
+                                    </button>
+                                </div>
+                            </div>
+
+                            {xmlMapTab === 'teachers' && (
+                                <div className="border dark:border-slate-700 rounded-lg divide-y dark:divide-slate-700 max-h-80 overflow-y-auto">
+                                    {ascXml.teachers.map(xt => (
+                                        <div key={xt.id} className="p-3 grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                                            <div>
+                                                <p className="font-semibold text-sm">{xt.name}</p>
+                                                <p className="text-xs text-slate-500">aSc Code: {xt.short || '—'}</p>
+                                            </div>
+                                            <select
+                                                value={xmlTeacherMap[xt.id] || ''}
+                                                onChange={e => setXmlTeacherMap(prev => ({ ...prev, [xt.id]: e.target.value }))}
+                                                className="form-select text-sm"
+                                            >
+                                                <option value="">-- Skip / Not Linked --</option>
+                                                {lecturers.map(l => (
+                                                    <option key={l.id} value={l.id}>{l.name} ({l.role})</option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+
+                            {xmlMapTab === 'subjects' && (
+                                <div className="border dark:border-slate-700 rounded-lg divide-y dark:divide-slate-700 max-h-80 overflow-y-auto">
+                                    {ascXml.subjects.map(xs => (
+                                        <div key={xs.id} className="p-3 grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                                            <div>
+                                                <p className="font-semibold text-sm">{xs.name}</p>
+                                                <p className="text-xs text-slate-500">aSc Short: {xs.short || '—'}</p>
+                                            </div>
+                                            <select
+                                                value={xmlSubjectMap[xs.id] || ''}
+                                                onChange={e => setXmlSubjectMap(prev => ({ ...prev, [xs.id]: e.target.value }))}
+                                                className="form-select text-sm"
+                                            >
+                                                <option value="">-- Skip / Not Linked --</option>
+                                                {subjects.map(s => (
+                                                    <option key={s.id} value={s.id}>{s.name} ({s.code})</option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+
+                            {xmlMapTab === 'classes' && (
+                                <div className="space-y-4">
+                                    <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-700/50 grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                                        <div>
+                                            <p className="font-semibold text-sm">Default Room (for cards without a room)</p>
+                                            <p className="text-xs text-slate-500">Used when classroomids is blank in XML.</p>
+                                        </div>
+                                        <select
+                                            value={defaultXmlRoomId}
+                                            onChange={e => setDefaultXmlRoomId(e.target.value)}
+                                            className="form-select text-sm"
+                                        >
+                                            <option value="">-- Select Default Room --</option>
+                                            {rooms.map(r => (
+                                                <option key={r.id} value={r.id}>{r.name}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+
+                                    <div className="border dark:border-slate-700 rounded-lg divide-y dark:divide-slate-700 max-h-64 overflow-y-auto">
+                                        {ascXml.classes.map(xc => (
+                                            <div key={xc.id} className="p-3 grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                                                <div>
+                                                    <p className="font-semibold text-sm">{xc.name}</p>
+                                                    <p className="text-xs text-slate-500">aSc Short: {xc.short || '—'}</p>
+                                                </div>
+                                                <select
+                                                    value={xmlClassMap[xc.id] || ''}
+                                                    onChange={e => setXmlClassMap(prev => ({ ...prev, [xc.id]: e.target.value }))}
+                                                    className="form-select text-sm"
+                                                >
+                                                    <option value="">-- Auto-detect from Subject --</option>
+                                                    {courseLevelOptions.map(opt => (
+                                                        <option key={opt.key} value={opt.key}>{opt.label}</option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
                     )}
                     {step === 'mapping' && userMapping && (
                         <div>
@@ -314,9 +748,11 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
                     )}
                 </div>
 
-                <div className="bg-slate-50 dark:bg-slate-700/50 px-4 py-3 sm:px-6 flex flex-row-reverse">
+                <div className="bg-slate-50 dark:bg-slate-700/50 px-4 py-3 sm:px-6 flex flex-row-reverse gap-2">
+                    {step === 'xml_mapping' && <button onClick={handleConfirmXmlMapping} className="btn-primary">Preview Linked Timetable</button>}
                     {step === 'mapping' && <button onClick={handleConfirmMapping} className="btn-primary">Confirm Mapping & Preview</button>}
                     {step === 'preview' && <button onClick={handleFinalImport} disabled={!parsedData || parsedData.valid.length === 0} className="btn-primary">Import {parsedData?.valid.length || 0} Entries</button>}
+                    {step === 'preview' && ascXml && <button onClick={() => setStep('xml_mapping')} className="btn-secondary">Back to Linking</button>}
                 </div>
                 <style>{`
                     .btn-primary { padding: 0.5rem 1rem; background-color: var(--color-primary); color: white; border-radius: 0.375rem; font-weight: 500; border: none; cursor: pointer; }
