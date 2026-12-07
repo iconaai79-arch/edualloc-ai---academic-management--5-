@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
     Flag, ShieldCheck, Users, BarChart3, MessageSquare, Wallet, Sparkles,
-    CheckCircle2, ArrowRight, Lock, MapPin, Smartphone, FileCheck2, Megaphone
+    CheckCircle2, ArrowRight, Lock, MapPin, Smartphone, FileCheck2, Megaphone, Radio
 } from 'lucide-react';
 
 interface CampaignLandingPageProps {
@@ -11,46 +11,85 @@ interface CampaignLandingPageProps {
     onBookDemo?: () => void;
 }
 
+const SEAT_PREVIEWS = {
+    mca: {
+        label: 'MCA / Ward',
+        scope: 'Kapsoya Ward • Eldoret',
+        supporters: '68.4%',
+        supportersBar: '68%',
+        agents: '24 / 24',
+        agentsBar: '100%',
+        topArea: 'Kapsoya Centre (94% Contacted)',
+        tallyLead: '61.2% Ward Lead',
+        smsReach: '4,280 Voters',
+    },
+    mp: {
+        label: 'MP / Constituency',
+        scope: 'Ainabkoi Constituency • 3 Wards',
+        supporters: '64.8%',
+        supportersBar: '65%',
+        agents: '142 / 148',
+        agentsBar: '96%',
+        topArea: 'Kaptagat Ward (91% Contacted)',
+        tallyLead: '58.4% Parallel Lead',
+        smsReach: '28,400 Voters',
+    },
+    governor: {
+        label: 'Senator / Governor',
+        scope: 'Uasin Gishu County • 6 Constituencies',
+        supporters: '61.9%',
+        supportersBar: '62%',
+        agents: '894 / 912',
+        agentsBar: '98%',
+        topArea: 'Turbo Sub-County (88% Contacted)',
+        tallyLead: '55.7% County PVT',
+        smsReach: '164,000 Voters',
+    },
+} as const;
+
 export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
     onCandidateLogin,
     onLaunchRegister,
     onSupporterLogin,
     onBookDemo,
 }) => {
+    const [previewSeat, setPreviewSeat] = useState<'mca' | 'mp' | 'governor'>('mp');
+    const activePreview = SEAT_PREVIEWS[previewSeat];
+
     const features = [
         {
             icon: Users,
-            color: 'bg-indigo-500/15 text-indigo-400 border-indigo-500/30',
+            color: 'bg-indigo-500/15 text-indigo-300 border-indigo-400/30',
             title: 'Voter Intelligence & Ward CRM',
             desc: 'Bulk-import voter registers, map supporters vs. undecided voters by ward and village, and track household outreach in real time.',
         },
         {
             icon: FileCheck2,
-            color: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
+            color: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30',
             title: 'Polling Station Agents & 34A Tally',
             desc: 'Deploy agents to every polling station, track live check-ins, capture Form 34A/34B serials, and compute parallel vote share & turnout.',
         },
         {
             icon: Sparkles,
-            color: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
+            color: 'bg-amber-500/15 text-amber-300 border-amber-400/30',
             title: 'AI Manifesto & Live Strategic Pulse',
             desc: 'Generate seat-specific manifestos in seconds and monitor live ward penetration, contact rates, and mobilization velocity.',
         },
         {
             icon: Smartphone,
-            color: 'bg-sky-500/15 text-sky-400 border-sky-500/30',
+            color: 'bg-sky-500/15 text-sky-300 border-sky-400/30',
             title: 'Targeted Bulk SMS & Grassroots Groups',
             desc: 'Organize youth, women, and community caucuses and dispatch instant SMS broadcasts filtered by ward or voting center.',
         },
         {
             icon: Wallet,
-            color: 'bg-teal-500/15 text-teal-400 border-teal-500/30',
+            color: 'bg-teal-500/15 text-teal-300 border-teal-400/30',
             title: 'Campaign War Chest & Facilitation',
             desc: 'Track M-Pesa/donor contributions alongside field agent facilitation payouts and rally expenses with full accountability.',
         },
         {
             icon: Megaphone,
-            color: 'bg-rose-500/15 text-rose-400 border-rose-500/30',
+            color: 'bg-rose-500/15 text-rose-300 border-rose-400/30',
             title: 'Supporter Funnel & Promise Tracker',
             desc: 'Share public join links to recruit volunteers and publish a live accountability scorecard for campaign pledges.',
         },
@@ -100,11 +139,14 @@ export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
 
     return (
         <div className="min-h-screen bg-slate-950 text-white selection:bg-indigo-500 selection:text-white">
+            {/* Subtle Kenyan-Inspired Top Hairline */}
+            <div className="h-1 w-full bg-gradient-to-r from-slate-950 via-rose-600 via-50% to-emerald-500" />
+
             {/* Top Navigation */}
             <header className="sticky top-0 z-40 border-b border-white/10 bg-slate-950/85 backdrop-blur-xl">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-600 to-emerald-500 flex items-center justify-center shadow-lg shadow-indigo-600/30">
+                        <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-600 via-blue-600 to-emerald-500 flex items-center justify-center shadow-lg shadow-indigo-600/30 ring-1 ring-white/20">
                             <Flag className="w-5 h-5 text-white" />
                         </div>
                         <div>
@@ -117,8 +159,9 @@ export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
                         </div>
                     </div>
 
-                    <nav className="hidden md:flex items-center gap-6 text-xs font-bold uppercase tracking-wider text-slate-300">
+                    <nav className="hidden md:flex items-center gap-7 text-xs font-bold uppercase tracking-wider text-slate-300">
                         <a href="#capabilities" className="hover:text-white transition-colors">Capabilities</a>
+                        <a href="#workflow" className="hover:text-white transition-colors">How It Works</a>
                         <a href="#packages" className="hover:text-white transition-colors">Packages</a>
                         <a href="#security" className="hover:text-white transition-colors">Security</a>
                     </nav>
@@ -141,7 +184,7 @@ export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
                         <button
                             type="button"
                             onClick={onLaunchRegister}
-                            className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase tracking-wider shadow-lg shadow-emerald-500/20 transition-all active:scale-95"
+                            className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:brightness-110 text-slate-950 text-xs font-black uppercase tracking-wider shadow-lg shadow-emerald-500/20 transition-all active:scale-95"
                         >
                             Launch War Room
                         </button>
@@ -151,16 +194,23 @@ export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
 
             {/* Hero Section */}
             <section className="relative overflow-hidden pt-14 pb-20 sm:pt-20 sm:pb-28">
+                <div
+                    className="absolute inset-0 pointer-events-none opacity-25"
+                    style={{
+                        backgroundImage: 'radial-gradient(circle at 1px 1px, rgba(148,163,184,0.22) 1px, transparent 0)',
+                        backgroundSize: '28px 28px',
+                    }}
+                />
                 <div className="absolute inset-0 pointer-events-none">
-                    <div className="absolute -top-32 left-1/4 w-96 h-96 bg-indigo-600/20 rounded-full blur-3xl" />
-                    <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-emerald-500/15 rounded-full blur-3xl" />
+                    <div className="absolute -top-32 left-1/4 w-[28rem] h-[28rem] bg-indigo-600/25 rounded-full blur-3xl" />
+                    <div className="absolute bottom-0 right-1/5 w-[26rem] h-[26rem] bg-emerald-500/20 rounded-full blur-3xl" />
                 </div>
 
                 <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
                     <div className="lg:col-span-7 space-y-6">
-                        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[11px] font-black uppercase tracking-widest">
-                            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                            Built for Kenyan Elections • campaign.eduai.co.ke
+                        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[11px] font-black uppercase tracking-widest shadow-sm">
+                            <Radio className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
+                            Kenyan Election Command • campaign.eduai.co.ke
                         </div>
 
                         <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight leading-[1.05]">
@@ -171,14 +221,14 @@ export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
                         </h1>
 
                         <p className="text-base sm:text-lg text-slate-300 max-w-2xl leading-relaxed">
-                            The all-in-one Political Command Center for <strong>MCA, MP, Women Rep, Senator, and Governor</strong> campaigns—combining Voter CRM, Parallel Tallying (Form 34A/34B), AI Manifesto &amp; Pulse, Targeted Bulk SMS, and War Chest Finance.
+                            The executive Political Command Center for <strong className="text-white">MCA, MP, Women Rep, Senator, and Governor</strong> campaigns—combining Voter CRM, Parallel Tallying (Form 34A/34B), AI Manifesto &amp; Pulse, Targeted Bulk SMS, and War Chest Finance.
                         </p>
 
                         <div className="flex flex-wrap items-center gap-3 pt-2">
                             <button
                                 type="button"
                                 onClick={onLaunchRegister}
-                                className="px-6 py-4 rounded-2xl bg-gradient-to-r from-indigo-600 to-emerald-500 hover:brightness-110 text-white font-black text-xs uppercase tracking-widest flex items-center gap-2 shadow-xl shadow-indigo-600/25 active:scale-95 transition-all"
+                                className="px-6 py-4 rounded-2xl bg-gradient-to-r from-indigo-600 via-blue-600 to-emerald-500 hover:brightness-110 text-white font-black text-xs uppercase tracking-widest flex items-center gap-2 shadow-xl shadow-indigo-600/30 active:scale-95 transition-all"
                             >
                                 <span>Create Campaign War Room</span>
                                 <ArrowRight className="w-4 h-4" />
@@ -207,9 +257,9 @@ export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
                                 { val: '47', label: 'Counties Mapped' },
                                 { val: '290', label: 'Constituencies' },
                                 { val: '1,450', label: 'Electoral Wards' },
-                                { val: '34A / 34B', label: 'Live Parallel Tally' },
+                                { val: '34A / 34B', label: 'Parallel Tally' },
                             ].map(item => (
-                                <div key={item.label} className="p-3 rounded-2xl bg-white/5 border border-white/10">
+                                <div key={item.label} className="p-3.5 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-sm">
                                     <p className="text-xl font-black text-white">{item.val}</p>
                                     <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mt-0.5">{item.label}</p>
                                 </div>
@@ -217,64 +267,85 @@ export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
                         </div>
                     </div>
 
-                    {/* Live War-Room Preview Card */}
+                    {/* Interactive Seat War-Room Preview Card */}
                     <div className="lg:col-span-5">
-                        <div className="bg-slate-900/90 border border-white/15 rounded-[2rem] p-6 shadow-2xl space-y-5">
-                            <div className="flex items-center justify-between border-b border-white/10 pb-4">
-                                <div>
-                                    <p className="text-[10px] font-black uppercase tracking-widest text-emerald-400">Live War Room Snapshot</p>
-                                    <h3 className="text-lg font-black text-white mt-0.5">Command Intelligence</h3>
+                        <div className="relative rounded-[2.25rem] p-[1px] bg-gradient-to-br from-indigo-500/50 via-white/15 to-emerald-500/50 shadow-2xl shadow-indigo-950/60">
+                            <div className="bg-slate-900/95 backdrop-blur-xl rounded-[2.2rem] p-6 space-y-5">
+                                <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-4">
+                                    <div>
+                                        <p className="text-[10px] font-black uppercase tracking-widest text-emerald-400">Live War Room Preview</p>
+                                        <h3 className="text-base font-black text-white mt-0.5">{activePreview.scope}</h3>
+                                    </div>
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-black uppercase">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                                        Live
+                                    </span>
                                 </div>
-                                <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-black uppercase">
-                                    Active Sync
-                                </span>
-                            </div>
 
-                            <div className="grid grid-cols-2 gap-3">
-                                <div className="p-4 rounded-2xl bg-slate-800/80 border border-white/5">
-                                    <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Supporter Share</p>
-                                    <p className="text-2xl font-black text-indigo-400 mt-1">64.8%</p>
-                                    <div className="w-full h-1.5 bg-slate-700 rounded-full mt-2 overflow-hidden">
-                                        <div className="h-full bg-indigo-500 rounded-full w-[65%]" />
+                                {/* Seat Switcher Pills */}
+                                <div className="grid grid-cols-3 gap-1.5 bg-slate-950/80 p-1.5 rounded-xl border border-white/10">
+                                    {(['mca', 'mp', 'governor'] as const).map(key => (
+                                        <button
+                                            key={key}
+                                            type="button"
+                                            onClick={() => setPreviewSeat(key)}
+                                            className={`py-2 px-2 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all ${
+                                                previewSeat === key
+                                                    ? 'bg-indigo-600 text-white shadow-sm'
+                                                    : 'text-slate-400 hover:text-white'
+                                            }`}
+                                        >
+                                            {SEAT_PREVIEWS[key].label}
+                                        </button>
+                                    ))}
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-3">
+                                    <div className="p-4 rounded-2xl bg-slate-800/80 border border-white/5">
+                                        <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Supporter Share</p>
+                                        <p className="text-2xl font-black text-indigo-400 mt-1">{activePreview.supporters}</p>
+                                        <div className="w-full h-1.5 bg-slate-700 rounded-full mt-2 overflow-hidden">
+                                            <div className="h-full bg-indigo-500 rounded-full transition-all duration-500" style={{ width: activePreview.supportersBar }} />
+                                        </div>
+                                    </div>
+                                    <div className="p-4 rounded-2xl bg-slate-800/80 border border-white/5">
+                                        <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Agents Checked In</p>
+                                        <p className="text-2xl font-black text-emerald-400 mt-1">{activePreview.agents}</p>
+                                        <div className="w-full h-1.5 bg-slate-700 rounded-full mt-2 overflow-hidden">
+                                            <div className="h-full bg-emerald-500 rounded-full transition-all duration-500" style={{ width: activePreview.agentsBar }} />
+                                        </div>
                                     </div>
                                 </div>
-                                <div className="p-4 rounded-2xl bg-slate-800/80 border border-white/5">
-                                    <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Agents Checked In</p>
-                                    <p className="text-2xl font-black text-emerald-400 mt-1">142 / 148</p>
-                                    <div className="w-full h-1.5 bg-slate-700 rounded-full mt-2 overflow-hidden">
-                                        <div className="h-full bg-emerald-500 rounded-full w-[96%]" />
+
+                                <div className="p-4 rounded-2xl bg-gradient-to-r from-indigo-950/90 to-slate-800/80 border border-indigo-500/25 space-y-2.5">
+                                    <div className="flex items-center justify-between text-xs gap-2">
+                                        <span className="font-bold text-slate-300 flex items-center gap-1.5">
+                                            <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> Strongest Zone
+                                        </span>
+                                        <span className="font-black text-emerald-400 text-right">{activePreview.topArea}</span>
+                                    </div>
+                                    <div className="flex items-center justify-between text-xs gap-2">
+                                        <span className="font-bold text-slate-300 flex items-center gap-1.5">
+                                            <BarChart3 className="w-3.5 h-3.5 text-indigo-400 shrink-0" /> Parallel Tally
+                                        </span>
+                                        <span className="font-black text-white text-right">{activePreview.tallyLead}</span>
+                                    </div>
+                                    <div className="flex items-center justify-between text-xs gap-2">
+                                        <span className="font-bold text-slate-300 flex items-center gap-1.5">
+                                            <MessageSquare className="w-3.5 h-3.5 text-amber-400 shrink-0" /> SMS Reach
+                                        </span>
+                                        <span className="font-black text-amber-300 text-right">{activePreview.smsReach}</span>
                                     </div>
                                 </div>
-                            </div>
 
-                            <div className="p-4 rounded-2xl bg-gradient-to-r from-indigo-950/80 to-slate-800/80 border border-indigo-500/20 space-y-2">
-                                <div className="flex items-center justify-between text-xs">
-                                    <span className="font-bold text-slate-300 flex items-center gap-1.5">
-                                        <MapPin className="w-3.5 h-3.5 text-emerald-400" /> Top Mobilizing Ward
-                                    </span>
-                                    <span className="font-black text-emerald-400">91% Contacted</span>
-                                </div>
-                                <div className="flex items-center justify-between text-xs">
-                                    <span className="font-bold text-slate-300 flex items-center gap-1.5">
-                                        <BarChart3 className="w-3.5 h-3.5 text-indigo-400" /> Parallel Vote Tally
-                                    </span>
-                                    <span className="font-black text-white">58.4% Lead</span>
-                                </div>
-                                <div className="flex items-center justify-between text-xs">
-                                    <span className="font-bold text-slate-300 flex items-center gap-1.5">
-                                        <MessageSquare className="w-3.5 h-3.5 text-amber-400" /> Grassroots SMS Reach
-                                    </span>
-                                    <span className="font-black text-amber-300">Instant Ward Dispatch</span>
-                                </div>
+                                <button
+                                    type="button"
+                                    onClick={onSupporterLogin}
+                                    className="w-full py-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-black uppercase tracking-wider text-slate-200 transition-all"
+                                >
+                                    Supporter / Volunteer Sign In →
+                                </button>
                             </div>
-
-                            <button
-                                type="button"
-                                onClick={onSupporterLogin}
-                                className="w-full py-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-black uppercase tracking-wider text-slate-200 transition-all"
-                            >
-                                Supporter / Volunteer Sign In →
-                            </button>
                         </div>
                     </div>
                 </div>
@@ -295,8 +366,8 @@ export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
                         {features.map(f => {
                             const Icon = f.icon;
                             return (
-                                <div key={f.title} className="p-6 rounded-3xl bg-slate-900 border border-white/10 hover:border-indigo-500/40 transition-all space-y-3">
-                                    <div className={`w-11 h-11 rounded-2xl border flex items-center justify-center ${f.color}`}>
+                                <div key={f.title} className="group p-6 rounded-3xl bg-slate-900/90 border border-white/10 hover:border-indigo-400/50 hover:-translate-y-1 transition-all duration-300 space-y-3 shadow-lg">
+                                    <div className={`w-12 h-12 rounded-2xl border flex items-center justify-center ${f.color} group-hover:scale-105 transition-transform`}>
                                         <Icon className="w-5 h-5" />
                                     </div>
                                     <h3 className="text-base font-black text-white">{f.title}</h3>
@@ -308,8 +379,33 @@ export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
                 </div>
             </section>
 
+            {/* 3-Step Execution Workflow */}
+            <section id="workflow" className="py-16 border-t border-white/10">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+                    <div className="text-center max-w-xl mx-auto space-y-2">
+                        <p className="text-[11px] font-black uppercase tracking-[0.25em] text-sky-400">Campaign Playbook</p>
+                        <h2 className="text-2xl sm:text-3xl font-black tracking-tight">From Launch to Victory in 3 Steps</h2>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                        {[
+                            { step: '01', title: 'Setup Seat & Import Voters', desc: 'Pick your County, Constituency, or Ward, generate your AI manifesto, and import voter lists.' },
+                            { step: '02', title: 'Mobilize Wards & Groups', desc: 'Organize grassroots groups, schedule town halls, track War Chest funds, and send targeted Bulk SMS.' },
+                            { step: '03', title: 'Command Election Day Tally', desc: 'Check in every polling station agent, verify Form 34A serials, and monitor live parallel vote share.' },
+                        ].map(item => (
+                            <div key={item.step} className="p-6 rounded-3xl bg-gradient-to-b from-slate-900 to-slate-950 border border-white/10 space-y-3">
+                                <span className="inline-flex px-3 py-1 rounded-full bg-indigo-600/20 border border-indigo-500/40 text-indigo-300 font-mono text-xs font-black">
+                                    STEP {item.step}
+                                </span>
+                                <h3 className="text-lg font-black text-white">{item.title}</h3>
+                                <p className="text-xs text-slate-400 leading-relaxed">{item.desc}</p>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            </section>
+
             {/* Seat-Based Packages */}
-            <section id="packages" className="py-16 sm:py-24 border-t border-white/10">
+            <section id="packages" className="py-16 sm:py-24 border-t border-white/10 bg-slate-900/30">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
                     <div className="text-center max-w-2xl mx-auto space-y-3">
                         <p className="text-[11px] font-black uppercase tracking-[0.25em] text-indigo-400">Transparent Pricing</p>
@@ -320,9 +416,9 @@ export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
                         {packages.map(pkg => (
                             <div
                                 key={pkg.name}
-                                className={`p-7 rounded-3xl border flex flex-col justify-between space-y-6 ${
+                                className={`p-7 rounded-3xl border flex flex-col justify-between space-y-6 transition-all hover:-translate-y-1 ${
                                     pkg.highlight
-                                        ? 'bg-gradient-to-b from-indigo-950/90 to-slate-900 border-indigo-500 shadow-2xl shadow-indigo-600/20'
+                                        ? 'bg-gradient-to-b from-indigo-950/90 to-slate-900 border-indigo-500 shadow-2xl shadow-indigo-600/25'
                                         : 'bg-slate-900 border-white/10'
                                 }`}
                             >

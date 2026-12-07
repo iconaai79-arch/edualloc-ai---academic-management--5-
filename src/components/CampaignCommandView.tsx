@@ -317,22 +317,22 @@ export const CampaignCommandView: React.FC<CampaignCommandViewProps> = ({ user }
     return (
         <div className="min-h-screen bg-slate-50 dark:bg-slate-930 p-3 md:p-6 space-y-4 md:space-y-8 animate-fade-in">
             {/* War Room Header */}
-            <div className="bg-white dark:bg-slate-900 rounded-[2rem] md:rounded-[3rem] p-4 md:p-8 shadow-2xl border border-slate-100 dark:border-slate-800 flex flex-col md:flex-row items-center justify-between gap-6 relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-500/5 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2"></div>
+            <div className="bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 rounded-[2rem] md:rounded-[3rem] p-5 md:p-8 shadow-2xl border border-indigo-500/20 flex flex-col md:flex-row items-center justify-between gap-6 relative overflow-hidden">
+                <div className="absolute top-0 right-0 w-72 h-72 bg-emerald-500/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3 pointer-events-none"></div>
                 <div className="flex flex-col md:flex-row items-center gap-4 md:gap-6 relative z-10 text-center md:text-left">
-                    <div className="w-20 h-20 md:w-24 md:h-24 bg-gradient-to-br from-indigo-600 to-violet-700 rounded-3xl flex items-center justify-center text-white font-black text-3xl md:text-4xl shadow-xl shadow-indigo-200 dark:shadow-none">
+                    <div className="w-20 h-20 md:w-24 md:h-24 bg-gradient-to-br from-indigo-500 via-blue-600 to-emerald-500 rounded-3xl flex items-center justify-center text-white font-black text-3xl md:text-4xl shadow-xl shadow-indigo-900/50 ring-2 ring-white/20">
                         {profile.candidateName[0]}
                     </div>
                     <div>
-                        <div className="flex items-center gap-2 mb-1">
-                            <span className="px-3 py-1 bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 rounded-full font-black text-[10px] uppercase tracking-widest">
+                        <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 mb-1.5">
+                            <span className="px-3 py-1 bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 rounded-full font-black text-[10px] uppercase tracking-widest">
                                 {profile.position} CANDIDATE
                             </span>
-                            <span className="px-3 py-1 bg-slate-100 dark:bg-slate-800 text-slate-500 rounded-full font-black text-[10px] uppercase tracking-widest">
+                            <span className="px-3 py-1 bg-white/10 border border-white/10 text-slate-200 rounded-full font-black text-[10px] uppercase tracking-widest">
                                 {profile.partyName}
                             </span>
                         </div>
-                        <h1 className="text-2xl md:text-4xl font-black tracking-tighter text-slate-900 dark:text-white uppercase">{profile.candidateName}</h1>
+                        <h1 className="text-2xl md:text-4xl font-black tracking-tighter text-white uppercase">{profile.candidateName}</h1>
                         <p className="text-slate-400 font-bold text-[10px] md:text-xs uppercase flex items-center justify-center md:justify-start gap-1 mt-1">
                             <MapPinIcon className="w-4 h-4" /> {profile.constituencyWard}
                         </p>
