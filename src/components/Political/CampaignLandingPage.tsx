@@ -212,7 +212,7 @@ export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
                     <div className="lg:col-span-7 space-y-6">
                         <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[11px] font-black uppercase tracking-widest shadow-sm">
                             <Radio className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
-                            Kenyan Election Command • campaign.eduai.co.ke
+                            Kenyan Election Command • https://campaign.eduai.co.ke
                         </div>
 
                         <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight leading-[1.05]">
