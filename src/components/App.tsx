@@ -198,6 +198,7 @@ const CivilWorksDashboard = safeLazy(() => import('./CivilWorksDashboard').then(
 const LogisticsDashboard = safeLazy(() => import('./LogisticsDashboard').then((m: any) => ({ default: m?.LogisticsDashboard || m?.default || m })));
 const CampaignSocialPortal = safeLazy(() => import('./CampaignSocialPortal').then((m: any) => ({ default: m?.CampaignSocialPortal || m?.default || m })));
 const CampaignLoginView = safeLazy(() => import('./CampaignLoginView').then((m: any) => ({ default: m?.CampaignLoginView || m?.default || m })));
+const CampaignLandingPage = safeLazy(() => import('./Political/CampaignLandingPage').then((m: any) => ({ default: m?.CampaignLandingPage || m?.default || m })));
 const PublicCarInvoicePayment = safeLazy(() => import('./automotive/PublicCarInvoicePayment').then((m: any) => ({ default: m?.PublicCarInvoicePayment || m?.default || m })));
 const PublicScanToPayView = safeLazy(() => import('./public/PublicScanToPayView').then(m => ({ default: m?.PublicScanToPayView || m?.default || m })));
 const PublicTransportSubscriptionView = safeLazy(() => import('./public/PublicTransportSubscriptionView').then((m: any) => ({ default: m?.PublicTransportSubscriptionView || m?.default || m })));
@@ -3634,6 +3635,16 @@ NOTIFY pgrst, 'reload schema';
     const [activeCampaignMember, setActiveCampaignMember] = useState<any>(null);
     const [showCampaignPortal, setShowCampaignPortal] = useState(false);
     const [showCampaignLogin, setShowCampaignLogin] = useState(false);
+    const [showCampaignLanding, setShowCampaignLanding] = useState(() => {
+        try {
+            const params = new URLSearchParams(window.location.search);
+            const view = params.get('view');
+            const portal = params.get('portal');
+            const host = window.location.hostname.toLowerCase();
+            if (params.get('resetToken') || view === 'campaign_social' || view === 'campaign_portal') return false;
+            return !currentUser && (host.startsWith('campaign.') || view === 'campaign_landing' || portal === 'campaign');
+        } catch { return false; }
+    });
     const [activeCampaignProfile, setActiveCampaignProfile] = useState<CampaignProfile | null>(null);
 
     useEffect(() => {
@@ -11014,6 +11025,23 @@ NOTIFY pgrst, 'reload schema';
                                 }} 
                                 institutions={institutions}
                                 onClose={() => setShowGuestFeedback(false)} 
+                            />
+                        ) : showCampaignLanding ? (
+                            <CampaignLandingPage
+                                onCandidateLogin={() => {
+                                    setShowCampaignLanding(false);
+                                    setLoginInitialView('login');
+                                }}
+                                onLaunchRegister={() => {
+                                    setShowCampaignLanding(false);
+                                    setRegistrationModuleId('campaign');
+                                    setLoginInitialView('register');
+                                }}
+                                onSupporterLogin={() => {
+                                    setShowCampaignLanding(false);
+                                    setShowCampaignLogin(true);
+                                }}
+                                onBookDemo={() => setShowBookDemo(true)}
                             />
                         ) : showMarketing ? (
                             <MarketingLandingPage 
