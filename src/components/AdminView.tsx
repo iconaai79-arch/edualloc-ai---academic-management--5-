@@ -1021,8 +1021,17 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
     }, [props.currentInstitution, institutionType, businessSubType]);
 
     const isCampaign = useMemo(() => {
-        return institutionType === 'Political Campaign' || props.currentInstitution?.category?.includes('Campaign') || props.currentInstitution?.category?.includes('Political');
-    }, [props.currentInstitution, institutionType]);
+        const typeLower = (institutionType || '').toLowerCase();
+        const catLower = (props.currentInstitution?.category || '').toLowerCase();
+        const subLower = (props.currentInstitution?.businessSubType || '').toLowerCase();
+        const role = (props.activeRole || props.currentUser?.role || '').toLowerCase();
+        const isCampHost = typeof window !== 'undefined' && window.location.hostname.toLowerCase().startsWith('campaign.');
+        return isCampHost ||
+            typeLower.includes('political') || typeLower.includes('campaign') ||
+            catLower.includes('campaign') || catLower.includes('political') ||
+            subLower.includes('campaign') || subLower.includes('political') ||
+            role === 'campaign_admin' || role === 'campaign_manager' || role === 'political_admin';
+    }, [props.currentInstitution, institutionType, props.activeRole, props.currentUser?.role]);
 
     const isAlumni = useMemo(() => {
         const cat = props.currentInstitution?.category;
@@ -1077,7 +1086,7 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
     }, [props.activeRole, props.currentUser?.role, (props.currentUser as any)?.roles]);
 
     const isRetailAgency = useMemo(() => {
-        if (props.currentInstitution?.institutionType === 'Church' || props.currentInstitution?.institutionType === 'Hospitality' || props.currentInstitution?.institutionType === 'Car Showroom' || isAutoMarket || isLaw) return false;
+        if (isCampaign || props.currentInstitution?.institutionType === 'Church' || props.currentInstitution?.institutionType === 'Hospitality' || props.currentInstitution?.institutionType === 'Car Showroom' || isAutoMarket || isLaw) return false;
         const subType = (props.currentInstitution?.businessSubType || '').toLowerCase();
         const type = (props.currentInstitution?.institutionType || '').toLowerCase();
         const cat = (props.currentInstitution?.category || '').toLowerCase();
@@ -1128,6 +1137,8 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                 if (role === 'mechanic_admin') {
                     setActiveScope('logistics');
                 }
+            } else if (isCampaign) {
+                setActiveTab('campaign');
             } else if (isChurch || role === 'church_admin') {
                 setActiveTab('church');
             } else if (isHospitality || role === 'hospitality_admin') {
@@ -1421,8 +1432,7 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
 
         if (isCampaign) {
             return [
-                { id: 'dashboard', label: 'Overview', icon: <ChartPieIcon className="w-5 h-5 mr-2" /> },
-                { id: 'community', label: 'Campaign Strategy', icon: <UserGroupIcon className="w-5 h-5 mr-2" /> },
+                { id: 'campaign', label: 'War Room', icon: <ChartPieIcon className="w-5 h-5 mr-2" /> },
                 { id: 'users', label: 'Campaign Staff', icon: <UserGroupIcon className="w-5 h-5 mr-2" /> },
                 { id: 'comms', label: 'Broadcaster', icon: <ChatBubbleBottomCenterTextIcon className="w-5 h-5 mr-2" /> },
                 { id: 'reports', label: 'Analytics', icon: <ChartBarIcon className="w-5 h-5 mr-2" /> },
