@@ -681,6 +681,7 @@ export const App: React.FC = () => {
             if (hostname === 'transport.eduai.co.ke' || hostname.includes('shuttle')) return 'logistics';
             if (hostname.includes('community')) return 'community';
             if (hostname.includes('showroom')) return 'showroom';
+            if (hostname.startsWith('campaign.')) return 'campaign';
             return null;
         } catch (e) { return null; }
     });
@@ -710,11 +711,12 @@ export const App: React.FC = () => {
             
             if (isMarketingSubdomain || params.get('view') === 'showcase' || params.get('view') === 'marketing') return true;
 
-            // Subdomain detection for Alumnae Portal
+            // Subdomain detection for Alumnae & Campaign Portals
             const isAlumnaeSubdomain = hostname.startsWith('alumnae.') || hostname.startsWith('alumni.') || hostname.startsWith('network.') || hostname.startsWith('circle.') || hostname.includes('almamater') || hostname.includes('alma_mater');
+            const isCampaignSubdomain = hostname.startsWith('campaign.');
             
             const isLessonManageLink = !!window.location.pathname.match(/^\/ds\/lesson\/([^\/]+)\/manage\/?$/);
-            if (isAlumnaeSubdomain || isLessonManageLink) return false; // Don't show marketing if on alumnae subdomain or lesson link
+            if (isAlumnaeSubdomain || isCampaignSubdomain || isLessonManageLink) return false; // Don't show marketing if on alumnae/campaign subdomain or lesson link
             
             const isAlumnaeDeepLink = params.get('school') || params.get('alumnae') || params.get('view') === 'alumnae_register' || params.get('view') === 'alumnae_social' || params.get('view') === 'alumnae_portal';
             const isPasswordReset = !!params.get('resetToken');
