@@ -21,8 +21,9 @@ import { RetailReportsDashboard } from './RetailReportsDashboard';
 import { StoreConfigManager } from './StoreConfigManager';
 import { RetailStockReceipts } from './RetailStockReceipts';
 import { RetailLayawayManager } from './RetailLayawayManager';
-import { RetailInventoryItem, RetailStore, User, RetailExpense, Requisition, Course, CountyInventoryItem, VoteHead, ActivityLog } from '../../types';
+import { RetailInventoryItem, RetailStore, User, RetailExpense, Requisition, Course, CountyInventoryItem, VoteHead, ActivityLog, PayrollRecord, LeaveRequest } from '../../types';
 import { ActivityLogPanel } from '../common/ActivityLogPanel';
+const HRManager = React.lazy(() => import('../HR/HRManager').then(m => ({ default: m.HRManager })));
 
 // Icons
 import { GridIcon as LayoutDashboard } from '../icons/GridIcon';
@@ -132,7 +133,10 @@ export function RetailManager(props: RetailManagerProps) {
         ? retailStores
         : (currentUser?.departmentId ? retailStores.filter(s => s.id === currentUser?.departmentId) : retailStores);
 
-    const [internalActiveView, setInternalActiveView] = useState<'dashboard' | 'stores' | 'inventory' | 'stock_inwards' | 'shipments' | 'transfers' | 'wishlist' | 'commissions' | 'pos' | 'layaway' | 'expenses' | 'requisitions' | 'cafe_menu' | 'vendors' | 'logistics' | 'teachers' | 'support_staff' | 'students' | 'reports' | 'config' | 'goods_in_lieu'>('dashboard');
+    const [internalActiveView, setInternalActiveView] = useState<'dashboard' | 'stores' | 'inventory' | 'stock_inwards' | 'shipments' | 'transfers' | 'wishlist' | 'commissions' | 'pos' | 'layaway' | 'expenses' | 'requisitions' | 'cafe_menu' | 'vendors' | 'logistics' | 'teachers' | 'support_staff' | 'students' | 'reports' | 'config' | 'goods_in_lieu' | 'hr_payroll'>('dashboard');
+    const [hrPayrollRecords, setHrPayrollRecords] = useState<PayrollRecord[]>([]);
+    const [hrLeaveRequests, setHrLeaveRequests] = useState<LeaveRequest[]>([]);
+    const [hrStaffList, setHrStaffList] = useState<User[]>([]);
     const [selectedUserForPOS, setSelectedUserForPOS] = useState<User | null>(null);
     const [notifications, setNotifications] = useState<AppNotification[]>([]);
     
@@ -183,6 +187,22 @@ export function RetailManager(props: RetailManagerProps) {
             return next;
         });
     };
+
+    useEffect(() => {
+        if (activeView !== 'hr_payroll' || !institutionId) return;
+        let cancelled = false;
+        Promise.all([
+            apiService.fetchModuleRecords<PayrollRecord>('payroll_records', institutionId).catch(() => []),
+            apiService.fetchModuleRecords<LeaveRequest>('leave_requests', institutionId).catch(() => []),
+            apiService.fetchModuleRecords<User>('users', institutionId).catch(() => []),
+        ]).then(([p, l, u]) => {
+            if (cancelled) return;
+            setHrPayrollRecords(p || []);
+            setHrLeaveRequests(l || []);
+            if (Array.isArray(u) && u.length > 0) setHrStaffList(u);
+        });
+        return () => { cancelled = true; };
+    }, [activeView, institutionId]);
 
     useEffect(() => {
         if (currentUser?.id) {
@@ -327,6 +347,8 @@ export function RetailManager(props: RetailManagerProps) {
             setActiveView('dashboard');
         } else if (['expenses', 'reports', 'commissions'].includes(activeView) && !isFinanceRole) {
             setActiveView('dashboard');
+        } else if (activeView === 'hr_payroll' && !(isFinanceRole || isManagerRole)) {
+            setActiveView('dashboard');
         }
     }, [activeView, isManagerRole, isFinanceRole]);
 
@@ -374,6 +396,7 @@ export function RetailManager(props: RetailManagerProps) {
             
             // Financials & Requests
             { id: 'expenses', label: 'Operating Expenses', description: 'Daily shop & store expenditures', icon: Receipt, category: 'financials', color: 'from-red-500 to-rose-600' },
+            { id: 'hr_payroll', label: 'HR & Payroll', description: 'Staff roster, leave, attendance & payroll', icon: BriefcaseIcon, category: 'financials', color: 'from-indigo-500 to-purple-600' },
             { id: 'requisitions', label: 'Requisitions', description: 'Stock restock & approval orders', icon: FileText, category: 'financials', badge: pendingReqCount > 0 ? `${pendingReqCount} New` : undefined, color: 'from-purple-500 to-indigo-600' },
             
             // System & Intelligence
@@ -386,8 +409,8 @@ export function RetailManager(props: RetailManagerProps) {
             if (['stores', 'config', 'activity_log'].includes(item.id)) {
                 return isManagerRole;
             }
-            if (['expenses', 'reports', 'commissions'].includes(item.id)) {
-                return isFinanceRole;
+            if (['expenses', 'reports', 'commissions', 'hr_payroll'].includes(item.id)) {
+                return isFinanceRole || isManagerRole;
             }
             return true;
         });
@@ -1158,6 +1181,78 @@ export function RetailManager(props: RetailManagerProps) {
                                 inventory={inventory}
                                 retailStores={filteredRetailStores}
                             />
+                        )}
+
+                        {activeView === 'hr_payroll' && (
+                            (isFinanceRole || isManagerRole) ? (
+                                <React.Suspense fallback={<div className="p-12 text-center text-xs font-bold text-slate-400">Loading HR &amp; Payroll...</div>}>
+                                    <HRManager
+                                        currentUser={currentUser}
+                                        staff={(hrStaffList.length > 0 ? hrStaffList : allUsers).filter(u => !['student', 'learner', 'pupil', 'parent', 'customer'].includes(String(u.role || '').toLowerCase()))}
+                                        users={hrStaffList.length > 0 ? hrStaffList : allUsers}
+                                        payrollRecords={hrPayrollRecords}
+                                        leaveRequests={hrLeaveRequests}
+                                        institution={currentInstitution || ({ id: institutionId, name: 'Retail Agency' } as any)}
+                                        onProcessPayroll={async (records) => {
+                                            for (const rec of records) {
+                                                await apiService.saveModuleRecord('payroll_records', {
+                                                    ...rec,
+                                                    institutionId: rec.institutionId || institutionId,
+                                                });
+                                            }
+                                            const updated = await apiService.fetchModuleRecords<PayrollRecord>('payroll_records', institutionId).catch(() => []);
+                                            setHrPayrollRecords(updated || []);
+                                        }}
+                                        onUpdateLeaveStatus={async (id, status) => {
+                                            const existing = hrLeaveRequests.find(l => l.id === id);
+                                            if (existing) {
+                                                await apiService.saveModuleRecord('leave_requests', { ...existing, status });
+                                                const updated = await apiService.fetchModuleRecords<LeaveRequest>('leave_requests', institutionId).catch(() => []);
+                                                setHrLeaveRequests(updated || []);
+                                            }
+                                        }}
+                                        onAddUser={async (data) => {
+                                            await apiService.saveModuleRecord('users', {
+                                                ...data,
+                                                id: data.id || `usr_${Date.now()}`,
+                                                institutionId,
+                                                institution_id: institutionId,
+                                            });
+                                            const updated = await apiService.fetchModuleRecords<User>('users', institutionId).catch(() => []);
+                                            setHrStaffList(updated || []);
+                                        }}
+                                        onEditUser={async (id, data) => {
+                                            if (onEditUser) {
+                                                await onEditUser(id, data);
+                                            } else {
+                                                const existing = (hrStaffList.length > 0 ? hrStaffList : allUsers).find(u => u.id === id);
+                                                await apiService.saveModuleRecord('users', { ...(existing || {}), ...data, id });
+                                            }
+                                            const updated = await apiService.fetchModuleRecords<User>('users', institutionId).catch(() => []);
+                                            setHrStaffList(updated || []);
+                                        }}
+                                        onDeleteUser={async (id) => {
+                                            await apiService.deleteModuleRecord('users', id);
+                                            const updated = await apiService.fetchModuleRecords<User>('users', institutionId).catch(() => []);
+                                            setHrStaffList(updated || []);
+                                        }}
+                                        onRefreshData={async () => {
+                                            const [p, l, u] = await Promise.all([
+                                                apiService.fetchModuleRecords<PayrollRecord>('payroll_records', institutionId).catch(() => []),
+                                                apiService.fetchModuleRecords<LeaveRequest>('leave_requests', institutionId).catch(() => []),
+                                                apiService.fetchModuleRecords<User>('users', institutionId).catch(() => []),
+                                            ]);
+                                            setHrPayrollRecords(p || []);
+                                            setHrLeaveRequests(l || []);
+                                            setHrStaffList(u || []);
+                                        }}
+                                    />
+                                </React.Suspense>
+                            ) : (
+                                <div className="p-12 bg-rose-50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900 rounded-[2.5rem] text-rose-800 dark:text-rose-400 font-black text-sm uppercase tracking-widest text-center shadow-lg">
+                                    ⛔ Access Denied: HR &amp; Payroll is restricted to management and finance personnel.
+                                </div>
+                            )
                         )}
 
                         {activeView === 'reports' && (
