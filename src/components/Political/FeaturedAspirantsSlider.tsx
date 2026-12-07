@@ -434,22 +434,48 @@ export const FeaturedAspirantsSlider: React.FC<FeaturedAspirantsSliderProps> = (
                 {/* Main Graphical Poster Slide */}
                 <div className="relative rounded-[2rem] border border-white/15 bg-slate-900/95 overflow-hidden shadow-2xl shadow-indigo-950/60">
                     <div className="grid grid-cols-1 lg:grid-cols-12">
-                        {/* Left Graphical Poster / Portrait Column */}
-                        <div className="lg:col-span-5 relative min-h-[300px] sm:min-h-[380px] overflow-hidden flex flex-col justify-between p-6">
+                        {/* Left Graphical Poster / Portrait Column — full uncropped display */}
+                        <div className="lg:col-span-6 relative min-h-[420px] sm:min-h-[500px] lg:min-h-[540px] bg-slate-950 overflow-hidden flex flex-col justify-between p-4 sm:p-6">
                             {currentSlide.posterImage || currentSlide.profilePicture ? (
-                                <img
-                                    src={currentSlide.posterImage || currentSlide.profilePicture}
-                                    alt={currentSlide.candidateName}
-                                    className="absolute inset-0 w-full h-full object-cover object-top"
-                                />
+                                <>
+                                    {/* Ambient blurred backdrop so any aspect ratio looks studio-framed */}
+                                    <img
+                                        src={currentSlide.posterImage || currentSlide.profilePicture}
+                                        alt=""
+                                        aria-hidden="true"
+                                        className="absolute inset-0 w-full h-full object-cover opacity-30 blur-2xl scale-110 pointer-events-none"
+                                    />
+                                    {/* Full uncropped poster / portrait */}
+                                    <div className="relative z-10 flex-1 flex items-center justify-center py-8 sm:py-10">
+                                        <img
+                                            src={currentSlide.posterImage || currentSlide.profilePicture}
+                                            alt={currentSlide.candidateName}
+                                            className="w-full max-h-[440px] sm:max-h-[480px] object-contain rounded-2xl shadow-2xl"
+                                        />
+                                    </div>
+                                </>
                             ) : (
-                                <div className={`absolute inset-0 bg-gradient-to-br ${currentSlide.accentGradient}`} />
+                                <>
+                                    <div className={`absolute inset-0 bg-gradient-to-br ${currentSlide.accentGradient}`} />
+                                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/55 to-slate-950/30" />
+                                    <div className="relative z-10 my-auto flex items-center justify-center py-6">
+                                        <div className="w-28 h-28 sm:w-36 sm:h-36 rounded-3xl bg-white/15 backdrop-blur-md border-2 border-white/30 flex items-center justify-center shadow-2xl">
+                                            <span className="text-4xl sm:text-5xl font-black text-white">
+                                                {currentSlide.candidateName
+                                                    .split(' ')
+                                                    .filter(Boolean)
+                                                    .slice(0, 2)
+                                                    .map(w => w[0])
+                                                    .join('')}
+                                            </span>
+                                        </div>
+                                    </div>
+                                </>
                             )}
-                            <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/55 to-slate-950/30" />
 
                             {/* Top Badges */}
-                            <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
-                                <span className="px-3 py-1 rounded-full bg-slate-950/80 backdrop-blur-md border border-white/20 text-white text-[10px] font-black uppercase tracking-widest inline-flex items-center gap-1.5">
+                            <div className="absolute top-4 inset-x-4 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+                                <span className="px-3 py-1 rounded-full bg-slate-950/85 backdrop-blur-md border border-white/20 text-white text-[10px] font-black uppercase tracking-widest inline-flex items-center gap-1.5">
                                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
                                     {currentSlide.position} Spotlight
                                 </span>
@@ -465,68 +491,45 @@ export const FeaturedAspirantsSlider: React.FC<FeaturedAspirantsSliderProps> = (
                                             In Your Area
                                         </span>
                                     ) : currentSlide.isShowcase ? (
-                                        <span className="px-2.5 py-1 rounded-full bg-white/15 backdrop-blur-md text-white text-[10px] font-bold uppercase">
+                                        <span className="px-2.5 py-1 rounded-full bg-slate-950/80 backdrop-blur-md border border-white/15 text-white text-[10px] font-bold uppercase">
                                             Sample Showcase
                                         </span>
                                     ) : null}
                                 </div>
                             </div>
-
-                            {/* Center Monogram if no photo uploaded yet */}
-                            {!currentSlide.posterImage && !currentSlide.profilePicture && (
-                                <div className="relative z-10 my-auto flex items-center justify-center py-6">
-                                    <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-3xl bg-white/15 backdrop-blur-md border-2 border-white/30 flex items-center justify-center shadow-2xl">
-                                        <span className="text-4xl sm:text-5xl font-black text-white">
-                                            {currentSlide.candidateName
-                                                .split(' ')
-                                                .filter(Boolean)
-                                                .slice(0, 2)
-                                                .map(w => w[0])
-                                                .join('')}
-                                        </span>
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* Bottom Poster Caption */}
-                            <div className="relative z-10 space-y-2 pt-4">
-                                <div className="flex items-center gap-2">
-                                    {currentSlide.logoUrl ? (
-                                        <img
-                                            src={currentSlide.logoUrl}
-                                            alt={currentSlide.partyName}
-                                            className="w-8 h-8 rounded-lg object-cover border border-white/30 bg-white"
-                                        />
-                                    ) : (
-                                        <div className="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300">
-                                            <Flag className="w-4 h-4" />
-                                        </div>
-                                    )}
-                                    <span className="text-xs font-black uppercase tracking-wider text-emerald-300">
-                                        {currentSlide.partyName}
-                                    </span>
-                                </div>
-                                <h3 className="text-2xl sm:text-3xl font-black tracking-tight text-white leading-tight">
-                                    {currentSlide.candidateName}
-                                </h3>
-                                <p className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
-                                    <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                                    {[currentSlide.ward, currentSlide.constituency, `${currentSlide.county} County`]
-                                        .filter(Boolean)
-                                        .join(' • ')}
-                                </p>
-                            </div>
                         </div>
 
                         {/* Right Manifesto Pillars & Voter CTAs */}
-                        <div className="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-between space-y-6 bg-slate-900/95">
+                        <div className="lg:col-span-6 p-6 sm:p-8 flex flex-col justify-between space-y-6 bg-slate-900/95">
                             <div className="space-y-5">
                                 <div className="flex items-start justify-between gap-4">
-                                    <div className="space-y-1">
-                                        <p className="text-[10px] font-black uppercase tracking-[0.2em] text-indigo-400">
-                                            Campaign Manifesto Highlights
+                                    <div className="space-y-2">
+                                        <div className="flex items-center gap-2">
+                                            {currentSlide.logoUrl ? (
+                                                <img
+                                                    src={currentSlide.logoUrl}
+                                                    alt={currentSlide.partyName}
+                                                    className="w-7 h-7 rounded-lg object-cover border border-white/30 bg-white"
+                                                />
+                                            ) : (
+                                                <div className="w-7 h-7 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300">
+                                                    <Flag className="w-3.5 h-3.5" />
+                                                </div>
+                                            )}
+                                            <span className="text-[11px] font-black uppercase tracking-wider text-emerald-300">
+                                                {currentSlide.partyName}
+                                            </span>
+                                        </div>
+                                        <h3 className="text-2xl sm:text-3xl font-black tracking-tight text-white leading-tight">
+                                            {currentSlide.candidateName}
+                                        </h3>
+                                        <p className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+                                            <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                            {[currentSlide.ward, currentSlide.constituency, `${currentSlide.county} County`]
+                                                .filter(Boolean)
+                                                .join(' • ')}
                                         </p>
-                                        <p className="text-lg sm:text-xl font-black text-white leading-snug">
+                                        <p className="text-base sm:text-lg font-bold text-indigo-200 leading-snug pt-1">
                                             “{currentSlide.tagline}”
                                         </p>
                                     </div>
