@@ -208,10 +208,12 @@ export const ExcelSmartImporter: React.FC<ExcelSmartImporterProps> = ({
             } else if (fKey === 'boardingStatus') {
                 const match = lowerHeaders.find(h =>
                     h.clean.includes('residence') ||
+                    h.clean.includes('residency') ||
                     h.clean.includes('boarding') ||
                     h.clean.includes('boarder') ||
                     h.clean.includes('day scholar') ||
-                    h.clean.includes('accommodation')
+                    h.clean.includes('accommodation') ||
+                    h.clean.includes('hostel')
                 );
                 matchedHeader = match?.raw;
             } else if (fKey === 'parentPhone') {
