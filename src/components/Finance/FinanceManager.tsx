@@ -115,6 +115,7 @@ const OpeningBalanceSettingsView = React.lazy(() => import('./OpeningBalanceSett
 const FinancialYearSettingsView = React.lazy(() => import('./FinancialYearSettingsView').then(m => ({ default: m.FinancialYearSettingsView })));
 const AccountsGrantsSettingsView = React.lazy(() => import('./AccountsGrantsSettingsView').then(m => ({ default: m.AccountsGrantsSettingsView })));
 const FeeStructureBuilderSettingsView = React.lazy(() => import('./FeeStructureBuilderSettingsView').then(m => ({ default: m.FeeStructureBuilderSettingsView })));
+const TransportSubscriptionsAdminTab = React.lazy(() => import('../TransportSubscriptionsAdminTab').then(m => ({ default: m.TransportSubscriptionsAdminTab })));
 import { SiblingPaymentSplitterModal } from './SiblingPaymentSplitterModal';
 import { BoardingHouseholdBalanceManager } from './BoardingHouseholdBalanceManager';
 import { FeePromissoryTracker } from './FeePromissoryTracker';
@@ -237,7 +238,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
     
     // Dynamic Tabs based on Institution Type
     const isProcurementOfficer = props.currentUser?.role === 'procurement_officer' || (props.currentUser?.roles || []).includes('procurement_officer');
-    const [activeTab, setActiveTab] = useState<'home' | 'billing' | 'balances' | 'receipts' | 'pocket_money' | 'parent_portal' | 'student_invoices' | 'wizard' | 'gok_capitation' | 'bursaries' | 'expenses' | 'audit' | 'requisitions' | 'config' | 'settings' | 'goods_in_lieu' | 'payroll' | 'reports' | 'transfers' | 'users' | 'logistics'>(isProcurementOfficer ? 'requisitions' : 'home');
+    const [activeTab, setActiveTab] = useState<'home' | 'billing' | 'balances' | 'receipts' | 'pocket_money' | 'parent_portal' | 'student_invoices' | 'wizard' | 'gok_capitation' | 'bursaries' | 'expenses' | 'audit' | 'requisitions' | 'config' | 'settings' | 'goods_in_lieu' | 'payroll' | 'transport_subscriptions' | 'reports' | 'transfers' | 'users' | 'logistics'>(isProcurementOfficer ? 'requisitions' : 'home');
     const [invoicesMainTab, setInvoicesMainTab] = useState<'ledger' | 'uninvoiced' | 'history' | 'wizard'>('ledger');
     const [hrSubTab, setHrSubTab] = useState<'roster' | 'payroll' | 'leave' | 'attendance' | 'reports' | 'analytics' | 'categories'>('roster');
     const [reportsSubTab, setReportsSubTab] = useState<'fy_reports' | 'collection' | 'outstanding' | 'ledger' | 'expenses' | 'payroll_summary' | 'annual' | 'student_statement' | 'invoices' | 'activity_logs' | 'household_balances' | 'promissory_commitments' | 'revenue_warroom' | 'exam_permits' | 'annual_wizard'>('collection');
@@ -12911,6 +12912,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                         { id: 'requisitions', label: 'Requisitions', icon: ClipboardListIcon },
                         { id: 'logistics', label: 'Logistics & Transit', icon: TruckIcon },
                         { id: 'payroll', label: 'Payroll & HR', icon: BriefcaseIcon },
+                        { id: 'transport_subscriptions', label: 'Parent Verification & Transport', icon: DevicePhoneMobileIcon },
                         { id: 'reports', label: 'Financial Reports', icon: BarChart3Icon },
                         { id: 'audit', label: 'Fiscal Audit', icon: ShieldCheckIcon },
                         { id: 'users', label: 'System Users', icon: UserGroupIcon },
@@ -13055,6 +13057,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                     <span className="text-[11px] font-black text-slate-400 uppercase tracking-widest">
                                         {(activeTab as string) === 'payroll' ? 'Human Capital Module' : 
                                          activeTab === 'gok_capitation' ? 'GoK Capitation Module' :
+                                         activeTab === 'transport_subscriptions' ? 'Parent Verification & Transport Portal' :
                                          activeTab === 'transfers' ? 'Transfers Module' :
                                          'Finance Module'}
                                     </span>
@@ -17411,6 +17414,18 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
 
                         </div>
                     </div>
+                )}
+
+                {activeTab === 'transport_subscriptions' && props.institution && (
+                    <Suspense fallback={<div className="p-12 text-center text-slate-400 font-bold text-xs uppercase tracking-widest animate-pulse">Loading Parent Verification &amp; Transport Portal...</div>}>
+                        <TransportSubscriptionsAdminTab
+                            institution={props.institution}
+                            routes={[]}
+                            users={props.users || mergedStudents}
+                            currentUser={props.currentUser}
+                            onRefreshParent={props.onRefreshData}
+                        />
+                    </Suspense>
                 )}
 
                 {activeTab === 'reports' && (() => {
