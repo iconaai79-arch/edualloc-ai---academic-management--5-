@@ -4145,6 +4145,7 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                                         semesterId={activeSemester?.id || ''}
                                         timetableSettings={ttSettings}
                                         aiModelTier={props.currentInstitution?.aiModelTier}
+                                        institutionId={props.currentInstitution?.id || ''}
                                     />
                                 </Suspense>
                             )}

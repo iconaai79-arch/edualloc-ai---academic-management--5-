@@ -2,6 +2,7 @@
 import React, { useState, useMemo } from 'react';
 import type { Subject, User, Room, TimetableEntry, AcademicYear, Semester, TimetableSettings, Course } from '../types';
 import { analyzeTimetableSpreadsheet } from '../services/geminiService';
+import { apiService } from '../services/apiService';
 import { SparklesIcon } from './icons/SparklesIcon';
 import { XIcon } from './icons/XIcon';
 
@@ -21,6 +22,16 @@ interface TimetableImporterProps {
     semesterId: string;
     timetableSettings: TimetableSettings;
     aiModelTier?: string;
+    institutionId?: string;
+}
+
+const AUTO_CREATE = '__AUTO_CREATE__';
+
+interface PendingAutoCreates {
+    teachers: Array<{ id: string; name: string; role: string }>;
+    subjects: Array<{ id: string; name: string; code: string }>;
+    rooms: Array<{ id: string; name: string }>;
+    courses: Array<{ id: string; name: string; code: string; levelId: string; subjectIds: string[] }>;
 }
 
 type ImportStep = 'upload' | 'mapping' | 'xml_mapping' | 'preview' | 'importing' | 'error';
@@ -52,13 +63,16 @@ const normalizeToken = (s: string) =>
         .trim();
 
 
-export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, onClose, subjects, lecturers, rooms, courses, onImport, academicYearId, semesterId, timetableSettings, aiModelTier }) => {
+export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, onClose, subjects, lecturers, rooms, courses, onImport, academicYearId, semesterId, timetableSettings, aiModelTier, institutionId }) => {
+    const resolvedInstitutionId = institutionId || courses[0]?.institutionId || subjects[0]?.institutionId || lecturers[0]?.institutionId || rooms[0]?.institutionId || '';
     const [step, setStep] = useState<ImportStep>('upload');
     const [file, setFile] = useState<File | null>(null);
     const [fileHeaders, setFileHeaders] = useState<string[]>([]);
     const [aiMapping, setAiMapping] = useState<Record<MappingField, string | null> | null>(null);
     const [userMapping, setUserMapping] = useState<Record<MappingField, string> | null>(null);
     const [parsedData, setParsedData] = useState<{ valid: any[], invalid: { row: any, error: string }[] } | null>(null);
+    const [pendingAutoCreates, setPendingAutoCreates] = useState<PendingAutoCreates>({ teachers: [], subjects: [], rooms: [], courses: [] });
+    const [isSavingImport, setIsSavingImport] = useState(false);
     const [errorMessage, setErrorMessage] = useState<string>('');
     const [rawData, setRawData] = useState<any[]>([]);
     const [ascXml, setAscXml] = useState<AscXmlParsed | null>(null);
@@ -178,10 +192,14 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
                 const normL = normalizeToken(l.name);
                 return tokensX.some(tok => normL.includes(tok));
             });
-            if (fuzzy) tMap[xt.id] = fuzzy.id;
+            if (fuzzy) {
+                tMap[xt.id] = fuzzy.id;
+            } else {
+                tMap[xt.id] = AUTO_CREATE;
+            }
         });
 
-        // Auto-match subjects by code or name
+        // Auto-match subjects by code or name (or mark for auto-registration)
         const sMap: Record<string, string> = {};
         xmlSubjects.forEach(xs => {
             const codeLow = xs.short.toLowerCase().trim();
@@ -189,10 +207,10 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
             const match = subjects.find(
                 s => s.code.toLowerCase().trim() === codeLow || s.name.toLowerCase().trim() === nameLow
             );
-            if (match) sMap[xs.id] = match.id;
+            sMap[xs.id] = match ? match.id : AUTO_CREATE;
         });
 
-        // Auto-match classes to Course / Level
+        // Auto-match classes to Course / Level (or mark for auto-registration)
         const cMap: Record<string, string> = {};
         xmlClasses.forEach(xc => {
             const nLow = xc.name.toLowerCase().trim();
@@ -202,7 +220,7 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
                 return lLow.includes(nLow) || (sLow && lLow.includes(sLow));
             });
             if (match) cMap[xc.id] = match.key;
-            else if (courseLevelOptions.length === 1) cMap[xc.id] = courseLevelOptions[0].key;
+            else cMap[xc.id] = AUTO_CREATE;
         });
 
         // Auto-match rooms
@@ -284,6 +302,75 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
         const validEntries: Omit<TimetableEntry, 'id' | 'institutionId' | 'academicYearId' | 'semesterId'>[] = [];
         const invalidRows: { row: any; error: string }[] = [];
 
+        const autoCreates: PendingAutoCreates = { teachers: [], subjects: [], rooms: [], courses: [] };
+        const teacherByKey = new Map<string, string>();
+        const subjectByKey = new Map<string, string>();
+        const roomByKey = new Map<string, string>();
+        const courseByKey = new Map<string, { courseId: string; levelId: string }>();
+
+        const getOrCreateXmlTeacher = (tid: string): string => {
+            const mapped = xmlTeacherMap[tid];
+            if (mapped && mapped !== AUTO_CREATE) return mapped;
+            if (mapped === '') return '';
+            if (teacherByKey.has(tid)) return teacherByKey.get(tid)!;
+            const xt = ascXml.teachers.find(t => t.id === tid);
+            const name = xt?.name?.trim() || `Teacher ${tid.slice(0, 6)}`;
+            const newId = `usr_asc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+            teacherByKey.set(tid, newId);
+            autoCreates.teachers.push({ id: newId, name, role: 'teacher' });
+            return newId;
+        };
+
+        const getOrCreateXmlSubject = (sid: string): string => {
+            const mapped = xmlSubjectMap[sid];
+            if (mapped && mapped !== AUTO_CREATE) return mapped;
+            if (mapped === '') return '';
+            if (subjectByKey.has(sid)) return subjectByKey.get(sid)!;
+            const xs = ascXml.subjects.find(s => s.id === sid);
+            const name = xs?.name?.trim() || `Subject ${sid.slice(0, 6)}`;
+            const code = xs?.short?.trim() || name.slice(0, 4).toUpperCase();
+            const newId = `sub_asc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+            subjectByKey.set(sid, newId);
+            autoCreates.subjects.push({ id: newId, name, code });
+            return newId;
+        };
+
+        const getOrCreateXmlRoom = (rid?: string): string => {
+            if (rid && xmlRoomMap[rid]) return xmlRoomMap[rid];
+            if (defaultXmlRoomId) return defaultXmlRoomId;
+            if (rooms[0]?.id) return rooms[0].id;
+            const xr = rid ? ascXml.classrooms.find(r => r.id === rid) : undefined;
+            const rKey = xr?.name || 'General Room';
+            if (roomByKey.has(rKey)) return roomByKey.get(rKey)!;
+            const newId = `rm_asc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+            roomByKey.set(rKey, newId);
+            autoCreates.rooms.push({ id: newId, name: rKey });
+            return newId;
+        };
+
+        const getOrCreateXmlClass = (cid: string, subjectId: string): { courseId: string; levelId: string } => {
+            const mapped = cid ? xmlClassMap[cid] : '';
+            if (mapped && mapped !== AUTO_CREATE) {
+                const [cId, lId] = mapped.split('::');
+                return { courseId: cId || '', levelId: lId || '' };
+            }
+            if (courseByKey.has(cid || 'default')) {
+                const existing = courseByKey.get(cid || 'default')!;
+                const cObj = autoCreates.courses.find(c => c.id === existing.courseId);
+                if (cObj && !cObj.subjectIds.includes(subjectId)) cObj.subjectIds.push(subjectId);
+                return existing;
+            }
+            const xc = ascXml.classes.find(c => c.id === cid);
+            const name = xc?.name?.trim() || 'General Class';
+            const code = xc?.short?.trim() || name.slice(0, 6).toUpperCase();
+            const courseId = `crs_asc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+            const levelId = `lvl_asc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+            const res = { courseId, levelId };
+            courseByKey.set(cid || 'default', res);
+            autoCreates.courses.push({ id: courseId, name, code, levelId, subjectIds: [subjectId] });
+            return res;
+        };
+
         ascXml.cards.forEach((card, idx) => {
             const lesson = ascXml.lessons[card.lessonId];
             if (!lesson) {
@@ -296,19 +383,15 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
                 return;
             }
 
-            const subjectId = xmlSubjectMap[lesson.subjectId];
+            const subjectId = getOrCreateXmlSubject(lesson.subjectId);
             if (!subjectId) {
                 const xs = ascXml.subjects.find(s => s.id === lesson.subjectId);
-                invalidRows.push({ row: { rowIndex: idx + 1 }, error: `Subject "${xs?.name || lesson.subjectId}" is not linked.` });
+                invalidRows.push({ row: { rowIndex: idx + 1 }, error: `Subject "${xs?.name || lesson.subjectId}" skipped.` });
                 return;
             }
 
             const roomIds = card.classroomIds.length > 0 ? card.classroomIds : lesson.classroomIds;
-            const resolvedRoomId = (roomIds[0] && xmlRoomMap[roomIds[0]]) || defaultXmlRoomId || rooms[0]?.id || '';
-            if (!resolvedRoomId) {
-                invalidRows.push({ row: { rowIndex: idx + 1 }, error: 'No room linked or default room selected.' });
-                return;
-            }
+            const resolvedRoomId = getOrCreateXmlRoom(roomIds[0]);
 
             const activeDays: string[] = [];
             for (let i = 0; i < card.days.length; i++) {
@@ -321,16 +404,15 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
                 return;
             }
 
-            const linkedTeachers = lesson.teacherIds.map(tid => ({
-                tid,
-                lecturerId: xmlTeacherMap[tid],
-            }));
-            const validTeachers = linkedTeachers.filter(x => Boolean(x.lecturerId));
+            const validTeachers = lesson.teacherIds
+                .map(tid => ({ tid, lecturerId: getOrCreateXmlTeacher(tid) }))
+                .filter(x => Boolean(x.lecturerId));
+
             if (validTeachers.length === 0) {
                 const names = lesson.teacherIds
                     .map(tid => ascXml.teachers.find(t => t.id === tid)?.name || tid)
                     .join(', ');
-                invalidRows.push({ row: { rowIndex: idx + 1 }, error: `Teacher(s) "${names}" not linked to existing staff.` });
+                invalidRows.push({ row: { rowIndex: idx + 1 }, error: `Teacher(s) "${names}" skipped.` });
                 return;
             }
 
@@ -338,23 +420,7 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
             let pushedForCard = false;
 
             classList.forEach(cid => {
-                const mappedClassKey = cid ? xmlClassMap[cid] : '';
-                let courseId = '';
-                let courseLevelId = '';
-                if (mappedClassKey) {
-                    const [cId, lId] = mappedClassKey.split('::');
-                    courseId = cId || '';
-                    courseLevelId = lId || '';
-                } else {
-                    for (const course of courses) {
-                        const level = course.levels.find(l => l.subjectIds.includes(subjectId));
-                        if (level) {
-                            courseId = course.id;
-                            courseLevelId = level.id;
-                            break;
-                        }
-                    }
-                }
+                const { courseId, levelId: courseLevelId } = getOrCreateXmlClass(cid, subjectId);
                 if (!courseId) return;
 
                 activeDays.forEach(day => {
@@ -382,10 +448,11 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
             });
 
             if (!pushedForCard) {
-                invalidRows.push({ row: { rowIndex: idx + 1 }, error: 'Class/Course is not linked.' });
+                invalidRows.push({ row: { rowIndex: idx + 1 }, error: 'Class/Course could not be resolved.' });
             }
         });
 
+        setPendingAutoCreates(autoCreates);
         setParsedData({ valid: validEntries, invalid: invalidRows });
         setStep('preview');
     };
@@ -397,9 +464,14 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
         const validEntries: Omit<TimetableEntry, 'id' | 'institutionId' | 'academicYearId' | 'semesterId'>[] = [];
         const invalidRows: { row: any, error: string }[] = [];
 
+        const autoCreates: PendingAutoCreates = { teachers: [], subjects: [], rooms: [], courses: [] };
+        const teacherByKey = new Map<string, string>();
+        const subjectByKey = new Map<string, string>();
+        const roomByKey = new Map<string, string>();
+        let fallbackCourse: { courseId: string; levelId: string } | null = null;
+
         rawData.forEach((row, index) => {
             try {
-                // --- Extract common data first ---
                 const subjectCode = userMapping.subjectCode ? row[userMapping.subjectCode] : null;
                 const lecturerName = userMapping.lecturerName ? row[userMapping.lecturerName] : null;
                 const roomName = userMapping.roomName ? row[userMapping.roomName] : null;
@@ -414,14 +486,30 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
                     throw new Error("Invalid Start Time format.");
                 }
 
-                const subjectId = subjectMap.get(String(subjectCode).toLowerCase().trim());
-                if (!subjectId) throw new Error(`Subject with code "${subjectCode}" not found.`);
+                const subKey = String(subjectCode).toLowerCase().trim();
+                let subjectId = subjectMap.get(subKey) || subjectByKey.get(subKey);
+                if (!subjectId) {
+                    const cleanSub = String(subjectCode).trim();
+                    subjectId = `sub_xls_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+                    subjectByKey.set(subKey, subjectId);
+                    autoCreates.subjects.push({ id: subjectId, name: cleanSub, code: cleanSub.slice(0, 6).toUpperCase() });
+                }
 
-                const lecturerId = lecturerMap.get(String(lecturerName).toLowerCase().trim());
-                if (!lecturerId) throw new Error(`Lecturer with name "${lecturerName}" not found.`);
+                const lecKey = String(lecturerName).toLowerCase().trim();
+                let lecturerId = lecturerMap.get(lecKey) || teacherByKey.get(lecKey);
+                if (!lecturerId) {
+                    lecturerId = `usr_xls_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+                    teacherByKey.set(lecKey, lecturerId);
+                    autoCreates.teachers.push({ id: lecturerId, name: String(lecturerName).trim(), role: 'teacher' });
+                }
 
-                const roomId = roomMap.get(String(roomName).toLowerCase().trim());
-                if (!roomId) throw new Error(`Room with name "${roomName}" not found.`);
+                const rmKey = String(roomName).toLowerCase().trim();
+                let roomId = roomMap.get(rmKey) || roomByKey.get(rmKey);
+                if (!roomId) {
+                    roomId = `rm_xls_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+                    roomByKey.set(rmKey, roomId);
+                    autoCreates.rooms.push({ id: roomId, name: String(roomName).trim() });
+                }
 
                 let endTime;
                 const mappedEndTime = userMapping.endTime ? row[userMapping.endTime] : null;
@@ -429,8 +517,6 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
                 if (mappedEndTime) {
                     endTime = formatTime(mappedEndTime);
                 } else {
-                    const subject = subjects.find(s => s.id === subjectId);
-                    // Assume single period if not specified.
                     const duration = timetableSettings.periodLengthMinutes;
 
                     if (!duration) {
@@ -443,13 +529,11 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
 
                 if (!endTime) throw new Error("Could not determine End Time.");
 
-                // --- Find Course and Level association ---
                 let courseId = '';
                 let courseLevelId = '';
 
-                // Try to find which course/level this subject belongs to
                 for (const course of courses) {
-                    const level = course.levels.find(l => l.subjectIds.includes(subjectId));
+                    const level = course.levels.find(l => l.subjectIds.includes(subjectId!));
                     if (level) {
                         courseId = course.id;
                         courseLevelId = level.id;
@@ -457,8 +541,23 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
                     }
                 }
 
-                if (!courseId || !courseLevelId) {
-                    throw new Error(`Could not find course/level association for subject "${subjectCode}". Ensure the subject is linked to a course level in Settings.`);
+                if (!courseId && courses.length > 0 && courses[0].levels?.length > 0) {
+                    courseId = courses[0].id;
+                    courseLevelId = courses[0].levels[0].id;
+                }
+
+                if (!courseId) {
+                    if (!fallbackCourse) {
+                        const cId = `crs_xls_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+                        const lId = `lvl_xls_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+                        fallbackCourse = { courseId: cId, levelId: lId };
+                        autoCreates.courses.push({ id: cId, name: 'Imported Timetable Class', code: 'IMP', levelId: lId, subjectIds: [subjectId] });
+                    } else {
+                        const cObj = autoCreates.courses.find(c => c.id === fallbackCourse!.courseId);
+                        if (cObj && !cObj.subjectIds.includes(subjectId)) cObj.subjectIds.push(subjectId);
+                    }
+                    courseId = fallbackCourse.courseId;
+                    courseLevelId = fallbackCourse.levelId;
                 }
 
                 // --- Handle day logic ---
@@ -515,6 +614,7 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
             }
         });
 
+        setPendingAutoCreates(autoCreates);
         setParsedData({ valid: validEntries, invalid: invalidRows });
         setStep('preview');
     };
@@ -537,10 +637,54 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
         throw new Error(`Invalid time format: "${time}"`);
     };
 
-    const handleFinalImport = () => {
-        if (parsedData?.valid) {
-            onImport(parsedData.valid);
+    const handleFinalImport = async () => {
+        if (!parsedData?.valid) return;
+        setIsSavingImport(true);
+        try {
+            await Promise.all([
+                ...pendingAutoCreates.teachers.map(t =>
+                    apiService.saveModuleRecord('users', {
+                        id: t.id,
+                        name: t.name,
+                        role: t.role,
+                        email: `${t.name.toLowerCase().replace(/[^a-z0-9]+/g, '.')}.${t.id.slice(-4)}@eduai.local`,
+                        institutionId: resolvedInstitutionId,
+                        institution_id: resolvedInstitutionId,
+                    }).catch(() => {})
+                ),
+                ...pendingAutoCreates.subjects.map(s =>
+                    apiService.saveModuleRecord('subjects', {
+                        id: s.id,
+                        name: s.name,
+                        code: s.code,
+                        institutionId: resolvedInstitutionId,
+                        institution_id: resolvedInstitutionId,
+                    }).catch(() => {})
+                ),
+                ...pendingAutoCreates.rooms.map(r =>
+                    apiService.saveModuleRecord('rooms', {
+                        id: r.id,
+                        name: r.name,
+                        capacity: 40,
+                        institutionId: resolvedInstitutionId,
+                        institution_id: resolvedInstitutionId,
+                    }).catch(() => {})
+                ),
+                ...pendingAutoCreates.courses.map(c =>
+                    apiService.saveModuleRecord('courses', {
+                        id: c.id,
+                        name: c.name,
+                        code: c.code,
+                        levels: [{ id: c.levelId, name: 'Main', subjectIds: c.subjectIds }],
+                        institutionId: resolvedInstitutionId,
+                        institution_id: resolvedInstitutionId,
+                    }).catch(() => {})
+                ),
+            ]);
+            await onImport(parsedData.valid);
             onClose();
+        } finally {
+            setIsSavingImport(false);
         }
     };
 
@@ -631,7 +775,8 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
                                                 onChange={e => setXmlTeacherMap(prev => ({ ...prev, [xt.id]: e.target.value }))}
                                                 className="form-select text-sm"
                                             >
-                                                <option value="">-- Skip / Not Linked --</option>
+                                                <option value={AUTO_CREATE}>+ Auto-Register New Teacher</option>
+                                                <option value="">-- Skip Teacher --</option>
                                                 {lecturers.map(l => (
                                                     <option key={l.id} value={l.id}>{l.name} ({l.role})</option>
                                                 ))}
@@ -654,7 +799,8 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
                                                 onChange={e => setXmlSubjectMap(prev => ({ ...prev, [xs.id]: e.target.value }))}
                                                 className="form-select text-sm"
                                             >
-                                                <option value="">-- Skip / Not Linked --</option>
+                                                <option value={AUTO_CREATE}>+ Auto-Register New Subject</option>
+                                                <option value="">-- Skip Subject --</option>
                                                 {subjects.map(s => (
                                                     <option key={s.id} value={s.id}>{s.name} ({s.code})</option>
                                                 ))}
@@ -695,6 +841,7 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
                                                     onChange={e => setXmlClassMap(prev => ({ ...prev, [xc.id]: e.target.value }))}
                                                     className="form-select text-sm"
                                                 >
+                                                    <option value={AUTO_CREATE}>+ Auto-Register New Class / Course</option>
                                                     <option value="">-- Auto-detect from Subject --</option>
                                                     {courseLevelOptions.map(opt => (
                                                         <option key={opt.key} value={opt.key}>{opt.label}</option>
@@ -740,10 +887,21 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
                     {step === 'preview' && parsedData && (
                         <div className="space-y-6">
                             <h4 className="font-semibold text-lg">Import Preview</h4>
+                            {(pendingAutoCreates.teachers.length > 0 || pendingAutoCreates.subjects.length > 0 || pendingAutoCreates.courses.length > 0 || pendingAutoCreates.rooms.length > 0) && (
+                                <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-200 font-semibold">
+                                    Auto-Registering New Records on Import:{' '}
+                                    {[
+                                        pendingAutoCreates.teachers.length ? `${pendingAutoCreates.teachers.length} teacher(s)` : '',
+                                        pendingAutoCreates.subjects.length ? `${pendingAutoCreates.subjects.length} subject(s)` : '',
+                                        pendingAutoCreates.courses.length ? `${pendingAutoCreates.courses.length} class(es)` : '',
+                                        pendingAutoCreates.rooms.length ? `${pendingAutoCreates.rooms.length} room(s)` : '',
+                                    ].filter(Boolean).join(', ')}
+                                </div>
+                            )}
                             {parsedData.invalid.length > 0 && (
                                 <div><h5 className="font-semibold text-red-600">Skipped Rows ({parsedData.invalid.length})</h5><div className="mt-2 bg-red-50 dark:bg-red-900/50 p-2 rounded-md max-h-40 overflow-y-auto"><ul className="list-disc list-inside text-sm text-red-700 dark:text-red-300">{parsedData.invalid.map((item, i) => <li key={i}>Row {item.row.rowIndex}: {item.error}</li>)}</ul></div></div>
                             )}
-                            <div><h5 className="font-semibold">Valid Entries ({parsedData.valid.length})</h5>{parsedData.valid.length > 0 ? <div className="mt-2 border rounded-lg overflow-hidden max-h-60 overflow-y-auto"><table className="min-w-full divide-y text-sm"><thead className="bg-slate-50 dark:bg-slate-700 sticky top-0"><tr><th className="px-2 py-1 text-left">Day</th><th className="px-2 py-1 text-left">Time</th><th className="px-2 py-1 text-left">Subject</th></tr></thead><tbody className="divide-y">{parsedData.valid.slice(0, 10).map((entry, i) => <tr key={i}><td className="px-2 py-1">{entry.day}</td><td className="px-2 py-1">{entry.startTime}-{entry.endTime}</td><td className="px-2 py-1">{subjects.find(s => s.id === entry.subjectId)?.name}</td></tr>)}</tbody></table>{parsedData.valid.length > 10 && <p className="text-center text-xs p-1 bg-slate-100 dark:bg-slate-700">...and {parsedData.valid.length - 10} more rows.</p>}</div> : <p className="text-sm text-slate-500 mt-2">No valid timetable entries could be parsed.</p>}</div>
+                            <div><h5 className="font-semibold">Valid Entries ({parsedData.valid.length})</h5>{parsedData.valid.length > 0 ? <div className="mt-2 border rounded-lg overflow-hidden max-h-60 overflow-y-auto"><table className="min-w-full divide-y text-sm"><thead className="bg-slate-50 dark:bg-slate-700 sticky top-0"><tr><th className="px-2 py-1 text-left">Day</th><th className="px-2 py-1 text-left">Time</th><th className="px-2 py-1 text-left">Subject</th></tr></thead><tbody className="divide-y">{parsedData.valid.slice(0, 10).map((entry, i) => <tr key={i}><td className="px-2 py-1">{entry.day}</td><td className="px-2 py-1">{entry.startTime}-{entry.endTime}</td><td className="px-2 py-1">{subjects.find(s => s.id === entry.subjectId)?.name || pendingAutoCreates.subjects.find(s => s.id === entry.subjectId)?.name}</td></tr>)}</tbody></table>{parsedData.valid.length > 10 && <p className="text-center text-xs p-1 bg-slate-100 dark:bg-slate-700">...and {parsedData.valid.length - 10} more rows.</p>}</div> : <p className="text-sm text-slate-500 mt-2">No valid timetable entries could be parsed.</p>}</div>
                         </div>
                     )}
                 </div>
@@ -751,7 +909,7 @@ export const TimetableImporter: React.FC<TimetableImporterProps> = ({ isOpen, on
                 <div className="bg-slate-50 dark:bg-slate-700/50 px-4 py-3 sm:px-6 flex flex-row-reverse gap-2">
                     {step === 'xml_mapping' && <button onClick={handleConfirmXmlMapping} className="btn-primary">Preview Linked Timetable</button>}
                     {step === 'mapping' && <button onClick={handleConfirmMapping} className="btn-primary">Confirm Mapping & Preview</button>}
-                    {step === 'preview' && <button onClick={handleFinalImport} disabled={!parsedData || parsedData.valid.length === 0} className="btn-primary">Import {parsedData?.valid.length || 0} Entries</button>}
+                    {step === 'preview' && <button onClick={handleFinalImport} disabled={isSavingImport || !parsedData || parsedData.valid.length === 0} className="btn-primary">{isSavingImport ? 'Registering & Importing...' : `Import ${parsedData?.valid.length || 0} Entries`}</button>}
                     {step === 'preview' && ascXml && <button onClick={() => setStep('xml_mapping')} className="btn-secondary">Back to Linking</button>}
                 </div>
                 <style>{`

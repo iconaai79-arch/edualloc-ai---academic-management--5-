@@ -659,6 +659,7 @@ export const TimetableGenerator: React.FC<TimetableGeneratorProps> = ({
                     semesterId={activeSemester.id}
                     timetableSettings={timetableSettings}
                     aiModelTier={currentInstitution?.aiModelTier}
+                    institutionId={currentInstitution?.id || ''}
                 />
             )}
 
