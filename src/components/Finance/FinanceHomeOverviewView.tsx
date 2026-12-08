@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ChartPieIcon } from '../icons/ChartPieIcon';
+import { DevicePhoneMobileIcon } from '../icons/DevicePhoneMobileIcon';
 import { FileTextIcon } from '../icons/FileTextIcon';
 import { PaperAirplaneIcon } from '../icons/PaperAirplaneIcon';
 import { UserGroupIcon } from '../icons/UserGroupIcon';
@@ -7,6 +8,7 @@ import { apiService } from '../../services/apiService';
 
 const StudentEnrollmentManager = React.lazy(() => import('../common/StudentEnrollmentManager').then(m => ({ default: m.StudentEnrollmentManager })));
 const CommunicationsManager = React.lazy(() => import('../CommunicationsManager').then(m => ({ default: m.CommunicationsManager })));
+const TransportSubscriptionsAdminTab = React.lazy(() => import('../TransportSubscriptionsAdminTab').then(m => ({ default: m.TransportSubscriptionsAdminTab })));
 
 export interface FinanceHomeOverviewViewProps {
     companyDetails: any;
@@ -61,7 +63,7 @@ export const FinanceHomeOverviewView: React.FC<FinanceHomeOverviewViewProps> = (
     studentFinanceData,
     themeMode,
 }) => {
-    const [homeSubTab, setHomeSubTab] = useState<'registry' | 'dashboard' | 'communication' | 'reports'>('registry');
+    const [homeSubTab, setHomeSubTab] = useState<'registry' | 'dashboard' | 'communication' | 'subscriptions' | 'reports'>('registry');
 
     const totalBilled = mappedInvoices.reduce((s: number, i: any) => s + parseMoneyAmount(i.totalAmount || (i as any).total_amount || (i as any).amount || 0), 0);
     const totalCollected = mappedReceipts.reduce((s: number, r: any) => s + parseMoneyAmount(r.amountPaid || (r as any).amount_paid || (r as any).amount || 0), 0);
@@ -251,6 +253,7 @@ export const FinanceHomeOverviewView: React.FC<FinanceHomeOverviewViewProps> = (
         { id: 'registry', label: 'Students Registry', icon: UserGroupIcon },
         { id: 'dashboard', label: 'Financial Analytics & Insights', icon: ChartPieIcon },
         { id: 'communication', label: 'Communication Hub', icon: PaperAirplaneIcon },
+        { id: 'subscriptions', label: 'Parent Verification & Transport', icon: DevicePhoneMobileIcon },
         { id: 'reports', label: 'Financial Reports', icon: FileTextIcon },
     ] as const;
 
@@ -344,6 +347,20 @@ export const FinanceHomeOverviewView: React.FC<FinanceHomeOverviewViewProps> = (
                             onRefreshData={onRefreshData}
                             companyDetails={companyDetails}
                             transactions={transactions || []}
+                        />
+                    </React.Suspense>
+                </div>
+            )}
+
+            {homeSubTab === 'subscriptions' && institution && (
+                <div className="animate-in fade-in duration-300">
+                    <React.Suspense fallback={<div className="p-8 text-center text-xs text-slate-400 font-medium">Loading Parent Verification &amp; Transport Portal...</div>}>
+                        <TransportSubscriptionsAdminTab
+                            institution={institution}
+                            routes={[]}
+                            users={users}
+                            currentUser={currentUser}
+                            onRefreshParent={onRefreshData}
                         />
                     </React.Suspense>
                 </div>
