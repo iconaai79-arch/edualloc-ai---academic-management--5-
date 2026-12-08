@@ -205,6 +205,15 @@ export const ExcelSmartImporter: React.FC<ExcelSmartImporterProps> = ({
                     h.clean.includes('sex')
                 );
                 matchedHeader = match?.raw;
+            } else if (fKey === 'boardingStatus') {
+                const match = lowerHeaders.find(h =>
+                    h.clean.includes('residence') ||
+                    h.clean.includes('boarding') ||
+                    h.clean.includes('boarder') ||
+                    h.clean.includes('day scholar') ||
+                    h.clean.includes('accommodation')
+                );
+                matchedHeader = match?.raw;
             } else if (fKey === 'parentPhone') {
                 const match = lowerHeaders.find(h => 
                     /(parent|father|mother|guardian|sponsor)/i.test(h.clean) && 

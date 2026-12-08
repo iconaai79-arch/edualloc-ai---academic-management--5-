@@ -1524,6 +1524,8 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
         { key: 'assessmentNo', label: 'Assessment Number / Assessment No' },
         { key: 'dateOfBirth', label: 'Date of Birth (DOB, YYYY-MM-DD)' },
         { key: 'name', label: 'Student Full Name' },
+        { key: 'gender', label: 'Gender (Male/Female)' },
+        { key: 'boardingStatus', label: 'Residence Status (Day Scholar / Boarder)' },
         { key: 'parentPhone', label: 'Parent / Guardian Phone Number' },
         { key: 'secondaryPhone', label: 'Secondary / Alternative Phone Number' },
         { key: 'parentName', label: 'Parent / Guardian Full Name' },
@@ -3227,10 +3229,18 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                     const gradeLevelVal = item.gradeLevel ? String(item.gradeLevel).trim() : (item.grade ? String(item.grade).trim() : (item.class ? String(item.class).trim() : ''));
                     const streamVal = item.stream ? String(item.stream).trim() : (item.classStream ? String(item.classStream).trim() : '');
                     const dobVal = item.dateOfBirth ? String(item.dateOfBirth).trim() : (item.dob ? String(item.dob).trim() : (item.birthDate ? String(item.birthDate).trim() : ''));
+                    const rawGender = (item.gender || item.sex || '').toString().trim();
+                    const genderVal = rawGender
+                        ? (/^m(ale)?$/i.test(rawGender) ? 'Male' : /^f(emale)?$/i.test(rawGender) ? 'Female' : /^other$/i.test(rawGender) ? 'Other' : rawGender)
+                        : '';
+                    const rawResidence = (item.boardingStatus || item.residenceStatus || item.residenceType || item.boarding || '').toString().trim();
+                    const residenceVal = rawResidence
+                        ? (/board/i.test(rawResidence) ? 'boarder' : /day/i.test(rawResidence) ? 'day_scholar' : rawResidence.toLowerCase())
+                        : '';
 
                     const displayName = studentNameVal || admNo || assessNo || 'Unknown';
 
-                    if (!parentPhoneVal && !studentPhoneVal && !secPhoneVal && !parentNameVal && !gradeLevelVal && !streamVal && !studentNameVal && !dobVal) {
+                    if (!parentPhoneVal && !studentPhoneVal && !secPhoneVal && !parentNameVal && !gradeLevelVal && !streamVal && !studentNameVal && !dobVal && !genderVal && !residenceVal) {
                         results.push({ name: displayName, status: 'skipped' });
                         return;
                     }
@@ -3292,6 +3302,13 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                         if (dobVal) {
                             updatedMeta.dateOfBirth = dobVal;
                             updatedMeta.dob = dobVal;
+                        }
+                        if (genderVal) {
+                            updatedMeta.gender = genderVal;
+                        }
+                        if (residenceVal) {
+                            updatedMeta.boardingStatus = residenceVal;
+                            updatedMeta.residenceType = residenceVal;
                         }
 
                         // Update metadata.parents array
@@ -3366,9 +3383,14 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                                     dob: dobVal || matchedUser?.metadata?.dob || '',
                                     secondaryPhone: secPhoneVal || matchedUser?.metadata?.secondaryPhone || '',
                                     parentPhone2: secPhoneVal || matchedUser?.metadata?.parentPhone2 || '',
-                                    parentPhone: parentPhoneVal || matchedUser?.metadata?.parentPhone || ''
+                                    parentPhone: parentPhoneVal || matchedUser?.metadata?.parentPhone || '',
+                                    ...(genderVal ? { gender: genderVal } : {}),
+                                    ...(residenceVal ? { boardingStatus: residenceVal, residenceType: residenceVal } : {})
                                 }
                             };
+                            if (genderVal) {
+                                userToSave.gender = genderVal;
+                            }
                             if (studentPhoneVal) {
                                 userToSave.phoneNumber = studentPhoneVal;
                             }
@@ -7250,8 +7272,8 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                         setImportAcademicYear('');
                         setImportDefaultStatus('');
                     }}
-                    title={importMode === 'update_secondary_phone' ? 'Update Contacts, Grade Level & Class Stream from Excel' : undefined}
-                    description={importMode === 'update_secondary_phone' ? 'Map Admission Number (or Student Full Name) plus Primary Phone, Secondary Phone, Parent Name, Grade Level, and/or Class Stream. Matched student records will be updated.' : undefined}
+                    title={importMode === 'update_secondary_phone' ? 'Update Contacts, Student Details & Placement from Excel' : undefined}
+                    description={importMode === 'update_secondary_phone' ? 'Map Admission Number (or Student Full Name) plus Primary Phone, Secondary Phone, Parent Name, Gender, Residence Status, Grade Level, and/or Class Stream. Matched student records will be updated.' : undefined}
                     existingAdmissionNumbers={activeTab === 'students' && importMode !== 'update_secondary_phone' ? enrollments.map(e => String(e.admissionNumber || '')).filter(Boolean) : undefined}
                     skipExistingMode={importDuplicateMode === 'new_only'}
                 >
