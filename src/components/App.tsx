@@ -11386,22 +11386,37 @@ NOTIFY pgrst, 'reload schema';
                                     }
 
                                     // When client is offline, bypass OTP verification so login does not require internet connectivity
-                                    // Also bypass OTP enforcement for super_admin to prevent administrative lockout
                                     const tenantOtpEnforced = Boolean(
                                         inst?.isOtpEnabled === true || 
                                         (inst as any)?.is_otp_enabled === true || 
                                         String(inst?.isOtpEnabled) === 'true' || 
                                         String((inst as any)?.is_otp_enabled) === 'true'
                                     );
-                                    const isSuperAdmin = u.role === 'super_admin';
+                                    const isSuperAdmin = u.role === 'super_admin' || isSuperAdminUser(u);
+                                    let effectiveCompanyDetails = companyDetails;
+                                    if (!isClientOffline && isSuperAdmin) {
+                                        try {
+                                            const freshSettings = await Promise.race([
+                                                apiService.fetchCompanySettings().catch(() => null),
+                                                new Promise<null>(resolve => setTimeout(() => resolve(null), 5000))
+                                            ]);
+                                            if (freshSettings) {
+                                                effectiveCompanyDetails = { ...effectiveCompanyDetails, ...freshSettings };
+                                                setCompanyDetails(prev => ({ ...prev, ...freshSettings }));
+                                            }
+                                        } catch (_) {}
+                                    }
+                                    const isTruthyFlag = (val: any) => val === true || val === 1 || String(val || '').toLowerCase() === 'true';
                                     const isSuperAdminOtpEnforced = isSuperAdmin && (
-                                        companyDetails?.enforceSuperAdminOtp === true || 
-                                        companyDetails?.enforceGlobalOtp === true || 
-                                        (companyDetails as any)?.enforce_super_admin_otp === true
+                                        isTruthyFlag(effectiveCompanyDetails?.enforceSuperAdminOtp) || 
+                                        isTruthyFlag(effectiveCompanyDetails?.enforceGlobalOtp) || 
+                                        isTruthyFlag((effectiveCompanyDetails as any)?.enforce_super_admin_otp) ||
+                                        isTruthyFlag((effectiveCompanyDetails as any)?.enforce_global_otp)
                                     );
                                     const isTenantOtpEnforced = !isSuperAdmin && (
                                         tenantOtpEnforced || 
-                                        companyDetails?.enforceGlobalOtp === true
+                                        isTruthyFlag(effectiveCompanyDetails?.enforceGlobalOtp) ||
+                                        isTruthyFlag((effectiveCompanyDetails as any)?.enforce_global_otp)
                                     );
                                     const isOtpRequired = !isClientOffline && (isSuperAdminOtpEnforced || isTenantOtpEnforced);
 
@@ -11424,8 +11439,8 @@ NOTIFY pgrst, 'reload schema';
                                         const tenantSmsConfig = inst?.smsConfig || (inst as any)?.sms_config;
                                         const tenantEmailConfig = inst?.emailConfig || (inst as any)?.email_config;
 
-                                        const effectiveSmsCfg = tenantSmsConfig || companyDetails.smsConfig;
-                                        const rawEmailCfg = tenantEmailConfig || companyDetails.emailConfig;
+                                        const effectiveSmsCfg = tenantSmsConfig || effectiveCompanyDetails.smsConfig;
+                                        const rawEmailCfg = tenantEmailConfig || effectiveCompanyDetails.emailConfig;
                                         const effectiveEmailCfg = inst ? getInstitutionEmailConfig(inst, rawEmailCfg) : rawEmailCfg;
 
                                         const userPhone = u.phoneNumber || (u as any).phone_number || (u as any).phone || '';
