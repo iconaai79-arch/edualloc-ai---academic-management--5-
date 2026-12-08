@@ -4369,6 +4369,14 @@ export const apiService = {
                 delete item.fullName;
                 delete item.full_name;
                 delete item.name;
+                delete item.studentName;
+                delete item.student_name;
+                delete item.admNo;
+                delete item.adm_no;
+                delete item.studentClass;
+                delete item.student_class;
+                delete item.streamName;
+                delete item.stream_name;
                 delete item.gender;
                 delete item.gradeLevel;
                 delete item.grade_level;
