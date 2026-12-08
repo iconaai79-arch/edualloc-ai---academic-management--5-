@@ -1077,9 +1077,22 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                 ? rawAdm
                 : (existing?.admissionNumber || rawAdm || '');
 
+            const mergedMetadata = {
+                ...(existing?.metadata || {}),
+                ...(s.metadata || {}),
+                ...(isEnrollment && existing?.metadata?.openingBalancesByYear ? {
+                    openingBalancesByYear: existing.metadata.openingBalancesByYear,
+                    opening_balances_by_year: existing.metadata.openingBalancesByYear,
+                    openingBalance: existing.metadata.openingBalance ?? s.metadata?.openingBalance,
+                    opening_balance: existing.metadata.opening_balance ?? s.metadata?.opening_balance,
+                    openingBalanceYear: existing.metadata.openingBalanceYear ?? s.metadata?.openingBalanceYear,
+                    opening_balance_year: existing.metadata.opening_balance_year ?? s.metadata?.opening_balance_year
+                } : {})
+            };
             const mergedObj = {
                 ...(existing || {}),
                 ...s,
+                metadata: mergedMetadata,
                 id: existing?.id || s.id || sUserId,
                 userId: existing?.userId || sUserId || s.id,
                 user_id: existing?.user_id || sUserId || s.id,
@@ -3257,9 +3270,42 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                             student.metadata.openingBalance = syncedLegacyBal;
                             student.metadata.opening_balance = syncedLegacyBal;
                         }
-                        return apiService.updateModuleRecord('users', student.id, {
-                            metadata: updatedMetadata
+                        const targetUserId = String((student as any).userId || (student as any).user_id || student.id || '').trim();
+                        const userUpdatePromise = targetUserId
+                            ? apiService.updateModuleRecord('users', targetUserId, {
+                                metadata: updatedMetadata
+                            }).catch(() => null)
+                            : Promise.resolve(null);
+
+                        const matchingEnrollments = [...(props.studentEnrollments || []), ...(enrollments || [])].filter((e: any) => {
+                            if (!e || !e.id) return false;
+                            const eUid = String(e.userId || e.user_id || '').trim();
+                            return (targetUserId && eUid === targetUserId) || e.id === student.id;
                         });
+                        const seenEnrIds = new Set<string>();
+                        const enrUpdatePromises = matchingEnrollments
+                            .filter((e: any) => {
+                                if (seenEnrIds.has(e.id)) return false;
+                                seenEnrIds.add(e.id);
+                                return true;
+                            })
+                            .map((e: any) => {
+                                const enrMeta = {
+                                    ...(e.metadata || {}),
+                                    openingBalancesByYear: existingByYear,
+                                    opening_balances_by_year: existingByYear,
+                                    openingBalanceYear: syncedLegacyYear,
+                                    opening_balance_year: syncedLegacyYear,
+                                    openingBalance: syncedLegacyBal,
+                                    opening_balance: syncedLegacyBal
+                                };
+                                e.metadata = enrMeta;
+                                return apiService.updateModuleRecord('student_enrollments', e.id, {
+                                    metadata: enrMeta
+                                }).catch(() => null);
+                            });
+
+                        return Promise.all([userUpdatePromise, ...enrUpdatePromises]);
                     }));
                 }
                 
