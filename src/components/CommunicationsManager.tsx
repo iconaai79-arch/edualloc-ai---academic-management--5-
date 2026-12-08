@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { buildTransportShortCode } from '../utils/transportPortalUtils';
 import { BuySMSModal } from './BuySMSModal';
 import { PlusIcon } from './icons/PlusIcon';
 import { StaffParentInbox } from './StaffParentInbox';
@@ -138,6 +139,90 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
     const [waStatus, setWaStatus] = useState<WhatsAppStatusResponse | null>(null);
     const [whatsappLogs, setWhatsappLogs] = useState<WhatsAppLog[]>([]);
     const [historyFilter, setHistoryFilter] = useState<'all' | 'sms' | 'whatsapp'>('all');
+    const messageTextareaRef = useRef<HTMLTextAreaElement>(null);
+    const [showCustomLinkInput, setShowCustomLinkInput] = useState(false);
+    const [customLinkUrl, setCustomLinkUrl] = useState('');
+
+    const transportPortalUrl = useMemo(() => {
+        if (typeof window === 'undefined' || !currentInstitution) return '';
+        const code = buildTransportShortCode(currentInstitution);
+        return `${window.location.origin}/t/${code}`;
+    }, [currentInstitution]);
+
+    const portalHomeUrl = useMemo(() => {
+        if (typeof window === 'undefined') return '';
+        return `${window.location.origin}/`;
+    }, []);
+
+    const insertAtCursor = useCallback((snippet: string) => {
+        const el = messageTextareaRef.current;
+        if (!el) {
+            setMessage(prev => (prev ? `${prev} ${snippet}` : snippet));
+            return;
+        }
+        const start = el.selectionStart ?? message.length;
+        const end = el.selectionEnd ?? message.length;
+        const before = message.slice(0, start);
+        const after = message.slice(end);
+        const padLeft = before.length > 0 && !/\s$/.test(before) ? ' ' : '';
+        const padRight = after.length > 0 && !/^\s/.test(after) ? ' ' : '';
+        const nextMsg = `${before}${padLeft}${snippet}${padRight}${after}`;
+        setMessage(nextMsg);
+        setTimeout(() => {
+            el.focus();
+            const pos = before.length + padLeft.length + snippet.length;
+            el.setSelectionRange(pos, pos);
+        }, 0);
+    }, [message]);
+
+    const resolveMessageForRecipient = useCallback((template: string, recipient: any): string => {
+        if (!template) return '';
+        const recName = String(recipient?.name || recipient?.fullName || recipient?.studentName || 'Parent/Student').trim();
+        const recAdm = String(
+            recipient?.admissionNumber ||
+            recipient?.admission_number ||
+            recipient?.admNo ||
+            recipient?.metadata?.admissionNumber ||
+            recipient?.metadata?.admNo ||
+            ''
+        ).trim();
+        const recGrade = String(
+            recipient?.gradeLevel ||
+            recipient?.grade_level ||
+            recipient?.studentClass ||
+            recipient?.className ||
+            recipient?.metadata?.gradeLevel ||
+            ''
+        ).trim();
+        const recStream = String(
+            recipient?.stream ||
+            recipient?.streamName ||
+            recipient?.metadata?.stream ||
+            ''
+        ).trim();
+        const recParent = String(
+            recipient?.parentName ||
+            recipient?.metadata?.parentName ||
+            recipient?.metadata?.guardianName ||
+            'Parent'
+        ).trim();
+        const recPhone = String(recipient?.phoneNumber || recipient?.phone_number || '').trim();
+        const recSchool = String(currentInstitution?.name || 'School').trim();
+
+        return template
+            .replace(/\{name\}/gi, recName)
+            .replace(/\{(adm|adm_no|admission_number)\}/gi, recAdm || '—')
+            .replace(/\{(grade|class)\}/gi, recGrade || '—')
+            .replace(/\{stream\}/gi, recStream || '—')
+            .replace(/\{parent_name\}/gi, recParent)
+            .replace(/\{phone\}/gi, recPhone)
+            .replace(/\{school\}/gi, recSchool);
+    }, [currentInstitution?.name]);
+
+    const hasMergeTags = useMemo(
+        () => /\{(name|adm|adm_no|admission_number|grade|class|stream|parent_name|phone|school)\}/i.test(message),
+        [message]
+    );
 
     const handleImportFromDeviceContacts = async () => {
         if ('contacts' in navigator && 'select' in (navigator as any).contacts) {
@@ -687,10 +772,36 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
 
             // 1. Send SMS if selected
             if (channel === 'sms' || channel === 'both') {
-                const result = await onSendSms(phoneNumbers, message, smsConfig, smsInfo.count, currentInstitution?.id);
-                smsSuccess = result.success;
-                if (!result.success) {
-                    setStatus({ type: 'error', message: result.message || 'SMS dispatch failed.' });
+                if (hasMergeTags) {
+                    let anySmsSuccess = false;
+                    let lastSmsError = '';
+                    const batchSize = 10;
+                    for (let i = 0; i < validRecipients.length; i += batchSize) {
+                        const batch = validRecipients.slice(i, i + batchSize);
+                        const batchRes = await Promise.all(
+                            batch
+                                .filter(u => Boolean(u.phoneNumber))
+                                .map(u => {
+                                    const personalized = resolveMessageForRecipient(message, u);
+                                    const units = Math.max(1, Math.ceil(personalized.length / 160));
+                                    return onSendSms(u.phoneNumber!, personalized, smsConfig, units, currentInstitution?.id);
+                                })
+                        );
+                        batchRes.forEach(r => {
+                            if (r?.success) anySmsSuccess = true;
+                            else if (r?.message) lastSmsError = r.message;
+                        });
+                    }
+                    smsSuccess = anySmsSuccess;
+                    if (!smsSuccess) {
+                        setStatus({ type: 'error', message: lastSmsError || 'Personalized SMS dispatch failed.' });
+                    }
+                } else {
+                    const result = await onSendSms(phoneNumbers, message, smsConfig, smsInfo.count, currentInstitution?.id);
+                    smsSuccess = result.success;
+                    if (!result.success) {
+                        setStatus({ type: 'error', message: result.message || 'SMS dispatch failed.' });
+                    }
                 }
             }
 
@@ -701,11 +812,12 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
                     for (const user of validRecipients) {
                         if (!user.phoneNumber) continue;
                         try {
+                            const personalizedWa = resolveMessageForRecipient(message, user);
                             const res = await whatsappService.sendMessage({
                                 institutionId: currentInstitution.id,
                                 recipient: user.phoneNumber,
                                 recipientName: user.name,
-                                message: message,
+                                message: personalizedWa,
                                 mediaUrl: waMediaUrl || undefined,
                                 fileName: waFileName || undefined,
                                 messageType: waMediaUrl ? 'document' : 'broadcast'
@@ -741,15 +853,18 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
         if (!currentInstitution) return;
         setStatus({ type: 'sending', message: 'Queuing messages to outbox...' });
         try {
-            const outboxMessages = validRecipients.map(user => ({
-                id: `ob_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
-                institutionId: currentInstitution.id,
-                recipient: user.phoneNumber || '',
-                message: message,
-                units: smsInfo.count,
-                status: 'pending',
-                createdAt: new Date().toISOString()
-            }));
+            const outboxMessages = validRecipients.map(user => {
+                const resolvedMsg = resolveMessageForRecipient(message, user);
+                return {
+                    id: `ob_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+                    institutionId: currentInstitution.id,
+                    recipient: user.phoneNumber || '',
+                    message: resolvedMsg,
+                    units: Math.max(1, Math.ceil(resolvedMsg.length / 160)),
+                    status: 'pending',
+                    createdAt: new Date().toISOString()
+                };
+            });
 
             // Bulk save to outbox
             await apiService.saveToSmsOutbox(outboxMessages);
@@ -1804,9 +1919,101 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
                             )}
                         </div>
 
-                        <div>
-                            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">Message</label>
+                        <div className="space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">Message</label>
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                    Tap a field or link below to insert at cursor
+                                </span>
+                            </div>
+
+                            {/* Custom Merge Fields & Quick Links Toolbar */}
+                            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 space-y-2.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 mr-1">
+                                        Insert Field:
+                                    </span>
+                                    {[
+                                        { label: '+ Adm No', tag: '{adm}' },
+                                        { label: '+ Name', tag: '{name}' },
+                                        { label: '+ Grade', tag: '{grade}' },
+                                        { label: '+ Stream', tag: '{stream}' },
+                                        { label: '+ Parent Name', tag: '{parent_name}' },
+                                        { label: '+ Phone', tag: '{phone}' },
+                                        { label: '+ School', tag: '{school}' },
+                                    ].map(f => (
+                                        <button
+                                            key={f.tag}
+                                            type="button"
+                                            onClick={() => insertAtCursor(f.tag)}
+                                            className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800/60 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors"
+                                        >
+                                            {f.label}
+                                        </button>
+                                    ))}
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-200/70 dark:border-slate-700/50">
+                                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 mr-1">
+                                        Insert Link:
+                                    </span>
+                                    {transportPortalUrl && (
+                                        <button
+                                            type="button"
+                                            onClick={() => insertAtCursor(transportPortalUrl)}
+                                            className="px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 text-[11px] font-bold hover:bg-sky-100 transition-colors"
+                                            title={transportPortalUrl}
+                                        >
+                                            🚌 Transport &amp; Verification Link
+                                        </button>
+                                    )}
+                                    {portalHomeUrl && (
+                                        <button
+                                            type="button"
+                                            onClick={() => insertAtCursor(portalHomeUrl)}
+                                            className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold hover:bg-emerald-100 transition-colors"
+                                            title={portalHomeUrl}
+                                        >
+                                            🏫 School Portal Link
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowCustomLinkInput(prev => !prev)}
+                                        className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 text-[11px] font-bold hover:bg-slate-100 transition-colors"
+                                    >
+                                        🔗 Custom Link
+                                    </button>
+                                </div>
+
+                                {showCustomLinkInput && (
+                                    <div className="flex items-center gap-2 pt-1">
+                                        <input
+                                            type="url"
+                                            value={customLinkUrl}
+                                            onChange={e => setCustomLinkUrl(e.target.value)}
+                                            placeholder="https://... (Paste custom link to insert)"
+                                            className="form-input flex-1 text-xs font-mono py-1.5"
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                const trimmed = customLinkUrl.trim();
+                                                if (!trimmed) return;
+                                                insertAtCursor(trimmed);
+                                                setCustomLinkUrl('');
+                                                setShowCustomLinkInput(false);
+                                            }}
+                                            className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black uppercase tracking-wider shrink-0"
+                                        >
+                                            Insert
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+
                             <textarea
+                                ref={messageTextareaRef}
                                 rows={5}
                                 value={message}
                                 onChange={e => setMessage(e.target.value)}
@@ -1814,6 +2021,16 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
                                 className="form-input mt-1"
                                 placeholder={channel === 'whatsapp' ? "Type WhatsApp message (supports *bold*, _italics_, bullet points)..." : "Type your message here..."}
                             ></textarea>
+
+                            {hasMergeTags && validRecipients.length > 0 && (
+                                <div className="p-2.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-900/50 text-xs text-indigo-900 dark:text-indigo-200">
+                                    <span className="font-black uppercase text-[10px] tracking-wider text-indigo-600 dark:text-indigo-400 mr-2">
+                                        Preview ({validRecipients[0]?.name || 'First Recipient'}):
+                                    </span>
+                                    <span className="whitespace-pre-wrap">{resolveMessageForRecipient(message, validRecipients[0])}</span>
+                                </div>
+                            )}
+
                             <div className="mt-2 flex justify-between items-center text-xs text-slate-500 dark:text-slate-400">
                                 <span>{smsInfo.isUnicode && "Unicode characters detected"}</span>
                                 <span>
