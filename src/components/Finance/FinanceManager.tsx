@@ -17417,7 +17417,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                 )}
 
                 {activeTab === 'transport_subscriptions' && props.institution && (
-                    <Suspense fallback={<div className="p-12 text-center text-slate-400 font-bold text-xs uppercase tracking-widest animate-pulse">Loading Parent Verification &amp; Transport Portal...</div>}>
+                    <React.Suspense fallback={<div className="p-12 text-center text-slate-400 font-bold text-xs uppercase tracking-widest animate-pulse">Loading Parent Verification &amp; Transport Portal...</div>}>
                         <TransportSubscriptionsAdminTab
                             institution={props.institution}
                             routes={[]}
@@ -17425,7 +17425,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                             currentUser={props.currentUser}
                             onRefreshParent={props.onRefreshData}
                         />
-                    </Suspense>
+                    </React.Suspense>
                 )}
 
                 {activeTab === 'reports' && (() => {
