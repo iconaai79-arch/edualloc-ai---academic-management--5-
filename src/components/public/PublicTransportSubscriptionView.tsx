@@ -209,6 +209,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
     const [secondaryPhone, setSecondaryPhone] = useState<string>('');
     const [parentEmail, setParentEmail] = useState<string>('');
     const [pickupLandmark, setPickupLandmark] = useState<string>('');
+    const [interestedInTransport, setInterestedInTransport] = useState<boolean>(true);
     const [isSavingProfile, setIsSavingProfile] = useState<boolean>(false);
     const [profileError, setProfileError] = useState<string>('');
 
@@ -842,11 +843,17 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
         setStep(1);
     };
 
-    const handleConfirmProfileAndNext = async () => {
+    const handleConfirmProfileAndNext = async (skipTransport: boolean = false) => {
         setProfileError('');
         if (verificationMethod === 'manual') {
             if (manualStudentName.trim().length < 2 || manualAdmissionNo.trim().length < 2 || parentPhone.trim().length < 9) {
                 setProfileError('Enter student name, admission number, and parent phone number.');
+                return;
+            }
+            if (skipTransport) {
+                setSubmittedSubscriptions([]);
+                setAutoDownloaded(false);
+                setStep(4);
                 return;
             }
             setStep(2);
@@ -878,7 +885,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                     parentPhone: parentPhone.trim(),
                     secondaryPhone: secondaryPhone.trim(),
                     parentEmail: parentEmail.trim(),
-                    pickupLandmark: pickupLandmark.trim(),
+                    ...(skipTransport ? {} : { pickupLandmark: pickupLandmark.trim() }),
                     studentRecommendations,
                 }),
             });
@@ -886,7 +893,13 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
             if (!resp.ok) {
                 throw new Error(data?.error || 'Could not save updated parent details.');
             }
-            setStep(2);
+            if (skipTransport) {
+                setSubmittedSubscriptions([]);
+                setAutoDownloaded(false);
+                setStep(4);
+            } else {
+                setStep(2);
+            }
         } catch (err: any) {
             setProfileError(err?.message || 'Failed to update contact details.');
         } finally {
@@ -1504,18 +1517,46 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                         </div>
                     </div>
                 </div>
-                <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">Pickup Stage / Home Estate Landmark</label>
-                    <div className="relative">
-                        <MapPin className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
-                            type="text"
-                            value={pickupLandmark}
-                            onChange={e => setPickupLandmark(e.target.value)}
-                            placeholder="e.g. Naivas Stage, Gate 2, Ruaka"
-                            className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
-                        />
-                    </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-sky-50/70 border border-sky-200 space-y-2.5">
+                <p className="text-xs font-black uppercase tracking-wider text-sky-900">
+                    Are you interested in school transport?
+                </p>
+                <p className="text-[11px] text-slate-600">
+                    Choose <strong>Yes</strong> to select bus routes &amp; pickup stage on the next step, or <strong>No</strong> to save your verified details and go straight to your fee statement.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    <button
+                        type="button"
+                        onClick={() => setInterestedInTransport(true)}
+                        className={`p-3 rounded-xl border-2 text-left transition-all flex items-center gap-2.5 ${
+                            interestedInTransport
+                                ? 'border-sky-600 bg-white text-sky-900 shadow-sm'
+                                : 'border-slate-200 bg-white/60 text-slate-600 hover:border-sky-200'
+                        }`}
+                    >
+                        <Bus className={`w-4 h-4 shrink-0 ${interestedInTransport ? 'text-sky-600' : 'text-slate-400'}`} />
+                        <div>
+                            <p className="text-xs font-black">Yes, Interested in Transport</p>
+                            <p className="text-[10px] text-slate-500">Proceed to Stage 3 (Route &amp; Pickup)</p>
+                        </div>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setInterestedInTransport(false)}
+                        className={`p-3 rounded-xl border-2 text-left transition-all flex items-center gap-2.5 ${
+                            !interestedInTransport
+                                ? 'border-emerald-600 bg-white text-emerald-900 shadow-sm'
+                                : 'border-slate-200 bg-white/60 text-slate-600 hover:border-emerald-200'
+                        }`}
+                    >
+                        <CheckCircle className={`w-4 h-4 shrink-0 ${!interestedInTransport ? 'text-emerald-600' : 'text-slate-400'}`} />
+                        <div>
+                            <p className="text-xs font-black">No, Just Verify &amp; View Statement</p>
+                            <p className="text-[10px] text-slate-500">Save details &amp; go directly to Statement</p>
+                        </div>
+                    </button>
                 </div>
             </div>
 
@@ -1685,6 +1726,20 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                     })}
                 </div>
             )}
+
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">Pickup Stage / Home Estate Landmark</label>
+                <div className="relative">
+                    <MapPin className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                        type="text"
+                        value={pickupLandmark}
+                        onChange={e => setPickupLandmark(e.target.value)}
+                        placeholder="e.g. Naivas Stage, Gate 2, Ruaka"
+                        className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+                    />
+                </div>
+            </div>
 
             {canProceedRoutes && (
                 <div className="p-4 rounded-2xl bg-sky-900 text-white flex items-center justify-between">
@@ -1915,10 +1970,12 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                         <CheckCircle className="w-8 h-8 text-emerald-600" />
                     </div>
                     <h2 className="text-xl font-black uppercase tracking-widest text-emerald-700">
-                        Transport Confirmed!
+                        {submittedSubscriptions.length > 0 ? 'Transport Confirmed!' : 'Details Saved & Verified!'}
                     </h2>
                     <p className="text-xs text-slate-500">
-                        Your transport subscription is saved and your Parent Statement is ready below.
+                        {submittedSubscriptions.length > 0
+                            ? 'Your transport subscription is saved and your Parent Statement is ready below.'
+                            : 'Your contact details have been saved and your Parent Statement is ready below.'}
                     </p>
                 </div>
 
@@ -2357,19 +2414,40 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                         {step === 1 && (
                             <button
                                 type="button"
-                                onClick={handleConfirmProfileAndNext}
+                                onClick={() => handleConfirmProfileAndNext(!interestedInTransport)}
                                 disabled={isSavingProfile || (verificationMethod !== 'manual' && selectedChildIds.length === 0)}
-                                className="flex items-center gap-2 px-6 py-2.5 bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 text-white font-black rounded-xl text-xs uppercase tracking-wider"
+                                className={`flex items-center gap-2 px-6 py-2.5 disabled:bg-slate-300 text-white font-black rounded-xl text-xs uppercase tracking-wider ${
+                                    interestedInTransport
+                                        ? 'bg-sky-600 hover:bg-sky-700'
+                                        : 'bg-emerald-600 hover:bg-emerald-700'
+                                }`}
                             >
                                 {isSavingProfile ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                                Save &amp; Select Routes <ArrowRight className="w-4 h-4" />
+                                {interestedInTransport ? 'Save & Select Routes' : 'Save Details & View Statement'} <ArrowRight className="w-4 h-4" />
                             </button>
                         )}
 
                         {step === 2 && (
                             <button
                                 type="button"
-                                onClick={() => setStep(3)}
+                                onClick={() => {
+                                    if (sessionToken && verificationMethod !== 'manual' && pickupLandmark.trim()) {
+                                        fetch('/api/system?action=transport_portal_update_profile', {
+                                            method: 'POST',
+                                            headers: { 'Content-Type': 'application/json' },
+                                            body: JSON.stringify({
+                                                institutionId: instId,
+                                                sessionToken,
+                                                parentName: parentName.trim(),
+                                                parentPhone: parentPhone.trim(),
+                                                secondaryPhone: secondaryPhone.trim(),
+                                                parentEmail: parentEmail.trim(),
+                                                pickupLandmark: pickupLandmark.trim(),
+                                            }),
+                                        }).catch(() => {});
+                                    }
+                                    setStep(3);
+                                }}
                                 disabled={!canProceedRoutes}
                                 className="flex items-center gap-2 px-6 py-2.5 bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 text-white font-black rounded-xl text-xs uppercase tracking-wider"
                             >
