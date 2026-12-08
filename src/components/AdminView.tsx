@@ -541,6 +541,7 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
     const [smartOptionsSubTab, setSmartOptionsSubTab] = useState<'import' | 'export' | 'tutorials'>('import');
     const [isSmartImporterOpen, setIsSmartImporterOpen] = useState(false);
     const [isSmartAvatarTutorialOpen, setIsSmartAvatarTutorialOpen] = useState(false);
+    const smartSubTabsScrollRef = React.useRef<HTMLDivElement | null>(null);
     const [smartTimetableDemo, setSmartTimetableDemo] = useState<SmartTimetableDemoBundle | null>(() => {
         try {
             const instId = props.currentInstitution?.id || 'default';
@@ -3656,32 +3657,55 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                         ) : (
                             <div className="space-y-6">
                             <div className="flex flex-wrap items-center justify-between gap-3">
-                                <div className="flex bg-slate-100 dark:bg-slate-700/50 p-1.5 rounded-2xl w-fit overflow-x-auto no-scrollbar max-w-full gap-1">
-                                    {[
-                                        { id: 'cards', label: 'Subject Cards', icon: '🗂️' },
-                                        { id: 'subjects', label: 'Subjects', icon: '📘' },
-                                        { id: 'classes', label: 'Classes', icon: '👥' },
-                                        { id: 'classrooms', label: 'Classrooms', icon: '🚪' },
-                                        { id: 'teachers', label: 'Teachers', icon: '🎓' },
-                                        { id: 'relations', label: 'Relations', icon: '🕸️' },
-                                        { id: 'constraints_list', label: 'List of Inputed Constraints', icon: '💡' },
-                                        { id: 'school', label: 'School', icon: '🏛️' },
-                                        { id: 'lesson_attendance', label: 'Lesson Attendance QR', icon: '✅' },
-                                        { id: 'options', label: 'Options', icon: '⚙️' },
-                                    ].map(tab => (
-                                        <button
-                                            key={tab.id}
-                                            onClick={() => setTimetableSubTab(tab.id as any)}
-                                            className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all shrink-0 flex items-center gap-1.5 cursor-pointer ${
-                                                timetableSubTab === tab.id
-                                                    ? 'bg-white dark:bg-slate-600 text-indigo-600 shadow-lg'
-                                                    : 'text-slate-500 dark:text-slate-400 hover:text-indigo-500'
-                                            }`}
-                                        >
-                                            <span className="text-sm leading-none">{tab.icon}</span>
-                                            <span>{tab.label}</span>
-                                        </button>
-                                    ))}
+                                <div className="flex items-center gap-1.5 max-w-full flex-1 min-w-0">
+                                    <button
+                                        type="button"
+                                        onClick={() => smartSubTabsScrollRef.current?.scrollBy({ left: -260, behavior: 'smooth' })}
+                                        aria-label="Scroll tabs left"
+                                        title="More tabs on left"
+                                        className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-700/70 hover:bg-indigo-100 dark:hover:bg-slate-600 text-slate-600 dark:text-slate-200 flex items-center justify-center shrink-0 shadow-sm cursor-pointer transition-colors"
+                                    >
+                                        <ChevronRightIcon className="w-4 h-4 rotate-180" />
+                                    </button>
+                                    <div
+                                        ref={smartSubTabsScrollRef}
+                                        className="flex bg-slate-100 dark:bg-slate-700/50 p-1.5 rounded-2xl overflow-x-auto no-scrollbar gap-1 min-w-0 scroll-smooth"
+                                    >
+                                        {[
+                                            { id: 'cards', label: 'Subject Cards', icon: '🗂️' },
+                                            { id: 'subjects', label: 'Subjects', icon: '📘' },
+                                            { id: 'classes', label: 'Classes', icon: '👥' },
+                                            { id: 'classrooms', label: 'Classrooms', icon: '🚪' },
+                                            { id: 'teachers', label: 'Teachers', icon: '🎓' },
+                                            { id: 'relations', label: 'Relations', icon: '🕸️' },
+                                            { id: 'constraints_list', label: 'List of Inputed Constraints', icon: '💡' },
+                                            { id: 'school', label: 'School', icon: '🏛️' },
+                                            { id: 'lesson_attendance', label: 'Lesson Attendance QR', icon: '✅' },
+                                            { id: 'options', label: 'Options', icon: '⚙️' },
+                                        ].map(tab => (
+                                            <button
+                                                key={tab.id}
+                                                onClick={() => setTimetableSubTab(tab.id as any)}
+                                                className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all shrink-0 flex items-center gap-1.5 cursor-pointer ${
+                                                    timetableSubTab === tab.id
+                                                        ? 'bg-white dark:bg-slate-600 text-indigo-600 shadow-lg'
+                                                        : 'text-slate-500 dark:text-slate-400 hover:text-indigo-500'
+                                                }`}
+                                            >
+                                                <span className="text-sm leading-none">{tab.icon}</span>
+                                                <span>{tab.label}</span>
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => smartSubTabsScrollRef.current?.scrollBy({ left: 260, behavior: 'smooth' })}
+                                        aria-label="Scroll tabs right"
+                                        title="More tabs on right"
+                                        className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-700/70 hover:bg-indigo-100 dark:hover:bg-slate-600 text-slate-600 dark:text-slate-200 flex items-center justify-center shrink-0 shadow-sm cursor-pointer transition-colors"
+                                    >
+                                        <ChevronRightIcon className="w-4 h-4" />
+                                    </button>
                                 </div>
 
                                 {!smartTimetableDemo && (
