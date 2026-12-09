@@ -708,48 +708,44 @@ export const apiService = {
                 } catch (_) {}
             }
 
-            if (!supabaseClient) {
-                const prefix = defaultPrefixes[docType] || `${docType.slice(0, 3).toUpperCase()}-`;
-                const num = minNumber && minNumber < 1000000 && minNumber > defaultNextNumber ? minNumber : defaultNextNumber;
-                return `${prefix}${num}`;
-            }
-
             let config: any = null;
-            try {
-                const { data: dbConfigs, error: queryErr } = await supabaseClient
-                    .from('finance_numbering_configs')
-                    .select('*')
-                    .or(`institution_id.eq.${instId},institution_id.eq.${cleanInstId},institution_id.eq.inst_${cleanInstId}`)
-                    .eq('document_type', docType)
-                    .order('updated_at', { ascending: false })
-                    .limit(1);
-
-                if (!queryErr && Array.isArray(dbConfigs) && dbConfigs.length > 0) {
-                    config = dbConfigs[0];
-                }
-            } catch (qErr) {
-                // Ignore query error and fallback
-            }
-
-            // Also check alternate alias if docType is admission/student
-            if (!config && (docType === 'admission' || docType === 'student')) {
-                const altType = docType === 'admission' ? 'student' : 'admission';
+            if (supabaseClient) {
                 try {
-                    const { data: altConfigs } = await supabaseClient
+                    const { data: dbConfigs, error: queryErr } = await supabaseClient
                         .from('finance_numbering_configs')
                         .select('*')
                         .or(`institution_id.eq.${instId},institution_id.eq.${cleanInstId},institution_id.eq.inst_${cleanInstId}`)
-                        .eq('document_type', altType)
+                        .eq('document_type', docType)
                         .order('updated_at', { ascending: false })
                         .limit(1);
-                    if (altConfigs && altConfigs.length > 0) {
-                        config = altConfigs[0];
+
+                    if (!queryErr && Array.isArray(dbConfigs) && dbConfigs.length > 0) {
+                        config = dbConfigs[0];
                     }
-                } catch (_) {}
+                } catch (qErr) {
+                    // Ignore query error and fallback
+                }
+
+                // Also check alternate alias if docType is admission/student
+                if (!config && (docType === 'admission' || docType === 'student')) {
+                    const altType = docType === 'admission' ? 'student' : 'admission';
+                    try {
+                        const { data: altConfigs } = await supabaseClient
+                            .from('finance_numbering_configs')
+                            .select('*')
+                            .or(`institution_id.eq.${instId},institution_id.eq.${cleanInstId},institution_id.eq.inst_${cleanInstId}`)
+                            .eq('document_type', altType)
+                            .order('updated_at', { ascending: false })
+                            .limit(1);
+                        if (altConfigs && altConfigs.length > 0) {
+                            config = altConfigs[0];
+                        }
+                    } catch (_) {}
+                }
             }
 
             if (!config) {
-                const numberingConfigs = await apiService.fetchModuleRecords<any>('finance_numbering_configs', instId).catch(() => []);
+                const numberingConfigs = await apiService.fetchModuleRecords<any>('finance_numbering_configs', instId, undefined, { forceRefresh: true, bypassCache: true }).catch(() => []);
                 config = (numberingConfigs || []).find((c: any) => {
                     const cType = String(c.documentType || c.document_type || '').toLowerCase();
                     return cType === docType.toLowerCase() ||
@@ -789,12 +785,6 @@ export const apiService = {
     async getNextDocumentNumber(instId: string, docType: string, minNumber?: number): Promise<string> {
         try {
             const supabaseClient = _supabase;
-            if (!supabaseClient) {
-                // Mock local storage mode
-                const defaultNum = minNumber && minNumber < 1000000 ? minNumber : 1001;
-                return `${docType.slice(0, 3).toUpperCase()}-${defaultNum}`;
-            }
-
             const cleanInstId = String(instId || '').replace(/^inst_/, '').trim();
             const defaultPrefixes: Record<string, string> = {
                 invoice: 'INV-',
@@ -839,7 +829,7 @@ export const apiService = {
             }
 
             // Try atomic RPC first to avoid concurrent/race-condition duplicate numbers (only if no minNumber override)
-            if (!_rpcGetNextDocFailed && !minNumber) {
+            if (supabaseClient && !_rpcGetNextDocFailed && !minNumber) {
                 try {
                     const { data, error } = await supabaseClient.rpc('get_next_document_number', {
                         p_institution_id: instId,
@@ -865,41 +855,43 @@ export const apiService = {
 
             // Fallback 1: Query numbering config directly via supabase
             let config: any = null;
-            try {
-                const { data: dbConfigs, error: queryErr } = await supabaseClient
-                    .from('finance_numbering_configs')
-                    .select('*')
-                    .or(`institution_id.eq.${instId},institution_id.eq.${cleanInstId},institution_id.eq.inst_${cleanInstId}`)
-                    .eq('document_type', docType)
-                    .order('updated_at', { ascending: false })
-                    .limit(1);
-
-                if (!queryErr && Array.isArray(dbConfigs) && dbConfigs.length > 0) {
-                    config = dbConfigs[0];
-                }
-            } catch (qErr) {
-                // Ignore query error and fallback to fetchModuleRecords
-            }
-
-            // Also check alternate alias if docType is admission/student
-            if (!config && (docType === 'admission' || docType === 'student')) {
-                const altType = docType === 'admission' ? 'student' : 'admission';
+            if (supabaseClient) {
                 try {
-                    const { data: altConfigs } = await supabaseClient
+                    const { data: dbConfigs, error: queryErr } = await supabaseClient
                         .from('finance_numbering_configs')
                         .select('*')
                         .or(`institution_id.eq.${instId},institution_id.eq.${cleanInstId},institution_id.eq.inst_${cleanInstId}`)
-                        .eq('document_type', altType)
+                        .eq('document_type', docType)
                         .order('updated_at', { ascending: false })
                         .limit(1);
-                    if (altConfigs && altConfigs.length > 0) {
-                        config = altConfigs[0];
+
+                    if (!queryErr && Array.isArray(dbConfigs) && dbConfigs.length > 0) {
+                        config = dbConfigs[0];
                     }
-                } catch (_) {}
+                } catch (qErr) {
+                    // Ignore query error and fallback to fetchModuleRecords
+                }
+
+                // Also check alternate alias if docType is admission/student
+                if (!config && (docType === 'admission' || docType === 'student')) {
+                    const altType = docType === 'admission' ? 'student' : 'admission';
+                    try {
+                        const { data: altConfigs } = await supabaseClient
+                            .from('finance_numbering_configs')
+                            .select('*')
+                            .or(`institution_id.eq.${instId},institution_id.eq.${cleanInstId},institution_id.eq.inst_${cleanInstId}`)
+                            .eq('document_type', altType)
+                            .order('updated_at', { ascending: false })
+                            .limit(1);
+                        if (altConfigs && altConfigs.length > 0) {
+                            config = altConfigs[0];
+                        }
+                    } catch (_) {}
+                }
             }
 
             if (!config) {
-                const numberingConfigs = await apiService.fetchModuleRecords<any>('finance_numbering_configs', instId).catch(() => []);
+                const numberingConfigs = await apiService.fetchModuleRecords<any>('finance_numbering_configs', instId, undefined, { forceRefresh: true, bypassCache: true }).catch(() => []);
                 config = (numberingConfigs || []).find((c: any) => {
                     const cType = String(c.documentType || c.document_type || '').toLowerCase();
                     return cType === docType.toLowerCase() ||
@@ -930,25 +922,29 @@ export const apiService = {
                 };
 
                 // Upsert via supabase if available to prevent 23505 conflict
-                try {
-                    const { data: upserted, error: upErr } = await supabaseClient
-                        .from('finance_numbering_configs')
-                        .upsert({
-                            id: stableId,
-                            institution_id: instId,
-                            document_type: docType,
-                            prefix: prefix,
-                            next_number: initialNext,
-                            updated_at: new Date().toISOString()
-                        }, { onConflict: 'institution_id,document_type' })
-                        .select()
-                        .single();
-                    if (!upErr && upserted) {
-                        config = upserted;
-                    } else {
+                if (supabaseClient) {
+                    try {
+                        const { data: upserted, error: upErr } = await supabaseClient
+                            .from('finance_numbering_configs')
+                            .upsert({
+                                id: stableId,
+                                institution_id: instId,
+                                document_type: docType,
+                                prefix: prefix,
+                                next_number: initialNext,
+                                updated_at: new Date().toISOString()
+                            }, { onConflict: 'institution_id,document_type' })
+                            .select()
+                            .single();
+                        if (!upErr && upserted) {
+                            config = upserted;
+                        } else {
+                            await apiService.saveModuleRecord('finance_numbering_configs', config).catch(() => {});
+                        }
+                    } catch (upErr) {
                         await apiService.saveModuleRecord('finance_numbering_configs', config).catch(() => {});
                     }
-                } catch (upErr) {
+                } else {
                     await apiService.saveModuleRecord('finance_numbering_configs', config).catch(() => {});
                 }
             }
@@ -965,15 +961,25 @@ export const apiService = {
 
             // Increment next number
             if (config.id) {
-                try {
-                    const { error: updateErr } = await supabaseClient
-                        .from('finance_numbering_configs')
-                        .update({
-                            next_number: nextNum + 1,
-                            updated_at: new Date().toISOString()
-                        })
-                        .eq('id', config.id);
-                    if (updateErr) {
+                if (supabaseClient) {
+                    try {
+                        const { error: updateErr } = await supabaseClient
+                            .from('finance_numbering_configs')
+                            .update({
+                                next_number: nextNum + 1,
+                                updated_at: new Date().toISOString()
+                            })
+                            .eq('id', config.id);
+                        if (updateErr) {
+                            await apiService.updateModuleRecord('finance_numbering_configs', config.id, {
+                                ...config,
+                                nextNumber: nextNum + 1,
+                                next_number: nextNum + 1,
+                                updatedAt: new Date().toISOString(),
+                                updated_at: new Date().toISOString()
+                            }).catch(() => {});
+                        }
+                    } catch (uErr) {
                         await apiService.updateModuleRecord('finance_numbering_configs', config.id, {
                             ...config,
                             nextNumber: nextNum + 1,
@@ -982,7 +988,7 @@ export const apiService = {
                             updated_at: new Date().toISOString()
                         }).catch(() => {});
                     }
-                } catch (uErr) {
+                } else {
                     await apiService.updateModuleRecord('finance_numbering_configs', config.id, {
                         ...config,
                         nextNumber: nextNum + 1,
