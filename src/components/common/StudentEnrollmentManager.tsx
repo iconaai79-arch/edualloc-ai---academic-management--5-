@@ -3278,9 +3278,9 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                         : '';
                     const rawResidence = (item.boardingStatus || item.residenceStatus || item.residenceType || item.boarding || '').toString().trim();
                     const residenceVal = rawResidence
-                        ? (/non[-_\s]?resident|day|commuter|external|off[-_\s]?campus|^d$/i.test(rawResidence)
+                        ? (/non[-_\s]?resident|day\s*scholar|day|commuter|external|off[-_\s]?campus|^d$/i.test(rawResidence)
                             ? 'day_scholar'
-                            : /board|resident|hostel|dorm|in[-_\s]?school|^b$/i.test(rawResidence)
+                            : /board|boader|border|resident|hostel|dorm|in[-_\s]?school|^b$/i.test(rawResidence)
                                 ? 'boarder'
                                 : rawResidence.toLowerCase())
                         : '';

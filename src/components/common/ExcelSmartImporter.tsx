@@ -211,7 +211,10 @@ export const ExcelSmartImporter: React.FC<ExcelSmartImporterProps> = ({
                     h.clean.includes('residency') ||
                     h.clean.includes('boarding') ||
                     h.clean.includes('boarder') ||
+                    h.clean.includes('boader') ||
+                    h.clean.includes('border') ||
                     h.clean.includes('day scholar') ||
+                    h.clean.includes('dayscholar') ||
                     h.clean.includes('accommodation') ||
                     h.clean.includes('hostel')
                 );
