@@ -1408,6 +1408,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
         }
     };
     const [isUploading, setIsUploading] = useState(false);
+    const [enrollmentFormTab, setEnrollmentFormTab] = useState<'student' | 'placement' | 'parents' | 'identity'>('student');
     const [importMode, setImportMode] = useState<'new_enroll' | 'update_secondary_phone'>('new_enroll');
     const [secondaryPhoneImportResult, setSecondaryPhoneImportResult] = useState<{name: string; status: 'updated' | 'not_found' | 'skipped'}[]>([]);
     const [contactUpdateProgress, setContactUpdateProgress] = useState<{ active: boolean; current: number; total: number }>({ active: false, current: 0, total: 0 });
@@ -2165,23 +2166,27 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
         
         // Explicit client-side validation to prevent browser silent block on hidden/scrolled inputs
         if (!formData.fullName || !formData.fullName.trim()) {
+            setEnrollmentFormTab('student');
             setStatusMsg({ type: 'error', message: 'Student Full Name is required.' });
             setTimeout(() => setStatusMsg({ type: 'idle', message: '' }), 4000);
             return;
         }
         if (!isPrimaryOrSecondary) {
             if (!formData.phoneNumber || !formData.phoneNumber.trim()) {
+                setEnrollmentFormTab('student');
                 setStatusMsg({ type: 'error', message: 'Student Phone Number is required.' });
                 setTimeout(() => setStatusMsg({ type: 'idle', message: '' }), 4000);
                 return;
             }
             if (!formData.email || !formData.email.trim()) {
+                setEnrollmentFormTab('student');
                 setStatusMsg({ type: 'error', message: 'Student Email Address is required.' });
                 setTimeout(() => setStatusMsg({ type: 'idle', message: '' }), 4000);
                 return;
             }
         }
         if (!formData.enrollmentDate) {
+            setEnrollmentFormTab('student');
             setStatusMsg({ type: 'error', message: 'Enrollment Date is required.' });
             setTimeout(() => setStatusMsg({ type: 'idle', message: '' }), 4000);
             return;
@@ -2189,6 +2194,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
 
         if (context === 'driving_school') {
             if (!formData.metadata.licenseCategory) {
+                setEnrollmentFormTab('placement');
                 setStatusMsg({ type: 'error', message: 'License Class / Category is required.' });
                 setTimeout(() => setStatusMsg({ type: 'idle', message: '' }), 4000);
                 return;
@@ -2196,6 +2202,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
         } else {
             // academic context
             if (!formData.metadata.gradeLevel) {
+                setEnrollmentFormTab('placement');
                 setStatusMsg({ type: 'error', message: 'Grade Level is required.' });
                 setTimeout(() => setStatusMsg({ type: 'idle', message: '' }), 4000);
                 return;
@@ -2203,12 +2210,14 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
             
             const parents = formData.metadata.parents || [];
             if (parents.length === 0) {
+                setEnrollmentFormTab('parents');
                 setStatusMsg({ type: 'error', message: 'At least one Parent / Guardian is required for academic registry.' });
                 setTimeout(() => setStatusMsg({ type: 'idle', message: '' }), 4000);
                 return;
             }
             for (let i = 0; i < parents.length; i++) {
                 if (!parents[i].name || !parents[i].name.trim() || !parents[i].phone || !parents[i].phone.trim()) {
+                    setEnrollmentFormTab('parents');
                     setStatusMsg({ type: 'error', message: `Please enter both Name and Phone for Parent / Guardian #${i + 1}.` });
                     setTimeout(() => setStatusMsg({ type: 'idle', message: '' }), 4000);
                     return;
@@ -2587,6 +2596,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                 secondaryPhone: ''
             }
         });
+        setEnrollmentFormTab('student');
         setIsFormOpen(true);
     };
 
@@ -2715,6 +2725,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                 secondaryPhone: secPhone
             }
         });
+        setEnrollmentFormTab('student');
         setIsFormOpen(true);
     };
 
@@ -10078,7 +10089,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                             </button>
                         </div>
  
-                        <form onSubmit={handleSubmit} className="space-y-6">
+                        <form onSubmit={handleSubmit} noValidate className="space-y-5">
                             {statusMsg.type !== 'idle' && (
                                 <div className={`p-4 rounded-xl text-xs font-bold uppercase tracking-wider border transition-all ${
                                     statusMsg.type === 'success' ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' :
@@ -10088,12 +10099,60 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                                     {statusMsg.message}
                                 </div>
                             )}
+
+                            {/* Sub-Tabs Navigation */}
+                            {(() => {
+                                const studentReady = Boolean(
+                                    formData.fullName?.trim() &&
+                                    formData.enrollmentDate &&
+                                    (isPrimaryOrSecondary || (formData.phoneNumber?.trim() && formData.email?.trim()))
+                                );
+                                const placementReady = context === 'driving_school'
+                                    ? Boolean(formData.metadata.licenseCategory)
+                                    : Boolean(formData.metadata.gradeLevel);
+                                const parentsArr = formData.metadata.parents || [];
+                                const parentsReady = parentsArr.length > 0 && parentsArr.every((p: any) => p?.name?.trim() && p?.phone?.trim());
+                                const identityReady = Boolean(formData.passportPhoto || formData.biometricTemplate);
+
+                                const tabs: { id: 'student' | 'placement' | 'parents' | 'identity'; label: string; ready: boolean }[] = [
+                                    { id: 'student', label: '1. Student Details', ready: studentReady },
+                                    { id: 'placement', label: context === 'driving_school' ? '2. Course & Schedule' : '2. Placement & Role', ready: placementReady },
+                                    ...(context === 'academic' ? [{ id: 'parents' as const, label: '3. Parents / Guardians', ready: parentsReady }] : []),
+                                    { id: 'identity', label: context === 'academic' ? '4. Photo & Biometrics' : '3. Photo & Biometrics', ready: identityReady }
+                                ];
+
+                                return (
+                                    <div className="flex flex-wrap gap-2 p-1.5 bg-slate-100/80 dark:bg-slate-950/60 border border-slate-200/70 dark:border-slate-800 rounded-2xl">
+                                        {tabs.map(t => {
+                                            const isActive = enrollmentFormTab === t.id;
+                                            return (
+                                                <button
+                                                    key={t.id}
+                                                    type="button"
+                                                    onClick={() => setEnrollmentFormTab(t.id)}
+                                                    className={`flex-1 min-w-[125px] px-3 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 ${
+                                                        isActive
+                                                            ? 'bg-indigo-600 text-white shadow-md shadow-indigo-500/20'
+                                                            : 'text-slate-600 dark:text-slate-400 hover:bg-white dark:hover:bg-slate-900 hover:text-slate-900 dark:hover:text-white'
+                                                    }`}
+                                                >
+                                                    <span>{t.label}</span>
+                                                    {t.ready && (
+                                                        <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-emerald-200' : 'text-emerald-500'}`} />
+                                                    )}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                );
+                            })()}
+
+                            {enrollmentFormTab === 'student' && (
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div>
                                     <label className="text-[10px] font-black text-slate-500 dark:text-slate-450 uppercase tracking-widest ml-1">Full Name</label>
                                     <input 
                                         type="text" 
-                                        required 
                                         placeholder="First & Last Name"
                                         value={formData.fullName}
                                         onChange={e => setFormData({ ...formData, fullName: e.target.value })}
@@ -10105,7 +10164,6 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                                     <label className="text-[10px] font-black text-slate-500 dark:text-slate-450 uppercase tracking-widest ml-1">Phone Number</label>
                                     <input 
                                         type="tel" 
-                                        required
                                         placeholder="+254..."
                                         value={formData.phoneNumber}
                                         onChange={e => setFormData({ ...formData, phoneNumber: e.target.value })}
@@ -10118,7 +10176,6 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                                     <label className="text-[10px] font-black text-slate-500 dark:text-slate-450 uppercase tracking-widest ml-1">Email Address</label>
                                     <input 
                                         type="email" 
-                                        required
                                         placeholder="name@example.com"
                                         value={formData.email}
                                         onChange={e => setFormData({ ...formData, email: e.target.value })}
@@ -10220,16 +10277,17 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                                     <label className="text-[10px] font-black text-slate-550 dark:text-slate-400 uppercase tracking-widest ml-1">Enrollment Date</label>
                                     <input 
                                         type="date" 
-                                        required
                                         value={formData.enrollmentDate}
                                         onChange={e => setFormData({ ...formData, enrollmentDate: e.target.value })}
                                         className="form-input mt-1 w-full bg-slate-50/50 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 font-bold text-xs text-slate-800 dark:text-white focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition-all duration-300"
                                     />
                                 </div>
                             </div>
+                            )}
  
                             {/* Passport Photo & Biometrics Section */}
-                            <div className="border-t border-slate-100 dark:border-slate-800/80 pt-5">
+                            {enrollmentFormTab === 'identity' && (
+                            <div className="pt-1">
                                 <h4 className="text-xs font-black uppercase text-indigo-500 dark:text-indigo-400 tracking-wider mb-3">
                                     Identity & Biometric Verification
                                 </h4>
@@ -10331,10 +10389,11 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                                     </div>
                                 </div>
                             </div>
+                            )}
  
                             {/* Guardian Details Card Section */}
-                            {context === 'academic' && (
-                                <div className="border-t border-slate-100 dark:border-slate-800/80 pt-5">
+                            {context === 'academic' && enrollmentFormTab === 'parents' && (
+                                <div className="pt-1">
                                     <div className="flex items-center justify-between gap-2 mb-3">
                                         <div className="flex items-center gap-2">
                                             <Users className="w-4 h-4 text-indigo-500" />
@@ -10466,7 +10525,8 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                             )}
  
                             {/* Context Specific Fields */}
-                            <div className="border-t border-slate-100 dark:border-slate-800/80 pt-5">
+                            {enrollmentFormTab === 'placement' && (
+                            <div className="pt-1">
                                 <h4 className="text-xs font-black uppercase text-indigo-500 dark:text-indigo-400 tracking-wider mb-3">
                                     {context === 'driving_school' ? 'Driving School Curriculum Details' : isPrimaryOrSecondary ? 'Grade & Class Placement' : 'Academic Placement Details'}
                                 </h4>
@@ -10536,7 +10596,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                                         </div>
                                     </div>
                                 ) : (
-                                    <div className={`grid grid-cols-1 gap-4 ${isPrimaryOrSecondary ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
+                                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                         <div>
                                             <label className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest ml-1">
                                                 {isPrimaryOrSecondary ? 'Grade' : 'Course'}
@@ -10571,22 +10631,6 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                                                 ))}
                                             </select>
                                         </div>
-                                        {!isPrimaryOrSecondary && (
-                                        <div>
-                                            <label className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest ml-1">Department</label>
-                                            <select
-                                                value={formData.metadata.boardingStatus || 'day_scholar'}
-                                                onChange={e => setFormData({ 
-                                                    ...formData, 
-                                                    metadata: { ...formData.metadata, boardingStatus: e.target.value } 
-                                                })}
-                                                className="form-select mt-1 w-full bg-slate-50/50 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 font-bold text-xs text-slate-800 dark:text-white focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition-all duration-300"
-                                            >
-                                                <option value="day_scholar">Day Scholar</option>
-                                                <option value="boarder">Boarder</option>
-                                            </select>
-                                        </div>
-                                        )}
                                         <div>
                                             <label className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest ml-1">Residence Status</label>
                                             <select
@@ -10660,22 +10704,56 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                                     </div>
                                 )}
                             </div>
+                            )}
  
-                            <div className="flex items-center justify-end gap-3 border-t border-slate-100 dark:border-slate-800 pt-5">
-                                <button
-                                    type="button"
-                                    onClick={() => setIsFormOpen(false)}
-                                    className="px-6 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-black uppercase tracking-widest transition-all duration-300 hover:bg-slate-100 dark:hover:bg-slate-900"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black uppercase tracking-widest transition-all duration-300 shadow-xl shadow-indigo-500/20 hover:shadow-indigo-500/35 hover:-translate-y-0.5 active:translate-y-0"
-                                >
-                                    {editingEnrollment ? 'Save Changes' : 'Confirm Enrollment'}
-                                </button>
-                            </div>
+                            {(() => {
+                                const tabOrder: ('student' | 'placement' | 'parents' | 'identity')[] = context === 'academic'
+                                    ? ['student', 'placement', 'parents', 'identity']
+                                    : ['student', 'placement', 'identity'];
+                                const currentIdx = tabOrder.indexOf(enrollmentFormTab);
+                                const prevTab = currentIdx > 0 ? tabOrder[currentIdx - 1] : null;
+                                const nextTab = currentIdx >= 0 && currentIdx < tabOrder.length - 1 ? tabOrder[currentIdx + 1] : null;
+
+                                return (
+                                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 dark:border-slate-800 pt-5">
+                                        <div className="flex items-center gap-2">
+                                            {prevTab && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setEnrollmentFormTab(prevTab)}
+                                                    className="px-4 py-2.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-black uppercase tracking-widest transition-all"
+                                                >
+                                                    ← Back
+                                                </button>
+                                            )}
+                                            {nextTab && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setEnrollmentFormTab(nextTab)}
+                                                    className="px-4 py-2.5 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 rounded-xl text-xs font-black uppercase tracking-widest transition-all"
+                                                >
+                                                    Next →
+                                                </button>
+                                            )}
+                                        </div>
+                                        <div className="flex items-center gap-3 ml-auto">
+                                            <button
+                                                type="button"
+                                                onClick={() => setIsFormOpen(false)}
+                                                className="px-6 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-black uppercase tracking-widest transition-all duration-300 hover:bg-slate-100 dark:hover:bg-slate-900"
+                                            >
+                                                Cancel
+                                            </button>
+                                            <button
+                                                type="submit"
+                                                className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black uppercase tracking-widest transition-all duration-300 shadow-xl shadow-indigo-500/20 hover:shadow-indigo-500/35 hover:-translate-y-0.5 active:translate-y-0"
+                                            >
+                                                {editingEnrollment ? 'Save Changes' : 'Confirm Enrollment'}
+                                            </button>
+                                        </div>
+                                    </div>
+                                );
+                            })()}
                         </form>
                     </div>
                 </div>,
