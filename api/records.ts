@@ -4799,10 +4799,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             let matchedViaInstitutionFallback = false;
             let instPasswordMismatch = false;
 
+            const isDemoSuperAdminRow = (u: any) => {
+                if (!u) return false;
+                const em = String(u.email || '').toLowerCase().trim();
+                const ph = String(u.phone_number || u.phoneNumber || '').trim();
+                const idVal = String(u.id || '').toLowerCase().trim();
+                return idVal === 'u_super_admin' || em === 'super@app.com' || ph === '0000000000' || ph === '0711000000';
+            };
             const pickBestMatchingUser = (rows: any[]) => {
                 if (!Array.isArray(rows) || rows.length === 0) return null;
                 if (isSuperAlias) {
-                    return rows.find((u: any) => u.role === 'super_admin' || u.id === 'u_super_admin' || u.email === 'super@app.com' || (u.email && u.email.toLowerCase() === cleanId)) || rows[0];
+                    const exactMatch = rows.find((u: any) =>
+                        (u.email && String(u.email).toLowerCase().trim() === cleanId) ||
+                        (u.id && String(u.id).toLowerCase().trim() === cleanId)
+                    );
+                    if (exactMatch && !isDemoSuperAdminRow(exactMatch)) return exactMatch;
+
+                    // Prefer a real (non-demo) super_admin account over the seeded placeholder u_super_admin / super@app.com
+                    const realSuper = rows.find((u: any) => u.role === 'super_admin' && !isDemoSuperAdminRow(u));
+                    if (realSuper) return realSuper;
+
+                    if (exactMatch) return exactMatch;
+                    return rows.find((u: any) => u.role === 'super_admin' || u.id === 'u_super_admin' || u.email === 'super@app.com') || rows[0];
                 }
                 if (cleanRawPass) {
                     const passMatch = rows.find((u: any) => {
@@ -15572,8 +15590,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                         const instId = user?.institutionId;
                         
                         if (instId && instId !== 'ALL' && instId !== 'SYSTEM') {
-                            console.log(`[API PATCH DEBUG] Applying tenancy check: ${instCol} = ${instId}`);
-                            q = q.eq(instCol, instId);
+                            const rawInst = String(instId).replace(/^inst_/, '');
+                            const prefixedInst = String(instId).startsWith('inst_') ? String(instId) : `inst_${rawInst}`;
+                            const instCandidates = Array.from(new Set([String(instId), rawInst, prefixedInst].filter(Boolean)));
+                            console.log(`[API PATCH DEBUG] Applying tenancy check: ${instCol} IN (${instCandidates.join(', ')})`);
+                            q = instCandidates.length === 1 ? q.eq(instCol, instCandidates[0]) : q.in(instCol, instCandidates);
                         } else {
                             console.warn(`[API PATCH DEBUG] Authorization warning: User has no valid institutionId.`);
                             if (!isSuperAdminRole(user?.role)) {

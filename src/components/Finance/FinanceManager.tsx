@@ -813,9 +813,9 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         const cleanSId = cleanId(sId).toLowerCase();
         const enr = (sId ? enrByStudentKeyMap.get(sId) : null) || (cleanSId ? enrByStudentKeyMap.get(cleanSId) : null);
         const enrResidence = (enr?.metadata?.boardingStatus || enr?.metadata?.residenceType || '').toLowerCase();
-        if (enrResidence === 'boarder' || enrResidence === 'boarding') return true;
+        if (enrResidence) return enrResidence === 'boarder' || enrResidence === 'boarding';
         const sResidence = (s?.metadata?.boardingStatus || s?.metadata?.residenceType || '').toLowerCase();
-        if (sResidence === 'boarder' || sResidence === 'boarding') return true;
+        if (sResidence) return sResidence === 'boarder' || sResidence === 'boarding';
         return false;
     }, [enrByStudentKeyMap, cleanId]);
 

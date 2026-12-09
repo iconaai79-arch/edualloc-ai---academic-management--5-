@@ -154,17 +154,28 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
     const [resolvedInstitution, setResolvedInstitution] = useState<Institution | null>(null);
     const instId = resolvedInstId || queryInstId;
 
-    const institution = useMemo(
-        () => institutions.find(i => i.id === instId) || resolvedInstitution || undefined,
-        [institutions, instId, resolvedInstitution]
-    );
-    const businessName = institution?.name || companyDetails?.companyName || 'EduAI School';
+    const institution = useMemo(() => {
+        const cleanInst = (val: string) => String(val || '').trim().toLowerCase().replace(/^inst_/, '');
+        const targetClean = cleanInst(instId);
+        const fromList = instId
+            ? institutions.find(i => i.id === instId || (targetClean && cleanInst(i.id) === targetClean))
+            : undefined;
+        if (fromList && resolvedInstitution) {
+            return { ...fromList, ...resolvedInstitution } as Institution;
+        }
+        return resolvedInstitution || fromList || undefined;
+    }, [institutions, instId, resolvedInstitution]);
+
+    const hasInstBrandingPending = loadingConfig && !institution;
+    const businessName = institution?.name || (hasInstBrandingPending ? 'Transport Portal' : (companyDetails?.companyName || 'EduAI School'));
     const schoolLogoUrl = String(
         (institution as any)?.logoUrl ||
         (institution as any)?.logo_url ||
         (institution as any)?.letterheadConfig?.logoUrl ||
-        companyDetails?.logoUrl ||
-        ''
+        (institution as any)?.letterhead_config?.logoUrl ||
+        (institution as any)?.letterheadUrl ||
+        (institution as any)?.letterhead_url ||
+        (!institution && !loadingConfig ? (companyDetails?.logoUrl || '') : '')
     ).trim();
     const [logoLoadFailed, setLogoLoadFailed] = useState<boolean>(false);
     useEffect(() => {
@@ -226,6 +237,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
     // Step 3: Payment state
     const [payMethod, setPayMethod] = useState<'mpesa_now' | 'pay_later' | null>(null);
     const [mpesaPhone, setMpesaPhone] = useState<string>('');
+    const [customPayAmount, setCustomPayAmount] = useState<string>('');
     const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
     const [stkStatus, setStkStatus] = useState<'idle' | 'sent' | 'polling' | 'paid' | 'failed'>('idle');
     const [stkProvider, setStkProvider] = useState<'kcb' | 'mpesa'>('kcb');
@@ -460,6 +472,15 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
         () => enrolledAllocations.reduce((s, a) => s + a.finalAmount, 0),
         [enrolledAllocations]
     );
+
+    const effectivePayAmount = useMemo(() => {
+        const trimmed = customPayAmount.trim();
+        if (trimmed !== '') {
+            const parsed = Number(trimmed);
+            return Number.isFinite(parsed) ? Math.round(parsed) : 0;
+        }
+        return grandTotalAmount;
+    }, [customPayAmount, grandTotalAmount]);
 
     // STK Push timer & polling
     useEffect(() => {
@@ -1014,12 +1035,13 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
 
         try {
             const childNames = enrolledAllocations.map(a => a.child.name).join(', ');
+            const initiatedAmt = method === 'mpesa_now' && effectivePayAmount > 0 ? effectivePayAmount : grandTotalAmount;
             const smsText = method === 'pay_later'
                 ? `Dear ${parentName || 'Parent'}, transport enrolment for ${childNames} (${selectedTerm.label}, ${formatKES(grandTotalAmount)}) has been added to the school fee statement. - ${businessName}`
-                : `Dear ${parentName || 'Parent'}, transport payment request of ${formatKES(grandTotalAmount)} for ${childNames} (${selectedTerm.label}) initiated. Download your statement on the portal. - ${businessName}`;
+                : `Dear ${parentName || 'Parent'}, transport payment request of ${formatKES(initiatedAmt)} for ${childNames} (${selectedTerm.label}) initiated. Download your statement on the portal. - ${businessName}`;
             await apiService.sendSms(formatKenyanPhoneIntl(parentPhone), smsText, undefined, 1, instId);
         } catch {}
-    }, [enrolledAllocations, selectedTerm, nameRecommendations, instId, parentName, parentPhone, parentEmail, pickupLandmark, verificationMethod, grandTotalAmount, businessName]);
+    }, [enrolledAllocations, selectedTerm, nameRecommendations, instId, parentName, parentPhone, parentEmail, pickupLandmark, verificationMethod, grandTotalAmount, effectivePayAmount, businessName]);
 
     const handlePayLater = async () => {
         setIsSubmitting(true);
@@ -1040,16 +1062,21 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
             setStkMessage('Enter your M-Pesa phone number.');
             return;
         }
+        if (!Number.isFinite(effectivePayAmount) || effectivePayAmount < 1) {
+            setStkStatus('failed');
+            setStkMessage('Please enter a valid payment amount (at least KES 1).');
+            return;
+        }
         setIsSubmitting(true);
         setStkStatus('sent');
-        setStkMessage('STK Push sent to your phone. Enter your M-Pesa PIN...');
+        setStkMessage(`STK Push for ${formatKES(effectivePayAmount)} sent to your phone. Enter your M-Pesa PIN...`);
         setCountdown(60);
         setSubmitError('');
         try {
             const firstAdm = enrolledAllocations[0]?.child.admissionNumber || 'TRANSPORT';
             const res = await apiService.initiateMpesaStkPush({
                 phoneNumber: formatKenyanPhoneIntl(phone),
-                amount: Math.max(1, grandTotalAmount),
+                amount: Math.max(1, effectivePayAmount),
                 accountReference: `TRANSPORT-${firstAdm}`,
                 transactionDesc: `School Transport (${enrolledAllocations.length} student${enrolledAllocations.length > 1 ? 's' : ''})`,
                 institutionId: instId,
@@ -1059,6 +1086,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                 metadata: {
                     type: 'transport_fee',
                     studentIds: enrolledAllocations.map(a => a.child.id),
+                    desiredAmount: effectivePayAmount,
                 },
             });
             const reqCheckoutId = res?.CheckoutRequestID || res?.checkoutRequestId || res?.data?.CheckoutRequestID || res?.data?.checkoutRequestId;
@@ -1806,7 +1834,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                                 <Banknote className="w-5 h-5 text-green-600" />
                                 <div>
                                     <p className="font-black text-sm text-slate-800">Pay Now via M-Pesa</p>
-                                    <p className="text-xs text-slate-500">Instant KCB M-Pesa STK Push for {formatKES(grandTotalAmount)}</p>
+                                    <p className="text-xs text-slate-500">Instant KCB M-Pesa STK Push ({formatKES(effectivePayAmount > 0 ? effectivePayAmount : grandTotalAmount)})</p>
                                 </div>
                             </div>
                             {payMethod === 'mpesa_now' && <CheckCircle className="w-5 h-5 text-green-600" />}
@@ -1814,13 +1842,35 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
 
                         {payMethod === 'mpesa_now' && (
                             <div className="mt-4 space-y-3" onClick={e => e.stopPropagation()}>
-                                <input
-                                    type="tel"
-                                    value={mpesaPhone || parentPhone}
-                                    onChange={e => setMpesaPhone(e.target.value)}
-                                    placeholder="M-Pesa Phone e.g. 0725272487"
-                                    className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl bg-white text-sm font-semibold text-slate-800"
-                                />
+                                <div>
+                                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                                        Amount to Pay (KES)
+                                    </label>
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        step={1}
+                                        value={customPayAmount !== '' ? customPayAmount : String(grandTotalAmount)}
+                                        onChange={e => setCustomPayAmount(e.target.value)}
+                                        placeholder={`e.g. ${grandTotalAmount}`}
+                                        className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl bg-white text-sm font-bold text-slate-800"
+                                    />
+                                    <p className="text-[11px] text-slate-500 mt-1">
+                                        Full fee is {formatKES(grandTotalAmount)}. You may pay the full amount or enter any partial/desired amount.
+                                    </p>
+                                </div>
+                                <div>
+                                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                                        M-Pesa Phone Number
+                                    </label>
+                                    <input
+                                        type="tel"
+                                        value={mpesaPhone || parentPhone}
+                                        onChange={e => setMpesaPhone(e.target.value)}
+                                        placeholder="M-Pesa Phone e.g. 0725272487"
+                                        className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl bg-white text-sm font-semibold text-slate-800"
+                                    />
+                                </div>
                                 {(stkStatus === 'sent' || stkStatus === 'polling') && (
                                     <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-center gap-2 text-xs text-amber-800 font-semibold">
                                         <Loader2 className="w-4 h-4 animate-spin shrink-0" />
@@ -1835,10 +1885,14 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                                 <button
                                     type="button"
                                     onClick={handleStkPush}
-                                    disabled={isSubmitting || stkStatus === 'sent' || stkStatus === 'polling'}
+                                    disabled={isSubmitting || stkStatus === 'sent' || stkStatus === 'polling' || effectivePayAmount < 1}
                                     className="w-full py-3 bg-green-600 hover:bg-green-700 disabled:bg-green-300 text-white font-black rounded-xl text-xs uppercase tracking-wider"
                                 >
-                                    {isSubmitting ? 'Sending STK Push...' : stkStatus === 'polling' ? 'Waiting for Payment...' : 'Send M-Pesa STK Push'}
+                                    {isSubmitting
+                                        ? 'Sending STK Push...'
+                                        : stkStatus === 'polling'
+                                            ? 'Waiting for Payment...'
+                                            : `Send M-Pesa STK Push (${formatKES(effectivePayAmount)})`}
                                 </button>
                             </div>
                         )}

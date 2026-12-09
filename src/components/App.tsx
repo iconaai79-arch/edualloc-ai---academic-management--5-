@@ -11336,7 +11336,10 @@ NOTIFY pgrst, 'reload schema';
                                     const cId = (candidate.id || '').toLowerCase().trim();
                                     return cName === 'institutional administrator' || 
                                            cPhone === '0711000000' || 
+                                           cPhone === '0000000000' ||
+                                           cEmail === 'super@app.com' ||
                                            cEmail.includes('@demo-') || 
+                                           cId === 'u_super_admin' ||
                                            cId.startsWith('u_admin_inst_') ||
                                            cId.startsWith('u_admin_demo_');
                                 };
@@ -11345,6 +11348,10 @@ NOTIFY pgrst, 'reload schema';
                                     const demoB = isDemoAccount(b) ? 1 : 0;
                                     if (demoA !== demoB) return demoA - demoB;
 
+                                    const exactA = (a.email?.toLowerCase().trim() === cleanInput || (normE && a.phoneNumber && normalizePhoneForCheck(a.phoneNumber) === normE)) ? 0 : 1;
+                                    const exactB = (b.email?.toLowerCase().trim() === cleanInput || (normE && b.phoneNumber && normalizePhoneForCheck(b.phoneNumber) === normE)) ? 0 : 1;
+                                    if (exactA !== exactB) return exactA - exactB;
+
                                     const indexA = rolePriority.indexOf(a.role);
                                     const indexB = rolePriority.indexOf(b.role);
                                     const scoreA = indexA === -1 ? 999 : indexA;
@@ -11352,7 +11359,16 @@ NOTIFY pgrst, 'reload schema';
                                     return scoreA - scoreB;
                                 });
 
-                                const u = matchedUsers[0];
+                                let u = matchedUsers[0];
+                                // If the matched super admin is the seeded demo placeholder, prefer any real super_admin in state
+                                if (u && (u.role === 'super_admin' || isSuperAdminUser(u)) && isDemoAccount(u)) {
+                                    const realSuperInState = (users || []).find(
+                                        (cand: any) => cand && (cand.role === 'super_admin' || isSuperAdminUser(cand)) && !isDemoAccount(cand)
+                                    );
+                                    if (realSuperInState) {
+                                        u = realSuperInState;
+                                    }
+                                }
                                 if (u) {
                                     const normalizedU: User = {
                                         ...u,

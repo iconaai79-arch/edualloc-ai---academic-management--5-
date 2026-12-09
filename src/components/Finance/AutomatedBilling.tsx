@@ -160,13 +160,13 @@ export const AutomatedBilling: React.FC<AutomatedBillingProps> = ({
 
     const isStudentBoarder = (student: User) => {
         const enrollment = studentEnrollmentMap.get(student.id);
-        const enrResidence = enrollment?.metadata?.boardingStatus || enrollment?.metadata?.residenceType;
-        if (enrResidence === 'boarder' || enrResidence === 'boarding') {
-            return true;
+        const enrResidence = (enrollment?.metadata?.boardingStatus || enrollment?.metadata?.residenceType || '').toLowerCase();
+        if (enrResidence) {
+            return enrResidence === 'boarder' || enrResidence === 'boarding';
         }
-        const metaResidence = student?.metadata?.boardingStatus || student?.metadata?.residenceType;
-        if (metaResidence === 'boarder' || metaResidence === 'boarding') {
-            return true;
+        const metaResidence = (student?.metadata?.boardingStatus || student?.metadata?.residenceType || '').toLowerCase();
+        if (metaResidence) {
+            return metaResidence === 'boarder' || metaResidence === 'boarding';
         }
         return bedAllocations.some(a => a.studentId === student.id && a.status === 'Active');
     };

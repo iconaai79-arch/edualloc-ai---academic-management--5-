@@ -3254,108 +3254,48 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                     const cleanAdm = (s: any) => String(s || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
                     const cleanStr = (s: any) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
-                    // Match enrollment by admission number, assessment number, or student name
-                    let matchedEnrollment = enrollments.find(e =>
+                    // Match enrollment(s) by admission number, assessment number, or student name
+                    let matchedEnrollments = enrollments.filter(e =>
                         (admNo && e.admissionNumber && cleanAdm(e.admissionNumber) === cleanAdm(admNo))
                     );
-                    if (!matchedEnrollment && assessNo) {
-                        matchedEnrollment = enrollments.find(e => {
+                    if (matchedEnrollments.length === 0 && assessNo) {
+                        matchedEnrollments = enrollments.filter(e => {
                             const enrAssess = e.assessmentNo || e.metadata?.assessmentNo;
                             return enrAssess && cleanAdm(enrAssess) === cleanAdm(assessNo);
                         });
                     }
-                    if (!matchedEnrollment && nameRaw && !isNameUnknown(studentNameVal)) {
-                        matchedEnrollment = enrollments.find(e => {
+                    if (matchedEnrollments.length === 0 && nameRaw && !isNameUnknown(studentNameVal)) {
+                        matchedEnrollments = enrollments.filter(e => {
                             const user = users.find(u => u.id === e.userId);
                             return user && cleanStr(user.name) === cleanStr(studentNameVal);
                         });
                     }
 
-                    if (!matchedEnrollment) {
+                    if (matchedEnrollments.length === 0) {
                         results.push({ name: displayName, status: 'not_found' });
                         return;
                     }
 
-                    try {
-                        const currentMeta = matchedEnrollment.metadata || {};
-                        const updatedMeta = { ...currentMeta };
-
-                        if (parentPhoneVal) {
-                            updatedMeta.parentPhone = parentPhoneVal;
-                            updatedMeta.parentPhoneNumber = parentPhoneVal;
-                        }
-                        if (secPhoneVal) {
-                            updatedMeta.secondaryPhone = secPhoneVal;
-                            updatedMeta.parentPhone2 = secPhoneVal;
-                            updatedMeta.guardianPhone2 = secPhoneVal;
-                            updatedMeta.parentPhoneNumber2 = secPhoneVal;
-                            updatedMeta.secondaryParentPhone = secPhoneVal;
-                        }
-                        if (parentNameVal) {
-                            updatedMeta.parentName = parentNameVal;
-                            updatedMeta.guardianName = parentNameVal;
-                        }
-                        if (gradeLevelVal) {
-                            updatedMeta.gradeLevel = gradeLevelVal;
-                        }
-                        if (streamVal) {
-                            updatedMeta.stream = streamVal;
-                        }
-                        if (studentPhoneVal) {
-                            updatedMeta.studentPhone = studentPhoneVal;
-                            updatedMeta.phoneNumber = studentPhoneVal;
-                        }
-                        if (dobVal) {
-                            updatedMeta.dateOfBirth = dobVal;
-                            updatedMeta.dob = dobVal;
-                        }
-                        if (genderVal) {
-                            updatedMeta.gender = genderVal;
-                        }
-                        if (residenceVal) {
-                            updatedMeta.boardingStatus = residenceVal;
-                            updatedMeta.residenceType = residenceVal;
-                        }
-
-                        // Update metadata.parents array
-                        let parentsArr = Array.isArray(updatedMeta.parents) ? [...updatedMeta.parents] : [];
-                        if (parentsArr.length === 0) {
-                            parentsArr.push({
-                                name: parentNameVal || 'Primary Guardian',
-                                phone: parentPhoneVal || '',
-                                email: '',
-                                relation: 'Father'
-                            });
-                        } else {
-                            parentsArr[0] = {
-                                ...parentsArr[0],
-                                name: parentNameVal || parentsArr[0].name || 'Primary Guardian',
-                                phone: parentPhoneVal || parentsArr[0].phone || ''
-                            };
-                        }
-
-                        if (secPhoneVal) {
-                            if (parentsArr.length > 1) {
-                                parentsArr[1] = {
-                                    ...parentsArr[1],
-                                    phone: secPhoneVal
-                                };
-                            } else {
-                                parentsArr.push({
-                                    name: 'Secondary Guardian',
-                                    phone: secPhoneVal,
-                                    email: '',
-                                    relation: 'Mother'
-                                });
+                    // Include any sibling enrollment rows sharing the same userId so duplicates stay in sync
+                    const matchedUserIds = new Set(matchedEnrollments.map(e => e.userId).filter(Boolean));
+                    if (matchedUserIds.size > 0) {
+                        const seenIds = new Set(matchedEnrollments.map(e => e.id));
+                        enrollments.forEach(e => {
+                            if (e.userId && matchedUserIds.has(e.userId) && !seenIds.has(e.id)) {
+                                seenIds.add(e.id);
+                                matchedEnrollments.push(e);
                             }
-                        }
-                        updatedMeta.parents = parentsArr;
+                        });
+                    }
 
-                        // Retrieve matched user account
-                        let matchedUser = users.find(u => u.id === matchedEnrollment.userId);
-                        if (!matchedUser && matchedEnrollment.userId) {
+                    const primaryEnrollment = matchedEnrollments[0];
+
+                    try {
+                        // Retrieve matched user account once
+                        let matchedUser = users.find(u => u.id === primaryEnrollment.userId);
+                        if (!matchedUser && primaryEnrollment.userId) {
                             try {
-                                const dbUser = await apiService.fetchModuleRecord<User>('users', matchedEnrollment.userId);
+                                const dbUser = await apiService.fetchModuleRecord<User>('users', primaryEnrollment.userId);
                                 if (dbUser) matchedUser = dbUser;
                             } catch (_) {}
                         }
@@ -3364,77 +3304,163 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                             ? studentNameVal.trim()
                             : (matchedUser?.name || '');
 
-                        if (finalStudentName) {
-                            updatedMeta.studentName = finalStudentName;
-                            updatedMeta.name = finalStudentName;
-                        }
+                        const buildUpdatedMeta = (currentMeta: any) => {
+                            const updatedMeta = { ...(currentMeta || {}) };
 
-                        const isAutoGenerated = Boolean((matchedEnrollment.metadata as any)?.autoGenerated);
-                        if (isAutoGenerated) {
-                            delete (updatedMeta as any).autoGenerated;
-                        }
-                        const updatedEnrollment = {
-                            ...matchedEnrollment,
-                            metadata: updatedMeta,
-                            updatedAt: new Date().toISOString()
-                        };
-
-                        if (matchedEnrollment.userId) {
-                            const userToSave: any = {
-                                ...(matchedUser || { id: matchedEnrollment.userId, role: 'student', institutionId: currentInstitution.id }),
-                                id: matchedEnrollment.userId,
-                                name: finalStudentName || matchedUser?.name || 'Student',
-                                institutionId: currentInstitution.id,
-                                dateOfBirth: dobVal || matchedUser?.dateOfBirth || '',
-                                dob: dobVal || matchedUser?.dob || '',
-                                metadata: {
-                                    ...(matchedUser?.metadata || {}),
-                                    dateOfBirth: dobVal || matchedUser?.metadata?.dateOfBirth || '',
-                                    dob: dobVal || matchedUser?.metadata?.dob || '',
-                                    secondaryPhone: secPhoneVal || matchedUser?.metadata?.secondaryPhone || '',
-                                    parentPhone2: secPhoneVal || matchedUser?.metadata?.parentPhone2 || '',
-                                    parentPhone: parentPhoneVal || matchedUser?.metadata?.parentPhone || '',
-                                    ...(genderVal ? { gender: genderVal } : {}),
-                                    ...(residenceVal ? { boardingStatus: residenceVal, residenceType: residenceVal } : {})
-                                }
-                            };
-                            if (genderVal) {
-                                userToSave.gender = genderVal;
-                            }
-                            if (studentPhoneVal) {
-                                userToSave.phoneNumber = studentPhoneVal;
+                            if (parentPhoneVal) {
+                                updatedMeta.parentPhone = parentPhoneVal;
+                                updatedMeta.parentPhoneNumber = parentPhoneVal;
                             }
                             if (secPhoneVal) {
-                                userToSave.secondaryPhone = secPhoneVal;
-                                userToSave.parentPhone2 = secPhoneVal;
+                                updatedMeta.secondaryPhone = secPhoneVal;
+                                updatedMeta.parentPhone2 = secPhoneVal;
+                                updatedMeta.guardianPhone2 = secPhoneVal;
+                                updatedMeta.parentPhoneNumber2 = secPhoneVal;
+                                updatedMeta.secondaryParentPhone = secPhoneVal;
                             }
-                            await apiService.updateModuleRecord('users', matchedEnrollment.userId, userToSave).catch(() => {});
-                            
+                            if (parentNameVal) {
+                                updatedMeta.parentName = parentNameVal;
+                                updatedMeta.guardianName = parentNameVal;
+                            }
+                            if (gradeLevelVal) {
+                                updatedMeta.gradeLevel = gradeLevelVal;
+                            }
+                            if (streamVal) {
+                                updatedMeta.stream = streamVal;
+                            }
+                            if (studentPhoneVal) {
+                                updatedMeta.studentPhone = studentPhoneVal;
+                                updatedMeta.phoneNumber = studentPhoneVal;
+                            }
+                            if (dobVal) {
+                                updatedMeta.dateOfBirth = dobVal;
+                                updatedMeta.dob = dobVal;
+                            }
+                            if (genderVal) {
+                                updatedMeta.gender = genderVal;
+                            }
+                            if (residenceVal) {
+                                updatedMeta.boardingStatus = residenceVal;
+                                updatedMeta.residenceType = residenceVal;
+                            }
+
+                            // Only touch metadata.parents when parent/guardian details are present in this row
+                            if (parentNameVal || parentPhoneVal || secPhoneVal) {
+                                const parentsArr = Array.isArray(updatedMeta.parents) ? [...updatedMeta.parents] : [];
+                                if (parentsArr.length === 0) {
+                                    parentsArr.push({
+                                        name: parentNameVal || 'Primary Guardian',
+                                        phone: parentPhoneVal || '',
+                                        email: '',
+                                        relation: 'Father'
+                                    });
+                                } else {
+                                    parentsArr[0] = {
+                                        ...parentsArr[0],
+                                        name: parentNameVal || parentsArr[0].name || 'Primary Guardian',
+                                        phone: parentPhoneVal || parentsArr[0].phone || ''
+                                    };
+                                }
+
+                                if (secPhoneVal) {
+                                    if (parentsArr.length > 1) {
+                                        parentsArr[1] = {
+                                            ...parentsArr[1],
+                                            phone: secPhoneVal
+                                        };
+                                    } else {
+                                        parentsArr.push({
+                                            name: 'Secondary Guardian',
+                                            phone: secPhoneVal,
+                                            email: '',
+                                            relation: 'Mother'
+                                        });
+                                    }
+                                }
+                                updatedMeta.parents = parentsArr;
+                            }
+
+                            if (finalStudentName) {
+                                updatedMeta.studentName = finalStudentName;
+                                updatedMeta.name = finalStudentName;
+                            }
+                            return updatedMeta;
+                        };
+
+                        if (primaryEnrollment.userId) {
+                            const userMetaPatch: any = {
+                                ...(matchedUser?.metadata || {}),
+                                ...(dobVal ? { dateOfBirth: dobVal, dob: dobVal } : {}),
+                                ...(secPhoneVal ? { secondaryPhone: secPhoneVal, parentPhone2: secPhoneVal } : {}),
+                                ...(parentPhoneVal ? { parentPhone: parentPhoneVal } : {}),
+                                ...(parentNameVal ? { parentName: parentNameVal, guardianName: parentNameVal } : {}),
+                                ...(genderVal ? { gender: genderVal } : {}),
+                                ...(residenceVal ? { boardingStatus: residenceVal, residenceType: residenceVal } : {})
+                            };
+                            const userPatch: any = {
+                                metadata: userMetaPatch,
+                                updatedAt: new Date().toISOString()
+                            };
+                            if (studentNameVal && finalStudentName) userPatch.name = finalStudentName;
+                            if (dobVal) {
+                                userPatch.dateOfBirth = dobVal;
+                                userPatch.dob = dobVal;
+                            }
+                            if (genderVal) userPatch.gender = genderVal;
+                            if (studentPhoneVal) userPatch.phoneNumber = studentPhoneVal;
+                            if (secPhoneVal) {
+                                userPatch.secondaryPhone = secPhoneVal;
+                                userPatch.parentPhone2 = secPhoneVal;
+                            }
+
+                            try {
+                                await apiService.updateModuleRecord('users', primaryEnrollment.userId, userPatch);
+                            } catch (userErr) {
+                                console.warn(`User record update warning for ${displayName}:`, userErr);
+                            }
+
                             // Update local users state immediately
                             setUsers(prev => {
-                                const idx = prev.findIndex(u => u.id === matchedEnrollment.userId);
+                                const idx = prev.findIndex(u => u.id === primaryEnrollment.userId);
                                 if (idx !== -1) {
                                     const copy = [...prev];
-                                    copy[idx] = { ...copy[idx], ...userToSave };
+                                    copy[idx] = { ...copy[idx], ...userPatch };
                                     return copy;
-                                } else {
-                                    return [...prev, userToSave as User];
                                 }
+                                return prev;
                             });
                         }
 
-                        if (isAutoGenerated) {
-                            await apiService.saveModuleRecord('student_enrollments', updatedEnrollment);
-                        } else {
-                            await apiService.updateModuleRecord('student_enrollments', matchedEnrollment.id, {
+                        const updatedEnrollmentMap = new Map<string, StudentEnrollment>();
+                        for (const enr of matchedEnrollments) {
+                            const updatedMeta = buildUpdatedMeta(enr.metadata);
+                            const isAutoGenerated = Boolean((enr.metadata as any)?.autoGenerated);
+                            if (isAutoGenerated) {
+                                delete (updatedMeta as any).autoGenerated;
+                            }
+                            const updatedEnrollment: StudentEnrollment = {
+                                ...enr,
                                 metadata: updatedMeta,
-                                updatedAt: updatedEnrollment.updatedAt
-                            });
+                                updatedAt: new Date().toISOString()
+                            };
+
+                            if (isAutoGenerated) {
+                                await apiService.saveModuleRecord('student_enrollments', updatedEnrollment);
+                            } else {
+                                const patched = await apiService.updateModuleRecord('student_enrollments', enr.id, {
+                                    metadata: updatedMeta,
+                                    updatedAt: updatedEnrollment.updatedAt
+                                });
+                                if (!patched) {
+                                    await apiService.saveModuleRecord('student_enrollments', updatedEnrollment);
+                                }
+                            }
+                            updatedEnrollmentMap.set(enr.id, updatedEnrollment);
                         }
-                        
+
                         // Update local enrollments state immediately
-                        setEnrollments(prev => prev.map(e => e.id === matchedEnrollment.id ? updatedEnrollment : e));
-                        
+                        setEnrollments(prev => prev.map(e => updatedEnrollmentMap.get(e.id) || e));
+
                         results.push({ name: displayName, status: 'updated' });
                     } catch (err: any) {
                         console.error(`Failed to update contacts for ${displayName}:`, err);
@@ -3447,7 +3473,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
             const notFoundCount = results.filter(r => r.status === 'not_found').length;
             setSecondaryPhoneImportResult(results);
             setStatusMsg({ type: 'success', message: `Updated contacts for ${updatedCount} student(s). ${notFoundCount > 0 ? `${notFoundCount} record(s) not matched.` : ''}` });
-            loadAllData(true, true);
+            await loadAllData(true, true);
         } catch (err: any) {
             console.error('Contact bulk update failed:', err);
             setStatusMsg({ type: 'error', message: `Bulk update failed: ${err.message}` });
