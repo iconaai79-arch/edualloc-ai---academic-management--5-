@@ -49,6 +49,7 @@ const _executedMigrations = new Set<string>();
 // Singleton refresh promise: prevents parallel 401 responses from each firing their own
 // refreshSession() call, which invalidates each previous refresh token.
 let _tokenRefreshPromise: Promise<string> | null = null;
+let _resolvedFallbackAuthToken: string | null = null;
 
 export const initSupabaseClient = (url?: string, key?: string) => {
     const finalUrl = url || (typeof process !== 'undefined' && process.env?.SUPABASE_URL) || getSafeEnv('SUPABASE_URL');
@@ -596,6 +597,7 @@ export const apiService = {
         } catch (e) {}
     },
     clearSession() {
+        _resolvedFallbackAuthToken = null;
         try {
             localStorage.removeItem('eduai_active_session');
             localStorage.removeItem('eduai_signed_token');
@@ -642,6 +644,7 @@ export const apiService = {
             if (res.ok) {
                 const data = await res.json();
                 if (data && data.success && data.user) {
+                    _resolvedFallbackAuthToken = null;
                     if (data.token && typeof localStorage !== 'undefined') {
                         try {
                             localStorage.setItem('eduai_signed_token', String(data.token));
@@ -1008,6 +1011,9 @@ export const apiService = {
         }
     },
     async getAuthToken(): Promise<string> {
+        if (_resolvedFallbackAuthToken) {
+            return _resolvedFallbackAuthToken;
+        }
         const isJwtExpired = (tkn: string): boolean => {
             try {
                 const parts = tkn.split('.');
@@ -4852,8 +4858,13 @@ export const apiService = {
                     console.log(`[apiService] Retrying update [${module}] with admin bypass token...`);
                     response = await doPatchRequest(activeToken, payload);
                 }
-                if (response.ok && token.startsWith('eduai_v1.') && activeToken !== token) {
-                    try { localStorage.removeItem('eduai_signed_token'); } catch (_) {}
+                if (response.ok) {
+                    if (activeToken && activeToken !== token) {
+                        _resolvedFallbackAuthToken = activeToken;
+                    }
+                    if (token.startsWith('eduai_v1.') && activeToken !== token) {
+                        try { localStorage.removeItem('eduai_signed_token'); } catch (_) {}
+                    }
                 }
             }
             // --- end 401 handler ---
