@@ -166,6 +166,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
         return resolvedInstitution || fromList || undefined;
     }, [institutions, instId, resolvedInstitution]);
 
+    const [loadingConfig, setLoadingConfig] = useState<boolean>(true);
     const hasInstBrandingPending = loadingConfig && !institution;
     const businessName = institution?.name || (hasInstBrandingPending ? 'Transport Portal' : (companyDetails?.companyName || 'EduAI School'));
     const schoolLogoUrl = String(
@@ -190,7 +191,6 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
 
     // Step 0: Verification state
     const [portalRequireOtp, setPortalRequireOtp] = useState<boolean>(false);
-    const [loadingConfig, setLoadingConfig] = useState<boolean>(true);
     const [lookupPhone, setLookupPhone] = useState<string>('');
     const [otpToken, setOtpToken] = useState<string>('');
     const [otpCode, setOtpCode] = useState<string>('');
