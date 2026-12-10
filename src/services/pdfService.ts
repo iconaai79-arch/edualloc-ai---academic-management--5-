@@ -314,6 +314,30 @@ const getPastelRgb = (seed: string): [number, number, number] => {
     ];
 };
 
+const getInstitutionStampSources = (
+    institution: Institution | null | undefined,
+    companyDetails: CompanyDetails | null | undefined,
+    isPlatformDocument: boolean = false
+): { stampLetterConfig: LetterheadConfig | undefined; uploadedStampUrl: string | null } => {
+    if (isPlatformDocument || !institution) {
+        const cfg = companyDetails?.letterheadConfig;
+        const url = cfg?.stampConfig?.stampImageUrl || cfg?.stampImageUrl || (companyDetails as any)?.stampUrl || null;
+        return { stampLetterConfig: cfg, uploadedStampUrl: url };
+    }
+    const instCfg = institution.letterheadConfig && Object.keys(institution.letterheadConfig).length > 0
+        ? institution.letterheadConfig
+        : undefined;
+    const url =
+        instCfg?.stampConfig?.stampImageUrl ||
+        instCfg?.stampImageUrl ||
+        (institution as any)?.stampImageUrl ||
+        (institution as any)?.stamp_image_url ||
+        (institution as any)?.stampUrl ||
+        (institution as any)?.stamp_url ||
+        null;
+    return { stampLetterConfig: instCfg, uploadedStampUrl: url };
+};
+
 export const resolvePdfStampImage = async (
     letterConfig: LetterheadConfig | undefined,
     fallbackStampUrl: string | null | undefined,
@@ -387,7 +411,7 @@ export const generateInvoicePdfDataUri = async (
         : (institution?.letterheadConfig || companyDetails?.letterheadConfig);
     const headerImgUrl = letterConfig?.headerImageUrl || institution?.letterheadConfig?.headerImageUrl || institution?.headerImageUrl || (institution as any)?.header_image_url || (institution as any)?.letterheadImageUrl || companyDetails?.letterheadConfig?.headerImageUrl || companyDetails?.headerImageUrl || (companyDetails as any)?.header_image_url || null;
     const footerImgUrl = letterConfig?.footerImageUrl || institution?.letterheadConfig?.footerImageUrl || institution?.footerImageUrl || (institution as any)?.footer_image_url || companyDetails?.letterheadConfig?.footerImageUrl || companyDetails?.footerImageUrl || (companyDetails as any)?.footer_image_url || null;
-    const stampImgUrl = letterConfig?.stampImageUrl || (institution as any)?.stampUrl || (institution as any)?.stamp_url || companyDetails?.letterheadConfig?.stampImageUrl || companyDetails?.stampUrl || null;
+    const { stampLetterConfig, uploadedStampUrl: stampImgUrl } = getInstitutionStampSources(institution, companyDetails, Boolean(isPlatformInvoice));
     const footerText = letterConfig?.footerText || institution?.letterheadConfig?.footerText || companyDetails?.letterheadConfig?.footerText || '';
     const logoImgUrl = isPlatformInvoice ? companyDetails?.logoUrl : (logoUrl || institution?.logoUrl || (institution as any)?.logo_url || companyDetails?.logoUrl || null);
 
@@ -404,7 +428,7 @@ export const generateInvoicePdfDataUri = async (
     const headerImg = headerImgUrl ? await loadImage(headerImgUrl) : null;
     const footerImg = footerImgUrl ? await loadImage(footerImgUrl) : null;
     const stampImg = await resolvePdfStampImage(
-        letterConfig,
+        stampLetterConfig,
         stampImgUrl,
         (invoice as any)?.issueDate || new Date(),
         issuerInstitution
@@ -908,10 +932,10 @@ export const generateReceiptPdfDataUri = async (
     const headerImg = letterConfig?.headerImageUrl ? await loadImage(letterConfig.headerImageUrl) : null;
     const footerImg = letterConfig?.footerImageUrl ? await loadImage(letterConfig.footerImageUrl) : null;
     
-    // Dynamic Kenyan Stamp generation matching physical rubber dater stamp
-    const fallbackReceiptStampUrl = letterConfig?.stampImageUrl || (institution as any)?.stampUrl || (institution as any)?.stamp_url || companyDetails?.stampUrl || null;
+    // Dynamic Kenyan Stamp generation matching physical rubber dater stamp (never fall back to Super Admin stamp for an institution)
+    const { stampLetterConfig: receiptStampConfig, uploadedStampUrl: fallbackReceiptStampUrl } = getInstitutionStampSources(institution, companyDetails, false);
     const stampImg = await resolvePdfStampImage(
-        letterConfig,
+        receiptStampConfig,
         fallbackReceiptStampUrl,
         receipt?.paymentDate || transaction?.timestamp || new Date(),
         institution
@@ -965,9 +989,10 @@ export const generateCombinedReceiptsPdfDataUri = async (
 
     // Load branding configurations once for the entire batch
     const letterConfig = institution?.letterheadConfig || companyDetails?.letterheadConfig;
+    const { stampLetterConfig: batchStampConfig, uploadedStampUrl: batchUploadedStampUrl } = getInstitutionStampSources(institution, companyDetails, false);
     const headerImg = letterConfig?.headerImageUrl ? await loadImage(letterConfig.headerImageUrl) : null;
     const footerImg = letterConfig?.footerImageUrl ? await loadImage(letterConfig.footerImageUrl) : null;
-    const defaultStampImg = letterConfig?.stampImageUrl ? await loadImage(letterConfig.stampImageUrl) : null;
+    const defaultStampImg = batchUploadedStampUrl ? await loadImage(batchUploadedStampUrl) : null;
     const footerText = letterConfig?.footerText || '';
     const logoImg = await loadImage(logoUrl);
 
@@ -982,20 +1007,15 @@ export const generateCombinedReceiptsPdfDataUri = async (
         
         // Resolve dynamic stamp image for this receipt's payment date
         let currentStampImg = defaultStampImg;
-        if (letterConfig?.showStamp !== false && letterConfig?.stampConfig?.mode !== 'none') {
+        if (batchStampConfig?.showStamp !== false && batchStampConfig?.stampConfig?.mode !== 'none') {
             const dateKey = String(entry.receipt?.paymentDate || entry.transaction?.timestamp || 'today');
             if (stampImageCache.has(dateKey)) {
                 currentStampImg = stampImageCache.get(dateKey) || null;
             } else {
                 const dateToStamp = entry.receipt?.paymentDate || entry.transaction?.timestamp || new Date();
-                const stampDataUri = await generateStampDataUri(letterConfig?.stampConfig, dateToStamp, institution);
-                if (stampDataUri) {
-                    const loaded = await loadImage(stampDataUri);
-                    stampImageCache.set(dateKey, loaded);
-                    currentStampImg = loaded;
-                } else {
-                    stampImageCache.set(dateKey, null);
-                }
+                const loaded = await resolvePdfStampImage(batchStampConfig, batchUploadedStampUrl, dateToStamp, institution);
+                stampImageCache.set(dateKey, loaded);
+                currentStampImg = loaded;
             }
         }
 
@@ -1540,7 +1560,7 @@ export const generateQuotePdfDataUri = async (
         : (institution?.letterheadConfig || companyDetails?.letterheadConfig);
     const headerImgUrl = letterConfig?.headerImageUrl || institution?.letterheadConfig?.headerImageUrl || institution?.headerImageUrl || (institution as any)?.header_image_url || (institution as any)?.letterheadImageUrl || companyDetails?.letterheadConfig?.headerImageUrl || companyDetails?.headerImageUrl || (companyDetails as any)?.header_image_url || null;
     const footerImgUrl = letterConfig?.footerImageUrl || institution?.letterheadConfig?.footerImageUrl || institution?.footerImageUrl || (institution as any)?.footer_image_url || companyDetails?.letterheadConfig?.footerImageUrl || companyDetails?.footerImageUrl || (companyDetails as any)?.footer_image_url || null;
-    const stampImgUrl = letterConfig?.stampImageUrl || (institution as any)?.stampUrl || (institution as any)?.stamp_url || companyDetails?.letterheadConfig?.stampImageUrl || companyDetails?.stampUrl || null;
+    const { stampLetterConfig: quoteStampConfig, uploadedStampUrl: stampImgUrl } = getInstitutionStampSources(institution, companyDetails, Boolean(isPlatformInvoice));
     const footerText = letterConfig?.footerText || institution?.letterheadConfig?.footerText || companyDetails?.letterheadConfig?.footerText || '';
     const logoImgUrl = isPlatformInvoice ? companyDetails?.logoUrl : (logoUrl || institution?.logoUrl || (institution as any)?.logo_url || companyDetails?.logoUrl || null);
 
@@ -1557,7 +1577,7 @@ export const generateQuotePdfDataUri = async (
     const headerImg = headerImgUrl ? await loadImage(headerImgUrl) : null;
     const footerImg = footerImgUrl ? await loadImage(footerImgUrl) : null;
     const stampImg = await resolvePdfStampImage(
-        letterConfig,
+        quoteStampConfig,
         stampImgUrl,
         (quote as any)?.issueDate || new Date(),
         issuerInstitution
@@ -1793,7 +1813,7 @@ export const generateCorporateStatementPdfDataUri = async (
     const letterConfig = instLetterConfig || companyDetails?.letterheadConfig;
     const headerImgUrl = letterConfig?.headerImageUrl || institution?.headerImageUrl || (institution as any)?.header_image_url || companyDetails?.letterheadConfig?.headerImageUrl || null;
     const footerImgUrl = letterConfig?.footerImageUrl || institution?.footerImageUrl || (institution as any)?.footer_image_url || companyDetails?.letterheadConfig?.footerImageUrl || null;
-    const stampImgUrl = letterConfig?.stampImageUrl || (institution as any)?.stampUrl || (institution as any)?.stamp_url || companyDetails?.letterheadConfig?.stampImageUrl || companyDetails?.stampUrl || null;
+    const { stampLetterConfig: stmtStampLetterConfig, uploadedStampUrl: stampImgUrl } = getInstitutionStampSources(institution, companyDetails, false);
     const footerText = letterConfig?.footerText || companyDetails?.letterheadConfig?.footerText || `${institution?.name || companyDetails?.name || 'Corporate Billing'} · Client Account Statement`;
     const logoImgUrl = logoUrl || institution?.logoUrl || (institution as any)?.logo_url || companyDetails?.logoUrl || null;
 
@@ -1802,8 +1822,8 @@ export const generateCorporateStatementPdfDataUri = async (
     const logoImg = logoImgUrl ? await loadImage(logoImgUrl) : null;
 
     const effectiveStampLetterConfig: LetterheadConfig = {
-        ...(letterConfig || { headerImageUrl: null, stampImageUrl: stampImgUrl }),
-        stampConfig: letterConfig?.stampConfig || {
+        ...(stmtStampLetterConfig || { headerImageUrl: null, stampImageUrl: stampImgUrl }),
+        stampConfig: stmtStampLetterConfig?.stampConfig || {
             mode: stampImgUrl ? 'uploaded' : 'system_generated',
             shape: 'circle',
             department: 'ACCOUNTS & STATEMENTS',
@@ -12073,37 +12093,26 @@ export const generateStudentStatementPdfDataUri = async (
     const footerImg = footerUrl ? await loadImage(footerUrl) : null;
     const logoImg = await loadImage(logoUrl || institution?.logoUrl || (institution as any)?.logo_url || companyDetails?.logoUrl);
 
-    // Dynamic Kenyan Stamp generation / uploaded stamp loading
+    // Dynamic Kenyan Stamp generation / institution uploaded stamp (never fall back to Super Admin stamp for an institution)
     let stampImg: HTMLImageElement | null = null;
     try {
-        const stampUrl =
-            letterConfig?.stampImageUrl ||
-            (institution as any)?.stampImageUrl ||
-            (institution as any)?.stamp_image_url ||
-            (institution as any)?.stampUrl ||
-            (institution as any)?.stamp_url ||
-            companyDetails?.letterheadConfig?.stampImageUrl ||
-            (companyDetails as any)?.stampUrl;
-        if (stampUrl) {
-            stampImg = await loadImage(stampUrl);
-        }
-        const resolvedStampConfig: OfficialStampConfig = letterConfig?.stampConfig || {
-            mode: 'system_generated',
+        const { stampLetterConfig: studentStmtStampCfg, uploadedStampUrl: instStampUrl } = getInstitutionStampSources(institution, companyDetails, false);
+        const resolvedStampConfig: OfficialStampConfig = studentStmtStampCfg?.stampConfig || {
+            mode: instStampUrl ? 'uploaded' : 'system_generated',
             shape: 'circle',
             department: 'FINANCE DEPARTMENT',
             inkColor: '#0047AB',
             daterColor: '#DC2626',
+            stampImageUrl: instStampUrl,
             showStars: true,
             showDate: true,
             rotationAngle: -6,
         };
-        if (!stampImg && letterConfig?.showStamp !== false && resolvedStampConfig.mode !== 'none') {
-            const dateToStamp = new Date();
-            const stampDataUri = await generateStampDataUri(resolvedStampConfig, dateToStamp, institution);
-            if (stampDataUri) {
-                stampImg = await loadImage(stampDataUri);
-            }
-        }
+        const effectiveStudentStampConfig: LetterheadConfig = {
+            ...(studentStmtStampCfg || { headerImageUrl: null, stampImageUrl: instStampUrl }),
+            stampConfig: resolvedStampConfig,
+        };
+        stampImg = await resolvePdfStampImage(effectiveStudentStampConfig, instStampUrl, new Date(), institution);
     } catch (stampErr) {
         console.warn('[pdfService] Failed to generate stamp for student statement:', stampErr);
     }
