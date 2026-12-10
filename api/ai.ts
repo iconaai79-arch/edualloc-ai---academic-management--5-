@@ -243,6 +243,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             provider,
             model: requestedModel,
             contents,
+            product,
             config: genConfig,
             history,
             message,
@@ -254,6 +255,146 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             imageBase64,
             prompt
         } = body;
+
+        // ─── AI Product Image Generation (Gemini Imagen / Gemini Flash Image / OpenAI failover) ───
+        if (mode === 'generate_product_image') {
+            const p = product || {};
+            const pName = String(p.name || 'Smartphone').trim();
+            const pBrand = String(p.brand || '').trim();
+            const pCat = String(p.category || 'Smartphones').trim();
+            const pSub = String(p.subCategory || '').trim();
+            const pSpecs = p.specs && typeof p.specs === 'object' ? p.specs : {};
+            const specBits = [
+                pSub ? `${pSub} tier` : '',
+                pSpecs.displayPanel ? `${pSpecs.displayPanel} display` : '',
+                pSpecs.rearCamera ? `camera system: ${pSpecs.rearCamera}` : '',
+                /fold/i.test(`${pSub} ${pName}`) ? 'foldable smartphone form factor shown slightly unfolded' : ''
+            ].filter(Boolean).join(', ');
+
+            const prompt = `Clean professional e-commerce studio product photograph of ${pBrand && !pName.toLowerCase().startsWith(pBrand.toLowerCase()) ? `${pBrand} ` : ''}${pName} (${pCat}${specBits ? `, ${specBits}` : ''}). Front and back three-quarter studio angle, centered on a pure clean white studio background, crisp lighting, realistic glass and aluminum reflections, no text overlays, no logos added, no watermarks, no price tags.`;
+
+            let imageBase64 = '';
+            let mimeType = 'image/jpeg';
+            let usedProvider = '';
+            const errors: string[] = [];
+
+            // 1. Try Gemini Imagen 3
+            if (geminiApiKey && !imageBase64) {
+                try {
+                    const imgRes = await fetch(
+                        `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${encodeURIComponent(geminiApiKey)}`,
+                        {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                instances: [{ prompt }],
+                                parameters: { sampleCount: 1, aspectRatio: '1:1', outputOptions: { mimeType: 'image/jpeg' } }
+                            })
+                        }
+                    );
+                    if (imgRes.ok) {
+                        const imgJson: any = await imgRes.json();
+                        const b64 = imgJson?.predictions?.[0]?.bytesBase64Encoded;
+                        if (b64) {
+                            imageBase64 = b64;
+                            mimeType = imgJson?.predictions?.[0]?.mimeType || 'image/jpeg';
+                            usedProvider = 'gemini-imagen';
+                        }
+                    } else {
+                        const errTxt = await imgRes.text().catch(() => String(imgRes.status));
+                        errors.push(`Imagen: ${errTxt.slice(0, 140)}`);
+                    }
+                } catch (e: any) {
+                    errors.push(`Imagen: ${e?.message || e}`);
+                }
+            }
+
+            // 2. Fallback to Gemini 2.0 Flash Image Generation
+            if (geminiApiKey && !imageBase64) {
+                try {
+                    const flashRes = await fetch(
+                        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-exp-image-generation:generateContent?key=${encodeURIComponent(geminiApiKey)}`,
+                        {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                contents: [{ parts: [{ text: prompt }] }],
+                                generationConfig: { responseModalities: ['IMAGE', 'TEXT'] }
+                            })
+                        }
+                    );
+                    if (flashRes.ok) {
+                        const flashJson: any = await flashRes.json();
+                        const parts = flashJson?.candidates?.[0]?.content?.parts || [];
+                        const inlinePart = parts.find((pt: any) => pt?.inlineData?.data);
+                        if (inlinePart?.inlineData?.data) {
+                            imageBase64 = inlinePart.inlineData.data;
+                            mimeType = inlinePart.inlineData.mimeType || 'image/png';
+                            usedProvider = 'gemini-flash-image';
+                        }
+                    } else {
+                        const errTxt = await flashRes.text().catch(() => String(flashRes.status));
+                        errors.push(`GeminiFlashImg: ${errTxt.slice(0, 140)}`);
+                    }
+                } catch (e: any) {
+                    errors.push(`GeminiFlashImg: ${e?.message || e}`);
+                }
+            }
+
+            // 3. Failover to OpenAI Image Generation (gpt-image-1 / dall-e-3)
+            if (openAiApiKey && !imageBase64) {
+                for (const oaModel of ['gpt-image-1', 'dall-e-3']) {
+                    if (imageBase64) break;
+                    try {
+                        const oaPayload: any = {
+                            model: oaModel,
+                            prompt,
+                            n: 1,
+                            size: '1024x1024',
+                            ...(oaModel === 'dall-e-3' ? { response_format: 'b64_json' } : {})
+                        };
+                        const oaRes = await fetch('https://api.openai.com/v1/images/generations', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${openAiApiKey}`
+                            },
+                            body: JSON.stringify(oaPayload)
+                        });
+                        if (oaRes.ok) {
+                            const oaJson: any = await oaRes.json();
+                            const b64 = oaJson?.data?.[0]?.b64_json;
+                            if (b64) {
+                                imageBase64 = b64;
+                                mimeType = 'image/png';
+                                usedProvider = `openai-${oaModel}`;
+                            }
+                        } else {
+                            const errTxt = await oaRes.text().catch(() => String(oaRes.status));
+                            errors.push(`${oaModel}: ${errTxt.slice(0, 140)}`);
+                        }
+                    } catch (e: any) {
+                        errors.push(`${oaModel}: ${e?.message || e}`);
+                    }
+                }
+            }
+
+            if (!imageBase64) {
+                return res.status(500).json({
+                    success: false,
+                    error: 'IMAGE_GENERATION_FAILED',
+                    message: 'Could not generate product image. Verify GEMINI_API_KEY or OPENAI_API_KEY has image generation access.',
+                    details: errors.join(' | ')
+                });
+            }
+
+            return res.status(200).json({
+                success: true,
+                imageUrl: `data:${mimeType};base64,${imageBase64}`,
+                mimeType,
+                provider: usedProvider
+            });
+        }
 
         // ── 1. Specialized Mode: Whisper Speech-to-Text ──
         if (mode === 'transcribe' || mode === 'audio_transcribe') {

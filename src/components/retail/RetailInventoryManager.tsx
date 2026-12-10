@@ -26,7 +26,7 @@ import autoTable from 'jspdf-autotable';
 import { PdfViewer } from '../PdfViewer';
 import { RetailStockActionHistory } from './RetailStockActionHistory';
 import { ItemActionHistoryModal } from './ItemActionHistoryModal';
-import { History as HistoryIcon } from 'lucide-react';
+import { History as HistoryIcon, Sparkles } from 'lucide-react';
 
 interface RetailInventoryManagerProps {
     institutionId: string;
@@ -47,6 +47,10 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
     const [isPharmacyImportModalOpen, setIsPharmacyImportModalOpen] = useState(false);
     const [editingItem, setEditingItem] = useState<RetailInventoryItem | null>(null);
     const [isUploading, setIsUploading] = useState(false);
+    const [isGeneratingAiImage, setIsGeneratingAiImage] = useState(false);
+    const [bulkAiImageProgress, setBulkAiImageProgress] = useState<{ active: boolean; current: number; total: number; updated: number; failed: number }>({
+        active: false, current: 0, total: 0, updated: 0, failed: 0
+    });
     const [viewMode, setViewMode] = useState<'grid' | 'table'>('table');
 
     // Spreadsheet inline-edit state
@@ -688,6 +692,100 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
         }
     };
 
+    const generateAiProductImage = async (product: { name: string; brand?: string; category?: string; subCategory?: string; specs?: any; description?: string }): Promise<string> => {
+        const token = await apiService.getAuthToken().catch(() => '');
+        const resp = await fetch('/api/ai', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { Authorization: `Bearer ${token}` } : {})
+            },
+            body: JSON.stringify({
+                mode: 'generate_product_image',
+                product
+            })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data?.imageUrl) {
+            throw new Error(data?.message || data?.details || 'AI image generation failed');
+        }
+        // Upload generated data URI to storage when possible so DB stores a compact URL
+        try {
+            if (typeof data.imageUrl === 'string' && data.imageUrl.startsWith('data:')) {
+                const blob = await (await fetch(data.imageUrl)).blob();
+                const ext = (data.mimeType || 'image/jpeg').includes('png') ? 'png' : 'jpg';
+                const safeName = (product.name || 'product').replace(/[^a-z0-9]+/gi, '_').toLowerCase();
+                const file = new File([blob], `${safeName}_${Date.now()}.${ext}`, { type: data.mimeType || 'image/jpeg' });
+                const uploaded = await apiService.uploadFile(file, 'retail-products');
+                const uploadedUrl = typeof uploaded === 'string' ? uploaded : (uploaded as any)?.fileUrl;
+                if (uploadedUrl) return uploadedUrl;
+            }
+        } catch (_) {}
+        return data.imageUrl;
+    };
+
+    const handleGenerateSingleAiImage = async () => {
+        if (!formData.name || !String(formData.name).trim()) {
+            alert('Enter the Item Name first before generating an AI photo.');
+            return;
+        }
+        setIsGeneratingAiImage(true);
+        try {
+            const url = await generateAiProductImage({
+                name: String(formData.name).trim(),
+                brand: (formData as any).brand || (formData as any).metadata?.brand || '',
+                category: formData.category || 'Smartphones',
+                subCategory: (formData as any).subCategory || (formData as any).metadata?.subCategory || '',
+                specs: (formData as any).metadata?.specs,
+                description: formData.description || ''
+            });
+            setFormData(prev => ({ ...prev, imageUrl: url }));
+        } catch (err: any) {
+            alert(err?.message || 'Failed to generate AI image.');
+        } finally {
+            setIsGeneratingAiImage(false);
+        }
+    };
+
+    const handleBulkAutoFillAiImages = async () => {
+        const missing = items.filter(it => !it.imageUrl || !String(it.imageUrl).trim());
+        if (missing.length === 0) {
+            alert('All products already have images!');
+            return;
+        }
+        if (!window.confirm(`Generate AI studio photos for ${missing.length} product(s) missing an image? This may take a moment.`)) {
+            return;
+        }
+        setBulkAiImageProgress({ active: true, current: 0, total: missing.length, updated: 0, failed: 0 });
+        let updated = 0;
+        let failed = 0;
+        for (let i = 0; i < missing.length; i++) {
+            const it = missing[i];
+            try {
+                const url = await generateAiProductImage({
+                    name: it.name,
+                    brand: (it as any).brand || (it as any).metadata?.brand || '',
+                    category: it.category || 'Smartphones',
+                    subCategory: (it as any).subCategory || (it as any).metadata?.subCategory || '',
+                    specs: (it as any).metadata?.specs,
+                    description: it.description || ''
+                });
+                await apiService.updateModuleRecord('retail_inventory_items', it.id, {
+                    imageUrl: url,
+                    lastUpdated: new Date().toISOString()
+                });
+                setItems(prev => prev.map(p => p.id === it.id ? { ...p, imageUrl: url } : p));
+                updated += 1;
+            } catch (e) {
+                console.warn(`[AI Image] Failed for ${it.name}:`, e);
+                failed += 1;
+            }
+            setBulkAiImageProgress({ active: true, current: i + 1, total: missing.length, updated, failed });
+        }
+        setBulkAiImageProgress(prev => ({ ...prev, active: false }));
+        alert(`AI image update complete: ${updated} updated${failed > 0 ? `, ${failed} failed` : ''}.`);
+    };
+
     const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
         if (!file) return;
@@ -1052,6 +1150,18 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                     </button>
 
                     <button
+                        onClick={handleBulkAutoFillAiImages}
+                        disabled={bulkAiImageProgress.active}
+                        className="flex-1 md:flex-none flex items-center justify-center gap-2 px-5 py-3 bg-gradient-to-br from-indigo-600 to-violet-600 text-white rounded-2xl font-black uppercase text-[10px] tracking-[0.15em] shadow-lg hover:-translate-y-0.5 active:translate-y-0 transition-all disabled:opacity-50"
+                        title="Automatically generate AI studio product images for items missing a photo"
+                    >
+                        <Sparkles className="w-4 h-4" />
+                        {bulkAiImageProgress.active
+                            ? `AI Images (${bulkAiImageProgress.current}/${bulkAiImageProgress.total})`
+                            : `AI Auto-Fill Images (${items.filter(it => !it.imageUrl).length})`}
+                    </button>
+
+                    <button
                         onClick={() => setIsPdfModalOpen(true)}
                         className="flex-1 md:flex-none flex items-center justify-center gap-2 px-5 py-3 bg-gradient-to-br from-fuchsia-600 to-pink-700 text-white rounded-2xl font-black uppercase text-[10px] tracking-[0.15em] shadow-lg hover:-translate-y-0.5 active:translate-y-0 transition-all"
                     >
@@ -1062,6 +1172,23 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
             </div>
 
             {/* ─ SUBTAB SWITCHER (Institutional Stores vs Inbound County Pipeline vs Pharmacy) ─ */}
+            {bulkAiImageProgress.active && (
+                <div className="bg-white dark:bg-slate-800 border border-indigo-200 dark:border-indigo-700 rounded-2xl p-4 shadow-sm space-y-2">
+                    <div className="flex items-center justify-between text-xs font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-wider">
+                        <span>Generating AI Product Photos... ({bulkAiImageProgress.current} / {bulkAiImageProgress.total})</span>
+                        <span>{bulkAiImageProgress.total > 0 ? Math.round((bulkAiImageProgress.current / bulkAiImageProgress.total) * 100) : 0}%</span>
+                    </div>
+                    <div className="w-full h-2.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                        <div
+                            className="h-full bg-indigo-600 transition-all duration-300"
+                            style={{ width: `${bulkAiImageProgress.total > 0 ? (bulkAiImageProgress.current / bulkAiImageProgress.total) * 100 : 0}%` }}
+                        />
+                    </div>
+                    <p className="text-[10px] font-bold text-slate-500">
+                        Updated: {bulkAiImageProgress.updated} • Failed: {bulkAiImageProgress.failed}
+                    </p>
+                </div>
+            )}
             <div className="flex flex-wrap bg-slate-100 dark:bg-slate-800/60 p-1 rounded-2xl w-fit border border-slate-200 dark:border-slate-700/50 shadow-inner gap-1">
                 <button
                     onClick={() => setInventorySubTab('school')}
@@ -1845,6 +1972,15 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                                         )}
                                         <input type="file" accept="image/*" onChange={handleImageUpload} className="absolute inset-0 opacity-0 cursor-pointer" disabled={isUploading} />
                                     </div>
+                                    <button
+                                        type="button"
+                                        onClick={handleGenerateSingleAiImage}
+                                        disabled={isGeneratingAiImage || isUploading}
+                                        className="w-full py-2.5 px-4 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-2 shadow-md transition-all disabled:opacity-50"
+                                    >
+                                        <Sparkles className="w-3.5 h-3.5" />
+                                        {isGeneratingAiImage ? 'Generating AI Photo...' : 'Generate AI Photo'}
+                                    </button>
                                 </div>
 
                                 {/* Right Side: Details */}
