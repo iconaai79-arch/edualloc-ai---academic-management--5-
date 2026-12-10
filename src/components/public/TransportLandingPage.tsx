@@ -578,7 +578,7 @@ export const TransportLandingPage: React.FC<TransportLandingPageProps> = ({
                         <Bus className="w-4 h-4 text-amber-500" />
                         EduAI School Transport
                     </div>
-                    <p>© {new Date().getFullYear()} EduAI Technologies. Direct URL: <span className="font-mono text-slate-700">/transport</span></p>
+                    <p>© {new Date().getFullYear()} EduAI Technologies. Official Portal: <a href="https://transport.eduai.co.ke" className="font-mono text-sky-600 hover:underline">https://transport.eduai.co.ke</a></p>
                 </div>
             </footer>
         </div>

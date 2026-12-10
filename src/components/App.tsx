@@ -3620,6 +3620,7 @@ NOTIFY pgrst, 'reload schema';
     }, [schoolRegistry]);
     const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
     const [showBookDemo, setShowBookDemo] = useState(false);
+    const [bypassTransportLanding, setBypassTransportLanding] = useState(false);
     const [activeAlumna, setActiveAlumna] = useState<any>(null);
     const [showAlumnaePortal, setShowAlumnaePortal] = useState(() => {
         try {
@@ -8646,6 +8647,11 @@ NOTIFY pgrst, 'reload schema';
         currentUser: currentUser || undefined,
         currentInstitution: activeInstitution || undefined,
         invoices,
+        receipts,
+        expenses,
+        goals: financialGoals,
+        feeStructures,
+        students: (users || []).filter(u => {
             if (!u) return false;
             const r = String(u.role || '').toLowerCase();
             return ['student', 'learner', 'pupil', 'cadet', 'scholar'].includes(r) ||
@@ -9158,27 +9164,36 @@ NOTIFY pgrst, 'reload schema';
         );
     }
 
-    // ── EARLY ESCAPE: Standalone Education Transport Marketing Landing Page (/transport, /school-transport, ?view=transport-landing) ──
+    // ── EARLY ESCAPE: Standalone Education Transport Marketing Landing Page (transport.eduai.co.ke, /transport, /school-transport, ?view=transport-landing) ──
+    const isTransportSubdomain =
+        typeof window !== 'undefined' &&
+        (window.location.hostname.toLowerCase() === 'transport.eduai.co.ke' || window.location.hostname.toLowerCase().startsWith('transport.'));
     const isTransportLandingRoute =
-        /^\/(?:transport|school-transport)\/?$/i.test(window.location.pathname) ||
-        new URLSearchParams(window.location.search).get('view') === 'transport-landing' ||
-        new URLSearchParams(window.location.search).get('view') === 'school-transport';
+        !bypassTransportLanding && (
+            (isTransportSubdomain && (window.location.pathname === '/' || window.location.pathname === '')) ||
+            /^\/(?:transport|school-transport)\/?$/i.test(window.location.pathname) ||
+            new URLSearchParams(window.location.search).get('view') === 'transport-landing' ||
+            new URLSearchParams(window.location.search).get('view') === 'school-transport'
+        );
     if (isTransportLandingRoute && !currentUser) {
         return (
             <Suspense fallback={<div className="min-h-screen bg-slate-50" />}>
                 <TransportLandingPage
                     onLogin={() => {
-                        window.history.pushState({}, '', '/');
+                        setBypassTransportLanding(true);
+                        if (!isTransportSubdomain) window.history.pushState({}, '', '/');
                         setShowMarketing(false);
                         setLoginInitialView('login');
                     }}
                     onRegister={() => {
-                        window.history.pushState({}, '', '/');
+                        setBypassTransportLanding(true);
+                        if (!isTransportSubdomain) window.history.pushState({}, '', '/');
                         setShowMarketing(false);
                         setLoginInitialView('register');
                     }}
                     onBookDemo={() => {
-                        window.history.pushState({}, '', '/');
+                        setBypassTransportLanding(true);
+                        if (!isTransportSubdomain) window.history.pushState({}, '', '/');
                         setShowMarketing(false);
                         setShowBookDemo(true);
                     }}
