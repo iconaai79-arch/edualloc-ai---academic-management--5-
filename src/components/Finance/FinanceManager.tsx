@@ -8438,7 +8438,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         showBankScheduleModal ||
         isCreatingDsInvoice ||
         balPreviewStudentId ||
-        (reportsSubTab === 'student_statement' && stmtStudentId)
+        (activeTab === 'reports' && reportsSubTab === 'fy_reports') ||
+        (activeTab === 'reports' && reportsSubTab === 'student_statement' && stmtStudentId)
     );
 
     const {

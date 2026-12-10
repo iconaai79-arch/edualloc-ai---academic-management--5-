@@ -863,21 +863,21 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
     return (
         <div className="space-y-6 animate-in fade-in duration-300">
             {/* Header & Actions */}
-            <div className="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 rounded-[2.5rem] p-6 sm:p-8 text-white shadow-xl">
+            <div className="bg-white rounded-[2.5rem] border border-slate-200 p-6 sm:p-8 text-slate-900 shadow-sm">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                     <div>
                         <div className="flex items-center gap-2 flex-wrap">
-                            <span className="px-2.5 py-0.5 rounded-lg bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-[10px] font-black uppercase tracking-widest">
+                            <span className="px-2.5 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] font-black uppercase tracking-widest">
                                 {isPrivateSchool ? 'Private School FY Pack' : 'Public School FY Pack (MoE / IPSAS)'}
                             </span>
-                            <span className="text-[10px] font-mono text-slate-300">{fyRangeLabel}</span>
+                            <span className="text-[10px] font-mono text-slate-500">{fyRangeLabel}</span>
                         </div>
                         <h3 className="text-2xl font-black tracking-tight mt-2">{fyLabel}</h3>
-                        <p className="text-xs text-slate-300 mt-0.5">{institution?.name}</p>
+                        <p className="text-xs text-slate-500 mt-0.5">{institution?.name}</p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 print:hidden">
                         {previousFy && (
-                            <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/10 text-[10px] font-black uppercase tracking-wider cursor-pointer">
+                            <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-black uppercase tracking-wider cursor-pointer">
                                 <input
                                     type="checkbox"
                                     checked={showComparative}
@@ -890,7 +890,7 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                         <button
                             type="button"
                             onClick={handleExportActiveCsv}
-                            className="px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-[10px] font-black uppercase tracking-widest cursor-pointer transition-all"
+                            className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 rounded-xl text-[10px] font-black uppercase tracking-widest cursor-pointer transition-all"
                         >
                             📊 Export CSV
                         </button>
@@ -923,31 +923,31 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
 
                 {/* Top KPI Strip */}
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-6">
-                    <div className="bg-white/10 rounded-2xl p-4">
-                        <p className="text-[9px] font-black text-slate-300 uppercase tracking-widest">Total FY Revenue</p>
-                        <p className="text-lg font-black text-emerald-400 mt-1">{fmtMoney(current.totalRevenue)}</p>
-                        <p className="text-[10px] text-slate-400 mt-0.5">{current.receiptsCount.toLocaleString()} receipts</p>
+                    <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4">
+                        <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest">Total FY Revenue</p>
+                        <p className="text-lg font-black text-emerald-700 mt-1">{fmtMoney(current.totalRevenue)}</p>
+                        <p className="text-[10px] text-slate-500 mt-0.5">{current.receiptsCount.toLocaleString()} receipts</p>
                     </div>
-                    <div className="bg-white/10 rounded-2xl p-4">
-                        <p className="text-[9px] font-black text-slate-300 uppercase tracking-widest">Total FY Expenditure</p>
-                        <p className="text-lg font-black text-amber-300 mt-1">{fmtMoney(current.totalExpenditure)}</p>
-                        <p className="text-[10px] text-slate-400 mt-0.5">{current.expensesCount} expenses • {current.payrollCount} payroll</p>
+                    <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4">
+                        <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest">Total FY Expenditure</p>
+                        <p className="text-lg font-black text-amber-700 mt-1">{fmtMoney(current.totalExpenditure)}</p>
+                        <p className="text-[10px] text-slate-500 mt-0.5">{current.expensesCount} expenses • {current.payrollCount} payroll</p>
                     </div>
-                    <div className="bg-white/10 rounded-2xl p-4">
-                        <p className="text-[9px] font-black text-slate-300 uppercase tracking-widest">Net Surplus / (Deficit)</p>
-                        <p className={`text-lg font-black mt-1 ${current.netSurplus >= 0 ? 'text-emerald-300' : 'text-rose-400'}`}>{fmtMoney(current.netSurplus)}</p>
+                    <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4">
+                        <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest">Net Surplus / (Deficit)</p>
+                        <p className={`text-lg font-black mt-1 ${current.netSurplus >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>{fmtMoney(current.netSurplus)}</p>
                         {showComparative && prior && (
-                            <p className="text-[10px] text-indigo-300 mt-0.5">vs {fmtMoney(prior.netSurplus)} ({calcVarPct(current.netSurplus, prior.netSurplus)})</p>
+                            <p className="text-[10px] text-indigo-700 mt-0.5">vs {fmtMoney(prior.netSurplus)} ({calcVarPct(current.netSurplus, prior.netSurplus)})</p>
                         )}
                     </div>
-                    <div className="bg-white/10 rounded-2xl p-4">
-                        <p className="text-[9px] font-black text-slate-300 uppercase tracking-widest">FY Fee Collection Rate</p>
-                        <p className="text-lg font-black text-indigo-300 mt-1">
+                    <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4">
+                        <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest">FY Fee Collection Rate</p>
+                        <p className="text-lg font-black text-indigo-700 mt-1">
                             {(current.totalOpeningBf + current.totalInvoiced) > 0
                                 ? `${Math.round((current.totalFeeCollected / (current.totalOpeningBf + current.totalInvoiced)) * 100)}%`
                                 : '0%'}
                         </p>
-                        <p className="text-[10px] text-slate-400 mt-0.5">Billed: {fmtMoney(current.totalInvoiced)}</p>
+                        <p className="text-[10px] text-slate-500 mt-0.5">Billed: {fmtMoney(current.totalInvoiced)}</p>
                     </div>
                 </div>
             </div>
@@ -962,7 +962,7 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                         className={`px-4 py-2.5 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer ${
                             fySubTab === t.id
                                 ? 'bg-indigo-600 text-white shadow-md'
-                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-50'
+                                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
                         }`}
                     >
                         {t.label}
@@ -972,27 +972,27 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
 
             {/* 1. Income & Expenditure Statement */}
             {fySubTab === 'income_exp' && (
-                <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-sm p-6 sm:p-8 space-y-6">
+                <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm p-6 sm:p-8 space-y-6">
                     <div>
-                        <h4 className="text-base font-black text-slate-900 dark:text-white uppercase tracking-tight">Statement of Financial Performance (Income &amp; Expenditure)</h4>
+                        <h4 className="text-base font-black text-slate-900 uppercase tracking-tight">Statement of Financial Performance (Income &amp; Expenditure)</h4>
                         <p className="text-xs text-slate-500 mt-0.5">{fyLabel} ({fyRangeLabel})</p>
                     </div>
                     <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs border-collapse">
                             <thead>
-                                <tr className="border-b-2 border-slate-900 dark:border-slate-700 text-[10px] font-black uppercase tracking-wider text-slate-500">
+                                <tr className="border-b-2 border-slate-900 text-[10px] font-black uppercase tracking-wider text-slate-500">
                                     <th className="py-3 px-3">Account / Line Item</th>
                                     <th className="py-3 px-3 text-right">{fyLabel}</th>
                                     {showComparative && prior && <th className="py-3 px-3 text-right">{prevFyLabel}</th>}
                                     {showComparative && prior && <th className="py-3 px-3 text-right">Variance</th>}
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                                <tr className="bg-slate-50 dark:bg-slate-800/40 font-black text-[10px] uppercase tracking-wider text-slate-500">
+                            <tbody className="divide-y divide-slate-100">
+                                <tr className="bg-slate-50 text-slate-700/40 font-black text-[10px] uppercase tracking-wider text-slate-500">
                                     <td colSpan={showComparative && prior ? 4 : 2} className="py-2 px-3">Revenue / Inflows</td>
                                 </tr>
                                 <tr>
-                                    <td className="py-2.5 px-3 font-bold text-slate-800 dark:text-slate-200">Fee Collections (Student Receipts)</td>
+                                    <td className="py-2.5 px-3 font-bold text-slate-800">Fee Collections (Student Receipts)</td>
                                     <td className="py-2.5 px-3 text-right font-bold text-emerald-700">{fmtMoney(current.totalFeeCollected)}</td>
                                     {showComparative && prior && <td className="py-2.5 px-3 text-right text-slate-500">{fmtMoney(prior.totalFeeCollected)}</td>}
                                     {showComparative && prior && <td className="py-2.5 px-3 text-right font-bold text-indigo-600">{calcVarPct(current.totalFeeCollected, prior.totalFeeCollected)}</td>}
@@ -1000,53 +1000,53 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                                 {!isPrivateSchool && (
                                     <>
                                         <tr>
-                                            <td className="py-2.5 px-3 font-bold text-slate-800 dark:text-slate-200">GoK Capitation Grants (SIMBA + GPA)</td>
+                                            <td className="py-2.5 px-3 font-bold text-slate-800">GoK Capitation Grants (SIMBA + GPA)</td>
                                             <td className="py-2.5 px-3 text-right font-bold text-emerald-700">{fmtMoney(current.totalGok)}</td>
                                             {showComparative && prior && <td className="py-2.5 px-3 text-right text-slate-500">{fmtMoney(prior.totalGok)}</td>}
                                             {showComparative && prior && <td className="py-2.5 px-3 text-right font-bold text-indigo-600">{calcVarPct(current.totalGok, prior.totalGok)}</td>}
                                         </tr>
                                         <tr>
-                                            <td className="py-2.5 px-3 font-bold text-slate-800 dark:text-slate-200">NG-CDF &amp; External Bursaries</td>
+                                            <td className="py-2.5 px-3 font-bold text-slate-800">NG-CDF &amp; External Bursaries</td>
                                             <td className="py-2.5 px-3 text-right font-bold text-emerald-700">{fmtMoney(current.totalBursaries)}</td>
                                             {showComparative && prior && <td className="py-2.5 px-3 text-right text-slate-500">{fmtMoney(prior.totalBursaries)}</td>}
                                             {showComparative && prior && <td className="py-2.5 px-3 text-right font-bold text-indigo-600">{calcVarPct(current.totalBursaries, prior.totalBursaries)}</td>}
                                         </tr>
                                     </>
                                 )}
-                                <tr className="bg-emerald-50/60 dark:bg-emerald-950/20 font-black">
-                                    <td className="py-2.5 px-3 text-slate-900 dark:text-white uppercase">Total Revenue</td>
+                                <tr className="bg-emerald-50/60 text-emerald-800/20 font-black">
+                                    <td className="py-2.5 px-3 text-slate-900 uppercase">Total Revenue</td>
                                     <td className="py-2.5 px-3 text-right text-emerald-700">{fmtMoney(current.totalRevenue)}</td>
                                     {showComparative && prior && <td className="py-2.5 px-3 text-right text-slate-600">{fmtMoney(prior.totalRevenue)}</td>}
                                     {showComparative && prior && <td className="py-2.5 px-3 text-right text-indigo-700">{calcVarPct(current.totalRevenue, prior.totalRevenue)}</td>}
                                 </tr>
 
-                                <tr className="bg-slate-50 dark:bg-slate-800/40 font-black text-[10px] uppercase tracking-wider text-slate-500">
+                                <tr className="bg-slate-50 text-slate-700/40 font-black text-[10px] uppercase tracking-wider text-slate-500">
                                     <td colSpan={showComparative && prior ? 4 : 2} className="py-2 px-3">Expenditure / Outflows</td>
                                 </tr>
                                 <tr>
-                                    <td className="py-2.5 px-3 font-bold text-slate-800 dark:text-slate-200">Operating &amp; Administrative Expenses</td>
+                                    <td className="py-2.5 px-3 font-bold text-slate-800">Operating &amp; Administrative Expenses</td>
                                     <td className="py-2.5 px-3 text-right font-bold text-rose-700">{fmtMoney(current.totalOperatingExpenses)}</td>
                                     {showComparative && prior && <td className="py-2.5 px-3 text-right text-slate-500">{fmtMoney(prior.totalOperatingExpenses)}</td>}
                                     {showComparative && prior && <td className="py-2.5 px-3 text-right font-bold text-slate-600">{calcVarPct(current.totalOperatingExpenses, prior.totalOperatingExpenses)}</td>}
                                 </tr>
                                 <tr>
-                                    <td className="py-2.5 px-3 font-bold text-slate-800 dark:text-slate-200">Staff Payroll (Gross Salaries &amp; Statutory)</td>
+                                    <td className="py-2.5 px-3 font-bold text-slate-800">Staff Payroll (Gross Salaries &amp; Statutory)</td>
                                     <td className="py-2.5 px-3 text-right font-bold text-rose-700">{fmtMoney(current.totalPayrollGross)}</td>
                                     {showComparative && prior && <td className="py-2.5 px-3 text-right text-slate-500">{fmtMoney(prior.totalPayrollGross)}</td>}
                                     {showComparative && prior && <td className="py-2.5 px-3 text-right font-bold text-slate-600">{calcVarPct(current.totalPayrollGross, prior.totalPayrollGross)}</td>}
                                 </tr>
-                                <tr className="bg-rose-50/60 dark:bg-rose-950/20 font-black">
-                                    <td className="py-2.5 px-3 text-slate-900 dark:text-white uppercase">Total Expenditure</td>
+                                <tr className="bg-rose-50/60 font-black">
+                                    <td className="py-2.5 px-3 text-slate-900 uppercase">Total Expenditure</td>
                                     <td className="py-2.5 px-3 text-right text-rose-700">{fmtMoney(current.totalExpenditure)}</td>
                                     {showComparative && prior && <td className="py-2.5 px-3 text-right text-slate-600">{fmtMoney(prior.totalExpenditure)}</td>}
                                     {showComparative && prior && <td className="py-2.5 px-3 text-right text-slate-600">{calcVarPct(current.totalExpenditure, prior.totalExpenditure)}</td>}
                                 </tr>
 
-                                <tr className="bg-slate-900 text-white font-black text-sm">
+                                <tr className="bg-indigo-50 text-slate-900 font-black text-sm border-t-2 border-indigo-200">
                                     <td className="py-3.5 px-3 uppercase tracking-wider">Net Surplus / (Deficit)</td>
-                                    <td className={`py-3.5 px-3 text-right ${current.netSurplus >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{fmtMoney(current.netSurplus)}</td>
+                                    <td className={`py-3.5 px-3 text-right ${current.netSurplus >= 0 ? 'text-emerald-400' : 'text-rose-600'}`}>{fmtMoney(current.netSurplus)}</td>
                                     {showComparative && prior && <td className="py-3.5 px-3 text-right text-slate-300">{fmtMoney(prior.netSurplus)}</td>}
-                                    {showComparative && prior && <td className="py-3.5 px-3 text-right text-indigo-300">{calcVarPct(current.netSurplus, prior.netSurplus)}</td>}
+                                    {showComparative && prior && <td className="py-3.5 px-3 text-right text-indigo-700">{calcVarPct(current.netSurplus, prior.netSurplus)}</td>}
                                 </tr>
                             </tbody>
                         </table>
@@ -1054,13 +1054,13 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
 
                     {/* Votehead Collection Breakdown */}
                     {Object.keys(current.voteHeadMap).length > 0 && (
-                        <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
+                        <div className="pt-4 border-t border-slate-100">
                             <h5 className="text-xs font-black uppercase tracking-wider text-slate-500 mb-3">Fee Collections by Vote Head ({fyLabel})</h5>
                             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
                                 {Object.entries(current.voteHeadMap).sort((a, b) => b[1] - a[1]).map(([vh, amt]) => (
-                                    <div key={vh} className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
+                                    <div key={vh} className="p-3 rounded-2xl bg-slate-50 text-slate-700/40 border border-slate-100">
                                         <p className="text-[10px] font-black uppercase text-slate-400 truncate">{vh}</p>
-                                        <p className="text-sm font-black text-emerald-700 dark:text-emerald-400 mt-1">{fmtMoney(amt)}</p>
+                                        <p className="text-sm font-black text-emerald-700 mt-1">{fmtMoney(amt)}</p>
                                     </div>
                                 ))}
                             </div>
@@ -1080,10 +1080,10 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                     : filteredStudentLedger.slice(startIdx, startIdx + studentLedgerPerPage);
 
                 return (
-                <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-sm p-6 sm:p-8 space-y-5">
+                <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm p-6 sm:p-8 space-y-5">
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                         <div>
-                            <h4 className="text-base font-black text-slate-900 dark:text-white uppercase tracking-tight">
+                            <h4 className="text-base font-black text-slate-900 uppercase tracking-tight">
                                 Student Financial Year Ledger — {fyLabel}
                             </h4>
                             <p className="text-xs text-slate-500 mt-0.5">
@@ -1096,12 +1096,12 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                                 value={studentLedgerSearch}
                                 onChange={(e) => setStudentLedgerSearch(e.target.value)}
                                 placeholder="Search student or Adm.No..."
-                                className="px-3.5 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold text-slate-800 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                                className="px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
                             />
                             <select
                                 value={studentLedgerClass}
                                 onChange={(e) => setStudentLedgerClass(e.target.value)}
-                                className="px-3.5 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 outline-none cursor-pointer"
+                                className="px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none cursor-pointer"
                             >
                                 <option value="All">All Classes</option>
                                 {studentLedgerClasses.map(cls => (
@@ -1111,7 +1111,7 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                             <select
                                 value={studentLedgerStatus}
                                 onChange={(e) => setStudentLedgerStatus(e.target.value as any)}
-                                className="px-3.5 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 outline-none cursor-pointer"
+                                className="px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none cursor-pointer"
                             >
                                 <option value="all">All Balances</option>
                                 <option value="arrears">Arrears Only</option>
@@ -1121,7 +1121,7 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                             <select
                                 value={studentLedgerPerPage}
                                 onChange={(e) => setStudentLedgerPerPage(e.target.value === 'All' ? 'All' : Number(e.target.value))}
-                                className="px-3.5 py-2 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 rounded-xl text-xs font-bold text-indigo-700 dark:text-indigo-200 outline-none cursor-pointer"
+                                className="px-3.5 py-2 bg-indigo-50 text-indigo-800/40 border border-indigo-200 rounded-xl text-xs font-bold text-indigo-700 outline-none cursor-pointer"
                                 title="Rows per page"
                             >
                                 <option value={25}>25 / page</option>
@@ -1132,40 +1132,40 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                         </div>
                     </div>
 
-                    <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
+                    <div className="overflow-x-auto rounded-2xl border border-slate-200">
                         <table className="w-full text-left text-[11px] border-collapse">
                             <thead>
-                                <tr className="bg-slate-900 text-white text-[9px] font-black uppercase tracking-wider">
-                                    <th rowSpan={2} className="py-2 px-2 border border-slate-700 text-center">#</th>
-                                    <th rowSpan={2} className="py-2 px-2 border border-slate-700">Adm.No</th>
-                                    <th rowSpan={2} className="py-2 px-2.5 border border-slate-700">Student Name</th>
-                                    <th rowSpan={2} className="py-2 px-2 border border-slate-700">Class</th>
-                                    <th rowSpan={2} className="py-2 px-2 border border-slate-700 text-right">Opening B/F</th>
-                                    <th rowSpan={2} className="py-2 px-2 border border-slate-700 text-right">FY Invoiced</th>
-                                    <th rowSpan={2} className="py-2 px-2 border border-slate-700 text-right">Total Expected</th>
-                                    <th colSpan={studentLedgerTotals.hasExtra ? 7 : 6} className="py-1.5 px-2 border border-slate-700 text-center bg-indigo-950">
+                                <tr className="bg-slate-100 text-slate-800 text-[9px] font-black uppercase tracking-wider">
+                                    <th rowSpan={2} className="py-2 px-2 border border-slate-200 text-center">#</th>
+                                    <th rowSpan={2} className="py-2 px-2 border border-slate-200">Adm.No</th>
+                                    <th rowSpan={2} className="py-2 px-2.5 border border-slate-200">Student Name</th>
+                                    <th rowSpan={2} className="py-2 px-2 border border-slate-200">Class</th>
+                                    <th rowSpan={2} className="py-2 px-2 border border-slate-200 text-right">Opening B/F</th>
+                                    <th rowSpan={2} className="py-2 px-2 border border-slate-200 text-right">FY Invoiced</th>
+                                    <th rowSpan={2} className="py-2 px-2 border border-slate-200 text-right">Total Expected</th>
+                                    <th colSpan={studentLedgerTotals.hasExtra ? 7 : 6} className="py-1.5 px-2 border border-slate-200 text-center bg-indigo-50 text-indigo-800">
                                         Installments Paid During Financial Year
                                     </th>
-                                    <th rowSpan={2} className="py-2 px-2 border border-slate-700 text-right bg-emerald-950">Total Paid</th>
-                                    <th colSpan={2} className="py-1.5 px-2 border border-slate-700 text-center bg-slate-800">
+                                    <th rowSpan={2} className="py-2 px-2 border border-slate-200 text-right bg-emerald-50 text-emerald-800">Total Paid</th>
+                                    <th colSpan={2} className="py-1.5 px-2 border border-slate-200 text-center bg-slate-100 text-slate-700">
                                         End-of-Year Balance
                                     </th>
                                 </tr>
-                                <tr className="bg-slate-800 text-slate-200 text-[8.5px] font-bold uppercase">
-                                    <th className="py-1.5 px-2 border border-slate-700 text-right">1st</th>
-                                    <th className="py-1.5 px-2 border border-slate-700 text-right">2nd</th>
-                                    <th className="py-1.5 px-2 border border-slate-700 text-right">3rd</th>
-                                    <th className="py-1.5 px-2 border border-slate-700 text-right">4th</th>
-                                    <th className="py-1.5 px-2 border border-slate-700 text-right">5th</th>
-                                    <th className="py-1.5 px-2 border border-slate-700 text-right">6th</th>
+                                <tr className="bg-slate-50 text-slate-700 text-[8.5px] font-bold uppercase">
+                                    <th className="py-1.5 px-2 border border-slate-200 text-right">1st</th>
+                                    <th className="py-1.5 px-2 border border-slate-200 text-right">2nd</th>
+                                    <th className="py-1.5 px-2 border border-slate-200 text-right">3rd</th>
+                                    <th className="py-1.5 px-2 border border-slate-200 text-right">4th</th>
+                                    <th className="py-1.5 px-2 border border-slate-200 text-right">5th</th>
+                                    <th className="py-1.5 px-2 border border-slate-200 text-right">6th</th>
                                     {studentLedgerTotals.hasExtra && (
-                                        <th className="py-1.5 px-2 border border-slate-700 text-right">6th+</th>
+                                        <th className="py-1.5 px-2 border border-slate-200 text-right">6th+</th>
                                     )}
-                                    <th className="py-1.5 px-2 border border-slate-700 text-right text-rose-300">Arrears (Dr)</th>
-                                    <th className="py-1.5 px-2 border border-slate-700 text-right text-indigo-300">Prepayment (Cr)</th>
+                                    <th className="py-1.5 px-2 border border-slate-200 text-right text-rose-700">Arrears (Dr)</th>
+                                    <th className="py-1.5 px-2 border border-slate-200 text-right text-indigo-700">Prepayment (Cr)</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                            <tbody className="divide-y divide-slate-100">
                                 {totalRows === 0 ? (
                                     <tr>
                                         <td colSpan={studentLedgerTotals.hasExtra ? 17 : 16} className="py-10 text-center text-slate-400 font-semibold">
@@ -1174,37 +1174,37 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                                     </tr>
                                 ) : (
                                     visibleRows.map((r, idx) => (
-                                        <tr key={r.id || idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                                            <td className="py-2 px-2 border-r border-slate-100 dark:border-slate-800 text-center text-slate-400 font-bold">{startIdx + idx + 1}</td>
-                                            <td className="py-2 px-2 border-r border-slate-100 dark:border-slate-800 font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">{r.adm}</td>
-                                            <td className="py-2 px-2.5 border-r border-slate-100 dark:border-slate-800 font-bold text-slate-900 dark:text-white whitespace-nowrap">{r.name}</td>
-                                            <td className="py-2 px-2 border-r border-slate-100 dark:border-slate-800 text-slate-600 dark:text-slate-400 whitespace-nowrap">{r.className}</td>
-                                            <td className="py-2 px-2 border-r border-slate-100 dark:border-slate-800 text-right whitespace-nowrap">
+                                        <tr key={r.id || idx} className="hover:bg-slate-50 text-slate-700/40 transition-colors">
+                                            <td className="py-2 px-2 border-r border-slate-100 text-center text-slate-400 font-bold">{startIdx + idx + 1}</td>
+                                            <td className="py-2 px-2 border-r border-slate-100 font-mono text-slate-600 whitespace-nowrap">{r.adm}</td>
+                                            <td className="py-2 px-2.5 border-r border-slate-100 font-bold text-slate-900 whitespace-nowrap">{r.name}</td>
+                                            <td className="py-2 px-2 border-r border-slate-100 text-slate-600 whitespace-nowrap">{r.className}</td>
+                                            <td className="py-2 px-2 border-r border-slate-100 text-right whitespace-nowrap">
                                                 {r.openingBf !== 0 ? Math.round(r.openingBf).toLocaleString() : '0'}
                                             </td>
-                                            <td className="py-2 px-2 border-r border-slate-100 dark:border-slate-800 text-right font-semibold whitespace-nowrap">
+                                            <td className="py-2 px-2 border-r border-slate-100 text-right font-semibold whitespace-nowrap">
                                                 {Math.round(r.invoiced).toLocaleString()}
                                             </td>
-                                            <td className="py-2 px-2 border-r border-slate-100 dark:border-slate-800 text-right font-black text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                                            <td className="py-2 px-2 border-r border-slate-100 text-right font-black text-slate-800 whitespace-nowrap">
                                                 {Math.round(r.totalExpected).toLocaleString()}
                                             </td>
                                             {r.installments.map((val, cIdx) => (
-                                                <td key={cIdx} className="py-2 px-2 border-r border-slate-100 dark:border-slate-800 text-right whitespace-nowrap text-slate-700 dark:text-slate-300">
+                                                <td key={cIdx} className="py-2 px-2 border-r border-slate-100 text-right whitespace-nowrap text-slate-700">
                                                     {val > 0 ? Math.round(val).toLocaleString() : '—'}
                                                 </td>
                                             ))}
                                             {studentLedgerTotals.hasExtra && (
-                                                <td className="py-2 px-2 border-r border-slate-100 dark:border-slate-800 text-right whitespace-nowrap text-slate-700 dark:text-slate-300">
+                                                <td className="py-2 px-2 border-r border-slate-100 text-right whitespace-nowrap text-slate-700">
                                                     {r.extraInstallments > 0 ? Math.round(r.extraInstallments).toLocaleString() : '—'}
                                                 </td>
                                             )}
-                                            <td className="py-2 px-2 border-r border-slate-100 dark:border-slate-800 text-right font-black text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                                            <td className="py-2 px-2 border-r border-slate-100 text-right font-black text-emerald-700 whitespace-nowrap">
                                                 {Math.round(r.totalPaid).toLocaleString()}
                                             </td>
-                                            <td className="py-2 px-2 border-r border-slate-100 dark:border-slate-800 text-right font-black text-rose-700 dark:text-rose-400 whitespace-nowrap">
+                                            <td className="py-2 px-2 border-r border-slate-100 text-right font-black text-rose-700 whitespace-nowrap">
                                                 {r.arrears > 0 ? Math.round(r.arrears).toLocaleString() : '—'}
                                             </td>
-                                            <td className="py-2 px-2 text-right font-black text-indigo-700 dark:text-indigo-400 whitespace-nowrap">
+                                            <td className="py-2 px-2 text-right font-black text-indigo-700 whitespace-nowrap">
                                                 {r.prepayment > 0 ? Math.round(r.prepayment).toLocaleString() : '—'}
                                             </td>
                                         </tr>
@@ -1212,8 +1212,8 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                                 )}
                                 {/* Table Summary Totals Row */}
                                 {totalRows > 0 && (
-                                    <tr className="bg-slate-100 dark:bg-slate-800 font-black border-t-2 border-slate-900 dark:border-slate-600 text-xs">
-                                        <td colSpan={4} className="py-3 px-2.5 uppercase text-slate-900 dark:text-white">
+                                    <tr className="bg-slate-100 text-slate-700 font-black border-t-2 border-slate-900 text-xs">
+                                        <td colSpan={4} className="py-3 px-2.5 uppercase text-slate-900">
                                             SUMMARY TOTALS ({totalRows} Students)
                                         </td>
                                         <td className="py-3 px-2 text-right whitespace-nowrap">{Math.round(studentLedgerTotals.openingBf).toLocaleString()}</td>
@@ -1227,13 +1227,13 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                                         {studentLedgerTotals.hasExtra && (
                                             <td className="py-3 px-2 text-right whitespace-nowrap">{Math.round(studentLedgerTotals.extraSum).toLocaleString()}</td>
                                         )}
-                                        <td className="py-3 px-2 text-right text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                                        <td className="py-3 px-2 text-right text-emerald-700 whitespace-nowrap">
                                             {Math.round(studentLedgerTotals.totalPaid).toLocaleString()}
                                         </td>
-                                        <td className="py-3 px-2 text-right text-rose-700 dark:text-rose-400 whitespace-nowrap">
+                                        <td className="py-3 px-2 text-right text-rose-700 whitespace-nowrap">
                                             {Math.round(studentLedgerTotals.arrears).toLocaleString()}
                                         </td>
-                                        <td className="py-3 px-2 text-right text-indigo-700 dark:text-indigo-400 whitespace-nowrap">
+                                        <td className="py-3 px-2 text-right text-indigo-700 whitespace-nowrap">
                                             {Math.round(studentLedgerTotals.prepayment).toLocaleString()}
                                         </td>
                                     </tr>
@@ -1245,8 +1245,8 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                     {/* Pagination Bar */}
                     {totalRows > 0 && (
                         <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs print:hidden">
-                            <span className="font-bold text-slate-500 dark:text-slate-400">
-                                Showing <span className="text-slate-900 dark:text-white font-black">{startIdx + 1}</span>–<span className="text-slate-900 dark:text-white font-black">{Math.min(startIdx + visibleRows.length, totalRows)}</span> of <span className="text-slate-900 dark:text-white font-black">{totalRows.toLocaleString()}</span> students
+                            <span className="font-bold text-slate-500">
+                                Showing <span className="text-slate-900 font-black">{startIdx + 1}</span>–<span className="text-slate-900 font-black">{Math.min(startIdx + visibleRows.length, totalRows)}</span> of <span className="text-slate-900 font-black">{totalRows.toLocaleString()}</span> students
                             </span>
                             {totalPages > 1 && (
                                 <div className="flex items-center gap-1.5">
@@ -1254,7 +1254,7 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                                         type="button"
                                         disabled={safePage <= 1}
                                         onClick={() => setStudentLedgerPage(1)}
-                                        className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                                        className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 text-slate-700 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
                                     >
                                         First
                                     </button>
@@ -1262,18 +1262,18 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                                         type="button"
                                         disabled={safePage <= 1}
                                         onClick={() => setStudentLedgerPage(p => Math.max(1, p - 1))}
-                                        className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                                        className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 text-slate-700 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
                                     >
                                         Prev
                                     </button>
-                                    <span className="px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-[10px] font-black uppercase">
+                                    <span className="px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-800/40 text-indigo-700 text-[10px] font-black uppercase">
                                         Page {safePage} of {totalPages}
                                     </span>
                                     <button
                                         type="button"
                                         disabled={safePage >= totalPages}
                                         onClick={() => setStudentLedgerPage(p => Math.min(totalPages, p + 1))}
-                                        className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                                        className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 text-slate-700 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
                                     >
                                         Next
                                     </button>
@@ -1281,7 +1281,7 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                                         type="button"
                                         disabled={safePage >= totalPages}
                                         onClick={() => setStudentLedgerPage(totalPages)}
-                                        className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                                        className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 text-slate-700 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
                                     >
                                         Last
                                     </button>
@@ -1291,7 +1291,7 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                     )}
 
                     {/* Well-Formatted Summary Totals Cards Below Table */}
-                    <div className="grid grid-cols-2 md:grid-cols-5 gap-3 p-4 rounded-2xl bg-slate-900 text-white">
+                    <div className="grid grid-cols-2 md:grid-cols-5 gap-3 p-4 rounded-2xl bg-slate-100 text-slate-900">
                         <div className="p-3 rounded-xl bg-white/5">
                             <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">Opening Balance B/F</p>
                             <p className="text-base font-black font-mono mt-1">{fmtMoney(studentLedgerTotals.openingBf)}</p>
@@ -1302,16 +1302,16 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                         </div>
                         <div className="p-3 rounded-xl bg-white/5">
                             <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">Total Installments Paid</p>
-                            <p className="text-base font-black font-mono text-emerald-400 mt-1">{fmtMoney(studentLedgerTotals.totalPaid)}</p>
-                            <p className="text-[9px] text-emerald-300 font-bold">{studentLedgerTotals.pctCollected}% of Expected</p>
+                            <p className="text-base font-black font-mono text-emerald-700 mt-1">{fmtMoney(studentLedgerTotals.totalPaid)}</p>
+                            <p className="text-[9px] text-emerald-700 font-bold">{studentLedgerTotals.pctCollected}% of Expected</p>
                         </div>
                         <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30">
-                            <p className="text-[9px] font-black uppercase tracking-widest text-rose-300">End-of-Year Arrears</p>
-                            <p className="text-base font-black font-mono text-rose-400 mt-1">{fmtMoney(studentLedgerTotals.arrears)}</p>
+                            <p className="text-[9px] font-black uppercase tracking-widest text-rose-700">End-of-Year Arrears</p>
+                            <p className="text-base font-black font-mono text-rose-600 mt-1">{fmtMoney(studentLedgerTotals.arrears)}</p>
                         </div>
                         <div className="p-3 rounded-xl bg-indigo-500/15 border border-indigo-500/30">
-                            <p className="text-[9px] font-black uppercase tracking-widest text-indigo-300">End-of-Year Prepayments</p>
-                            <p className="text-base font-black font-mono text-indigo-300 mt-1">{fmtMoney(studentLedgerTotals.prepayment)}</p>
+                            <p className="text-[9px] font-black uppercase tracking-widest text-indigo-700">End-of-Year Prepayments</p>
+                            <p className="text-base font-black font-mono text-indigo-700 mt-1">{fmtMoney(studentLedgerTotals.prepayment)}</p>
                         </div>
                     </div>
                 </div>
@@ -1329,17 +1329,17 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                     : current.classRows.slice(billingStartIdx, billingStartIdx + billingPerPage);
 
                 return (
-                <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-sm p-6 sm:p-8 space-y-4">
+                <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm p-6 sm:p-8 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
-                            <h4 className="text-base font-black text-slate-900 dark:text-white uppercase tracking-tight">FY Fee Billing &amp; Collection Performance by Class</h4>
+                            <h4 className="text-base font-black text-slate-900 uppercase tracking-tight">FY Fee Billing &amp; Collection Performance by Class</h4>
                             <p className="text-xs text-slate-500 mt-0.5">Opening balances brought forward + FY invoiced vs. FY collected ({fyLabel})</p>
                         </div>
                         {billingTotal > 15 && (
                             <select
                                 value={billingPerPage}
                                 onChange={(e) => setBillingPerPage(e.target.value === 'All' ? 'All' : Number(e.target.value))}
-                                className="px-3.5 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 outline-none cursor-pointer print:hidden"
+                                className="px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none cursor-pointer print:hidden"
                             >
                                 <option value={15}>15 / page</option>
                                 <option value={25}>25 / page</option>
@@ -1351,7 +1351,7 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                     <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs border-collapse">
                             <thead>
-                                <tr className="border-b-2 border-slate-900 dark:border-slate-700 text-[10px] font-black uppercase tracking-wider text-slate-500">
+                                <tr className="border-b-2 border-slate-900 text-[10px] font-black uppercase tracking-wider text-slate-500">
                                     <th className="py-3 px-3">Class / Grade</th>
                                     <th className="py-3 px-3 text-center">Students</th>
                                     <th className="py-3 px-3 text-right">Opening B/F</th>
@@ -1361,10 +1361,10 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                                     <th className="py-3 px-3 text-center">% Paid</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                            <tbody className="divide-y divide-slate-100">
                                 {visibleClassRows.map(r => (
-                                    <tr key={r.className} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
-                                        <td className="py-2.5 px-3 font-bold text-slate-900 dark:text-white">{r.className}</td>
+                                    <tr key={r.className} className="hover:bg-slate-50 text-slate-700/30">
+                                        <td className="py-2.5 px-3 font-bold text-slate-900">{r.className}</td>
                                         <td className="py-2.5 px-3 text-center text-slate-500">{r.studentCount}</td>
                                         <td className="py-2.5 px-3 text-right">{fmtMoney(r.openingBf)}</td>
                                         <td className="py-2.5 px-3 text-right font-semibold">{fmtMoney(r.invoiced)}</td>
@@ -1373,7 +1373,7 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                                         <td className="py-2.5 px-3 text-center font-black">{r.rate}%</td>
                                     </tr>
                                 ))}
-                                <tr className="bg-slate-100 dark:bg-slate-800 font-black border-t-2 border-slate-900">
+                                <tr className="bg-slate-100 text-slate-700 font-black border-t-2 border-slate-900">
                                     <td className="py-3 px-3 uppercase">TOTALS</td>
                                     <td className="py-3 px-3 text-center">{students.length}</td>
                                     <td className="py-3 px-3 text-right">{fmtMoney(current.totalOpeningBf)}</td>
@@ -1391,26 +1391,26 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                     </div>
                     {billingTotalPages > 1 && (
                         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 text-xs print:hidden">
-                            <span className="font-bold text-slate-500 dark:text-slate-400">
-                                Showing <span className="text-slate-900 dark:text-white font-black">{billingStartIdx + 1}</span>–<span className="text-slate-900 dark:text-white font-black">{Math.min(billingStartIdx + visibleClassRows.length, billingTotal)}</span> of <span className="text-slate-900 dark:text-white font-black">{billingTotal}</span> classes
+                            <span className="font-bold text-slate-500">
+                                Showing <span className="text-slate-900 font-black">{billingStartIdx + 1}</span>–<span className="text-slate-900 font-black">{Math.min(billingStartIdx + visibleClassRows.length, billingTotal)}</span> of <span className="text-slate-900 font-black">{billingTotal}</span> classes
                             </span>
                             <div className="flex items-center gap-1.5">
                                 <button
                                     type="button"
                                     disabled={billingSafePage <= 1}
                                     onClick={() => setBillingPage(p => Math.max(1, p - 1))}
-                                    className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                                    className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 text-slate-700 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
                                 >
                                     Prev
                                 </button>
-                                <span className="px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-[10px] font-black uppercase">
+                                <span className="px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-800/40 text-indigo-700 text-[10px] font-black uppercase">
                                     Page {billingSafePage} of {billingTotalPages}
                                 </span>
                                 <button
                                     type="button"
                                     disabled={billingSafePage >= billingTotalPages}
                                     onClick={() => setBillingPage(p => Math.min(billingTotalPages, p + 1))}
-                                    className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                                    className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 text-slate-700 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
                                 >
                                     Next
                                 </button>
@@ -1423,28 +1423,28 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
 
             {/* 3. FY Cash Flow Statement */}
             {fySubTab === 'cashflow' && (
-                <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-sm p-6 sm:p-8 space-y-5 text-xs">
+                <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm p-6 sm:p-8 space-y-5 text-xs">
                     <div>
-                        <h4 className="text-base font-black text-slate-900 dark:text-white uppercase tracking-tight">Statement of Cash Flows — {fyLabel}</h4>
+                        <h4 className="text-base font-black text-slate-900 uppercase tracking-tight">Statement of Cash Flows — {fyLabel}</h4>
                         <p className="text-xs text-slate-500 mt-0.5">{fyRangeLabel}</p>
                     </div>
-                    <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 space-y-2">
-                        <div className="text-[10px] font-black uppercase tracking-widest text-slate-500 border-b border-slate-200 dark:border-slate-700 pb-1.5">1. Cash Flows from Operating Activities</div>
+                    <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 text-slate-700/30 space-y-2">
+                        <div className="text-[10px] font-black uppercase tracking-widest text-slate-500 border-b border-slate-200 pb-1.5">1. Cash Flows from Operating Activities</div>
                         <div className="flex justify-between"><span>Cash Inflow: Fee Collections {!isPrivateSchool ? '& Grants/Bursaries' : ''}</span><span className="font-bold text-emerald-700">{fmtMoney(current.totalRevenue)}</span></div>
                         <div className="flex justify-between"><span>Cash Outflow: Operating Expenses &amp; Net Payroll</span><span className="font-bold text-rose-700">{fmtMoney(-current.operatingOutflow)}</span></div>
-                        <div className="flex justify-between border-t border-slate-300 dark:border-slate-700 pt-1.5 font-black"><span>Net Cash from Operating Activities</span><span>{fmtMoney(current.netOperating)}</span></div>
+                        <div className="flex justify-between border-t border-slate-300 pt-1.5 font-black"><span>Net Cash from Operating Activities</span><span>{fmtMoney(current.netOperating)}</span></div>
                     </div>
-                    <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 space-y-2">
-                        <div className="text-[10px] font-black uppercase tracking-widest text-slate-500 border-b border-slate-200 dark:border-slate-700 pb-1.5">2. Cash Flows from Investing Activities</div>
+                    <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 text-slate-700/30 space-y-2">
+                        <div className="text-[10px] font-black uppercase tracking-widest text-slate-500 border-b border-slate-200 pb-1.5">2. Cash Flows from Investing Activities</div>
                         <div className="flex justify-between"><span>Capital / Asset &amp; Equipment Purchases</span><span className="font-bold text-rose-700">{fmtMoney(current.netInvesting)}</span></div>
-                        <div className="flex justify-between border-t border-slate-300 dark:border-slate-700 pt-1.5 font-black"><span>Net Cash from Investing Activities</span><span>{fmtMoney(current.netInvesting)}</span></div>
+                        <div className="flex justify-between border-t border-slate-300 pt-1.5 font-black"><span>Net Cash from Investing Activities</span><span>{fmtMoney(current.netInvesting)}</span></div>
                     </div>
-                    <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 space-y-2">
-                        <div className="text-[10px] font-black uppercase tracking-widest text-slate-500 border-b border-slate-200 dark:border-slate-700 pb-1.5">3. Cash Flows from Financing Activities</div>
+                    <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 text-slate-700/30 space-y-2">
+                        <div className="text-[10px] font-black uppercase tracking-widest text-slate-500 border-b border-slate-200 pb-1.5">3. Cash Flows from Financing Activities</div>
                         <div className="flex justify-between"><span>Loans, Bank Financing &amp; Capital Outflows</span><span className="font-bold text-rose-700">{fmtMoney(current.netFinancing)}</span></div>
-                        <div className="flex justify-between border-t border-slate-300 dark:border-slate-700 pt-1.5 font-black"><span>Net Cash from Financing Activities</span><span>{fmtMoney(current.netFinancing)}</span></div>
+                        <div className="flex justify-between border-t border-slate-300 pt-1.5 font-black"><span>Net Cash from Financing Activities</span><span>{fmtMoney(current.netFinancing)}</span></div>
                     </div>
-                    <div className="p-4 rounded-2xl bg-slate-900 text-white flex justify-between items-center font-black text-sm">
+                    <div className="p-4 rounded-2xl bg-indigo-50 border border-indigo-200 text-slate-900 flex justify-between items-center font-black text-sm">
                         <span className="uppercase tracking-wider">Net Increase / (Decrease) in Cash ({fyLabel})</span>
                         <span className="font-mono text-emerald-400">{fmtMoney(current.netCashChange)}</span>
                     </div>
@@ -1461,20 +1461,20 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
 
                 return (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-sm p-6 sm:p-8 space-y-4">
-                        <h4 className="text-base font-black text-slate-900 dark:text-white uppercase tracking-tight">Expenditure by Category ({fyLabel})</h4>
+                    <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm p-6 sm:p-8 space-y-4">
+                        <h4 className="text-base font-black text-slate-900 uppercase tracking-tight">Expenditure by Category ({fyLabel})</h4>
                         <table className="w-full text-left text-xs">
                             <thead>
-                                <tr className="border-b border-slate-200 dark:border-slate-800 text-[10px] font-black uppercase text-slate-400">
+                                <tr className="border-b border-slate-200 text-[10px] font-black uppercase text-slate-400">
                                     <th className="py-2">Category</th>
                                     <th className="py-2 text-center">Entries</th>
                                     <th className="py-2 text-right">Amount</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                            <tbody className="divide-y divide-slate-100">
                                 {visibleExpRows.map(([cat, d]) => (
                                     <tr key={cat}>
-                                        <td className="py-2.5 font-bold text-slate-800 dark:text-slate-200">{cat}</td>
+                                        <td className="py-2.5 font-bold text-slate-800">{cat}</td>
                                         <td className="py-2.5 text-center text-slate-500">{d.count}</td>
                                         <td className="py-2.5 text-right font-black text-amber-700">{fmtMoney(d.amount)}</td>
                                     </tr>
@@ -1486,7 +1486,7 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                         </table>
                         {expTotalPages > 1 && (
                             <div className="flex items-center justify-between gap-2 pt-2 text-xs print:hidden">
-                                <span className="font-bold text-slate-500 dark:text-slate-400">
+                                <span className="font-bold text-slate-500">
                                     Showing {expStartIdx + 1}–{Math.min(expStartIdx + visibleExpRows.length, expenseCatRows.length)} of {expenseCatRows.length}
                                 </span>
                                 <div className="flex items-center gap-1.5">
@@ -1494,18 +1494,18 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                                         type="button"
                                         disabled={expSafePage <= 1}
                                         onClick={() => setExpCatPage(p => Math.max(1, p - 1))}
-                                        className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                                        className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 text-slate-700 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
                                     >
                                         Prev
                                     </button>
-                                    <span className="px-2.5 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-[10px] font-black uppercase">
+                                    <span className="px-2.5 py-1.5 rounded-xl bg-indigo-50 text-indigo-800/40 text-indigo-700 text-[10px] font-black uppercase">
                                         Page {expSafePage} of {expTotalPages}
                                     </span>
                                     <button
                                         type="button"
                                         disabled={expSafePage >= expTotalPages}
                                         onClick={() => setExpCatPage(p => Math.min(expTotalPages, p + 1))}
-                                        className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
+                                        className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 text-slate-700 text-[10px] font-black uppercase disabled:opacity-40 cursor-pointer disabled:cursor-default"
                                     >
                                         Next
                                     </button>
@@ -1514,14 +1514,14 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                         )}
                     </div>
 
-                    <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-sm p-6 sm:p-8 space-y-4">
-                        <h4 className="text-base font-black text-slate-900 dark:text-white uppercase tracking-tight">Annual Payroll Statutory Summary ({fyLabel})</h4>
+                    <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm p-6 sm:p-8 space-y-4">
+                        <h4 className="text-base font-black text-slate-900 uppercase tracking-tight">Annual Payroll Statutory Summary ({fyLabel})</h4>
                         <div className="space-y-3 text-xs">
-                            <div className="flex justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40"><span className="font-bold text-slate-600 dark:text-slate-300">Total Gross Pay</span><span className="font-black text-slate-900 dark:text-white">{fmtMoney(current.totalPayrollGross)}</span></div>
-                            <div className="flex justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40"><span className="font-bold text-slate-600 dark:text-slate-300">Total PAYE (KRA)</span><span className="font-black text-rose-600">{fmtMoney(current.totalPayrollPaye)}</span></div>
-                            <div className="flex justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40"><span className="font-bold text-slate-600 dark:text-slate-300">Total NSSF Contributions</span><span className="font-black text-amber-700">{fmtMoney(current.totalPayrollNssf)}</span></div>
-                            <div className="flex justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40"><span className="font-bold text-slate-600 dark:text-slate-300">Total SHIF / NHIF Contributions</span><span className="font-black text-amber-700">{fmtMoney(current.totalPayrollNhif)}</span></div>
-                            <div className="flex justify-between p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900"><span className="font-black text-emerald-900 dark:text-emerald-300 uppercase">Total Net Salaries Disbursed</span><span className="font-black text-emerald-700 dark:text-emerald-400">{fmtMoney(current.totalPayrollNet)}</span></div>
+                            <div className="flex justify-between p-3 rounded-xl bg-slate-50 text-slate-700/40"><span className="font-bold text-slate-600">Total Gross Pay</span><span className="font-black text-slate-900">{fmtMoney(current.totalPayrollGross)}</span></div>
+                            <div className="flex justify-between p-3 rounded-xl bg-slate-50 text-slate-700/40"><span className="font-bold text-slate-600">Total PAYE (KRA)</span><span className="font-black text-rose-600">{fmtMoney(current.totalPayrollPaye)}</span></div>
+                            <div className="flex justify-between p-3 rounded-xl bg-slate-50 text-slate-700/40"><span className="font-bold text-slate-600">Total NSSF Contributions</span><span className="font-black text-amber-700">{fmtMoney(current.totalPayrollNssf)}</span></div>
+                            <div className="flex justify-between p-3 rounded-xl bg-slate-50 text-slate-700/40"><span className="font-bold text-slate-600">Total SHIF / NHIF Contributions</span><span className="font-black text-amber-700">{fmtMoney(current.totalPayrollNhif)}</span></div>
+                            <div className="flex justify-between p-3.5 rounded-xl bg-emerald-50 text-emerald-800/30 border border-emerald-200"><span className="font-black text-emerald-900 uppercase">Total Net Salaries Disbursed</span><span className="font-black text-emerald-700">{fmtMoney(current.totalPayrollNet)}</span></div>
                         </div>
                     </div>
                 </div>
@@ -1531,20 +1531,20 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
             {/* 5. Payment Channels & Funds */}
             {fySubTab === 'channels' && (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-sm p-6 sm:p-8 space-y-4">
-                        <h4 className="text-base font-black text-slate-900 dark:text-white uppercase tracking-tight">Collections by Payment Channel ({fyLabel})</h4>
+                    <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm p-6 sm:p-8 space-y-4">
+                        <h4 className="text-base font-black text-slate-900 uppercase tracking-tight">Collections by Payment Channel ({fyLabel})</h4>
                         <table className="w-full text-left text-xs">
                             <thead>
-                                <tr className="border-b border-slate-200 dark:border-slate-800 text-[10px] font-black uppercase text-slate-400">
+                                <tr className="border-b border-slate-200 text-[10px] font-black uppercase text-slate-400">
                                     <th className="py-2">Channel</th>
                                     <th className="py-2 text-center">Receipts</th>
                                     <th className="py-2 text-right">Amount Collected</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                            <tbody className="divide-y divide-slate-100">
                                 {Object.entries(current.channelMap).sort((a, b) => b[1].amount - a[1].amount).map(([ch, d]) => (
                                     <tr key={ch}>
-                                        <td className="py-2.5 font-bold text-slate-800 dark:text-slate-200">{ch}</td>
+                                        <td className="py-2.5 font-bold text-slate-800">{ch}</td>
                                         <td className="py-2.5 text-center text-slate-500">{d.count}</td>
                                         <td className="py-2.5 text-right font-black text-emerald-700">{fmtMoney(d.amount)}</td>
                                     </tr>
@@ -1557,13 +1557,13 @@ export const FinancialYearReportsView: React.FC<FinancialYearReportsViewProps> =
                     </div>
 
                     {!isPrivateSchool && (
-                        <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-sm p-6 sm:p-8 space-y-4">
-                            <h4 className="text-base font-black text-slate-900 dark:text-white uppercase tracking-tight">Public School GoK &amp; Bursary Funds ({fyLabel})</h4>
+                        <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm p-6 sm:p-8 space-y-4">
+                            <h4 className="text-base font-black text-slate-900 uppercase tracking-tight">Public School GoK &amp; Bursary Funds ({fyLabel})</h4>
                             <div className="space-y-3 text-xs">
-                                <div className="flex justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40"><span className="font-bold text-slate-600 dark:text-slate-300">SIMBA Account (Tuition)</span><span className="font-black text-indigo-700">{fmtMoney(current.gokSimba)}</span></div>
-                                <div className="flex justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40"><span className="font-bold text-slate-600 dark:text-slate-300">GPA Account (Operations)</span><span className="font-black text-indigo-700">{fmtMoney(current.gokGpa)}</span></div>
-                                <div className="flex justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40"><span className="font-bold text-slate-600 dark:text-slate-300">NG-CDF &amp; External Bursaries</span><span className="font-black text-emerald-700">{fmtMoney(current.totalBursaries)}</span></div>
-                                <div className="flex justify-between p-3.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900"><span className="font-black text-indigo-900 dark:text-indigo-300 uppercase">Total Government / Bursary Funding</span><span className="font-black text-indigo-700 dark:text-indigo-400">{fmtMoney(current.totalGok + current.totalBursaries)}</span></div>
+                                <div className="flex justify-between p-3 rounded-xl bg-slate-50 text-slate-700/40"><span className="font-bold text-slate-600">SIMBA Account (Tuition)</span><span className="font-black text-indigo-700">{fmtMoney(current.gokSimba)}</span></div>
+                                <div className="flex justify-between p-3 rounded-xl bg-slate-50 text-slate-700/40"><span className="font-bold text-slate-600">GPA Account (Operations)</span><span className="font-black text-indigo-700">{fmtMoney(current.gokGpa)}</span></div>
+                                <div className="flex justify-between p-3 rounded-xl bg-slate-50 text-slate-700/40"><span className="font-bold text-slate-600">NG-CDF &amp; External Bursaries</span><span className="font-black text-emerald-700">{fmtMoney(current.totalBursaries)}</span></div>
+                                <div className="flex justify-between p-3.5 rounded-xl bg-indigo-50 text-indigo-800/30 border border-indigo-200"><span className="font-black text-indigo-900 uppercase">Total Government / Bursary Funding</span><span className="font-black text-indigo-700">{fmtMoney(current.totalGok + current.totalBursaries)}</span></div>
                             </div>
                         </div>
                     )}
