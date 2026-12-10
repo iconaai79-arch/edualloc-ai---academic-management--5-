@@ -1450,6 +1450,118 @@ const ensureEssentialSchema = async (pool: any) => {
         CREATE INDEX IF NOT EXISTS idx_rlpay_institution_id ON public.retail_layaway_payments(institution_id);
         CREATE INDEX IF NOT EXISTS idx_rlpay_plan_id ON public.retail_layaway_payments(plan_id);
 
+        CREATE TABLE IF NOT EXISTS public.pocket_money_settlements (
+            id TEXT PRIMARY KEY DEFAULT ('PMS-' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
+            institution_id TEXT,
+            "institutionId" TEXT,
+            institution_name TEXT,
+            "institutionName" TEXT,
+            amount NUMERIC(15, 2) DEFAULT 0,
+            destination_phone TEXT,
+            "destinationPhone" TEXT,
+            custodian_name TEXT,
+            "custodianName" TEXT,
+            class_name TEXT,
+            "className" TEXT,
+            otp_verified BOOLEAN DEFAULT FALSE,
+            "otpVerified" BOOLEAN DEFAULT FALSE,
+            purpose TEXT,
+            requested_by TEXT,
+            "requestedBy" TEXT,
+            status TEXT DEFAULT 'pending_transfer',
+            reference_number TEXT,
+            "referenceNumber" TEXT,
+            completed_at TEXT,
+            "completedAt" TEXT,
+            metadata JSONB DEFAULT '{}'::jsonb,
+            data JSONB DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "createdAt" TEXT,
+            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_pms_institution_id ON public.pocket_money_settlements(institution_id);
+
+        CREATE TABLE IF NOT EXISTS public.pocket_money_wallet_configs (
+            id TEXT PRIMARY KEY DEFAULT ('PMW-' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
+            institution_id TEXT,
+            "institutionId" TEXT,
+            institution_name TEXT,
+            "institutionName" TEXT,
+            is_activated BOOLEAN DEFAULT FALSE,
+            "isActivated" BOOLEAN DEFAULT FALSE,
+            ncba_float_balance NUMERIC(15, 2) DEFAULT 0,
+            "ncbaFloatBalance" NUMERIC(15, 2) DEFAULT 0,
+            total_withdrawn_to_dedicated_number NUMERIC(15, 2) DEFAULT 0,
+            "totalWithdrawnToDedicatedNumber" NUMERIC(15, 2) DEFAULT 0,
+            dedicated_phone TEXT,
+            "dedicatedPhone" TEXT,
+            dedicated_custodian_name TEXT,
+            "dedicatedCustodianName" TEXT,
+            dedicated_custodian_role TEXT,
+            "dedicatedCustodianRole" TEXT,
+            terms_accepted BOOLEAN DEFAULT FALSE,
+            "termsAccepted" BOOLEAN DEFAULT FALSE,
+            metadata JSONB DEFAULT '{}'::jsonb,
+            data JSONB DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "createdAt" TEXT,
+            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_pmwc_institution_id ON public.pocket_money_wallet_configs(institution_id);
+
+        CREATE TABLE IF NOT EXISTS public.pocket_money_fee_config (
+            id TEXT PRIMARY KEY DEFAULT ('PMF-' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
+            institution_id TEXT DEFAULT 'SYSTEM',
+            "institutionId" TEXT DEFAULT 'SYSTEM',
+            pass_charges_to_parent BOOLEAN DEFAULT TRUE,
+            "passChargesToParent" BOOLEAN DEFAULT TRUE,
+            metadata JSONB DEFAULT '{}'::jsonb,
+            data JSONB DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "createdAt" TEXT,
+            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS public.pocket_money_payment_requests (
+            id TEXT PRIMARY KEY DEFAULT ('PMP-' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
+            institution_id TEXT,
+            "institutionId" TEXT,
+            student_id TEXT,
+            "studentId" TEXT,
+            student_name TEXT,
+            "studentName" TEXT,
+            parent_phone TEXT,
+            "parentPhone" TEXT,
+            amount NUMERIC(15, 2) DEFAULT 0,
+            status TEXT DEFAULT 'pending',
+            reference TEXT,
+            metadata JSONB DEFAULT '{}'::jsonb,
+            data JSONB DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "createdAt" TEXT,
+            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_pmpr_institution_id ON public.pocket_money_payment_requests(institution_id);
+
+        CREATE TABLE IF NOT EXISTS public.pocket_money_revenue_logs (
+            id TEXT PRIMARY KEY DEFAULT ('PMR-' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
+            institution_id TEXT DEFAULT 'SYSTEM',
+            "institutionId" TEXT DEFAULT 'SYSTEM',
+            amount NUMERIC(15, 2) DEFAULT 0,
+            total_extra_charges NUMERIC(15, 2) DEFAULT 0,
+            "totalExtraCharges" NUMERIC(15, 2) DEFAULT 0,
+            metadata JSONB DEFAULT '{}'::jsonb,
+            data JSONB DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "createdAt" TEXT,
+            updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" TEXT
+        );
+
         CREATE TABLE IF NOT EXISTS public.transport_fee_invoices (
             id TEXT PRIMARY KEY DEFAULT ('tinv_' || substr(md5(random()::text || clock_timestamp()::text), 1, 16)),
             institution_id TEXT,
@@ -3423,7 +3535,7 @@ const fetchViaDirectPg = async (
     const errMsgStr = String(err?.message || '');
     const isMissingTableError = err?.code === '42P01' || (/relation ".*" does not exist/i.test(errMsgStr) && err?.code !== '42703');
     if (isMissingTableError) {
-      if (['system_settings', 'invoices', 'receipts', 'bank_feed_transactions', 'observation_notes', 'building_offices', 'building_floors', 'building_visitor_logs', 'building_visitor_assets', 'car_test_drives', 'ng_cdf_school_grants', 'edu_sacco_access_admins', 'edu_sacco_members', 'edu_sacco_loan_products', 'edu_sacco_loans', 'edu_sacco_txns', 'sacco_accounts', 'sacco_transactions', 'reseller_package_configs', 'reseller_subscription_orders', 'reseller_sms_transactions', 'retail_layaway_plans', 'retail_layaway_payments', 'transport_fee_invoices', 'transport_subscription_requests', 'transport_route_fee_settings', 'bursary_applications', 'county_bursary_funds', 'ng_cdf_funds', 'ng_cdf_bursaries', 'recurring_invoices', 'invoice_clients', 'company_invoice_settings', 'teacher_check_ins', 'teacher_checkins'].includes(table)) {
+      if (['system_settings', 'invoices', 'receipts', 'bank_feed_transactions', 'observation_notes', 'building_offices', 'building_floors', 'building_visitor_logs', 'building_visitor_assets', 'car_test_drives', 'ng_cdf_school_grants', 'edu_sacco_access_admins', 'edu_sacco_members', 'edu_sacco_loan_products', 'edu_sacco_loans', 'edu_sacco_txns', 'sacco_accounts', 'sacco_transactions', 'reseller_package_configs', 'reseller_subscription_orders', 'reseller_sms_transactions', 'retail_layaway_plans', 'retail_layaway_payments', 'pocket_money_settlements', 'pocket_money_wallet_configs', 'pocket_money_fee_config', 'pocket_money_payment_requests', 'pocket_money_revenue_logs', 'transport_fee_invoices', 'transport_subscription_requests', 'transport_route_fee_settings', 'bursary_applications', 'county_bursary_funds', 'ng_cdf_funds', 'ng_cdf_bursaries', 'recurring_invoices', 'invoice_clients', 'company_invoice_settings', 'teacher_check_ins', 'teacher_checkins'].includes(table)) {
         try {
           _schemaMigrationDone = false;
           _schemaMigrationPromise = null;
