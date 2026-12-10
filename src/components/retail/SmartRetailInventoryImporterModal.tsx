@@ -8,9 +8,9 @@ import { ArrowUpTrayIcon } from '../icons/ArrowUpTrayIcon';
 import { analyzeRetailInventorySpreadsheet } from '../../services/geminiService';
 import * as XLSX from 'xlsx';
 
-type RetailInventoryMappingField = 'name' | 'sku' | 'barcode' | 'category' | 'srpPrice' | 'costPrice' | 'quantity' | 'unit' | 'description';
-const ALL_RETAIL_MAPPING_FIELDS: RetailInventoryMappingField[] = ['name', 'sku', 'barcode', 'category', 'srpPrice', 'costPrice', 'quantity', 'unit', 'description'];
-const REQUIRED_RETAIL_MAPPING_FIELDS: RetailInventoryMappingField[] = ['name', 'category', 'srpPrice', 'quantity'];
+type RetailInventoryMappingField = 'name' | 'brand' | 'category' | 'subCategory' | 'sku' | 'barcode' | 'srpPrice' | 'costPrice' | 'quantity' | 'unit' | 'description';
+const ALL_RETAIL_MAPPING_FIELDS: RetailInventoryMappingField[] = ['name', 'brand', 'category', 'subCategory', 'sku', 'barcode', 'srpPrice', 'costPrice', 'quantity', 'unit', 'description'];
+const REQUIRED_RETAIL_MAPPING_FIELDS: RetailInventoryMappingField[] = ['name', 'srpPrice'];
 
 interface SmartRetailInventoryImporterModalProps {
     onClose: () => void;
@@ -29,6 +29,32 @@ export const SmartRetailInventoryImporterModal: React.FC<SmartRetailInventoryImp
     const [parsedData, setParsedData] = useState<{ valid: Partial<RetailInventoryItem>[], invalid: { row: any, error: string }[] } | null>(null);
     const [errorMessage, setErrorMessage] = useState('');
     const [rawData, setRawData] = useState<any[]>([]);
+    const [defaultCategory, setDefaultCategory] = useState('Smartphones');
+    const [defaultQuantity, setDefaultQuantity] = useState(5);
+    const [priceMultiplier, setPriceMultiplier] = useState(1);
+
+    const detectHeaderRow = (rows: any[][]): number => {
+        const keywords = ['brand', 'model', 'name', 'category', 'tier', 'price', 'sku', 'qty', 'quantity', 'ram', 'storage', 'battery'];
+        let bestIdx = 0;
+        let bestScore = -1;
+        const limit = Math.min(rows.length, 10);
+        for (let i = 0; i < limit; i++) {
+            const row = rows[i];
+            if (!Array.isArray(row)) continue;
+            const nonEmpty = row.filter(c => c !== null && c !== undefined && String(c).trim() !== '');
+            if (nonEmpty.length < 2) continue;
+            let score = 0;
+            nonEmpty.forEach(c => {
+                const low = String(c).toLowerCase();
+                if (keywords.some(kw => low.includes(kw))) score += 1;
+            });
+            if (score > bestScore) {
+                bestScore = score;
+                bestIdx = i;
+            }
+        }
+        return bestIdx;
+    };
 
     const handleFileSelect = (selectedFile: File) => {
         setStep('importing');
@@ -41,24 +67,39 @@ export const SmartRetailInventoryImporterModal: React.FC<SmartRetailInventoryImp
                 const workbook = XLSX.read(data, { type: 'array' });
                 const sheetName = workbook.SheetNames[0];
                 const worksheet = workbook.Sheets[sheetName];
-                const jsonHeaders: any[] = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+                const rowsMatrix: any[][] = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
 
-                if (jsonHeaders.length < 1) throw new Error("Spreadsheet is empty.");
+                if (rowsMatrix.length < 1) throw new Error("Spreadsheet is empty.");
 
-                const headers = jsonHeaders[0].filter((h: any) => h != null && h !== '');
+                const headerIdx = detectHeaderRow(rowsMatrix);
+                const headers = (rowsMatrix[headerIdx] || []).map((h: any) => String(h ?? '').trim()).filter(Boolean);
+                if (headers.length === 0) throw new Error("Could not detect column headers.");
                 setFileHeaders(headers);
 
-                const jsonData = XLSX.utils.sheet_to_json(worksheet);
+                const jsonData = XLSX.utils.sheet_to_json(worksheet, { range: headerIdx });
                 setRawData(jsonData);
 
-                const mapping = await analyzeRetailInventorySpreadsheet(headers);
+                const mapping = await analyzeRetailInventorySpreadsheet(headers).catch(() => ({} as any));
 
                 const initialMapping: any = {};
-                Object.keys(mapping).forEach(key => {
+                Object.keys(mapping || {}).forEach(key => {
                     if (ALL_RETAIL_MAPPING_FIELDS.includes(key as any)) {
                         initialMapping[key] = mapping[key];
                     }
                 });
+
+                // Smart deterministic fallback for Smartphone / Brand / Tier / Price columns
+                const findHeader = (re: RegExp) => headers.find(h => re.test(h.toLowerCase())) || null;
+                if (!initialMapping.name) initialMapping.name = findHeader(/model\s*name|product\s*name|item\s*name|^model$|^name$/);
+                if (!initialMapping.brand) initialMapping.brand = findHeader(/^brand$|manufacturer|make/);
+                if (!initialMapping.subCategory) initialMapping.subCategory = findHeader(/sub\s*cat|phone\s*category|tier|segment/);
+                if (!initialMapping.category) initialMapping.category = findHeader(/^category$|^dept|^group/);
+                if (!initialMapping.srpPrice) initialMapping.srpPrice = findHeader(/approx\.?\s*price|selling\s*price|srp|retail\s*price|^price/);
+                if (!initialMapping.quantity) initialMapping.quantity = findHeader(/^qty$|^quantity$|stock/);
+
+                if (headers.some(h => /phone|ram|battery|chipset|processor/i.test(h))) {
+                    setDefaultCategory('Smartphones');
+                }
 
                 setUserMapping(prev => ({ ...prev, ...initialMapping }));
                 setStep('mapping');
@@ -86,34 +127,102 @@ export const SmartRetailInventoryImporterModal: React.FC<SmartRetailInventoryImp
         const validItems: Partial<RetailInventoryItem>[] = [];
         const invalidRows: { row: any, error: string }[] = [];
 
+        const findRowVal = (row: any, re: RegExp) => {
+            const key = Object.keys(row).find(k => re.test(k.toLowerCase()));
+            return key ? String(row[key] ?? '').trim() : '';
+        };
+        const parsePriceNum = (raw: any) => {
+            if (typeof raw === 'number') return raw;
+            const cleaned = String(raw ?? '').replace(/[^0-9.-]/g, '');
+            return parseFloat(cleaned);
+        };
+
         (rawData || []).forEach((row) => {
             try {
-                const name = row[userMapping.name!];
-                const category = row[userMapping.category!];
-                const srpPrice = parseFloat(row[userMapping.srpPrice!]);
-                const quantity = parseFloat(row[userMapping.quantity!]);
+                const rawName = String(row[userMapping.name!] ?? '').trim();
+                const brandVal = userMapping.brand ? String(row[userMapping.brand] ?? '').trim() : '';
+                if (!rawName || /averages|totals|models\*/i.test(rawName) || /averages|totals/i.test(brandVal)) {
+                    return;
+                }
+                const fullName = brandVal && !rawName.toLowerCase().startsWith(brandVal.toLowerCase())
+                    ? `${brandVal} ${rawName}`
+                    : rawName;
 
-                if (!name || !category || isNaN(srpPrice) || isNaN(quantity)) {
-                    throw new Error("Missing or invalid required fields (Name, Category, Price, or Quantity).");
+                const category = userMapping.category
+                    ? (String(row[userMapping.category] ?? '').trim() || defaultCategory || 'General')
+                    : (defaultCategory || 'General');
+                const subCategory = userMapping.subCategory ? String(row[userMapping.subCategory] ?? '').trim() : '';
+
+                const parsedPrice = parsePriceNum(row[userMapping.srpPrice!]);
+                const srpPrice = !isNaN(parsedPrice) ? Math.round(parsedPrice * (priceMultiplier || 1)) : NaN;
+                const parsedQty = userMapping.quantity ? parseFloat(String(row[userMapping.quantity] ?? '')) : defaultQuantity;
+                const quantity = !isNaN(parsedQty) ? parsedQty : defaultQuantity;
+
+                if (!fullName || !category || isNaN(srpPrice)) {
+                    throw new Error("Missing or invalid required fields (Name, Category, or Price).");
                 }
 
                 const sku = userMapping.sku ? String(row[userMapping.sku] || '') : '';
                 const barcode = userMapping.barcode ? String(row[userMapping.barcode] || '') : '';
-                const costPrice = userMapping.costPrice ? parseFloat(row[userMapping.costPrice]) || 0 : 0;
+                const costPrice = userMapping.costPrice ? parsePriceNum(row[userMapping.costPrice]) || 0 : 0;
                 const unit = userMapping.unit ? String(row[userMapping.unit] || 'pcs') : 'pcs';
-                const description = userMapping.description ? String(row[userMapping.description] || '') : '';
+
+                // Extract optional phone/hardware specs for faceted marketplace filtering
+                const os = findRowVal(row, /operating\s*system|^os$/);
+                const displaySize = findRowVal(row, /display\s*size/);
+                const displayPanel = findRowVal(row, /display\s*panel|refresh\s*rate/);
+                const processor = findRowVal(row, /processor|chipset|cpu/);
+                const ramGb = findRowVal(row, /^ram\b/);
+                const storageGb = findRowVal(row, /storage/);
+                const rearCamera = findRowVal(row, /rear\s*camera/);
+                const frontCamera = findRowVal(row, /front\s*camera/);
+                const batteryMah = findRowVal(row, /battery/);
+                const fastChargingW = findRowVal(row, /charging/);
+                const hasSpecs = Boolean(os || displaySize || displayPanel || processor || ramGb || storageGb || rearCamera || batteryMah);
+
+                const specsObj = hasSpecs ? {
+                    ...(os ? { os } : {}),
+                    ...(displaySize ? { displaySize: `${displaySize}"` } : {}),
+                    ...(displayPanel ? { displayPanel } : {}),
+                    ...(processor ? { processor } : {}),
+                    ...(ramGb ? { ramGb: /gb/i.test(ramGb) ? ramGb : `${ramGb}GB` } : {}),
+                    ...(storageGb ? { storageGb: /gb|tb/i.test(storageGb) ? storageGb : `${storageGb}GB` } : {}),
+                    ...(rearCamera ? { rearCamera } : {}),
+                    ...(frontCamera ? { frontCamera } : {}),
+                    ...(batteryMah ? { batteryMah: /mah/i.test(batteryMah) ? batteryMah : `${batteryMah} mAh` } : {}),
+                    ...(fastChargingW ? { fastChargingW: /w/i.test(fastChargingW) ? fastChargingW : `${fastChargingW}W` } : {}),
+                } : undefined;
+
+                const mappedDesc = userMapping.description ? String(row[userMapping.description] || '') : '';
+                const autoDesc = !mappedDesc && specsObj
+                    ? [
+                        specsObj.ramGb && specsObj.storageGb ? `${specsObj.ramGb} RAM / ${specsObj.storageGb}` : (specsObj.ramGb || specsObj.storageGb),
+                        specsObj.processor,
+                        specsObj.displayPanel || specsObj.displaySize,
+                        specsObj.rearCamera,
+                        specsObj.batteryMah ? `${specsObj.batteryMah}${specsObj.fastChargingW ? ` (${specsObj.fastChargingW})` : ''}` : ''
+                    ].filter(Boolean).join(' • ')
+                    : mappedDesc;
 
                 validItems.push({
                     id: `rii_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
-                    name: String(name).trim(),
+                    name: fullName,
+                    brand: brandVal || undefined,
                     sku: sku.trim() || `SKU-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
                     barcode: barcode.trim(),
-                    category: String(category).trim(),
+                    category,
+                    subCategory: subCategory || undefined,
                     srpPrice,
-                    costPrice,
+                    basePrice: srpPrice,
+                    costPrice: costPrice ? Math.round(costPrice * (priceMultiplier || 1)) : 0,
                     quantity,
                     unit,
-                    description,
+                    description: autoDesc,
+                    metadata: {
+                        ...(brandVal ? { brand: brandVal } : {}),
+                        ...(subCategory ? { subCategory } : {}),
+                        ...(specsObj ? { specs: specsObj } : {}),
+                    },
                     institutionId,
                     marketplaceEnabled: true,
                     lastUpdated: new Date().toISOString()
@@ -198,7 +307,40 @@ export const SmartRetailInventoryImporterModal: React.FC<SmartRetailInventoryImp
                                     </div>
                                 ))}
                             </div>
-                            <div className="flex justify-end pt-8">
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-5 bg-indigo-50/60 dark:bg-indigo-950/20 border border-indigo-200/60 dark:border-indigo-800/40 rounded-[2rem]">
+                                <div>
+                                    <label className="text-[10px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400 block mb-1.5">Default Category (if unmapped)</label>
+                                    <input
+                                        type="text"
+                                        value={defaultCategory}
+                                        onChange={e => setDefaultCategory(e.target.value)}
+                                        className="w-full px-4 py-2.5 bg-white dark:bg-slate-800 rounded-xl text-xs font-black outline-none"
+                                        placeholder="e.g. Smartphones"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="text-[10px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400 block mb-1.5">Default Stock Qty (if unmapped)</label>
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        value={defaultQuantity}
+                                        onChange={e => setDefaultQuantity(Number(e.target.value) || 0)}
+                                        className="w-full px-4 py-2.5 bg-white dark:bg-slate-800 rounded-xl text-xs font-black outline-none"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="text-[10px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400 block mb-1.5">Price Multiplier (e.g. 130 for USD→KES)</label>
+                                    <input
+                                        type="number"
+                                        min={0.01}
+                                        step="any"
+                                        value={priceMultiplier}
+                                        onChange={e => setPriceMultiplier(Number(e.target.value) || 1)}
+                                        className="w-full px-4 py-2.5 bg-white dark:bg-slate-800 rounded-xl text-xs font-black outline-none"
+                                    />
+                                </div>
+                            </div>
+                            <div className="flex justify-end pt-4">
                                 <button
                                     onClick={handleConfirmMapping}
                                     className="bg-indigo-600 text-white px-12 py-5 rounded-2xl font-black uppercase text-[10px] tracking-widest shadow-2xl hover:bg-indigo-700 transition-all active:scale-95"

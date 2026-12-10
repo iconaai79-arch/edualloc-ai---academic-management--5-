@@ -46,6 +46,9 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
     const [searchCategory, setSearchCategory] = useState<'all' | 'in_stock' | 'bulk_discount' | 'retail' | 'properties' | 'vehicles'>('all');
     const [activeSection, setActiveSection] = useState<'retail' | 'properties' | 'vehicles'>('retail');
     const [selectedCategoryTab, setSelectedCategoryTab] = useState<string>('all');
+    const [selectedSubCategory, setSelectedSubCategory] = useState<string>('all');
+    const [selectedBrand, setSelectedBrand] = useState<string>('all');
+    const [minRamGb, setMinRamGb] = useState<number>(0);
     const [selectedListing, setSelectedListing] = useState<PMListing | null>(null);
     const [selectedProduct, setSelectedProduct] = useState<RetailInventoryItem | null>(null);
 
@@ -523,19 +526,48 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
         }
     };
 
-    // Dynamic categories extracted from inventory
+    // Dynamic categories, sub-categories & brands extracted from inventory
     const uniqueCategories = Array.from(new Set(retailProducts.map(p => p.category).filter(Boolean))) as string[];
+    const getProductSubCategory = (p: any): string => String(p?.subCategory || p?.metadata?.subCategory || '').trim();
+    const getProductBrand = (p: any): string => String(p?.brand || p?.metadata?.brand || '').trim();
+    const getProductSpecs = (p: any): Record<string, any> => (p?.metadata?.specs && typeof p.metadata.specs === 'object' ? p.metadata.specs : {});
+
+    const productsInSelectedCategory = selectedCategoryTab === 'all'
+        ? retailProducts
+        : retailProducts.filter(p => p.category?.toLowerCase() === selectedCategoryTab.toLowerCase());
+
+    const uniqueSubCategories = Array.from(new Set(productsInSelectedCategory.map(getProductSubCategory).filter(Boolean)));
+    const uniqueBrands = Array.from(new Set(productsInSelectedCategory.map(getProductBrand).filter(Boolean))).sort();
 
     // Filtering
     const filteredProducts = retailProducts.filter(p => {
         const q = searchQuery.toLowerCase();
-        const matchesSearch = p.name.toLowerCase().includes(q) ||
+        const subCat = getProductSubCategory(p);
+        const brand = getProductBrand(p);
+        const specs = getProductSpecs(p);
+        const specsText = Object.values(specs).join(' ').toLowerCase();
+
+        const matchesSearch = !q ||
+            p.name.toLowerCase().includes(q) ||
             (p.category || '').toLowerCase().includes(q) ||
+            subCat.toLowerCase().includes(q) ||
+            brand.toLowerCase().includes(q) ||
+            specsText.includes(q) ||
             (p.description || '').toLowerCase().includes(q) ||
             (p.sku || '').toLowerCase().includes(q);
 
         if (selectedCategoryTab !== 'all' && p.category?.toLowerCase() !== selectedCategoryTab.toLowerCase()) {
             return false;
+        }
+        if (selectedSubCategory !== 'all' && subCat.toLowerCase() !== selectedSubCategory.toLowerCase()) {
+            return false;
+        }
+        if (selectedBrand !== 'all' && brand.toLowerCase() !== selectedBrand.toLowerCase()) {
+            return false;
+        }
+        if (minRamGb > 0) {
+            const ramNum = parseFloat(String(specs.ramGb || '').replace(/[^0-9.]/g, ''));
+            if (isNaN(ramNum) || ramNum < minRamGb) return false;
         }
 
         if (searchCategory === 'in_stock') return matchesSearch && Number(p.quantity || 0) > 0;
@@ -947,33 +979,90 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
 
                     {/* Category Filter Chips for Retail */}
                     {activeSection === 'retail' && (
-                        <div className="flex items-center gap-2 overflow-x-auto pb-1 max-w-full scrollbar-none">
-                            <button
-                                onClick={() => setSelectedCategoryTab('all')}
-                                className={`px-3.5 py-1.5 rounded-full text-xs font-black uppercase tracking-wider shrink-0 transition-all ${
-                                    selectedCategoryTab === 'all'
-                                        ? 'bg-[#222222] text-white shadow'
-                                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:border-[#FF6000]'
-                                }`}
-                            >
-                                All Products ({retailProducts.length})
-                            </button>
-                            {uniqueCategories.map(cat => {
-                                const count = retailProducts.filter(p => p.category === cat).length;
-                                return (
-                                    <button
-                                        key={cat}
-                                        onClick={() => setSelectedCategoryTab(cat)}
-                                        className={`px-3.5 py-1.5 rounded-full text-xs font-black uppercase tracking-wider shrink-0 transition-all ${
-                                            selectedCategoryTab === cat
-                                                ? 'bg-[#FF6000] text-white shadow'
-                                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:border-[#FF6000]'
-                                        }`}
-                                    >
-                                        {cat} ({count})
-                                    </button>
-                                );
-                            })}
+                        <div className="space-y-2 max-w-full">
+                            <div className="flex items-center gap-2 overflow-x-auto pb-1 max-w-full scrollbar-none">
+                                <button
+                                    onClick={() => { setSelectedCategoryTab('all'); setSelectedSubCategory('all'); setSelectedBrand('all'); }}
+                                    className={`px-3.5 py-1.5 rounded-full text-xs font-black uppercase tracking-wider shrink-0 transition-all ${
+                                        selectedCategoryTab === 'all'
+                                            ? 'bg-[#222222] text-white shadow'
+                                            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:border-[#FF6000]'
+                                    }`}
+                                >
+                                    All Products ({retailProducts.length})
+                                </button>
+                                {uniqueCategories.map(cat => {
+                                    const count = retailProducts.filter(p => p.category === cat).length;
+                                    return (
+                                        <button
+                                            key={cat}
+                                            onClick={() => { setSelectedCategoryTab(cat); setSelectedSubCategory('all'); setSelectedBrand('all'); }}
+                                            className={`px-3.5 py-1.5 rounded-full text-xs font-black uppercase tracking-wider shrink-0 transition-all ${
+                                                selectedCategoryTab === cat
+                                                    ? 'bg-[#FF6000] text-white shadow'
+                                                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:border-[#FF6000]'
+                                            }`}
+                                        >
+                                            {cat} ({count})
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            {(uniqueSubCategories.length > 0 || uniqueBrands.length > 0) && (
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {uniqueSubCategories.length > 0 && (
+                                        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
+                                            <button
+                                                onClick={() => setSelectedSubCategory('all')}
+                                                className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shrink-0 transition-all ${
+                                                    selectedSubCategory === 'all'
+                                                        ? 'bg-indigo-600 text-white shadow-sm'
+                                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                                                }`}
+                                            >
+                                                All Tiers
+                                            </button>
+                                            {uniqueSubCategories.map(sub => (
+                                                <button
+                                                    key={sub}
+                                                    onClick={() => setSelectedSubCategory(sub)}
+                                                    className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shrink-0 transition-all ${
+                                                        selectedSubCategory === sub
+                                                            ? 'bg-indigo-600 text-white shadow-sm'
+                                                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                                                    }`}
+                                                >
+                                                    {sub}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
+                                    {uniqueBrands.length > 0 && (
+                                        <select
+                                            value={selectedBrand}
+                                            onChange={(e) => setSelectedBrand(e.target.value)}
+                                            className="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 outline-none"
+                                        >
+                                            <option value="all">All Brands ({uniqueBrands.length})</option>
+                                            {uniqueBrands.map(b => <option key={b} value={b}>{b}</option>)}
+                                        </select>
+                                    )}
+                                    {productsInSelectedCategory.some(p => Boolean(getProductSpecs(p).ramGb)) && (
+                                        <select
+                                            value={minRamGb}
+                                            onChange={(e) => setMinRamGb(Number(e.target.value) || 0)}
+                                            className="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 outline-none"
+                                        >
+                                            <option value={0}>Any RAM</option>
+                                            <option value={6}>6GB+ RAM</option>
+                                            <option value={8}>8GB+ RAM</option>
+                                            <option value={12}>12GB+ RAM</option>
+                                            <option value={16}>16GB+ RAM</option>
+                                        </select>
+                                    )}
+                                </div>
+                            )}
                         </div>
                     )}
 
@@ -1025,6 +1114,11 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                                             <span className="bg-[#222222]/90 backdrop-blur-md px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest text-white shadow-sm">
                                                 {product.category || 'Retail Stock'}
                                             </span>
+                                            {getProductSubCategory(product) && (
+                                                <span className="bg-indigo-600/90 backdrop-blur-md px-2 py-0.5 rounded-md text-[8px] font-black uppercase tracking-widest text-white shadow-sm">
+                                                    {getProductSubCategory(product)}
+                                                </span>
+                                            )}
                                             {tier50Price < basePrice && (
                                                 <span className="bg-[#FF6000] px-2 py-0.5 rounded-md text-[8px] font-black uppercase tracking-widest text-white shadow-sm">
                                                     Wholesale Bulk

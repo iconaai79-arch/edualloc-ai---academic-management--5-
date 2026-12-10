@@ -1869,7 +1869,9 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                                                 onChange={(e) => setFormData({ ...formData, category: e.target.value })}
                                                 className="w-full p-3 bg-slate-50 dark:bg-slate-900 border-none rounded-xl text-xs font-black focus:ring-2 focus:ring-indigo-500 outline-none"
                                             >
-                                                {categories.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                                                {Array.from(new Set([...categories, 'Smartphones', 'Phones & Tablets', 'Electronics'])).map(cat => (
+                                                    <option key={cat} value={cat}>{cat}</option>
+                                                ))}
                                             </select>
                                         </div>
                                         <div className="space-y-2">
@@ -1883,6 +1885,106 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                                             />
                                         </div>
                                     </div>
+
+                                    <div className="grid grid-cols-2 gap-3">
+                                        <div className="space-y-2">
+                                            <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Sub-Category / Tier</label>
+                                            <input
+                                                type="text"
+                                                list="retail-subcategory-presets"
+                                                value={(formData as any).subCategory || (formData as any).metadata?.subCategory || ''}
+                                                onChange={(e) => setFormData({
+                                                    ...formData,
+                                                    subCategory: e.target.value,
+                                                    metadata: { ...((formData as any).metadata || {}), subCategory: e.target.value }
+                                                } as any)}
+                                                className="w-full p-3 bg-slate-50 dark:bg-slate-900 border-none rounded-xl text-xs font-black focus:ring-2 focus:ring-indigo-500 outline-none"
+                                                placeholder="e.g. Flagship, Mid-Range, Budget Value"
+                                            />
+                                            <datalist id="retail-subcategory-presets">
+                                                <option value="Flagship" />
+                                                <option value="Foldable" />
+                                                <option value="Upper Mid-Range" />
+                                                <option value="Mid-Range" />
+                                                <option value="Gaming / Performance" />
+                                                <option value="Budget Value" />
+                                            </datalist>
+                                        </div>
+                                        <div className="space-y-2">
+                                            <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Brand</label>
+                                            <input
+                                                type="text"
+                                                value={(formData as any).brand || (formData as any).metadata?.brand || ''}
+                                                onChange={(e) => setFormData({
+                                                    ...formData,
+                                                    brand: e.target.value,
+                                                    metadata: { ...((formData as any).metadata || {}), brand: e.target.value }
+                                                } as any)}
+                                                className="w-full p-3 bg-slate-50 dark:bg-slate-900 border-none rounded-xl text-xs font-black focus:ring-2 focus:ring-indigo-500 outline-none"
+                                                placeholder="e.g. Samsung, Apple, Xiaomi, Tecno"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    {(/phone|mobile|tablet|electronics/i.test(String(formData.category || '')) || Boolean((formData as any).metadata?.specs)) && (
+                                        <div className="p-3 bg-indigo-50/60 dark:bg-indigo-950/20 border border-indigo-200/60 dark:border-indigo-800/40 rounded-2xl space-y-2.5">
+                                            <p className="text-[10px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400">Device Specifications (Marketplace Search)</p>
+                                            <div className="grid grid-cols-3 gap-2">
+                                                <input
+                                                    type="text"
+                                                    placeholder="RAM (e.g. 12GB)"
+                                                    value={(formData as any).metadata?.specs?.ramGb || ''}
+                                                    onChange={(e) => setFormData({
+                                                        ...formData,
+                                                        metadata: { ...((formData as any).metadata || {}), specs: { ...((formData as any).metadata?.specs || {}), ramGb: e.target.value } }
+                                                    } as any)}
+                                                    className="p-2.5 bg-white dark:bg-slate-900 rounded-xl text-xs font-bold outline-none border border-slate-200/70 dark:border-slate-800"
+                                                />
+                                                <input
+                                                    type="text"
+                                                    placeholder="Storage (e.g. 256GB)"
+                                                    value={(formData as any).metadata?.specs?.storageGb || ''}
+                                                    onChange={(e) => setFormData({
+                                                        ...formData,
+                                                        metadata: { ...((formData as any).metadata || {}), specs: { ...((formData as any).metadata?.specs || {}), storageGb: e.target.value } }
+                                                    } as any)}
+                                                    className="p-2.5 bg-white dark:bg-slate-900 rounded-xl text-xs font-bold outline-none border border-slate-200/70 dark:border-slate-800"
+                                                />
+                                                <input
+                                                    type="text"
+                                                    placeholder="Battery (e.g. 5200mAh)"
+                                                    value={(formData as any).metadata?.specs?.batteryMah || ''}
+                                                    onChange={(e) => setFormData({
+                                                        ...formData,
+                                                        metadata: { ...((formData as any).metadata || {}), specs: { ...((formData as any).metadata?.specs || {}), batteryMah: e.target.value } }
+                                                    } as any)}
+                                                    className="p-2.5 bg-white dark:bg-slate-900 rounded-xl text-xs font-bold outline-none border border-slate-200/70 dark:border-slate-800"
+                                                />
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <input
+                                                    type="text"
+                                                    placeholder="Processor / Chipset"
+                                                    value={(formData as any).metadata?.specs?.processor || ''}
+                                                    onChange={(e) => setFormData({
+                                                        ...formData,
+                                                        metadata: { ...((formData as any).metadata || {}), specs: { ...((formData as any).metadata?.specs || {}), processor: e.target.value } }
+                                                    } as any)}
+                                                    className="p-2.5 bg-white dark:bg-slate-900 rounded-xl text-xs font-bold outline-none border border-slate-200/70 dark:border-slate-800"
+                                                />
+                                                <input
+                                                    type="text"
+                                                    placeholder="Camera (e.g. 50MP + 48MP)"
+                                                    value={(formData as any).metadata?.specs?.rearCamera || ''}
+                                                    onChange={(e) => setFormData({
+                                                        ...formData,
+                                                        metadata: { ...((formData as any).metadata || {}), specs: { ...((formData as any).metadata?.specs || {}), rearCamera: e.target.value } }
+                                                    } as any)}
+                                                    className="p-2.5 bg-white dark:bg-slate-900 rounded-xl text-xs font-bold outline-none border border-slate-200/70 dark:border-slate-800"
+                                                />
+                                            </div>
+                                        </div>
+                                    )}
 
                                     {isBoutique && (
                                         <div className="grid grid-cols-2 gap-3">

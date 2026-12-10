@@ -4176,7 +4176,10 @@ export interface RetailInventoryItem {
     sku: string;
     barcode?: string;
     category: string;
+    subCategory?: string;
+    brand?: string;
     description?: string;
+    metadata?: Record<string, any>;
     costPrice: number;
     basePrice: number;
     srpPrice: number;
