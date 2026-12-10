@@ -19,6 +19,7 @@ import { ShieldExclamationIcon } from './icons/ShieldExclamationIcon';
 import { ShoppingCartIcon } from './icons/ShoppingCartIcon';
 import { UserGroupIcon } from './icons/UserGroupIcon';
 import { EduAiBannerFlyover } from './common/SystemPulseLoader';
+import { extractOtpDigits, readOtpFromClipboard, startWebOtpListener } from '../utils/otpUtils';
 
 interface LoginViewProps {
     onLogin: (email: string, password: string) => Promise<'success' | 'expired' | 'failed' | 'suspended' | 'otp_required'>;
@@ -290,6 +291,46 @@ export const LoginView: React.FC<LoginViewProps> = ({
         }
     };
 
+    const verifyParentOtpCode = async (codeToVerify: string) => {
+        if (isSubmitting) return;
+        setError('');
+        setIsSubmitting(true);
+        try {
+            const res = await onParentVerifyOtp(parentOtpPhone, codeToVerify.trim());
+            if (!res.success) {
+                setError(res.message || 'Invalid or expired verification code.');
+            }
+        } catch (err: any) {
+            setError(err?.message || 'Verification failed.');
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
+
+    const verifyResetOtpCode = async (codeToVerify: string) => {
+        if (isSubmitting) return;
+        setError('');
+        if (!codeToVerify) {
+            setError("Please enter the verification code sent to your phone.");
+            return;
+        }
+        setIsSubmitting(true);
+        try {
+            if (!onVerifyResetOtp) throw new Error("OTP verification not available.");
+            const res = await onVerifyResetOtp(phoneNumber, codeToVerify);
+            if (res.success && res.resetToken) {
+                setResetToken(res.resetToken);
+                setView('reset_password');
+            } else {
+                setError(res.message || "Invalid or expired code.");
+            }
+        } catch (err: any) {
+            setError(err?.message || "Verification failed.");
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
+
     const handleOtpSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         setError('');
@@ -298,6 +339,27 @@ export const LoginView: React.FC<LoginViewProps> = ({
             setError('Invalid verification code. Please try again.');
         }
     };
+
+    // WebOTP API listener for all OTP screens on LoginView
+    useEffect(() => {
+        const isOtpScreen = view === 'otp' || view === 'recovery_otp' || (view === 'parent_otp' && parentOtpStep === 'verify');
+        if (!isOtpScreen) return;
+        return startWebOtpListener((code) => {
+            if (view === 'parent_otp') {
+                setParentOtpCode(code);
+                if (code.length === 6) verifyParentOtpCode(code);
+            } else {
+                setOtpCode(code);
+                if (code.length === 6) {
+                    if (view === 'otp') {
+                        if (!onVerifyOtp(code)) setError('Invalid verification code. Please try again.');
+                    } else if (view === 'recovery_otp') {
+                        verifyResetOtpCode(code);
+                    }
+                }
+            }
+        });
+    }, [view, parentOtpStep]);
 
     const handleForgotPassword = async (e?: React.FormEvent) => {
         if (e) e.preventDefault();
@@ -360,26 +422,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
     const handleVerifyResetOtp = async (e: React.FormEvent) => {
         e.preventDefault();
-        setError('');
-        if (!otpCode) {
-            setError("Please enter the verification code sent to your phone.");
-            return;
-        }
-        setIsSubmitting(true);
-        try {
-            if (!onVerifyResetOtp) throw new Error("OTP verification not available.");
-            const res = await onVerifyResetOtp(phoneNumber, otpCode);
-            if (res.success && res.resetToken) {
-                setResetToken(res.resetToken);
-                setView('reset_password');
-            } else {
-                setError(res.message || "Invalid or expired code.");
-            }
-        } catch (err: any) {
-            setError(err.message || "Verification failed.");
-        } finally {
-            setIsSubmitting(false);
-        }
+        await verifyResetOtpCode(otpCode);
     };
 
     const handleResetPasswordSubmit = async (e: React.FormEvent) => {
@@ -696,12 +739,49 @@ export const LoginView: React.FC<LoginViewProps> = ({
                             </div>
                             <form onSubmit={handleOtpSubmit} className="space-y-6">
                                 <div>
-                                    <label className={labelClasses}>Verification Code</label>
+                                    <div className="flex items-center justify-between mb-1">
+                                        <label className={labelClasses}>Verification Code</label>
+                                        <button
+                                            type="button"
+                                            onClick={async () => {
+                                                setError('');
+                                                const res = await readOtpFromClipboard();
+                                                if (res.error) { setError(res.error); return; }
+                                                setOtpCode(res.code);
+                                                if (res.code.length === 6) {
+                                                    if (!onVerifyOtp(res.code)) setError('Invalid verification code. Please try again.');
+                                                }
+                                            }}
+                                            className="text-[10px] font-black uppercase tracking-wider text-blue-600 hover:text-blue-700 px-2 py-0.5 rounded-lg bg-blue-50 hover:bg-blue-100 transition-colors"
+                                        >
+                                            Paste Code
+                                        </button>
+                                    </div>
                                     <div className="relative">
                                         <input
                                             type="text"
+                                            name="otp"
+                                            inputMode="numeric"
+                                            autoComplete="one-time-code"
+                                            pattern="[0-9]*"
+                                            maxLength={6}
                                             value={otpCode}
-                                            onChange={e => setOtpCode(e.target.value.replace(/\D/g, '').substring(0, 6))}
+                                            onPaste={e => {
+                                                const extracted = extractOtpDigits(e.clipboardData?.getData('text') || '');
+                                                if (!extracted) return;
+                                                e.preventDefault();
+                                                setOtpCode(extracted);
+                                                if (extracted.length === 6) {
+                                                    if (!onVerifyOtp(extracted)) setError('Invalid verification code. Please try again.');
+                                                }
+                                            }}
+                                            onChange={e => {
+                                                const cleaned = extractOtpDigits(e.target.value);
+                                                setOtpCode(cleaned);
+                                                if (cleaned.length === 6) {
+                                                    if (!onVerifyOtp(cleaned)) setError('Invalid verification code. Please try again.');
+                                                }
+                                            }}
                                             className={`${inputClasses} text-center text-3xl font-black tracking-[0.5em] caret-blue-600`}
                                             placeholder="······"
                                             required
@@ -798,32 +878,51 @@ export const LoginView: React.FC<LoginViewProps> = ({
                                 <form
                                     onSubmit={async (e) => {
                                         e.preventDefault();
-                                        setError('');
-                                        setIsSubmitting(true);
-                                        try {
-                                            const res = await onParentVerifyOtp(parentOtpPhone, parentOtpCode.trim());
-                                            if (!res.success) {
-                                                setError(res.message || 'Invalid or expired verification code.');
-                                            }
-                                        } catch (err: any) {
-                                            setError(err?.message || 'Verification failed.');
-                                        } finally {
-                                            setIsSubmitting(false);
-                                        }
+                                        await verifyParentOtpCode(parentOtpCode);
                                     }}
                                     className="space-y-4"
                                 >
                                     <div>
-                                        <label className={labelClasses} htmlFor="parent-otp-code">6-Digit SMS Code</label>
+                                        <div className="flex items-center justify-between mb-1">
+                                            <label className={labelClasses} htmlFor="parent-otp-code">6-Digit SMS Code</label>
+                                            <button
+                                                type="button"
+                                                onClick={async () => {
+                                                    setError('');
+                                                    const res = await readOtpFromClipboard();
+                                                    if (res.error) { setError(res.error); return; }
+                                                    setParentOtpCode(res.code);
+                                                    if (res.code.length === 6) await verifyParentOtpCode(res.code);
+                                                }}
+                                                className="text-[10px] font-black uppercase tracking-wider text-indigo-600 hover:text-indigo-700 px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 transition-colors"
+                                            >
+                                                Paste Code
+                                            </button>
+                                        </div>
                                         <input
                                             id="parent-otp-code"
+                                            name="otp"
                                             type="text"
                                             inputMode="numeric"
+                                            autoComplete="one-time-code"
+                                            pattern="[0-9]*"
                                             maxLength={6}
                                             required
+                                            autoFocus
                                             placeholder="123456"
                                             value={parentOtpCode}
-                                            onChange={e => setParentOtpCode(e.target.value.replace(/\D/g, ''))}
+                                            onPaste={e => {
+                                                const extracted = extractOtpDigits(e.clipboardData?.getData('text') || '');
+                                                if (!extracted) return;
+                                                e.preventDefault();
+                                                setParentOtpCode(extracted);
+                                                if (extracted.length === 6) verifyParentOtpCode(extracted);
+                                            }}
+                                            onChange={e => {
+                                                const cleaned = extractOtpDigits(e.target.value);
+                                                setParentOtpCode(cleaned);
+                                                if (cleaned.length === 6) verifyParentOtpCode(cleaned);
+                                            }}
                                             className={`${inputClasses} text-center font-mono text-lg tracking-[0.4em]`}
                                         />
                                     </div>
@@ -924,12 +1023,43 @@ export const LoginView: React.FC<LoginViewProps> = ({
                             </div>
                             <form onSubmit={handleVerifyResetOtp} className="space-y-6">
                                 <div>
-                                    <label className={labelClasses}>Verification Code</label>
+                                    <div className="flex items-center justify-between mb-1">
+                                        <label className={labelClasses}>Verification Code</label>
+                                        <button
+                                            type="button"
+                                            onClick={async () => {
+                                                setError('');
+                                                const res = await readOtpFromClipboard();
+                                                if (res.error) { setError(res.error); return; }
+                                                setOtpCode(res.code);
+                                                if (res.code.length === 6) await verifyResetOtpCode(res.code);
+                                            }}
+                                            className="text-[10px] font-black uppercase tracking-wider text-blue-600 hover:text-blue-700 px-2 py-0.5 rounded-lg bg-blue-50 hover:bg-blue-100 transition-colors"
+                                        >
+                                            Paste Code
+                                        </button>
+                                    </div>
                                     <div className="relative">
                                         <input
                                             type="text"
+                                            name="otp"
+                                            inputMode="numeric"
+                                            autoComplete="one-time-code"
+                                            pattern="[0-9]*"
+                                            maxLength={6}
                                             value={otpCode}
-                                            onChange={e => setOtpCode(e.target.value.replace(/\D/g, '').substring(0, 6))}
+                                            onPaste={e => {
+                                                const extracted = extractOtpDigits(e.clipboardData?.getData('text') || '');
+                                                if (!extracted) return;
+                                                e.preventDefault();
+                                                setOtpCode(extracted);
+                                                if (extracted.length === 6) verifyResetOtpCode(extracted);
+                                            }}
+                                            onChange={e => {
+                                                const cleaned = extractOtpDigits(e.target.value);
+                                                setOtpCode(cleaned);
+                                                if (cleaned.length === 6) verifyResetOtpCode(cleaned);
+                                            }}
                                             className={`${inputClasses} text-center text-3xl font-black tracking-[0.5em] caret-blue-600`}
                                             placeholder="······"
                                             required

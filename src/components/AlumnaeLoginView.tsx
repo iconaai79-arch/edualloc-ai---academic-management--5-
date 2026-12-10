@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
     Mail, 
     Lock, 
@@ -17,6 +17,7 @@ import {
     Building2
 } from 'lucide-react';
 import { apiService } from '../services/apiService';
+import { extractOtpDigits, readOtpFromClipboard, startWebOtpListener } from '../utils/otpUtils';
 
 interface AlumnaeLoginViewProps {
     onLoginSuccess: (alumna: any) => void;
@@ -142,15 +143,27 @@ export const AlumnaeLoginView: React.FC<AlumnaeLoginViewProps> = ({ onLoginSucce
         }
     };
 
-    const handleVerifyOtp = (e: React.FormEvent) => {
-        e.preventDefault();
-        if (resetOtp === generatedOtp) {
+    const verifyAlumnaeOtpCode = (codeToVerify: string) => {
+        if (codeToVerify === generatedOtp) {
             setForgotPasswordStep('reset');
             setError('');
         } else {
             setError('Invalid verification code');
         }
     };
+
+    const handleVerifyOtp = (e: React.FormEvent) => {
+        e.preventDefault();
+        verifyAlumnaeOtpCode(resetOtp);
+    };
+
+    useEffect(() => {
+        if (forgotPasswordStep !== 'otp') return;
+        return startWebOtpListener((code) => {
+            setResetOtp(code);
+            if (code.length === 6) verifyAlumnaeOtpCode(code);
+        });
+    }, [forgotPasswordStep, generatedOtp]);
 
     const handleResetPassword = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -234,11 +247,43 @@ export const AlumnaeLoginView: React.FC<AlumnaeLoginViewProps> = ({ onLoginSucce
                     {forgotPasswordStep === 'otp' && (
                         <form onSubmit={handleVerifyOtp} className="space-y-6">
                             <div className="space-y-2">
-                                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-4">Verification Code</label>
+                                <div className="flex items-center justify-between px-2">
+                                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Verification Code</label>
+                                    <button
+                                        type="button"
+                                        onClick={async () => {
+                                            setError('');
+                                            const res = await readOtpFromClipboard();
+                                            if (res.error) { setError(res.error); return; }
+                                            setResetOtp(res.code);
+                                            if (res.code.length === 6) verifyAlumnaeOtpCode(res.code);
+                                        }}
+                                        className="text-[10px] font-black uppercase tracking-wider text-indigo-300 hover:text-white px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 transition-colors"
+                                    >
+                                        Paste Code
+                                    </button>
+                                </div>
                                 <input 
                                     type="text"
+                                    name="otp"
+                                    inputMode="numeric"
+                                    autoComplete="one-time-code"
+                                    pattern="[0-9]*"
+                                    maxLength={6}
+                                    autoFocus
                                     value={resetOtp}
-                                    onChange={(e) => setResetOtp(e.target.value)}
+                                    onPaste={(e) => {
+                                        const extracted = extractOtpDigits(e.clipboardData?.getData('text') || '');
+                                        if (!extracted) return;
+                                        e.preventDefault();
+                                        setResetOtp(extracted);
+                                        if (extracted.length === 6) verifyAlumnaeOtpCode(extracted);
+                                    }}
+                                    onChange={(e) => {
+                                        const cleaned = extractOtpDigits(e.target.value);
+                                        setResetOtp(cleaned);
+                                        if (cleaned.length === 6) verifyAlumnaeOtpCode(cleaned);
+                                    }}
                                     placeholder="Enter 6-digit code"
                                     className="w-full h-16 px-6 bg-white/5 border border-white/10 rounded-2xl text-center text-2xl font-black tracking-[0.5em] text-white outline-none focus:ring-2 focus:ring-indigo-500/50 transition-all"
                                 />

@@ -3453,7 +3453,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 const formattedTime = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Africa/Nairobi' });
                 const timestampText = `${formattedDate} at ${formattedTime}`;
 
-                const otpMessage = `Your EduAi Password Reset Code is: ${otp}. Sent on ${timestampText}. Valid for 10 minutes. Do not share this code with anyone.`;
+                const webOtpHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().split(':')[0];
+                const webOtpFooter = webOtpHost && !webOtpHost.includes('localhost') && !webOtpHost.startsWith('127.')
+                    ? `\n\n@${webOtpHost} #${otp}`
+                    : '';
+                const otpMessage = `Your EduAi Password Reset Code is: ${otp}. Sent on ${timestampText}. Valid for 10 minutes. Do not share this code with anyone.${webOtpFooter}`;
 
                 // Multi-gateway cascading failover for OTP delivery
                 const targetInstId = targetUser.institution_id || targetUser.institutionId || institutionIdOverride;
