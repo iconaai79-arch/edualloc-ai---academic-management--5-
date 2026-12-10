@@ -41,7 +41,7 @@ const Field = ({
             type={type}
             value={value ?? ''}
             onChange={e => onChange(name, type === 'number' ? (parseFloat(e.target.value) || 0) : e.target.value)}
-            className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all"
+            className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all"
         />
         {hint && <p className="text-[9px] text-slate-400">{hint}</p>}
     </div>
@@ -49,8 +49,8 @@ const Field = ({
 
 // ─── Section card ─────────────────────────────────────────────────────────────
 const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
-    <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 p-6 space-y-4">
-        <h4 className="text-[11px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400 border-b border-slate-100 dark:border-slate-700 pb-3">{title}</h4>
+    <div className="bg-white rounded-3xl border border-slate-100 p-6 space-y-4">
+        <h4 className="text-[11px] font-black uppercase tracking-widest text-indigo-600 border-b border-slate-100 pb-3">{title}</h4>
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">{children}</div>
     </div>
 );
@@ -146,7 +146,7 @@ export const AnnualReportWizard: React.FC<AnnualReportWizardProps> = ({
             {/* Header */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                    <h2 className="text-2xl font-black text-slate-900 dark:text-white uppercase tracking-tight italic">
+                    <h2 className="text-2xl font-black text-slate-900 uppercase tracking-tight italic">
                         Annual Financial Report
                     </h2>
                     <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">
@@ -156,7 +156,7 @@ export const AnnualReportWizard: React.FC<AnnualReportWizardProps> = ({
                 <div className="flex items-center gap-3 flex-wrap">
                     <button
                         onClick={handleAutoFill}
-                        className="flex items-center gap-2 px-4 py-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-indigo-50 hover:text-indigo-700 transition-all"
+                        className="flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-200 text-slate-600 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-indigo-50 hover:text-indigo-700 transition-all"
                     >
                         <IcoSpark /> Auto-fill from Live Data
                     </button>
@@ -174,8 +174,8 @@ export const AnnualReportWizard: React.FC<AnnualReportWizardProps> = ({
             </div>
 
             {/* Info banner */}
-            <div className="bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-200 dark:border-indigo-700 rounded-3xl p-5">
-                <p className="text-xs font-bold text-indigo-700 dark:text-indigo-300">
+            <div className="bg-indigo-50 border border-indigo-200 rounded-3xl p-5">
+                <p className="text-xs font-bold text-indigo-700">
                     📋 This generates the full <strong>Annual Report and Financial Statements</strong> in compliance with the Kenyan Ministry of Education template for FY2025-26.
                     It includes: Statement of Financial Performance, Financial Position, Changes in Net Assets, Cash Flows, Budget vs. Actual, and Selected Notes.
                 </p>
@@ -257,24 +257,24 @@ export const AnnualReportWizard: React.FC<AnnualReportWizardProps> = ({
 
             {/* Error */}
             {error && (
-                <div className="p-4 bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-700 rounded-2xl text-rose-700 dark:text-rose-300 text-xs font-bold">
+                <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-rose-700 text-xs font-bold">
                     ⚠️ {error}
                 </div>
             )}
 
             {/* PDF Ready */}
             {pdfUri && (
-                <div className="bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-700 rounded-3xl p-6 flex flex-col md:flex-row items-center justify-between gap-4">
+                <div className="bg-emerald-50 border border-emerald-200 rounded-3xl p-6 flex flex-col md:flex-row items-center justify-between gap-4">
                     <div>
-                        <p className="text-sm font-black text-emerald-700 dark:text-emerald-300">✅ Annual Financial Report Generated!</p>
-                        <p className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-1">
+                        <p className="text-sm font-black text-emerald-700">✅ Annual Financial Report Generated!</p>
+                        <p className="text-[10px] text-emerald-600 mt-1">
                             6-page report covering Statements of Financial Performance, Position, Changes in Net Assets, Cash Flows, Budget vs Actual, and Notes.
                         </p>
                     </div>
                     <div className="flex gap-3">
                         <button
                             onClick={() => { const w = window.open(); w?.document.write(`<iframe src="${pdfUri}" width="100%" height="100%"></iframe>`); }}
-                            className="flex items-center gap-2 px-5 py-3 bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-600 text-emerald-700 dark:text-emerald-300 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-emerald-50 transition-all"
+                            className="flex items-center gap-2 px-5 py-3 bg-white border border-emerald-300 text-emerald-700 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-emerald-50 transition-all"
                         >
                             <IcoEye /> Preview
                         </button>
@@ -343,9 +343,9 @@ export const AnnualReportWizard: React.FC<AnnualReportWizardProps> = ({
                         (formData.expDepreciation || 0) + (formData.expFinanceCosts || 0)
                     );
                     return (
-                        <div key={card.label} className={`p-5 rounded-3xl border bg-${card.color}-50 dark:bg-${card.color}-900/20 border-${card.color}-100 dark:border-${card.color}-800`}>
+                        <div key={card.label} className={`p-5 rounded-3xl border bg-${card.color}-50 border-${card.color}-100`}>
                             <p className={`text-[9px] font-black uppercase tracking-widest text-${card.color}-400 mb-1`}>{card.label}</p>
-                            <p className={`text-xl font-black text-${card.color}-700 dark:text-${card.color}-300`}>
+                            <p className={`text-xl font-black text-${card.color}-700`}>
                                 KES {card.value.toLocaleString()}
                             </p>
                         </div>
@@ -369,12 +369,12 @@ export const AnnualReportWizard: React.FC<AnnualReportWizardProps> = ({
                 );
                 const net = totalRev - totalExp;
                 return (
-                    <div className={`p-6 rounded-3xl border flex items-center justify-between ${net >= 0 ? 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-700' : 'bg-rose-50 dark:bg-rose-900/20 border-rose-200 dark:border-rose-700'}`}>
+                    <div className={`p-6 rounded-3xl border flex items-center justify-between ${net >= 0 ? 'bg-emerald-50 border-emerald-200' : 'bg-rose-50 border-rose-200'}`}>
                         <div>
                             <p className={`text-[10px] font-black uppercase tracking-widest ${net >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                                 {net >= 0 ? '📈 Net Surplus for the Year' : '📉 Net Deficit for the Year'}
                             </p>
-                            <p className={`text-3xl font-black mt-1 ${net >= 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'}`}>
+                            <p className={`text-3xl font-black mt-1 ${net >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
                                 KES {Math.abs(net).toLocaleString()}
                             </p>
                         </div>

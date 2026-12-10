@@ -141,21 +141,21 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
             sAdm.toLowerCase().includes(slipSearch.toLowerCase());
     }).slice(0, 30);
 
-    const TH = (label: string) => <th className="py-3 px-3 font-black text-slate-400 uppercase tracking-widest text-[10px] border-b border-slate-100 dark:border-slate-800 whitespace-nowrap">{label}</th>;
+    const TH = (label: string) => <th className="py-3 px-3 font-black text-slate-400 uppercase tracking-widest text-[10px] border-b border-slate-100 whitespace-nowrap">{label}</th>;
     const TD = ({ children, cls = '' }: any) => <td className={`py-2.5 px-3 text-xs ${cls}`}>{children}</td>;
 
     return (
         <div className="flex flex-col lg:flex-row gap-6 items-start animate-in fade-in duration-200">
             {/* Vertical Menu Sidebar */}
-            <div className="w-full lg:w-72 shrink-0 bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-200 dark:border-slate-800/80 p-4 shadow-xl space-y-3 sticky top-6">
-                <div className="flex items-center justify-between px-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+            <div className="w-full lg:w-72 shrink-0 bg-white rounded-[2.5rem] border border-slate-200 p-4 shadow-xl space-y-3 sticky top-6">
+                <div className="flex items-center justify-between px-2 pb-2 border-b border-slate-100">
                     <button
                         onClick={() => setReportsSubTab('collection')}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-all border border-indigo-200 dark:border-indigo-800/60 cursor-pointer"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest text-indigo-600 hover:bg-indigo-50 text-indigo-800/40 transition-all border border-indigo-200 cursor-pointer"
                     >
                         ← Back
                     </button>
-                    <span className="text-[9px] font-black uppercase tracking-widest text-rose-500 bg-rose-50 dark:bg-rose-950/50 px-2.5 py-1 rounded-full border border-rose-200 dark:border-rose-800/50">
+                    <span className="text-[9px] font-black uppercase tracking-widest text-rose-500 bg-rose-50 px-2.5 py-1 rounded-full border border-rose-200">
                         Outstanding
                     </span>
                 </div>
@@ -187,7 +187,7 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                 className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-left transition-all duration-200 cursor-pointer group ${
                                     isActive
                                         ? 'bg-rose-600 text-white shadow-md shadow-rose-600/25 font-black'
-                                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                        : 'text-slate-600 hover:bg-slate-100'
                                 }`}
                             >
                                 <span className="text-base shrink-0">{tab.icon}</span>
@@ -195,7 +195,7 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                     <p className={`text-xs tracking-tight truncate ${isActive ? 'font-black text-white' : 'font-bold'}`}>
                                         {tab.label}
                                     </p>
-                                    <p className={`text-[10px] truncate ${isActive ? 'text-rose-100' : 'text-slate-400 dark:text-slate-500'}`}>
+                                    <p className={`text-[10px] truncate ${isActive ? 'text-rose-100' : 'text-slate-400'}`}>
                                         {tab.desc}
                                     </p>
                                 </div>
@@ -213,21 +213,21 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                     <div className={`p-6 rounded-[2.5rem] border shadow-md ${
                         themeMode === 'futuristic'
                         ? 'bg-slate-950/90 text-white border-rose-500/30 shadow-rose-500/10'
-                        : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-800/60'
+                        : 'bg-white border-slate-100'
                     }`}>
                         <div className="flex items-center gap-3 mb-4">
                             <div className="p-2.5 bg-rose-500/20 text-rose-400 rounded-xl border border-rose-500/30">
                                 <DocumentTextIcon className="w-5 h-5" />
                             </div>
                             <div>
-                                <h3 className="text-sm font-black uppercase tracking-tight text-slate-900 dark:text-white">Generate Fee Balance Slip</h3>
+                                <h3 className="text-sm font-black uppercase tracking-tight text-slate-900">Generate Fee Balance Slip</h3>
                                 <p className="text-[10px] font-bold text-slate-400">Search and preview executive fee balance statements for students</p>
                             </div>
                         </div>
 
                         <div className="flex flex-col md:flex-row gap-4">
-                            <input type="text" placeholder="Search student name or admission number..." value={slipSearch} onChange={e => setSlipSearch(e.target.value)} className="flex-1 pl-4 pr-4 py-3 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl outline-none focus:ring-2 focus:ring-rose-500 text-xs font-bold text-slate-900 dark:text-white placeholder:text-slate-500" />
-                            <select value={slipStudentId} onChange={e => setSlipStudentId(e.target.value)} className="flex-1 py-3 px-4 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl outline-none focus:ring-2 focus:ring-rose-500 text-xs font-bold text-slate-900 dark:text-white">
+                            <input type="text" placeholder="Search student name or admission number..." value={slipSearch} onChange={e => setSlipSearch(e.target.value)} className="flex-1 pl-4 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-rose-500 text-xs font-bold text-slate-900 placeholder:text-slate-500" />
+                            <select value={slipStudentId} onChange={e => setSlipStudentId(e.target.value)} className="flex-1 py-3 px-4 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-rose-500 text-xs font-bold text-slate-900">
                                 <option value="">— Select Student —</option>
                                 {slipStudents.map((s: any) => {
                                     const sFin = studentFinanceData.find((st: any) => st.id === s.id);
@@ -283,7 +283,7 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                             {/* Balance Breakdown */}
                             <div className="p-6 space-y-3 relative z-10">
                                 <div className="flex justify-between items-center text-xs p-3 bg-slate-900/40 rounded-xl border border-slate-800"><span className="font-black text-slate-400 uppercase tracking-widest text-[10px]">Total Fee Invoiced</span><span className="font-black text-white text-sm">KSh {(slipData as any).totals.invoiced.toLocaleString()}</span></div>
-                                <div className="flex justify-between items-center text-xs p-3 bg-emerald-950/30 rounded-xl border border-emerald-500/30"><span className="font-black text-emerald-400 uppercase tracking-widest text-[10px]">Total Amount Paid</span><span className="font-black text-emerald-400 text-sm">KSh {(slipData as any).totals.paid.toLocaleString()}</span></div>
+                                <div className="flex justify-between items-center text-xs p-3 bg-emerald-50 text-emerald-800/30 rounded-xl border border-emerald-500/30"><span className="font-black text-emerald-400 uppercase tracking-widest text-[10px]">Total Amount Paid</span><span className="font-black text-emerald-400 text-sm">KSh {(slipData as any).totals.paid.toLocaleString()}</span></div>
                                 <div className="flex justify-between items-center text-xs p-4 bg-rose-950/40 rounded-xl border border-rose-500/40 mt-3 shadow-inner"><span className="font-black text-rose-300 uppercase tracking-widest text-[11px]">Outstanding Balance Due</span><span className={`font-black text-xl ${(slipData as any).totals.balance > 0 ? 'text-rose-400' : 'text-emerald-400'}`}>KSh {Math.abs((slipData as any).totals.balance).toLocaleString()}</span></div>
                             </div>
 
@@ -525,17 +525,17 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                 const totBalance = filteredTrans.reduce((sum, s) => sum + s.balance, 0);
 
                 return (
-                    <div className="p-6 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl space-y-6">
+                    <div className="p-6 rounded-[2.5rem] border border-slate-200 bg-white shadow-xl space-y-6">
                         {/* Header & Controls */}
                         <div className="flex flex-col xl:flex-row items-start xl:items-center justify-between gap-4">
                             <div>
                                 <div className="flex items-center gap-2">
                                     <span className="text-xl">🚌</span>
-                                    <h3 className="text-base font-black uppercase tracking-tight text-slate-900 dark:text-white">
+                                    <h3 className="text-base font-black uppercase tracking-tight text-slate-900">
                                         Transport & Logistics Commuter Balances
                                     </h3>
                                 </div>
-                                <p className="text-[10px] font-bold mt-0.5 text-slate-500 dark:text-slate-400">
+                                <p className="text-[10px] font-bold mt-0.5 text-slate-500">
                                     {filteredTrans.length} commuters · Route & vehicle arrears register with on-screen PDF preview
                                 </p>
                             </div>
@@ -620,7 +620,7 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                         </div>
 
                         {/* Filter Row: Route, Vehicle, Status, Search */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 p-4 bg-slate-50 dark:bg-slate-950/60 rounded-2xl border border-slate-200 dark:border-slate-800">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 p-4 bg-slate-50 rounded-2xl border border-slate-200">
                             <div>
                                 <label className="text-[9px] font-black uppercase tracking-widest text-slate-400 block mb-1">
                                     🚌 Filter Per Route
@@ -628,7 +628,7 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                 <select
                                     value={transBalRouteFilter}
                                     onChange={e => setTransBalRouteFilter(e.target.value)}
-                                    className="w-full px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-rose-500 cursor-pointer"
+                                    className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-rose-500 cursor-pointer"
                                 >
                                     <option value="ALL">All Routes ({availRoutes.length})</option>
                                     {availRoutes.map(r => (
@@ -644,7 +644,7 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                 <select
                                     value={transBalVehicleFilter}
                                     onChange={e => setTransBalVehicleFilter(e.target.value)}
-                                    className="w-full px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-rose-500 cursor-pointer"
+                                    className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-rose-500 cursor-pointer"
                                 >
                                     <option value="ALL">All Vehicles ({availVehicles.length})</option>
                                     {availVehicles.map(v => (
@@ -660,7 +660,7 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                 <select
                                     value={transBalStatusFilter}
                                     onChange={e => setTransBalStatusFilter(e.target.value as any)}
-                                    className="w-full px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-200 outline-none focus:ring-2 focus:ring-rose-500 cursor-pointer"
+                                    className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-rose-500 cursor-pointer"
                                 >
                                     <option value="ALL">All Commuters</option>
                                     <option value="outstanding">Outstanding Arrears Only</option>
@@ -677,36 +677,36 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                     placeholder="Student name, Adm No, class..."
                                     value={transBalSearch}
                                     onChange={e => setTransBalSearch(e.target.value)}
-                                    className="w-full px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-200 placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-rose-500"
+                                    className="w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-rose-500"
                                 />
                             </div>
                         </div>
 
                         {/* KPI Stats Cards */}
                         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                            <div className="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200 dark:border-slate-700">
+                            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200">
                                 <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">Enrolled Commuters</p>
-                                <p className="text-xl font-black text-slate-900 dark:text-white mt-1">{filteredTrans.length}</p>
+                                <p className="text-xl font-black text-slate-900 mt-1">{filteredTrans.length}</p>
                             </div>
-                            <div className="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-2xl border border-slate-200 dark:border-slate-700">
+                            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200">
                                 <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">Total Transport Invoiced</p>
-                                <p className="text-xl font-black text-slate-900 dark:text-white mt-1">KES {totInvoiced.toLocaleString()}</p>
+                                <p className="text-xl font-black text-slate-900 mt-1">KES {totInvoiced.toLocaleString()}</p>
                             </div>
-                            <div className="p-4 bg-emerald-50 dark:bg-emerald-950/40 rounded-2xl border border-emerald-200 dark:border-emerald-800">
-                                <p className="text-[9px] font-black uppercase tracking-widest text-emerald-600 dark:text-emerald-400">Total Collected</p>
-                                <p className="text-xl font-black text-emerald-700 dark:text-emerald-300 mt-1">KES {totPaid.toLocaleString()}</p>
+                            <div className="p-4 bg-emerald-50 text-emerald-800/40 rounded-2xl border border-emerald-200">
+                                <p className="text-[9px] font-black uppercase tracking-widest text-emerald-600">Total Collected</p>
+                                <p className="text-xl font-black text-emerald-700 mt-1">KES {totPaid.toLocaleString()}</p>
                             </div>
-                            <div className="p-4 bg-rose-50 dark:bg-rose-950/50 rounded-2xl border border-rose-200 dark:border-rose-800 shadow-sm">
+                            <div className="p-4 bg-rose-50 rounded-2xl border border-rose-200 shadow-sm">
                                 <p className="text-[9px] font-black uppercase tracking-widest text-rose-500">Total Outstanding Balance</p>
-                                <p className="text-xl font-black text-rose-600 dark:text-rose-400 mt-1">KES {totBalance.toLocaleString()}</p>
+                                <p className="text-xl font-black text-rose-600 mt-1">KES {totBalance.toLocaleString()}</p>
                             </div>
                         </div>
 
                         {/* Commuter Balances Table */}
-                        <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
                             <table className="w-full text-left">
                                 <thead>
-                                    <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 text-[9px] font-black uppercase tracking-widest text-slate-400">
+                                    <tr className="border-b border-slate-100 bg-slate-50 text-[9px] font-black uppercase tracking-widest text-slate-400">
                                         <th className="p-4">#</th>
                                         <th className="p-4">Student Details</th>
                                         <th className="p-4">Class</th>
@@ -718,7 +718,7 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                         <th className="p-4 text-center">Status</th>
                                     </tr>
                                 </thead>
-                                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs font-bold">
+                                <tbody className="divide-y divide-slate-100 text-xs font-bold">
                                     {filteredTrans.length === 0 ? (
                                         <tr>
                                             <td colSpan={9} className="p-12 text-center text-slate-400 font-bold">
@@ -727,31 +727,31 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                         </tr>
                                     ) : (
                                         filteredTrans.map((s, idx) => (
-                                            <tr key={s.studentId || idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition-colors">
+                                            <tr key={s.studentId || idx} className="hover:bg-slate-50/50 transition-colors">
                                                 <td className="p-4 font-mono text-slate-400 text-[10px]">{idx + 1}</td>
                                                 <td className="p-4">
-                                                    <p className="font-black text-slate-900 dark:text-white uppercase">{s.name}</p>
+                                                    <p className="font-black text-slate-900 uppercase">{s.name}</p>
                                                     <p className="font-mono text-[10px] text-slate-400">{s.admissionNumber}</p>
                                                 </td>
-                                                <td className="p-4 text-slate-600 dark:text-slate-300">{s.className || '—'}</td>
+                                                <td className="p-4 text-slate-600">{s.className || '—'}</td>
                                                 <td className="p-4">
-                                                    <p className="text-slate-800 dark:text-slate-200">{s.routeName}</p>
+                                                    <p className="text-slate-800">{s.routeName}</p>
                                                 </td>
                                                 <td className="p-4">
-                                                    <span className="px-2 py-0.5 rounded-md font-mono text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-bold">
+                                                    <span className="px-2 py-0.5 rounded-md font-mono text-[10px] bg-slate-100 text-slate-700 border border-slate-200 font-bold">
                                                         🚐 {s.vehicle}
                                                     </span>
                                                 </td>
-                                                <td className="p-4 text-right font-mono text-slate-900 dark:text-white">{s.invoiced.toLocaleString()}</td>
-                                                <td className="p-4 text-right font-mono text-emerald-600 dark:text-emerald-400">{s.paid.toLocaleString()}</td>
-                                                <td className="p-4 text-right font-mono font-black text-rose-600 dark:text-rose-400">
+                                                <td className="p-4 text-right font-mono text-slate-900">{s.invoiced.toLocaleString()}</td>
+                                                <td className="p-4 text-right font-mono text-emerald-600">{s.paid.toLocaleString()}</td>
+                                                <td className="p-4 text-right font-mono font-black text-rose-600">
                                                     {s.balance.toLocaleString()}
                                                 </td>
                                                 <td className="p-4 text-center">
                                                     <span className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase ${
                                                         s.balance <= 0
-                                                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                                                            : 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                                                            ? 'bg-emerald-100 text-emerald-700 text-emerald-800/60'
+                                                            : 'bg-rose-100 text-rose-700'
                                                     }`}>
                                                         {s.balance <= 0 ? '✓ Cleared' : '⚠️ Outstanding'}
                                                     </span>
@@ -790,11 +790,11 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                 const paginatedList = filteredList.slice(startIndex, startIndex + balItemsPerPage);
 
                 return (
-                    <div className="p-6 rounded-[2.5rem] border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl">
+                    <div className="p-6 rounded-[2.5rem] border border-slate-200 bg-white shadow-xl">
                         <div className="flex flex-col xl:flex-row items-start xl:items-center justify-between gap-4 mb-6">
                             <div>
-                                <h3 className="text-base font-black uppercase tracking-tight text-slate-900 dark:text-white">All Outstanding Fee Balances</h3>
-                                <p className="text-[10px] font-bold mt-0.5 text-slate-500 dark:text-slate-400">{totalItems} students with active fee arrears</p>
+                                <h3 className="text-base font-black uppercase tracking-tight text-slate-900">All Outstanding Fee Balances</h3>
+                                <p className="text-[10px] font-bold mt-0.5 text-slate-500">{totalItems} students with active fee arrears</p>
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2 max-w-full">
@@ -806,7 +806,7 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                         setBalFilter(e.target.value);
                                         setBalCurrentPage(1);
                                     }}
-                                    className="px-3.5 py-2 rounded-xl outline-none text-xs font-bold transition-all bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:ring-2 focus:ring-rose-500"
+                                    className="px-3.5 py-2 rounded-xl outline-none text-xs font-bold transition-all bg-slate-50 border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:ring-rose-500"
                                 />
                                 <select
                                     value={balClass}
@@ -814,7 +814,7 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                         setBalClass(e.target.value);
                                         setBalCurrentPage(1);
                                     }}
-                                    className="px-3.5 py-2 rounded-xl outline-none text-xs font-bold cursor-pointer transition-all bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-rose-500"
+                                    className="px-3.5 py-2 rounded-xl outline-none text-xs font-bold cursor-pointer transition-all bg-slate-50 border border-slate-200 text-slate-900 focus:ring-2 focus:ring-rose-500"
                                 >
                                     <option value="">All Classes</option>
                                     {classes.map((c: any) => <option key={c} value={c}>{c}</option>)}
@@ -826,7 +826,7 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                         setBalStream(e.target.value);
                                         setBalCurrentPage(1);
                                     }}
-                                    className="px-3.5 py-2 rounded-xl outline-none text-xs font-bold cursor-pointer transition-all bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-rose-500"
+                                    className="px-3.5 py-2 rounded-xl outline-none text-xs font-bold cursor-pointer transition-all bg-slate-50 border border-slate-200 text-slate-900 focus:ring-2 focus:ring-rose-500"
                                 >
                                     <option value="">All Streams</option>
                                     {streams.map((st: string) => <option key={st} value={st}>{st}</option>)}
@@ -840,8 +840,8 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                     }}
                                     className={`px-3.5 py-2 rounded-xl outline-none text-xs font-black cursor-pointer transition-all ${
                                         balGraduatedFilter === 'graduated'
-                                            ? 'bg-purple-100 dark:bg-purple-950 text-purple-900 dark:text-purple-200 border border-purple-300 dark:border-purple-600'
-                                            : 'bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-rose-500'
+                                            ? 'bg-purple-100 text-purple-900 border border-purple-300'
+                                            : 'bg-slate-50 border border-slate-200 text-slate-900 focus:ring-2 focus:ring-rose-500'
                                     }`}
                                     title="Filter active students vs graduated alumni"
                                 >
@@ -855,7 +855,7 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                         setBalItemsPerPage(Number(e.target.value));
                                         setBalCurrentPage(1);
                                     }}
-                                    className="px-3.5 py-2 rounded-xl outline-none text-xs font-bold cursor-pointer transition-all bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-rose-500"
+                                    className="px-3.5 py-2 rounded-xl outline-none text-xs font-bold cursor-pointer transition-all bg-slate-50 border border-slate-200 text-slate-900 focus:ring-2 focus:ring-rose-500"
                                 >
                                     <option value={10}>10 / page</option>
                                     <option value={25}>25 / page</option>
@@ -923,32 +923,32 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                             </div>
                         </div>
 
-                        <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
                             <table className="w-full text-left">
-                                <thead><tr className="bg-slate-50/80 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">{['#', 'Student', 'Adm No.', 'Class', 'Arrears / Prepay', 'Invoiced', 'Paid', 'Balance Owed'].map(h => TH(h))}</tr></thead>
+                                <thead><tr className="bg-slate-50/80 border-b border-slate-200">{['#', 'Student', 'Adm No.', 'Class', 'Arrears / Prepay', 'Invoiced', 'Paid', 'Balance Owed'].map(h => TH(h))}</tr></thead>
                                 <tbody>
                                     {paginatedList.map((s: any, idx: number) => {
                                         const itemIndex = startIndex + idx + 1;
                                         return (
-                                            <tr key={idx} className="border-b border-slate-100 dark:border-slate-800/60 hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                                            <tr key={idx} className="border-b border-slate-100 hover:bg-slate-50/80 transition-colors">
                                                 <TD cls="text-slate-400 font-bold">{itemIndex}</TD>
-                                                <TD cls="font-extrabold text-xs sm:text-sm tracking-tight text-slate-900 dark:text-white">
+                                                <TD cls="font-extrabold text-xs sm:text-sm tracking-tight text-slate-900">
                                                     <div className="flex items-center gap-2 flex-wrap">
                                                         <span>{String(s.name || '').replace(/\\r\\n|\\n|\\r/g, ' ').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim()}</span>
                                                         {s.isGraduated && (
-                                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-purple-100 dark:bg-purple-950/80 text-purple-800 dark:text-purple-300 border border-purple-300 dark:border-purple-800/60 rounded-lg text-[9px] font-black uppercase tracking-wider shrink-0 shadow-xs">
+                                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-purple-100 text-purple-800 border border-purple-300 rounded-lg text-[9px] font-black uppercase tracking-wider shrink-0 shadow-xs">
                                                                 🎓 Graduated
                                                             </span>
                                                         )}
                                                     </div>
                                                 </TD>
-                                                <TD cls="font-mono font-bold text-slate-700 dark:text-slate-300">
+                                                <TD cls="font-mono font-bold text-slate-700">
                                                     {(() => {
                                                         const displayAdm = (s.admissionNumber && s.admissionNumber !== '—')
                                                             ? s.admissionNumber
                                                             : (resolveRealStudentAdmNo(s, undefined, mergedEnrollments) || '—');
                                                         return displayAdm && displayAdm !== '—' ? (
-                                                            <span className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-xs font-mono font-bold text-slate-700 dark:text-slate-300">
+                                                            <span className="px-2 py-0.5 bg-slate-100 border border-slate-200 rounded-md text-xs font-mono font-bold text-slate-700">
                                                                 {displayAdm}
                                                             </span>
                                                         ) : (
@@ -956,20 +956,20 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                                         );
                                                     })()}
                                                 </TD>
-                                                <TD cls="font-bold text-slate-600 dark:text-slate-300">{s.className || studentClassGroup(s)}</TD>
-                                                <TD cls="font-bold text-right text-slate-700 dark:text-slate-300">
+                                                <TD cls="font-bold text-slate-600">{s.className || studentClassGroup(s)}</TD>
+                                                <TD cls="font-bold text-right text-slate-700">
                                                     {(s.totals?.openingBalance || 0) > 0 ? (
-                                                        <span className="text-amber-600 dark:text-amber-400 font-black">KSh {(s.totals.openingBalance).toLocaleString()}</span>
+                                                        <span className="text-amber-600 font-black">KSh {(s.totals.openingBalance).toLocaleString()}</span>
                                                     ) : (s.totals?.openingBalance || 0) < 0 ? (
-                                                        <span className="text-emerald-600 dark:text-emerald-400 font-black">-KSh {Math.abs(s.totals.openingBalance).toLocaleString()}</span>
+                                                        <span className="text-emerald-600 font-black">-KSh {Math.abs(s.totals.openingBalance).toLocaleString()}</span>
                                                     ) : (
                                                         <span className="text-slate-400 font-normal">—</span>
                                                     )}
                                                 </TD>
-                                                <TD cls="font-black text-slate-700 dark:text-slate-200">KSh {s.totals.invoiced.toLocaleString()}</TD>
-                                                <TD cls="font-black text-emerald-600 dark:text-emerald-400">KSh {s.totals.paid.toLocaleString()}</TD>
-                                                <TD cls="font-black text-rose-600 dark:text-rose-400">
-                                                    <span className="px-2.5 py-1 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/50 text-rose-700 dark:text-rose-300 rounded-lg inline-block font-black">
+                                                <TD cls="font-black text-slate-700">KSh {s.totals.invoiced.toLocaleString()}</TD>
+                                                <TD cls="font-black text-emerald-600">KSh {s.totals.paid.toLocaleString()}</TD>
+                                                <TD cls="font-black text-rose-600">
+                                                    <span className="px-2.5 py-1 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg inline-block font-black">
                                                         KSh {s.totals.balance.toLocaleString()}
                                                     </span>
                                                 </TD>
@@ -985,7 +985,7 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
 
                         {/* Pagination Footer */}
                         {totalPages > 1 && (
-                            <div className="flex flex-col sm:flex-row justify-between items-center gap-4 pt-6 mt-4 border-t border-slate-100 dark:border-slate-800/60">
+                            <div className="flex flex-col sm:flex-row justify-between items-center gap-4 pt-6 mt-4 border-t border-slate-100">
                                 <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
                                     Showing {totalItems > 0 ? startIndex + 1 : 0} to {Math.min(totalItems, startIndex + balItemsPerPage)} of {totalItems} Students
                                 </p>
@@ -993,7 +993,7 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                     <button
                                         disabled={currentPage === 1}
                                         onClick={() => setBalCurrentPage(p => Math.max(1, p - 1))}
-                                        className="px-3 py-1.5 border border-slate-200 dark:border-slate-800 rounded-xl text-[10px] font-black uppercase tracking-wider disabled:opacity-40 transition-all hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer disabled:cursor-not-allowed"
+                                        className="px-3 py-1.5 border border-slate-200 rounded-xl text-[10px] font-black uppercase tracking-wider disabled:opacity-40 transition-all hover:bg-slate-50 text-slate-700 cursor-pointer disabled:cursor-not-allowed"
                                     >
                                         ← Previous
                                     </button>
@@ -1010,7 +1010,7 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                                         className={`w-8 h-8 rounded-xl text-[10px] font-black transition-all cursor-pointer ${
                                                             currentPage === p
                                                                 ? 'bg-rose-600 text-white shadow-md shadow-rose-600/30'
-                                                                : 'border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                                                                : 'border border-slate-200 text-slate-600 hover:bg-slate-50'
                                                         }`}
                                                     >
                                                         {p}
@@ -1021,7 +1021,7 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                     <button
                                         disabled={currentPage === totalPages}
                                         onClick={() => setBalCurrentPage(p => Math.min(totalPages, p + 1))}
-                                        className="px-3 py-1.5 border border-slate-200 dark:border-slate-800 rounded-xl text-[10px] font-black uppercase tracking-wider disabled:opacity-40 transition-all hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer disabled:cursor-not-allowed"
+                                        className="px-3 py-1.5 border border-slate-200 rounded-xl text-[10px] font-black uppercase tracking-wider disabled:opacity-40 transition-all hover:bg-slate-50 text-slate-700 cursor-pointer disabled:cursor-not-allowed"
                                     >
                                         Next →
                                     </button>
@@ -1036,11 +1036,11 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
             {outstandingSubTab === 'student_summary' && (() => {
                 const filteredVoteData = studentVoteData.filter((s: any) => s.totals.balance > 0);
                 return (
-                    <div className="rounded-[2rem] border border-slate-200 dark:border-slate-800 shadow-sm p-6 bg-white dark:bg-slate-900">
+                    <div className="rounded-[2rem] border border-slate-200 shadow-sm p-6 bg-white">
                         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 mb-4">
                             <div>
-                                <h3 className="text-sm font-black uppercase tracking-tight text-slate-900 dark:text-white">Student Summary by Votehead</h3>
-                                <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">Amount invoiced and received per votehead per student across classes</p>
+                                <h3 className="text-sm font-black uppercase tracking-tight text-slate-900">Student Summary by Votehead</h3>
+                                <p className="text-[10px] text-slate-500 font-medium">Amount invoiced and received per votehead per student across classes</p>
                             </div>
                             <div className="flex items-center gap-2">
                                 <button
@@ -1069,9 +1069,9 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                 </button>
                             </div>
                         </div>
-                        <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
+                        <div className="overflow-x-auto rounded-2xl border border-slate-200">
                             <table className="w-full text-left">
-                                <thead><tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">
+                                <thead><tr className="bg-slate-50 border-b border-slate-200">
                                     {TH('Student')}
                                     {TH('Adm No.')}
                                     {TH('Class')}
@@ -1082,24 +1082,24 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                 </tr></thead>
                                 <tbody>
                                     {filteredVoteData.map((s: any, i: number) => (
-                                        <tr key={i} className="border-b border-slate-100 dark:border-slate-800/50 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                                            <TD cls="font-bold whitespace-nowrap text-slate-900 dark:text-white">{s.name}</TD>
-                                            <TD cls="text-slate-600 dark:text-slate-400 font-mono font-bold">{s.admissionNumber}</TD>
-                                            <TD cls="font-bold text-slate-600 dark:text-slate-300">{s.className || studentClassGroup(s)}</TD>
+                                        <tr key={i} className="border-b border-slate-100 hover:bg-slate-50 transition-colors">
+                                            <TD cls="font-bold whitespace-nowrap text-slate-900">{s.name}</TD>
+                                            <TD cls="text-slate-600 font-mono font-bold">{s.admissionNumber}</TD>
+                                            <TD cls="font-bold text-slate-600">{s.className || studentClassGroup(s)}</TD>
                                             {allVoteHeads.map(v => (
-                                                <TD key={v} cls="text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                                                <TD key={v} cls="text-slate-700 whitespace-nowrap">
                                                     {s.voteMap[v] ? (
                                                         <div>
-                                                            <div className="font-black text-slate-800 dark:text-slate-200">{s.voteMap[v].invoiced.toLocaleString()}</div>
-                                                            <div className="text-emerald-600 dark:text-emerald-400 font-bold">{Math.round(s.voteMap[v].paid).toLocaleString()}</div>
-                                                            <div className="text-rose-600 dark:text-rose-400 text-[10px] font-bold">{Math.round(s.voteMap[v].invoiced - s.voteMap[v].paid).toLocaleString()}</div>
+                                                            <div className="font-black text-slate-800">{s.voteMap[v].invoiced.toLocaleString()}</div>
+                                                            <div className="text-emerald-600 font-bold">{Math.round(s.voteMap[v].paid).toLocaleString()}</div>
+                                                            <div className="text-rose-600 text-[10px] font-bold">{Math.round(s.voteMap[v].invoiced - s.voteMap[v].paid).toLocaleString()}</div>
                                                         </div>
                                                     ) : <span className="text-slate-400">—</span>}
                                                 </TD>
                                             ))}
-                                            <TD cls="font-black text-slate-800 dark:text-slate-200">KSh {s.totals.invoiced.toLocaleString()}</TD>
-                                            <TD cls="font-black text-emerald-600 dark:text-emerald-400">KSh {s.totals.paid.toLocaleString()}</TD>
-                                            <TD cls="font-black text-rose-600 dark:text-rose-400">KSh {s.totals.balance.toLocaleString()}</TD>
+                                            <TD cls="font-black text-slate-800">KSh {s.totals.invoiced.toLocaleString()}</TD>
+                                            <TD cls="font-black text-emerald-600">KSh {s.totals.paid.toLocaleString()}</TD>
+                                            <TD cls="font-black text-rose-600">KSh {s.totals.balance.toLocaleString()}</TD>
                                         </tr>
                                     ))}
                                 </tbody>
@@ -1124,9 +1124,9 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                 }).filter((r: any) => r.invoiced > 0);
                 const totals = classSummary.reduce((a: any, r: any) => ({ invoiced: a.invoiced + r.invoiced, paid: a.paid + r.paid, balance: a.balance + r.balance }), { invoiced: 0, paid: 0, balance: 0 });
                 return (
-                    <div className="rounded-[2rem] border border-slate-200 dark:border-slate-800 shadow-sm p-6 bg-white dark:bg-slate-900">
+                    <div className="rounded-[2rem] border border-slate-200 shadow-sm p-6 bg-white">
                         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 mb-4">
-                            <h3 className="text-sm font-black uppercase tracking-tight text-slate-900 dark:text-white">Class Summary</h3>
+                            <h3 className="text-sm font-black uppercase tracking-tight text-slate-900">Class Summary</h3>
                             <div className="flex items-center gap-2">
                                 <button
                                     onClick={() => exportCSV('class_summary_report', ['Class', 'Students Count', 'Total Invoiced', 'Total Paid', 'Outstanding Balance', 'Collection Rate %'], classSummary.map((r: any) => [r.cls, r.count, r.invoiced, r.paid, r.balance, r.invoiced > 0 ? ((r.paid / r.invoiced) * 100).toFixed(1) : '0']))}
@@ -1139,32 +1139,32 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                 </button>
                             </div>
                         </div>
-                        <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
+                        <div className="overflow-x-auto rounded-2xl border border-slate-200">
                             <table className="w-full text-left">
-                                <thead><tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">{['Class', 'Students', 'Total Invoiced', 'Total Paid', 'Outstanding', 'Collection %'].map(h => TH(h))}</tr></thead>
+                                <thead><tr className="bg-slate-50 border-b border-slate-200">{['Class', 'Students', 'Total Invoiced', 'Total Paid', 'Outstanding', 'Collection %'].map(h => TH(h))}</tr></thead>
                                 <tbody>
                                     {classSummary.map((r: any, i: number) => (
-                                        <tr key={i} className="border-b border-slate-100 dark:border-slate-800/50 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                                            <TD cls="font-black text-slate-900 dark:text-white">{r.cls}</TD>
+                                        <tr key={i} className="border-b border-slate-100 hover:bg-slate-50 transition-colors">
+                                            <TD cls="font-black text-slate-900">{r.cls}</TD>
                                             <TD cls="text-slate-500 font-bold">{r.count}</TD>
-                                            <TD cls="font-black text-slate-700 dark:text-slate-200">KSh {r.invoiced.toLocaleString()}</TD>
-                                            <TD cls="font-black text-emerald-600 dark:text-emerald-400">KSh {r.paid.toLocaleString()}</TD>
-                                            <TD cls="font-black text-rose-600 dark:text-rose-400">KSh {r.balance.toLocaleString()}</TD>
+                                            <TD cls="font-black text-slate-700">KSh {r.invoiced.toLocaleString()}</TD>
+                                            <TD cls="font-black text-emerald-600">KSh {r.paid.toLocaleString()}</TD>
+                                            <TD cls="font-black text-rose-600">KSh {r.balance.toLocaleString()}</TD>
                                             <TD cls="">
                                                 <div className="flex items-center gap-2">
-                                                    <div className="flex-1 bg-slate-100 dark:bg-slate-800 rounded-full h-1.5"><div className="bg-emerald-500 h-1.5 rounded-full" style={{ width: `${r.invoiced > 0 ? Math.min(100, (r.paid / r.invoiced) * 100) : 0}%` }} /></div>
-                                                    <span className="text-[10px] font-black text-slate-600 dark:text-slate-400">{r.invoiced > 0 ? ((r.paid / r.invoiced) * 100).toFixed(0) : 0}%</span>
+                                                    <div className="flex-1 bg-slate-100 rounded-full h-1.5"><div className="bg-emerald-500 h-1.5 rounded-full" style={{ width: `${r.invoiced > 0 ? Math.min(100, (r.paid / r.invoiced) * 100) : 0}%` }} /></div>
+                                                    <span className="text-[10px] font-black text-slate-600">{r.invoiced > 0 ? ((r.paid / r.invoiced) * 100).toFixed(0) : 0}%</span>
                                                 </div>
                                             </TD>
                                         </tr>
                                     ))}
-                                    <tr className="border-t-2 border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800/50 font-black">
-                                        <TD cls="text-slate-900 dark:text-white text-[10px] uppercase tracking-widest">TOTAL</TD>
-                                        <TD cls="text-slate-900 dark:text-white">{classSummary.reduce((a: number, r: any) => a + r.count, 0)}</TD>
-                                        <TD cls="text-slate-900 dark:text-white">KSh {totals.invoiced.toLocaleString()}</TD>
-                                        <TD cls="text-emerald-600 dark:text-emerald-400">KSh {totals.paid.toLocaleString()}</TD>
-                                        <TD cls="text-rose-600 dark:text-rose-400">KSh {totals.balance.toLocaleString()}</TD>
-                                        <TD cls="text-slate-700 dark:text-slate-300">{totals.invoiced > 0 ? ((totals.paid / totals.invoiced) * 100).toFixed(1) : 0}%</TD>
+                                    <tr className="border-t-2 border-slate-300 bg-slate-50 font-black">
+                                        <TD cls="text-slate-900 text-[10px] uppercase tracking-widest">TOTAL</TD>
+                                        <TD cls="text-slate-900">{classSummary.reduce((a: number, r: any) => a + r.count, 0)}</TD>
+                                        <TD cls="text-slate-900">KSh {totals.invoiced.toLocaleString()}</TD>
+                                        <TD cls="text-emerald-600">KSh {totals.paid.toLocaleString()}</TD>
+                                        <TD cls="text-rose-600">KSh {totals.balance.toLocaleString()}</TD>
+                                        <TD cls="text-slate-700">{totals.invoiced > 0 ? ((totals.paid / totals.invoiced) * 100).toFixed(1) : 0}%</TD>
                                     </tr>
                                 </tbody>
                             </table>
@@ -1183,26 +1183,26 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                     return { term, invoiced, paid, balance: invoiced - paid, count: invs.length };
                 }).filter(r => r.invoiced > 0);
                 return (
-                    <div className="rounded-[2rem] border border-slate-200 dark:border-slate-800 shadow-sm p-6 bg-white dark:bg-slate-900">
+                    <div className="rounded-[2rem] border border-slate-200 shadow-sm p-6 bg-white">
                         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 mb-4">
-                            <h3 className="text-sm font-black uppercase tracking-tight text-slate-900 dark:text-white">Term Summary Balances</h3>
+                            <h3 className="text-sm font-black uppercase tracking-tight text-slate-900">Term Summary Balances</h3>
                             <div className="flex items-center gap-2">
                                 <button onClick={() => exportCSV('term_summary_balances', ['Term', 'Invoices Count', 'Total Invoiced', 'Total Paid', 'Outstanding', 'Collection %'], termSummary.map(r => [r.term, r.count, r.invoiced, r.paid, r.balance, r.invoiced > 0 ? ((r.paid / r.invoiced) * 100).toFixed(1) : '0']))} className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer active:scale-95 flex items-center gap-1 shrink-0">📥 CSV</button>
                                 <button onClick={() => window.print()} className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer active:scale-95 flex items-center gap-1 shrink-0">🖨️ Print</button>
                             </div>
                         </div>
-                        <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
+                        <div className="overflow-x-auto rounded-2xl border border-slate-200">
                             <table className="w-full text-left">
-                                <thead><tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">{['Term', 'Invoices', 'Total Invoiced', 'Total Paid', 'Outstanding', 'Collection %'].map(h => TH(h))}</tr></thead>
+                                <thead><tr className="bg-slate-50 border-b border-slate-200">{['Term', 'Invoices', 'Total Invoiced', 'Total Paid', 'Outstanding', 'Collection %'].map(h => TH(h))}</tr></thead>
                                 <tbody>
                                     {termSummary.map((r, i) => (
-                                        <tr key={i} className="border-b border-slate-100 dark:border-slate-800/50 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                                            <TD cls="font-black text-slate-900 dark:text-white">{r.term}</TD>
+                                        <tr key={i} className="border-b border-slate-100 hover:bg-slate-50 transition-colors">
+                                            <TD cls="font-black text-slate-900">{r.term}</TD>
                                             <TD cls="text-slate-500 font-bold">{r.count}</TD>
-                                            <TD cls="font-black text-slate-700 dark:text-slate-200">KSh {r.invoiced.toLocaleString()}</TD>
-                                            <TD cls="font-black text-emerald-600 dark:text-emerald-400">KSh {r.paid.toLocaleString()}</TD>
-                                            <TD cls="font-black text-rose-600 dark:text-rose-400">KSh {r.balance.toLocaleString()}</TD>
-                                            <TD cls="text-slate-600 dark:text-slate-400 font-black">{r.invoiced > 0 ? ((r.paid / r.invoiced) * 100).toFixed(1) : 0}%</TD>
+                                            <TD cls="font-black text-slate-700">KSh {r.invoiced.toLocaleString()}</TD>
+                                            <TD cls="font-black text-emerald-600">KSh {r.paid.toLocaleString()}</TD>
+                                            <TD cls="font-black text-rose-600">KSh {r.balance.toLocaleString()}</TD>
+                                            <TD cls="text-slate-600 font-black">{r.invoiced > 0 ? ((r.paid / r.invoiced) * 100).toFixed(1) : 0}%</TD>
                                         </tr>
                                     ))}
                                     {termSummary.length === 0 && (<tr><td colSpan={6} className="py-8 text-center text-slate-400 text-xs font-medium">No term data found</td></tr>)}
@@ -1232,38 +1232,38 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                 }).filter(r => r.invoiced > 0).sort((a, b) => b.balance - a.balance);
                 const totals = vhSummary.reduce((a, r) => ({ invoiced: a.invoiced + r.invoiced, paid: a.paid + r.paid, balance: a.balance + r.balance }), { invoiced: 0, paid: 0, balance: 0 });
                 return (
-                    <div className="rounded-[2rem] border border-slate-200 dark:border-slate-800 shadow-sm p-6 bg-white dark:bg-slate-900">
+                    <div className="rounded-[2rem] border border-slate-200 shadow-sm p-6 bg-white">
                         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 mb-4">
-                            <h3 className="text-sm font-black uppercase tracking-tight text-slate-900 dark:text-white">Voteheads Summary</h3>
+                            <h3 className="text-sm font-black uppercase tracking-tight text-slate-900">Voteheads Summary</h3>
                             <div className="flex items-center gap-2">
                                 <button onClick={() => exportCSV('voteheads_summary', ['Votehead', 'Total Invoiced', 'Total Paid', 'Outstanding Balance', 'Collection %'], vhSummary.map(r => [r.vh, r.invoiced, r.paid, r.balance, r.invoiced > 0 ? ((r.paid / r.invoiced) * 100).toFixed(1) : '0']))} className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer active:scale-95 flex items-center gap-1 shrink-0">📥 CSV</button>
                                 <button onClick={() => window.print()} className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer active:scale-95 flex items-center gap-1 shrink-0">🖨️ Print</button>
                             </div>
                         </div>
-                        <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
+                        <div className="overflow-x-auto rounded-2xl border border-slate-200">
                             <table className="w-full text-left">
-                                <thead><tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800">{['Votehead', 'Total Invoiced', 'Total Paid', 'Outstanding', 'Collection %'].map(h => TH(h))}</tr></thead>
+                                <thead><tr className="bg-slate-50 border-b border-slate-200">{['Votehead', 'Total Invoiced', 'Total Paid', 'Outstanding', 'Collection %'].map(h => TH(h))}</tr></thead>
                                 <tbody>
                                     {vhSummary.map((r, i) => (
-                                        <tr key={i} className="border-b border-slate-100 dark:border-slate-800/50 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                                            <TD cls="font-black text-slate-900 dark:text-white">{r.vh}</TD>
-                                            <TD cls="font-black text-slate-700 dark:text-slate-200">KSh {r.invoiced.toLocaleString()}</TD>
-                                            <TD cls="font-black text-emerald-600 dark:text-emerald-400">KSh {r.paid.toLocaleString()}</TD>
-                                            <TD cls="font-black text-rose-600 dark:text-rose-400">KSh {r.balance.toLocaleString()}</TD>
+                                        <tr key={i} className="border-b border-slate-100 hover:bg-slate-50 transition-colors">
+                                            <TD cls="font-black text-slate-900">{r.vh}</TD>
+                                            <TD cls="font-black text-slate-700">KSh {r.invoiced.toLocaleString()}</TD>
+                                            <TD cls="font-black text-emerald-600">KSh {r.paid.toLocaleString()}</TD>
+                                            <TD cls="font-black text-rose-600">KSh {r.balance.toLocaleString()}</TD>
                                             <TD cls="">
                                                 <div className="flex items-center gap-2">
-                                                    <div className="flex-1 bg-slate-100 dark:bg-slate-800 rounded-full h-1.5"><div className="bg-emerald-500 h-1.5 rounded-full" style={{ width: `${r.invoiced > 0 ? Math.min(100, (r.paid / r.invoiced) * 100) : 0}%` }} /></div>
-                                                    <span className="text-[10px] font-black text-slate-600 dark:text-slate-400">{r.invoiced > 0 ? ((r.paid / r.invoiced) * 100).toFixed(0) : 0}%</span>
+                                                    <div className="flex-1 bg-slate-100 rounded-full h-1.5"><div className="bg-emerald-500 h-1.5 rounded-full" style={{ width: `${r.invoiced > 0 ? Math.min(100, (r.paid / r.invoiced) * 100) : 0}%` }} /></div>
+                                                    <span className="text-[10px] font-black text-slate-600">{r.invoiced > 0 ? ((r.paid / r.invoiced) * 100).toFixed(0) : 0}%</span>
                                                 </div>
                                             </TD>
                                         </tr>
                                     ))}
-                                    <tr className="border-t-2 border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800/50 font-black">
-                                        <TD cls="text-slate-900 dark:text-white text-[10px] uppercase tracking-widest">TOTAL</TD>
-                                        <TD cls="text-slate-900 dark:text-white">KSh {totals.invoiced.toLocaleString()}</TD>
-                                        <TD cls="text-emerald-600 dark:text-emerald-400">KSh {totals.paid.toLocaleString()}</TD>
-                                        <TD cls="text-rose-600 dark:text-rose-400">KSh {totals.balance.toLocaleString()}</TD>
-                                        <TD cls="text-slate-700 dark:text-slate-300">{totals.invoiced > 0 ? ((totals.paid / totals.invoiced) * 100).toFixed(1) : 0}%</TD>
+                                    <tr className="border-t-2 border-slate-300 bg-slate-50 font-black">
+                                        <TD cls="text-slate-900 text-[10px] uppercase tracking-widest">TOTAL</TD>
+                                        <TD cls="text-slate-900">KSh {totals.invoiced.toLocaleString()}</TD>
+                                        <TD cls="text-emerald-600">KSh {totals.paid.toLocaleString()}</TD>
+                                        <TD cls="text-rose-600">KSh {totals.balance.toLocaleString()}</TD>
+                                        <TD cls="text-slate-700">{totals.invoiced > 0 ? ((totals.paid / totals.invoiced) * 100).toFixed(1) : 0}%</TD>
                                     </tr>
                                 </tbody>
                             </table>
@@ -1312,13 +1312,13 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                 const filteredTotalBalance = filteredDistStudents.reduce((a: number, s: any) => a + s.totals.balance, 0);
 
                 return (
-                    <div className="rounded-[2rem] border border-slate-200 dark:border-slate-800 shadow-sm p-6 space-y-4 bg-white dark:bg-slate-900">
+                    <div className="rounded-[2rem] border border-slate-200 shadow-sm p-6 space-y-4 bg-white">
                         {/* Header with Title & Global Action Buttons */}
-                        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+                        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 pb-3 border-b border-slate-100">
                             <div>
                                 <div className="flex items-center gap-2">
-                                    <h3 className="text-sm font-black uppercase tracking-tight text-slate-900 dark:text-white">Votehead Distribution</h3>
-                                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800">
+                                    <h3 className="text-sm font-black uppercase tracking-tight text-slate-900">Votehead Distribution</h3>
+                                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-rose-50 text-rose-600 border border-rose-200">
                                         {totalItems} {totalItems === 1 ? 'Debtor' : 'Debtors'}
                                     </span>
                                 </div>
@@ -1352,7 +1352,7 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                         </div>
 
                         {/* Filter & Controls Bar */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-slate-50 dark:bg-slate-800/40 p-3 rounded-2xl border border-slate-100 dark:border-slate-800/60">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-slate-50 p-3 rounded-2xl border border-slate-100">
                             {/* Search */}
                             <div className="relative">
                                 <SearchIcon className="absolute left-3 top-3 w-4 h-4 text-slate-400" />
@@ -1364,7 +1364,7 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                         setVoteheadDistSearch(e.target.value);
                                         setVoteheadDistPage(1);
                                     }}
-                                    className="w-full pl-9 pr-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                                    className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
                                 />
                                 {voteheadDistSearch && (
                                     <button
@@ -1387,7 +1387,7 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                         setVoteheadDistClassFilter(e.target.value);
                                         setVoteheadDistPage(1);
                                     }}
-                                    className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                                 >
                                     <option value="All">All Classes ({availableDistClasses.length})</option>
                                     {availableDistClasses.map((cls: any) => (
@@ -1405,7 +1405,7 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                         setVoteheadDistRowsPerPage(val);
                                         setVoteheadDistPage(1);
                                     }}
-                                    className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                                 >
                                     <option value={15}>15 rows per page</option>
                                     <option value={25}>25 rows per page</option>
@@ -1424,22 +1424,22 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                             setVoteheadDistClassFilter('All');
                                             setVoteheadDistPage(1);
                                         }}
-                                        className="px-3 py-2 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 text-slate-700 dark:text-slate-200 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer"
+                                        className="px-3 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer"
                                     >
                                         Reset
                                     </button>
                                 )}
-                                <div className="text-[11px] font-black text-rose-600 dark:text-rose-400 whitespace-nowrap">
+                                <div className="text-[11px] font-black text-rose-600 whitespace-nowrap">
                                     Total Owed: KSh {filteredTotalBalance.toLocaleString()}
                                 </div>
                             </div>
                         </div>
 
                         {/* Table */}
-                        <div className="overflow-x-auto rounded-2xl border border-slate-100 dark:border-slate-800">
+                        <div className="overflow-x-auto rounded-2xl border border-slate-100">
                             <table className="w-full text-left">
                                 <thead>
-                                    <tr className="bg-slate-50 dark:bg-slate-800/50">
+                                    <tr className="bg-slate-50">
                                         {TH('#')}
                                         {TH('Student')}
                                         {TH('Class')}
@@ -1458,43 +1458,43 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                         paginatedDistStudents.map((s: any, idx: number) => {
                                             const rowNum = voteheadDistRowsPerPage === 'All' ? idx + 1 : startIndex + idx + 1;
                                             return (
-                                                <tr key={s.id || idx} className="border-b border-slate-50 dark:border-slate-800/50 hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors">
+                                                <tr key={s.id || idx} className="border-b border-slate-50 hover:bg-slate-50 transition-colors">
                                                     <TD cls="text-slate-400 font-bold">{rowNum}</TD>
-                                                    <TD cls="font-bold text-slate-800 dark:text-white whitespace-nowrap">
+                                                    <TD cls="font-bold text-slate-800 whitespace-nowrap">
                                                         <div>{s.name}</div>
                                                         <div className="text-[9px] text-slate-400 font-semibold">{s.admissionNumber || s.admNo || getStudentAdmNumber(s) || ''}</div>
                                                     </TD>
-                                                    <TD cls="text-slate-600 dark:text-slate-400 font-bold whitespace-nowrap">{s.className || studentClassGroup(s)}</TD>
+                                                    <TD cls="text-slate-600 font-bold whitespace-nowrap">{s.className || studentClassGroup(s)}</TD>
                                                     {allVoteHeads.map(v => {
                                                         const vb = s.voteMap[v] ? Math.round(s.voteMap[v].invoiced - s.voteMap[v].paid) : 0;
                                                         return (
-                                                            <TD key={v} cls={`whitespace-nowrap font-bold ${vb > 0 ? 'text-rose-600 dark:text-rose-400' : vb < 0 ? 'text-emerald-600' : 'text-slate-300 dark:text-slate-600'}`}>
+                                                            <TD key={v} cls={`whitespace-nowrap font-bold ${vb > 0 ? 'text-rose-600' : vb < 0 ? 'text-emerald-600' : 'text-slate-300'}`}>
                                                                 {vb !== 0 ? `KSh ${Math.abs(vb).toLocaleString()}` : '—'}
                                                             </TD>
                                                         );
                                                     })}
-                                                    <TD cls="font-black text-rose-700 dark:text-rose-400 whitespace-nowrap">KSh {s.totals.balance.toLocaleString()}</TD>
+                                                    <TD cls="font-black text-rose-700 whitespace-nowrap">KSh {s.totals.balance.toLocaleString()}</TD>
                                                 </tr>
                                             );
                                         })
                                     )}
                                     {/* Column totals */}
                                     {filteredDistStudents.length > 0 && (
-                                        <tr className="border-t-2 border-slate-300 dark:border-slate-600 bg-rose-50/70 dark:bg-rose-950/20 font-black">
+                                        <tr className="border-t-2 border-slate-300 bg-rose-50/70 font-black">
                                             <TD cls="" />
-                                            <TD cls="text-[10px] uppercase tracking-widest text-slate-800 dark:text-white">
+                                            <TD cls="text-[10px] uppercase tracking-widest text-slate-800">
                                                 TOTALS ({totalItems} students)
                                             </TD>
                                             <TD cls="" />
                                             {allVoteHeads.map(v => {
                                                 const total = filteredDistStudents.reduce((a: number, s: any) => a + (s.voteMap[v] ? Math.round(s.voteMap[v].invoiced - s.voteMap[v].paid) : 0), 0);
                                                 return (
-                                                    <TD key={v} cls="text-rose-700 dark:text-rose-400 whitespace-nowrap">
+                                                    <TD key={v} cls="text-rose-700 whitespace-nowrap">
                                                         {total > 0 ? `KSh ${total.toLocaleString()}` : '—'}
                                                     </TD>
                                                 );
                                             })}
-                                            <TD cls="text-rose-700 dark:text-rose-400 whitespace-nowrap">
+                                            <TD cls="text-rose-700 whitespace-nowrap">
                                                 KSh {filteredTotalBalance.toLocaleString()}
                                             </TD>
                                         </tr>
@@ -1507,23 +1507,23 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                         {voteheadDistRowsPerPage !== 'All' && totalPages > 1 && (
                             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
                                 <div className="text-xs font-bold text-slate-500">
-                                    Showing <span className="text-slate-900 dark:text-white font-black">{Math.min(startIndex + 1, totalItems)}</span> to{' '}
-                                    <span className="text-slate-900 dark:text-white font-black">{Math.min(startIndex + pageSize, totalItems)}</span> of{' '}
-                                    <span className="text-slate-900 dark:text-white font-black">{totalItems}</span> students
+                                    Showing <span className="text-slate-900 font-black">{Math.min(startIndex + 1, totalItems)}</span> to{' '}
+                                    <span className="text-slate-900 font-black">{Math.min(startIndex + pageSize, totalItems)}</span> of{' '}
+                                    <span className="text-slate-900 font-black">{totalItems}</span> students
                                 </div>
 
                                 <div className="flex items-center gap-1">
                                     <button
                                         disabled={currentPage <= 1}
                                         onClick={() => setVoteheadDistPage(1)}
-                                        className="px-2.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
+                                        className="px-2.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
                                     >
                                         « First
                                     </button>
                                     <button
                                         disabled={currentPage <= 1}
                                         onClick={() => setVoteheadDistPage(prev => Math.max(1, prev - 1))}
-                                        className="px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
+                                        className="px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
                                     >
                                         ‹ Prev
                                     </button>
@@ -1543,7 +1543,7 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                                         className={`w-8 h-8 rounded-xl text-xs font-black transition-all cursor-pointer ${
                                                             currentPage === pageNum
                                                                 ? 'bg-rose-600 text-white shadow-md shadow-rose-600/30'
-                                                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                                                         }`}
                                                     >
                                                         {pageNum}
@@ -1555,14 +1555,14 @@ export const OutstandingReportsView: React.FC<OutstandingReportsViewProps> = ({
                                     <button
                                         disabled={currentPage >= totalPages}
                                         onClick={() => setVoteheadDistPage(prev => Math.min(totalPages, prev + 1))}
-                                        className="px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
+                                        className="px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
                                     >
                                         Next ›
                                     </button>
                                     <button
                                         disabled={currentPage >= totalPages}
                                         onClick={() => setVoteheadDistPage(totalPages)}
-                                        className="px-2.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
+                                        className="px-2.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer"
                                     >
                                         Last »
                                     </button>

@@ -258,10 +258,10 @@ export const InvoicesReportView: React.FC<InvoicesReportViewProps> = ({
     return (
         <div className="flex flex-col lg:flex-row gap-6 items-start text-left">
             {/* Left Vertical Menu */}
-            <div className="w-full lg:w-64 shrink-0 bg-white dark:bg-slate-900 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm p-4 space-y-2 print:hidden">
-                <div className="flex items-center justify-between px-3 py-2 border-b border-slate-100 dark:border-slate-800 mb-2">
-                    <span className="text-[10px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400">Invoices Reports</span>
-                    <span className="px-2 py-0.5 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 rounded-full text-[9px] font-black">{filteredInvList.length}</span>
+            <div className="w-full lg:w-64 shrink-0 bg-white rounded-[2rem] border border-slate-100 shadow-sm p-4 space-y-2 print:hidden">
+                <div className="flex items-center justify-between px-3 py-2 border-b border-slate-100 mb-2">
+                    <span className="text-[10px] font-black uppercase tracking-widest text-indigo-600">Invoices Reports</span>
+                    <span className="px-2 py-0.5 bg-indigo-50 text-indigo-600 rounded-full text-[9px] font-black">{filteredInvList.length}</span>
                 </div>
                 {invoiceVerticalTabs.map(t => {
                     const active = invoicesReportSubTab === t.id;
@@ -273,12 +273,12 @@ export const InvoicesReportView: React.FC<InvoicesReportViewProps> = ({
                             className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-left transition-all ${
                                 active
                                     ? 'bg-indigo-600 text-white shadow-md shadow-indigo-500/20'
-                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                                    : 'text-slate-600 hover:bg-slate-50'
                             }`}
                         >
                             <span className="text-base shrink-0">{t.icon}</span>
                             <div className="min-w-0">
-                                <div className={`text-xs font-black tracking-tight truncate ${active ? 'text-white' : 'text-slate-800 dark:text-slate-200'}`}>{t.label}</div>
+                                <div className={`text-xs font-black tracking-tight truncate ${active ? 'text-white' : 'text-slate-800'}`}>{t.label}</div>
                                 <div className={`text-[9px] font-semibold truncate ${active ? 'text-indigo-100' : 'text-slate-400'}`}>{t.desc}</div>
                             </div>
                         </button>
@@ -287,17 +287,17 @@ export const InvoicesReportView: React.FC<InvoicesReportViewProps> = ({
             </div>
 
             {/* Right Main Panel */}
-            <div className="flex-1 min-w-0 w-full bg-white dark:bg-slate-900 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm overflow-hidden">
+            <div className="flex-1 min-w-0 w-full bg-white rounded-[2rem] border border-slate-100 shadow-sm overflow-hidden">
                 {/* Top Filter & Action Toolbar (matching reference layout) */}
-                <div className="p-5 border-b border-slate-100 dark:border-slate-800 space-y-4 print:hidden">
+                <div className="p-5 border-b border-slate-100 space-y-4 print:hidden">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         {/* Academic Year Dropdown */}
                         <div className="flex items-center gap-2.5">
-                            <label className="text-xs font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">Academic year:</label>
+                            <label className="text-xs font-bold text-slate-600 whitespace-nowrap">Academic year:</label>
                             <select
                                 value={invRepYear}
                                 onChange={(e) => { setInvRepYear(e.target.value); setInvRepPage(1); }}
-                                className="px-3.5 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500 min-w-[110px]"
+                                className="px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500 min-w-[110px]"
                             >
                                 <option value="All">All Years</option>
                                 {availYears.map(yr => <option key={yr} value={yr}>{yr}</option>)}
@@ -309,7 +309,7 @@ export const InvoicesReportView: React.FC<InvoicesReportViewProps> = ({
                             <button
                                 type="button"
                                 onClick={handleDownloadInvoicesCsv}
-                                className="px-4 py-2 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 transition-all cursor-pointer"
+                                className="px-4 py-2 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 transition-all cursor-pointer"
                             >
                                 Download
                             </button>
@@ -340,7 +340,7 @@ export const InvoicesReportView: React.FC<InvoicesReportViewProps> = ({
                             <button
                                 type="button"
                                 onClick={() => window.print()}
-                                className="px-4 py-2 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 transition-all cursor-pointer"
+                                className="px-4 py-2 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 transition-all cursor-pointer"
                             >
                                 Print
                             </button>
@@ -349,8 +349,8 @@ export const InvoicesReportView: React.FC<InvoicesReportViewProps> = ({
                                 onClick={() => setInvRepShowFilters(prev => !prev)}
                                 className={`px-4 py-2 border rounded-xl text-xs font-bold transition-all cursor-pointer ${
                                     invRepShowFilters || invRepStatus !== 'All' || invRepClass !== 'All' || invRepTerm !== 'All'
-                                        ? 'bg-indigo-50 dark:bg-indigo-900/30 border-indigo-300 text-indigo-700 dark:text-indigo-300'
-                                        : 'bg-white dark:bg-slate-800 hover:bg-slate-50 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                                        ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
+                                        : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-700'
                                 }`}
                             >
                                 Filter
@@ -361,7 +361,7 @@ export const InvoicesReportView: React.FC<InvoicesReportViewProps> = ({
                                     placeholder="Search invoices"
                                     value={invRepSearch}
                                     onChange={(e) => { setInvRepSearch(e.target.value); setInvRepPage(1); }}
-                                    className="pl-8 pr-4 py-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-full text-xs font-semibold text-slate-800 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500 w-52"
+                                    className="pl-8 pr-4 py-2 bg-white border border-slate-200 rounded-full text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500 w-52"
                                 />
                                 <span className="absolute left-3 top-2 text-slate-400 text-xs">🔍</span>
                             </div>
@@ -370,10 +370,10 @@ export const InvoicesReportView: React.FC<InvoicesReportViewProps> = ({
 
                     {/* Expandable Filter Row */}
                     {invRepShowFilters && (
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-slate-100">
                             <div>
                                 <label className="block text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1">Status</label>
-                                <select value={invRepStatus} onChange={(e) => { setInvRepStatus(e.target.value); setInvRepPage(1); }} className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-white">
+                                <select value={invRepStatus} onChange={(e) => { setInvRepStatus(e.target.value); setInvRepPage(1); }} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800">
                                     <option value="All">All Statuses</option>
                                     <option value="Sent">Sent</option>
                                     <option value="Paid">Paid</option>
@@ -383,14 +383,14 @@ export const InvoicesReportView: React.FC<InvoicesReportViewProps> = ({
                             </div>
                             <div>
                                 <label className="block text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1">Class</label>
-                                <select value={invRepClass} onChange={(e) => { setInvRepClass(e.target.value); setInvRepPage(1); }} className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-white">
+                                <select value={invRepClass} onChange={(e) => { setInvRepClass(e.target.value); setInvRepPage(1); }} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800">
                                     <option value="All">All Classes</option>
                                     {availClasses.map(c => <option key={c} value={c}>{c}</option>)}
                                 </select>
                             </div>
                             <div>
                                 <label className="block text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1">Term</label>
-                                <select value={invRepTerm} onChange={(e) => { setInvRepTerm(e.target.value); setInvRepPage(1); }} className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-white">
+                                <select value={invRepTerm} onChange={(e) => { setInvRepTerm(e.target.value); setInvRepPage(1); }} className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800">
                                     <option value="All">All Terms</option>
                                     {availTerms.map(t => <option key={t} value={t}>{t}</option>)}
                                 </select>
@@ -418,26 +418,26 @@ export const InvoicesReportView: React.FC<InvoicesReportViewProps> = ({
                                         <th className="px-4 py-3 text-left font-bold whitespace-nowrap">Due On</th>
                                     </tr>
                                 </thead>
-                                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                                <tbody className="divide-y divide-slate-200">
                                     {paginatedInvList.map((inv: any) => (
-                                        <tr key={inv.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                                            <td className="px-4 py-3 font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap">{inv.invoiceNumber}</td>
-                                            <td className="px-4 py-3 font-medium text-slate-600 dark:text-slate-400 whitespace-nowrap">{inv.admId}</td>
-                                            <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white whitespace-nowrap">{inv.studentName}</td>
-                                            <td className="px-4 py-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">{inv.className}</td>
-                                            <td className="px-4 py-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">{inv.term}</td>
-                                            <td className="px-4 py-3 text-right font-mono font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap">{fmtMoney2(inv.billed)}</td>
-                                            <td className="px-4 py-3 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">{fmtMoney2(inv.paid)}</td>
-                                            <td className="px-4 py-3 text-right font-mono font-semibold text-slate-900 dark:text-white whitespace-nowrap">{fmtMoney2(inv.balance)}</td>
+                                        <tr key={inv.id} className="hover:bg-slate-50 transition-colors">
+                                            <td className="px-4 py-3 font-semibold text-slate-800 whitespace-nowrap">{inv.invoiceNumber}</td>
+                                            <td className="px-4 py-3 font-medium text-slate-600 whitespace-nowrap">{inv.admId}</td>
+                                            <td className="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap">{inv.studentName}</td>
+                                            <td className="px-4 py-3 text-slate-700 whitespace-nowrap">{inv.className}</td>
+                                            <td className="px-4 py-3 text-slate-700 whitespace-nowrap">{inv.term}</td>
+                                            <td className="px-4 py-3 text-right font-mono font-semibold text-slate-800 whitespace-nowrap">{fmtMoney2(inv.billed)}</td>
+                                            <td className="px-4 py-3 text-right font-mono font-semibold text-emerald-600 whitespace-nowrap">{fmtMoney2(inv.paid)}</td>
+                                            <td className="px-4 py-3 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">{fmtMoney2(inv.balance)}</td>
                                             <td className="px-4 py-3 whitespace-nowrap">
                                                 <span className={`font-semibold ${
-                                                    inv.status === 'Paid' ? 'text-emerald-600 dark:text-emerald-400'
-                                                    : inv.status === 'Partial' ? 'text-amber-600 dark:text-amber-400'
-                                                    : inv.status === 'Overdue' ? 'text-rose-600 dark:text-rose-400'
-                                                    : 'text-slate-600 dark:text-slate-300'
+                                                    inv.status === 'Paid' ? 'text-emerald-600'
+                                                    : inv.status === 'Partial' ? 'text-amber-600'
+                                                    : inv.status === 'Overdue' ? 'text-rose-600'
+                                                    : 'text-slate-600'
                                                 }`}>{inv.status}</span>
                                             </td>
-                                            <td className="px-4 py-3 text-slate-500 dark:text-slate-400 whitespace-nowrap">{inv.dueOn}</td>
+                                            <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{inv.dueOn}</td>
                                         </tr>
                                     ))}
                                     {paginatedInvList.length === 0 && (
@@ -450,11 +450,11 @@ export const InvoicesReportView: React.FC<InvoicesReportViewProps> = ({
                                 </tbody>
                                 {filteredInvList.length > 0 && (
                                     <tfoot>
-                                        <tr className="bg-slate-100 dark:bg-slate-800/80 font-black text-slate-900 dark:text-white border-t-2 border-slate-300 dark:border-slate-700">
+                                        <tr className="bg-slate-100 font-black text-slate-900 border-t-2 border-slate-300">
                                             <td colSpan={5} className="px-4 py-3 uppercase tracking-wider text-[10px]">Totals ({filteredInvList.length} invoices)</td>
                                             <td className="px-4 py-3 text-right font-mono">{fmtMoney2(totInvBilled)}</td>
-                                            <td className="px-4 py-3 text-right font-mono text-emerald-600 dark:text-emerald-400">{fmtMoney2(totInvPaid)}</td>
-                                            <td className="px-4 py-3 text-right font-mono text-rose-600 dark:text-rose-400">{fmtMoney2(totInvBal)}</td>
+                                            <td className="px-4 py-3 text-right font-mono text-emerald-600">{fmtMoney2(totInvPaid)}</td>
+                                            <td className="px-4 py-3 text-right font-mono text-rose-600">{fmtMoney2(totInvBal)}</td>
                                             <td colSpan={2} />
                                         </tr>
                                     </tfoot>
@@ -463,9 +463,9 @@ export const InvoicesReportView: React.FC<InvoicesReportViewProps> = ({
                         </div>
 
                         {/* Pagination bar */}
-                        <div className="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs print:hidden">
+                        <div className="px-5 py-3.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs print:hidden">
                             <div className="text-slate-500 font-semibold">
-                                Showing <span className="font-black text-slate-800 dark:text-white">{filteredInvList.length === 0 ? 0 : (isInvAll ? 1 : (safeInvPage - 1) * invRepPerPage + 1)}</span> to <span className="font-black text-slate-800 dark:text-white">{isInvAll ? filteredInvList.length : Math.min(safeInvPage * invRepPerPage, filteredInvList.length)}</span> of <span className="font-black text-slate-800 dark:text-white">{filteredInvList.length}</span> invoices
+                                Showing <span className="font-black text-slate-800">{filteredInvList.length === 0 ? 0 : (isInvAll ? 1 : (safeInvPage - 1) * invRepPerPage + 1)}</span> to <span className="font-black text-slate-800">{isInvAll ? filteredInvList.length : Math.min(safeInvPage * invRepPerPage, filteredInvList.length)}</span> of <span className="font-black text-slate-800">{filteredInvList.length}</span> invoices
                             </div>
                             <div className="flex items-center gap-2">
                                 <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Rows:</span>
@@ -474,16 +474,16 @@ export const InvoicesReportView: React.FC<InvoicesReportViewProps> = ({
                                         key={sz}
                                         type="button"
                                         onClick={() => { setInvRepPerPage(sz); setInvRepPage(1); }}
-                                        className={`px-2.5 py-1 rounded-lg text-[10px] font-black transition-all ${invRepPerPage === sz ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}
+                                        className={`px-2.5 py-1 rounded-lg text-[10px] font-black transition-all ${invRepPerPage === sz ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'}`}
                                     >
                                         {sz === 0 ? 'All' : sz}
                                     </button>
                                 ))}
                                 {!isInvAll && totalInvPages > 1 && (
                                     <div className="flex items-center gap-1 ml-2">
-                                        <button type="button" disabled={safeInvPage <= 1} onClick={() => setInvRepPage(p => Math.max(1, p - 1))} className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 disabled:opacity-40 font-bold">Prev</button>
-                                        <span className="px-2 font-bold text-slate-600 dark:text-slate-300">{safeInvPage} / {totalInvPages}</span>
-                                        <button type="button" disabled={safeInvPage >= totalInvPages} onClick={() => setInvRepPage(p => Math.min(totalInvPages, p + 1))} className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 disabled:opacity-40 font-bold">Next</button>
+                                        <button type="button" disabled={safeInvPage <= 1} onClick={() => setInvRepPage(p => Math.max(1, p - 1))} className="px-2.5 py-1 rounded-lg bg-slate-100 disabled:opacity-40 font-bold">Prev</button>
+                                        <span className="px-2 font-bold text-slate-600">{safeInvPage} / {totalInvPages}</span>
+                                        <button type="button" disabled={safeInvPage >= totalInvPages} onClick={() => setInvRepPage(p => Math.min(totalInvPages, p + 1))} className="px-2.5 py-1 rounded-lg bg-slate-100 disabled:opacity-40 font-bold">Next</button>
                                     </div>
                                 )}
                             </div>
@@ -505,11 +505,11 @@ export const InvoicesReportView: React.FC<InvoicesReportViewProps> = ({
                                     <th className="px-5 py-3 text-right font-bold">Collection %</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                            <tbody className="divide-y divide-slate-200">
                                 {classSummaryRows.map(r => (
-                                    <tr key={r.name} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                                        <td className="px-5 py-3 font-bold text-slate-900 dark:text-white">{r.name}</td>
-                                        <td className="px-5 py-3 text-right font-semibold text-slate-600 dark:text-slate-300">{r.count}</td>
+                                    <tr key={r.name} className="hover:bg-slate-50">
+                                        <td className="px-5 py-3 font-bold text-slate-900">{r.name}</td>
+                                        <td className="px-5 py-3 text-right font-semibold text-slate-600">{r.count}</td>
                                         <td className="px-5 py-3 text-right font-mono font-semibold">{fmtMoney2(r.billed)}</td>
                                         <td className="px-5 py-3 text-right font-mono font-semibold text-emerald-600">{fmtMoney2(r.paid)}</td>
                                         <td className="px-5 py-3 text-right font-mono font-semibold text-rose-600">{fmtMoney2(r.balance)}</td>
@@ -535,11 +535,11 @@ export const InvoicesReportView: React.FC<InvoicesReportViewProps> = ({
                                     <th className="px-5 py-3 text-right font-bold">Collection %</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                            <tbody className="divide-y divide-slate-200">
                                 {termSummaryRows.map(r => (
-                                    <tr key={r.name} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                                        <td className="px-5 py-3 font-bold text-slate-900 dark:text-white">{r.name}</td>
-                                        <td className="px-5 py-3 text-right font-semibold text-slate-600 dark:text-slate-300">{r.count}</td>
+                                    <tr key={r.name} className="hover:bg-slate-50">
+                                        <td className="px-5 py-3 font-bold text-slate-900">{r.name}</td>
+                                        <td className="px-5 py-3 text-right font-semibold text-slate-600">{r.count}</td>
                                         <td className="px-5 py-3 text-right font-mono font-semibold">{fmtMoney2(r.billed)}</td>
                                         <td className="px-5 py-3 text-right font-mono font-semibold text-emerald-600">{fmtMoney2(r.paid)}</td>
                                         <td className="px-5 py-3 text-right font-mono font-semibold text-rose-600">{fmtMoney2(r.balance)}</td>
@@ -563,11 +563,11 @@ export const InvoicesReportView: React.FC<InvoicesReportViewProps> = ({
                                     <th className="px-5 py-3 text-right font-bold">Share %</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                            <tbody className="divide-y divide-slate-200">
                                 {vhSummaryRows.map(r => (
-                                    <tr key={r.name} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                                        <td className="px-5 py-3 font-bold text-slate-900 dark:text-white">{r.name}</td>
-                                        <td className="px-5 py-3 text-right font-semibold text-slate-600 dark:text-slate-300">{r.count}</td>
+                                    <tr key={r.name} className="hover:bg-slate-50">
+                                        <td className="px-5 py-3 font-bold text-slate-900">{r.name}</td>
+                                        <td className="px-5 py-3 text-right font-semibold text-slate-600">{r.count}</td>
                                         <td className="px-5 py-3 text-right font-mono font-semibold">{fmtMoney2(r.billed)}</td>
                                         <td className="px-5 py-3 text-right font-bold">{totInvBilled > 0 ? `${((r.billed / totInvBilled) * 100).toFixed(1)}%` : '0.0%'}</td>
                                     </tr>
@@ -590,16 +590,16 @@ export const InvoicesReportView: React.FC<InvoicesReportViewProps> = ({
                                     <th className="px-4 py-3 text-right font-bold whitespace-nowrap">Total Billed</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                            <tbody className="divide-y divide-slate-200">
                                 {classSummaryRows.map(c => {
                                     const d = vhDistMap.get(c.name) || {};
                                     return (
-                                        <tr key={c.name} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                                            <td className="px-4 py-3 font-bold text-slate-900 dark:text-white whitespace-nowrap">{c.name}</td>
+                                        <tr key={c.name} className="hover:bg-slate-50">
+                                            <td className="px-4 py-3 font-bold text-slate-900 whitespace-nowrap">{c.name}</td>
                                             {allVhNames.map(v => (
-                                                <td key={v} className="px-4 py-3 text-right font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">{fmtMoney2(d[v] || 0)}</td>
+                                                <td key={v} className="px-4 py-3 text-right font-mono text-slate-700 whitespace-nowrap">{fmtMoney2(d[v] || 0)}</td>
                                             ))}
-                                            <td className="px-4 py-3 text-right font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap">{fmtMoney2(c.billed)}</td>
+                                            <td className="px-4 py-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">{fmtMoney2(c.billed)}</td>
                                         </tr>
                                     );
                                 })}

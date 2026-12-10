@@ -117,7 +117,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
 
     const semRanges = useMemo(() => buildSemesterDateRanges(semesters), [semesters]);
 
-    const TH = (label: string) => <th className="py-3 px-3 font-black text-slate-400 uppercase tracking-widest text-[10px] border-b border-slate-100 dark:border-slate-800 whitespace-nowrap">{label}</th>;
+    const TH = (label: string) => <th className="py-3 px-3 font-black text-slate-400 uppercase tracking-widest text-[10px] border-b border-slate-100 whitespace-nowrap">{label}</th>;
     const TD = ({ children, cls = '' }: any) => <td className={`py-2.5 px-3 text-xs ${cls}`}>{children}</td>;
 
     const activeReportFyOption = availableReportFinancialYears.find(f => f.status === 'Active') || availableReportFinancialYears[0] || null;
@@ -129,9 +129,9 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
         <div className="flex flex-col lg:flex-row gap-6 items-start animate-in fade-in duration-200">
 
             {/* ── Vertical Sidebar ── */}
-            <div className="w-full lg:w-64 shrink-0 bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-200 dark:border-slate-800/80 p-4 shadow-xl space-y-1 sticky top-6">
-                <div className="flex items-center justify-between px-2 pb-3 mb-1 border-b border-slate-100 dark:border-slate-800">
-                    <span className="text-[9px] font-black uppercase tracking-widest text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 px-2.5 py-1 rounded-full border border-emerald-200 dark:border-emerald-800/50">
+            <div className="w-full lg:w-64 shrink-0 bg-white rounded-[2.5rem] border border-slate-200 p-4 shadow-xl space-y-1 sticky top-6">
+                <div className="flex items-center justify-between px-2 pb-3 mb-1 border-b border-slate-100">
+                    <span className="text-[9px] font-black uppercase tracking-widest text-emerald-600 bg-emerald-50 text-emerald-800/50 px-2.5 py-1 rounded-full border border-emerald-200">
                         🧾 Receipts Ledger
                     </span>
                 </div>
@@ -150,13 +150,13 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                             className={`w-full flex items-start gap-3 px-3 py-3 rounded-2xl text-left transition-all duration-200 cursor-pointer group ${
                                 isActive
                                     ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/20'
-                                    : 'hover:bg-slate-50 dark:hover:bg-slate-800/60 text-slate-600 dark:text-slate-300'
+                                    : 'hover:bg-slate-50 text-slate-600'
                             }`}
                         >
                             <span className={`text-lg mt-0.5 shrink-0 ${isActive ? '' : 'grayscale group-hover:grayscale-0'} transition-all`}>{tab.icon}</span>
                             <div>
-                                <p className={`text-[11px] font-black uppercase tracking-wide ${isActive ? 'text-white' : 'text-slate-700 dark:text-slate-200'}`}>{tab.label}</p>
-                                <p className={`text-[9px] font-medium mt-0.5 ${isActive ? 'text-emerald-100' : 'text-slate-400 dark:text-slate-500'}`}>{tab.desc}</p>
+                                <p className={`text-[11px] font-black uppercase tracking-wide ${isActive ? 'text-white' : 'text-slate-700'}`}>{tab.label}</p>
+                                <p className={`text-[9px] font-medium mt-0.5 ${isActive ? 'text-emerald-100' : 'text-slate-400'}`}>{tab.desc}</p>
                             </div>
                         </button>
                     );
@@ -167,12 +167,12 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
             <div className="flex-1 min-w-0 space-y-6">
 
             {/* Synced Calendar & Financial Year Filter Bar */}
-            <div className="print:hidden bg-white dark:bg-slate-900 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="print:hidden bg-white rounded-[2rem] border border-slate-100 shadow-sm px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
                         📅 Ledger Period:
                     </span>
-                    <span className="px-2.5 py-1 rounded-lg bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-black uppercase tracking-wider">
+                    <span className="px-2.5 py-1 rounded-lg bg-indigo-100 text-indigo-800 text-indigo-700 text-[10px] font-black uppercase tracking-wider">
                         {ledgerPeriodLabel}
                     </span>
                 </div>
@@ -183,7 +183,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                         className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
                             selectedReportFyId === `cal:${currentCalendarYearStr}`
                                 ? 'bg-indigo-600 text-white shadow-sm'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                         }`}
                     >
                         📅 Calendar Year {currentCalendarYearStr}
@@ -195,7 +195,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                             className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer ${
                                 selectedReportFyId === activeReportFyOption.id
                                     ? 'bg-emerald-600 text-white shadow-sm'
-                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                             }`}
                         >
                             🏛️ {activeReportFyOption.name}
@@ -204,7 +204,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                     <select
                         value={selectedReportFyId}
                         onChange={(e) => setSelectedReportFyId(e.target.value)}
-                        className="px-3.5 py-1.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                        className="px-3.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                     >
                         <optgroup label="Financial Years (Audit Period)">
                             {availableReportFinancialYears.map(fy => (
@@ -431,11 +431,11 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                 const totalReceiptsSum = collectionList.reduce((s, c) => s + c.receiptCount, 0);
 
                 return (
-                    <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm p-8 space-y-6">
+                    <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm p-8 space-y-6">
                     {/* Header & Export Actions */}
                     <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                         <div>
-                            <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">Daily Fee Collection Summary</h3>
+                            <h3 className="text-lg font-black text-slate-900 uppercase tracking-tight">Daily Fee Collection Summary</h3>
                             <p className="text-[10px] text-slate-400 font-medium">Daily summary of collections broken down by date, voteheads, and payment channels</p>
                         </div>
 
@@ -521,22 +521,22 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
 
                     {/* Summary Metric Stats */}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                        <div className="bg-slate-50 dark:bg-slate-950 p-5 rounded-2xl border border-slate-100 dark:border-slate-800">
+                        <div className="bg-slate-50 p-5 rounded-2xl border border-slate-100">
                             <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Total Collected</p>
-                            <p className="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-1">KSh {totalCollectionsSum.toLocaleString()}</p>
+                            <p className="text-xl font-black text-emerald-600 mt-1">KSh {totalCollectionsSum.toLocaleString()}</p>
                         </div>
-                        <div className="bg-slate-50 dark:bg-slate-950 p-5 rounded-2xl border border-slate-100 dark:border-slate-800">
+                        <div className="bg-slate-50 p-5 rounded-2xl border border-slate-100">
                             <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Receipts Processed</p>
-                            <p className="text-xl font-black text-indigo-600 dark:text-indigo-400 mt-1">{totalReceiptsSum.toLocaleString()} receipts</p>
+                            <p className="text-xl font-black text-indigo-600 mt-1">{totalReceiptsSum.toLocaleString()} receipts</p>
                         </div>
-                        <div className="bg-slate-50 dark:bg-slate-950 p-5 rounded-2xl border border-slate-100 dark:border-slate-800">
+                        <div className="bg-slate-50 p-5 rounded-2xl border border-slate-100">
                             <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Active Transaction Days</p>
-                            <p className="text-xl font-black text-slate-900 dark:text-white mt-1">{totalDailyColRecords} days</p>
+                            <p className="text-xl font-black text-slate-900 mt-1">{totalDailyColRecords} days</p>
                         </div>
                     </div>
 
                     {/* Filters Bar: Term, Period / Date Range, Search */}
-                    <div className="print:hidden bg-slate-50 dark:bg-slate-950 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 space-y-4">
+                    <div className="print:hidden bg-slate-50 p-6 rounded-[2rem] border border-slate-100 space-y-4">
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
                             {/* Term Filter */}
                             <div className="space-y-1.5">
@@ -547,7 +547,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                         setDailyColTerm(e.target.value);
                                         setDailyColCurrentPage(1);
                                     }}
-                                    className="w-full py-2 px-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none text-xs font-bold text-slate-900 dark:text-white cursor-pointer"
+                                    className="w-full py-2 px-3 bg-white border border-slate-200 rounded-xl outline-none text-xs font-bold text-slate-900 cursor-pointer"
                                 >
                                     <option value="all">All Terms</option>
                                     <option value="term_1">Term 1 / Semester 1</option>
@@ -565,7 +565,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                         setDailyColPeriod(e.target.value as any);
                                         setDailyColCurrentPage(1);
                                     }}
-                                    className="w-full py-2 px-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none text-xs font-bold text-slate-900 dark:text-white cursor-pointer"
+                                    className="w-full py-2 px-3 bg-white border border-slate-200 rounded-xl outline-none text-xs font-bold text-slate-900 cursor-pointer"
                                 >
                                     <option value="all">All Time</option>
                                     <option value="today">Today</option>
@@ -588,7 +588,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                             setDailyColSearch(e.target.value);
                                             setDailyColCurrentPage(1);
                                         }}
-                                        className="w-full py-2 px-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none text-xs font-bold text-slate-900 dark:text-white placeholder:text-slate-400"
+                                        className="w-full py-2 px-3 bg-white border border-slate-200 rounded-xl outline-none text-xs font-bold text-slate-900 placeholder:text-slate-400"
                                     />
                                     {(dailyColTerm !== 'all' || dailyColPeriod !== 'all' || dailyColSearch || dailyColStartDate || dailyColEndDate) && (
                                         <button
@@ -601,7 +601,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                                 setDailyColSearch('');
                                                 setDailyColCurrentPage(1);
                                             }}
-                                            className="px-3 py-2 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 text-slate-700 dark:text-slate-300 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer"
+                                            className="px-3 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer"
                                         >
                                             Reset
                                         </button>
@@ -612,7 +612,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
 
                         {/* Custom Start & End Date Pickers */}
                         {dailyColPeriod === 'custom' && (
-                            <div className="flex flex-wrap gap-4 pt-2 border-t border-slate-200/60 dark:border-slate-800/60">
+                            <div className="flex flex-wrap gap-4 pt-2 border-t border-slate-200/60">
                                 <div className="w-full sm:w-48 space-y-1.5">
                                     <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Start Date</label>
                                     <input
@@ -622,7 +622,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                             setDailyColStartDate(e.target.value);
                                             setDailyColCurrentPage(1);
                                         }}
-                                        className="w-full py-2 px-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none text-xs font-bold text-slate-900 dark:text-white"
+                                        className="w-full py-2 px-3 bg-white border border-slate-200 rounded-xl outline-none text-xs font-bold text-slate-900"
                                     />
                                 </div>
                                 <div className="w-full sm:w-48 space-y-1.5">
@@ -634,16 +634,16 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                             setDailyColEndDate(e.target.value);
                                             setDailyColCurrentPage(1);
                                         }}
-                                        className="w-full py-2 px-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none text-xs font-bold text-slate-900 dark:text-white"
+                                        className="w-full py-2 px-3 bg-white border border-slate-200 rounded-xl outline-none text-xs font-bold text-slate-900"
                                     />
                                 </div>
                             </div>
                         )}
 
                         {/* Rows per page selector bar */}
-                        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/60 dark:border-slate-800/60 text-xs text-slate-500">
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/60 text-xs text-slate-500">
                             <p className="font-bold">
-                                Showing <span className="text-slate-900 dark:text-white font-black">{totalDailyColRecords === 0 ? 0 : (isDailyColAll ? 1 : (dailyColCurrentPage - 1) * dailyColPerPage + 1)}</span> to <span className="text-slate-900 dark:text-white font-black">{isDailyColAll ? totalDailyColRecords : Math.min(dailyColCurrentPage * dailyColPerPage, totalDailyColRecords)}</span> of <span className="text-slate-900 dark:text-white font-black">{totalDailyColRecords}</span> days
+                                Showing <span className="text-slate-900 font-black">{totalDailyColRecords === 0 ? 0 : (isDailyColAll ? 1 : (dailyColCurrentPage - 1) * dailyColPerPage + 1)}</span> to <span className="text-slate-900 font-black">{isDailyColAll ? totalDailyColRecords : Math.min(dailyColCurrentPage * dailyColPerPage, totalDailyColRecords)}</span> of <span className="text-slate-900 font-black">{totalDailyColRecords}</span> days
                             </p>
 
                             <div className="flex items-center gap-2">
@@ -659,7 +659,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                         className={`px-2.5 py-1 rounded-lg text-[10px] font-black transition-all cursor-pointer ${
                                             dailyColPerPage === size
                                                 ? 'bg-indigo-600 text-white shadow-xs'
-                                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
+                                                : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
                                         }`}
                                     >
                                         {size === 0 ? 'All' : size}
@@ -683,17 +683,17 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                             </thead>
                             <tbody>
                                 {paginatedCollectionList.map((day, i) => (
-                                    <tr key={i} className="border-b border-slate-50 dark:border-slate-800/50 hover:bg-slate-50 dark:hover:bg-slate-800/30">
-                                        <TD cls="font-bold text-slate-900 dark:text-white whitespace-nowrap">{day.date}</TD>
+                                    <tr key={i} className="border-b border-slate-50 hover:bg-slate-50">
+                                        <TD cls="font-bold text-slate-900 whitespace-nowrap">{day.date}</TD>
                                         <TD cls="text-slate-500 font-bold whitespace-nowrap">
                                             {day.minRcpt === day.maxRcpt ? day.minRcpt : `${day.minRcpt} · ${day.maxRcpt}`}
                                         </TD>
                                         {allVoteHeads.map(vh => (
-                                            <TD key={vh} cls="font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                                            <TD key={vh} cls="font-medium text-slate-700 whitespace-nowrap">
                                                 {day.voteMap[vh] > 0 ? `KSh ${Math.round(day.voteMap[vh]).toLocaleString()}` : '—'}
                                             </TD>
                                         ))}
-                                        <TD cls="font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                                        <TD cls="font-medium text-slate-700 whitespace-nowrap">
                                             {day.voteMap['General'] > 0 ? `KSh ${Math.round(day.voteMap['General']).toLocaleString()}` : '—'}
                                         </TD>
                                         <TD cls="font-black text-emerald-600 whitespace-nowrap">KSh {day.total.toLocaleString()}</TD>
@@ -708,18 +708,18 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                 )}
                                 {/* Column Totals Row */}
                                 {collectionList.length > 0 && (
-                                    <tr className="border-t-2 border-slate-200 dark:border-slate-700 bg-emerald-50/50 dark:bg-emerald-950/20 font-black">
-                                        <TD cls="text-[10px] uppercase tracking-widest text-slate-900 dark:text-white">TOTALS</TD>
+                                    <tr className="border-t-2 border-slate-200 bg-emerald-50/50 text-emerald-800/20 font-black">
+                                        <TD cls="text-[10px] uppercase tracking-widest text-slate-900">TOTALS</TD>
                                         <TD cls="text-[10px] text-slate-500">{totalReceiptsSum} receipts</TD>
                                         {allVoteHeads.map(vh => {
                                             const vhTotal = collectionList.reduce((acc, d) => acc + (d.voteMap[vh] || 0), 0);
                                             return (
-                                                <TD key={vh} cls="text-slate-900 dark:text-white whitespace-nowrap">
+                                                <TD key={vh} cls="text-slate-900 whitespace-nowrap">
                                                     {vhTotal > 0 ? `KSh ${Math.round(vhTotal).toLocaleString()}` : '—'}
                                                 </TD>
                                             );
                                         })}
-                                        <TD cls="text-slate-900 dark:text-white whitespace-nowrap">
+                                        <TD cls="text-slate-900 whitespace-nowrap">
                                             {(() => {
                                                 const genTotal = collectionList.reduce((acc, d) => acc + (d.voteMap['General'] || 0), 0);
                                                 return genTotal > 0 ? `KSh ${Math.round(genTotal).toLocaleString()}` : '—';
@@ -734,9 +734,9 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
 
                     {/* Windowed Pagination Bar */}
                     {!isDailyColAll && totalDailyColPages > 1 && (
-                        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-6 border-t border-slate-100 dark:border-slate-800/80">
+                        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-6 border-t border-slate-100">
                             <p className="text-xs text-slate-400 font-bold">
-                                Page <span className="text-slate-900 dark:text-white font-black">{dailyColCurrentPage}</span> of <span className="text-slate-900 dark:text-white font-black">{totalDailyColPages}</span>
+                                Page <span className="text-slate-900 font-black">{dailyColCurrentPage}</span> of <span className="text-slate-900 font-black">{totalDailyColPages}</span>
                             </p>
 
                             <div className="flex items-center gap-1.5">
@@ -744,7 +744,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                     type="button"
                                     onClick={() => setDailyColCurrentPage(1)}
                                     disabled={dailyColCurrentPage === 1}
-                                    className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
+                                    className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
                                 >
                                     « First
                                 </button>
@@ -752,7 +752,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                     type="button"
                                     onClick={() => setDailyColCurrentPage(prev => Math.max(1, prev - 1))}
                                     disabled={dailyColCurrentPage === 1}
-                                    className="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
+                                    className="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
                                 >
                                     ‹ Prev
                                 </button>
@@ -777,7 +777,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                                 className={`w-8 h-8 rounded-xl text-xs font-black transition-all ${
                                                     dailyColCurrentPage === item
                                                         ? 'bg-indigo-600 text-white shadow-xs'
-                                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                                                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                                                 }`}
                                             >
                                                 {item}
@@ -789,7 +789,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                     type="button"
                                     onClick={() => setDailyColCurrentPage(prev => Math.min(totalDailyColPages, prev + 1))}
                                     disabled={dailyColCurrentPage === totalDailyColPages}
-                                    className="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
+                                    className="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
                                 >
                                     Next ›
                                 </button>
@@ -797,7 +797,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                     type="button"
                                     onClick={() => setDailyColCurrentPage(totalDailyColPages)}
                                     disabled={dailyColCurrentPage === totalDailyColPages}
-                                    className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
+                                    className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
                                 >
                                     Last »
                                 </button>
@@ -806,11 +806,11 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                     )}
 
                     {/* Bottom Payment Method Summary */}
-                    <div className="bg-slate-50 dark:bg-slate-950 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800/60">
-                        <h4 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider mb-4">Payment Method Aggregated Totals</h4>
+                    <div className="bg-slate-50 p-6 rounded-[2rem] border border-slate-100">
+                        <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider mb-4">Payment Method Aggregated Totals</h4>
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                             {Object.entries(paymentMethodSummary).map(([method, total]) => (
-                                <div key={method} className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-100 dark:border-slate-800">
+                                <div key={method} className="bg-white p-4 rounded-2xl border border-slate-100">
                                     <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">{method}</p>
                                     <p className="text-lg font-black text-emerald-600 mt-1">KSh {total.toLocaleString()}</p>
                                 </div>
@@ -1016,10 +1016,10 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                 const cbNetBalance = cbTotalDebit - cbTotalCredit;
 
                 return (
-                    <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm p-8 space-y-6">
+                    <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm p-8 space-y-6">
                         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                             <div>
-                                <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">Cash Book Ledger</h3>
+                                <h3 className="text-lg font-black text-slate-900 uppercase tracking-tight">Cash Book Ledger</h3>
                                 <p className="text-[10px] text-slate-400 font-medium">Double entry journal grouped by day with live Balance Brought Forward (bf)</p>
                             </div>
                             
@@ -1165,11 +1165,11 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                         </div>
 
                         {/* Filters block */}
-                        <div className="print:hidden bg-slate-50 dark:bg-slate-950 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 space-y-4">
+                        <div className="print:hidden bg-slate-50 p-6 rounded-[2rem] border border-slate-100 space-y-4">
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
                                 <div className="space-y-1.5">
                                     <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Reporting Period</label>
-                                    <select value={cbPeriod} onChange={e => { setCbPeriod(e.target.value as any); setCbCurrentPage(1); }} className="w-full py-2 px-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none text-xs font-bold text-slate-900 dark:text-white cursor-pointer">
+                                    <select value={cbPeriod} onChange={e => { setCbPeriod(e.target.value as any); setCbCurrentPage(1); }} className="w-full py-2 px-3 bg-white border border-slate-200 rounded-xl outline-none text-xs font-bold text-slate-900 cursor-pointer">
                                         <option value="all">All Time</option>
                                         <option value="this_month">This Month</option>
                                         <option value="last_month">Last Month</option>
@@ -1179,7 +1179,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
 
                                 <div className="space-y-1.5">
                                     <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Ledger View</label>
-                                    <select value={cbViewType} onChange={e => { setCbViewType(e.target.value as any); setCbCurrentPage(1); }} className="w-full py-2 px-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none text-xs font-bold text-slate-900 dark:text-white cursor-pointer">
+                                    <select value={cbViewType} onChange={e => { setCbViewType(e.target.value as any); setCbCurrentPage(1); }} className="w-full py-2 px-3 bg-white border border-slate-200 rounded-xl outline-none text-xs font-bold text-slate-900 cursor-pointer">
                                         <option value="unified">Unified Daily Summary</option>
                                         <option value="receipts">Receipts Cash Book (Debit Journal)</option>
                                         <option value="payments">Payments Cash Book (Credit Journal)</option>
@@ -1188,7 +1188,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
 
                                 <div className="space-y-1.5">
                                     <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Payment Modes Layout</label>
-                                    <select value={cbModesDisplay} onChange={e => setCbModesDisplay(e.target.value as any)} className="w-full py-2 px-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none text-xs font-bold text-slate-900 dark:text-white cursor-pointer">
+                                    <select value={cbModesDisplay} onChange={e => setCbModesDisplay(e.target.value as any)} className="w-full py-2 px-3 bg-white border border-slate-200 rounded-xl outline-none text-xs font-bold text-slate-900 cursor-pointer">
                                         <option value="columns">Vertical Columns (Bank | M-Pesa | Cheque | Cash)</option>
                                         <option value="stacked">Single Column (Stacked Modes)</option>
                                     </select>
@@ -1206,7 +1206,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                                 setCbSearch(e.target.value);
                                                 setCbCurrentPage(1);
                                             }}
-                                            className="w-full py-2 px-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none text-xs font-bold text-slate-900 dark:text-white placeholder:text-slate-400"
+                                            className="w-full py-2 px-3 bg-white border border-slate-200 rounded-xl outline-none text-xs font-bold text-slate-900 placeholder:text-slate-400"
                                         />
                                         {(cbPeriod !== 'all' || cbSearch || cbStartDate || cbEndDate) && (
                                             <button
@@ -1218,7 +1218,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                                     setCbSearch('');
                                                     setCbCurrentPage(1);
                                                 }}
-                                                className="px-3 py-2 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 text-slate-700 dark:text-slate-300 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer"
+                                                className="px-3 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer"
                                             >
                                                 Reset
                                             </button>
@@ -1228,22 +1228,22 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                             </div>
 
                             {cbPeriod === 'custom' && (
-                                <div className="flex flex-wrap gap-4 pt-2 border-t border-slate-200/60 dark:border-slate-800/60">
+                                <div className="flex flex-wrap gap-4 pt-2 border-t border-slate-200/60">
                                     <div className="w-full sm:w-48 space-y-1.5">
                                         <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Start Date</label>
-                                        <input type="date" value={cbStartDate} onChange={e => { setCbStartDate(e.target.value); setCbCurrentPage(1); }} className="w-full py-2 px-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none text-xs font-bold text-slate-900 dark:text-white" />
+                                        <input type="date" value={cbStartDate} onChange={e => { setCbStartDate(e.target.value); setCbCurrentPage(1); }} className="w-full py-2 px-3 bg-white border border-slate-200 rounded-xl outline-none text-xs font-bold text-slate-900" />
                                     </div>
                                     <div className="w-full sm:w-48 space-y-1.5">
                                         <label className="text-[9px] font-black text-slate-400 uppercase tracking-widest">End Date</label>
-                                        <input type="date" value={cbEndDate} onChange={e => { setCbEndDate(e.target.value); setCbCurrentPage(1); }} className="w-full py-2 px-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none text-xs font-bold text-slate-900 dark:text-white" />
+                                        <input type="date" value={cbEndDate} onChange={e => { setCbEndDate(e.target.value); setCbCurrentPage(1); }} className="w-full py-2 px-3 bg-white border border-slate-200 rounded-xl outline-none text-xs font-bold text-slate-900" />
                                     </div>
                                 </div>
                             )}
 
                             {/* Rows per page selector bar */}
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/60 dark:border-slate-800/60 text-xs text-slate-500">
+                            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/60 text-xs text-slate-500">
                                 <p className="font-bold">
-                                    Showing <span className="text-slate-900 dark:text-white font-black">{totalCbRecords === 0 ? 0 : (isCbAll ? 1 : (cbCurrentPage - 1) * cbPerPage + 1)}</span> to <span className="text-slate-900 dark:text-white font-black">{isCbAll ? totalCbRecords : Math.min(cbCurrentPage * cbPerPage, totalCbRecords)}</span> of <span className="text-slate-900 dark:text-white font-black">{totalCbRecords}</span> days
+                                    Showing <span className="text-slate-900 font-black">{totalCbRecords === 0 ? 0 : (isCbAll ? 1 : (cbCurrentPage - 1) * cbPerPage + 1)}</span> to <span className="text-slate-900 font-black">{isCbAll ? totalCbRecords : Math.min(cbCurrentPage * cbPerPage, totalCbRecords)}</span> of <span className="text-slate-900 font-black">{totalCbRecords}</span> days
                                 </p>
 
                                 <div className="flex items-center gap-2">
@@ -1259,7 +1259,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                             className={`px-2.5 py-1 rounded-lg text-[10px] font-black transition-all cursor-pointer ${
                                                 cbPerPage === size
                                                     ? 'bg-indigo-600 text-white shadow-xs'
-                                                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
+                                                    : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
                                             }`}
                                         >
                                             {size === 0 ? 'All' : size}
@@ -1300,39 +1300,39 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                                 <React.Fragment key={idx}>
                                                     <tr 
                                                         onClick={() => setExpandedCbDates(prev => prev.includes(day.date) ? prev.filter(d => d !== day.date) : [...prev, day.date])}
-                                                        className="border-b border-slate-50 dark:border-slate-800/50 hover:bg-slate-50 dark:hover:bg-slate-800/30 cursor-pointer transition-colors"
+                                                        className="border-b border-slate-50 hover:bg-slate-50 cursor-pointer transition-colors"
                                                     >
-                                                        <TD cls="font-bold text-slate-900 dark:text-white flex items-center gap-1.5 whitespace-nowrap">
+                                                        <TD cls="font-bold text-slate-900 flex items-center gap-1.5 whitespace-nowrap">
                                                             <span className="print:hidden text-[9px] text-slate-400">{isExpanded ? '▼' : '▶'}</span>
                                                             {day.date}
                                                         </TD>
                                                         <TD cls="text-slate-500 font-bold whitespace-nowrap">KSh {day.bf.toLocaleString()}</TD>
-                                                        <TD cls="text-xs font-bold text-indigo-600 dark:text-indigo-400 whitespace-nowrap">
+                                                        <TD cls="text-xs font-bold text-indigo-600 whitespace-nowrap">
                                                             <span className="whitespace-nowrap">{day.receiptRange || '—'}</span>
                                                         </TD>
                                                         {cbModesDisplay === 'columns' ? (
                                                             <>
-                                                                <TD cls="font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap">
-                                                                    {day.methods?.['Bank Transfer'] > 0 ? `KSh ${day.methods['Bank Transfer'].toLocaleString()}` : <span className="text-slate-300 dark:text-slate-600">—</span>}
+                                                                <TD cls="font-semibold text-slate-800 whitespace-nowrap">
+                                                                    {day.methods?.['Bank Transfer'] > 0 ? `KSh ${day.methods['Bank Transfer'].toLocaleString()}` : <span className="text-slate-300">—</span>}
                                                                 </TD>
-                                                                <TD cls="font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                                                                    {day.methods?.['M-Pesa'] > 0 ? `KSh ${day.methods['M-Pesa'].toLocaleString()}` : <span className="text-slate-300 dark:text-slate-600">—</span>}
+                                                                <TD cls="font-semibold text-emerald-700 whitespace-nowrap">
+                                                                    {day.methods?.['M-Pesa'] > 0 ? `KSh ${day.methods['M-Pesa'].toLocaleString()}` : <span className="text-slate-300">—</span>}
                                                                 </TD>
-                                                                <TD cls="font-semibold text-blue-700 dark:text-blue-400 whitespace-nowrap">
-                                                                    {day.methods?.['Cheque'] > 0 ? `KSh ${day.methods['Cheque'].toLocaleString()}` : <span className="text-slate-300 dark:text-slate-600">—</span>}
+                                                                <TD cls="font-semibold text-blue-700 whitespace-nowrap">
+                                                                    {day.methods?.['Cheque'] > 0 ? `KSh ${day.methods['Cheque'].toLocaleString()}` : <span className="text-slate-300">—</span>}
                                                                 </TD>
-                                                                <TD cls="font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap">
-                                                                    {day.methods?.['Cash'] > 0 ? `KSh ${day.methods['Cash'].toLocaleString()}` : <span className="text-slate-300 dark:text-slate-600">—</span>}
+                                                                <TD cls="font-semibold text-amber-700 whitespace-nowrap">
+                                                                    {day.methods?.['Cash'] > 0 ? `KSh ${day.methods['Cash'].toLocaleString()}` : <span className="text-slate-300">—</span>}
                                                                 </TD>
                                                             </>
                                                         ) : (
-                                                            <TD cls="text-[11px] text-slate-600 dark:text-slate-400">
+                                                            <TD cls="text-[11px] text-slate-600">
                                                                 {day.debit > 0 && day.activeMethodsBreakdown && day.activeMethodsBreakdown.length > 0 ? (
                                                                     <div className="flex flex-col gap-1 py-0.5">
                                                                         {day.activeMethodsBreakdown.map((mb: any, mIdx: number) => (
                                                                             <div key={mIdx} className="flex items-center gap-1.5 whitespace-nowrap">
-                                                                                <span className="font-semibold text-slate-600 dark:text-slate-400">{mb.method}:</span>
-                                                                                <span className="font-bold text-slate-900 dark:text-white">KSh {mb.amount.toLocaleString()}</span>
+                                                                                <span className="font-semibold text-slate-600">{mb.method}:</span>
+                                                                                <span className="font-bold text-slate-900">KSh {mb.amount.toLocaleString()}</span>
                                                                             </div>
                                                                         ))}
                                                                     </div>
@@ -1341,18 +1341,18 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                                         )}
                                                         <TD cls="font-black text-emerald-600 whitespace-nowrap">{day.debit > 0 ? `KSh ${day.debit.toLocaleString()}` : '—'}</TD>
                                                         <TD cls="font-black text-rose-600 whitespace-nowrap">{day.credit > 0 ? `KSh ${day.credit.toLocaleString()}` : '—'}</TD>
-                                                        <TD cls="font-black text-slate-900 dark:text-white whitespace-nowrap">KSh {day.cf.toLocaleString()}</TD>
+                                                        <TD cls="font-black text-slate-900 whitespace-nowrap">KSh {day.cf.toLocaleString()}</TD>
                                                     </tr>
                                                     {isExpanded && (
-                                                        <tr className="print:hidden bg-slate-50/50 dark:bg-slate-950/20">
-                                                            <td colSpan={cbModesDisplay === 'columns' ? 10 : 7} className="p-4 border-b border-slate-100 dark:border-slate-800">
-                                                                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800/80 p-4 space-y-4 shadow-sm text-left">
+                                                        <tr className="print:hidden bg-slate-50/50">
+                                                            <td colSpan={cbModesDisplay === 'columns' ? 10 : 7} className="p-4 border-b border-slate-100">
+                                                                <div className="bg-white rounded-2xl border border-slate-100 p-4 space-y-4 shadow-sm text-left">
                                                                     {day.debit > 0 && (
                                                                         <div>
                                                                             <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2">Itemized Inflows (Receipts)</p>
                                                                             <div className="space-y-1.5 max-h-40 overflow-y-auto pr-2">
                                                                                 {day.receiptsList.map((r: any, rIdx: number) => (
-                                                                                    <div key={rIdx} className="flex justify-between text-[11px] font-medium text-slate-600 dark:text-slate-400 border-b border-slate-50 dark:border-slate-800/40 pb-1">
+                                                                                    <div key={rIdx} className="flex justify-between text-[11px] font-medium text-slate-600 border-b border-slate-50 pb-1">
                                                                                         <span>{r.particulars} ({r.ref}) · <span className="font-bold text-slate-500">{r.method}</span></span>
                                                                                         <span className="font-bold text-emerald-600">KSh {r.debit.toLocaleString()}</span>
                                                                                     </div>
@@ -1365,7 +1365,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                                                             <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2">Itemized Outflows (Expenses)</p>
                                                                             <div className="space-y-1.5 max-h-40 overflow-y-auto pr-2">
                                                                                 {day.expensesList.map((e: any, eIdx: number) => (
-                                                                                    <div key={eIdx} className="flex justify-between text-[11px] font-medium text-slate-600 dark:text-slate-400 border-b border-slate-50 dark:border-slate-800/40 pb-1">
+                                                                                    <div key={eIdx} className="flex justify-between text-[11px] font-medium text-slate-600 border-b border-slate-50 pb-1">
                                                                                         <span>{e.particulars} ({e.ref})</span>
                                                                                         <span className="font-bold text-rose-600">KSh {e.credit.toLocaleString()}</span>
                                                                                     </div>
@@ -1420,39 +1420,39 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                                 <React.Fragment key={idx}>
                                                     <tr 
                                                         onClick={() => setExpandedCbDates(prev => prev.includes(day.date) ? prev.filter(d => d !== day.date) : [...prev, day.date])}
-                                                        className="border-b border-slate-50 dark:border-slate-800/50 hover:bg-slate-50 dark:hover:bg-slate-800/30 cursor-pointer transition-colors"
+                                                        className="border-b border-slate-50 hover:bg-slate-50 cursor-pointer transition-colors"
                                                     >
-                                                        <TD cls="font-bold text-slate-900 dark:text-white flex items-center gap-1.5 whitespace-nowrap">
+                                                        <TD cls="font-bold text-slate-900 flex items-center gap-1.5 whitespace-nowrap">
                                                             <span className="print:hidden text-[9px] text-slate-400">{isExpanded ? '▼' : '▶'}</span>
                                                             {day.date}
                                                         </TD>
                                                         <TD cls="text-slate-500 font-bold whitespace-nowrap">KSh {day.bf.toLocaleString()}</TD>
-                                                        <TD cls="text-xs font-bold text-indigo-600 dark:text-indigo-400 whitespace-nowrap">
+                                                        <TD cls="text-xs font-bold text-indigo-600 whitespace-nowrap">
                                                             <span className="whitespace-nowrap">{day.receiptRange || '—'}</span>
                                                         </TD>
                                                         {cbModesDisplay === 'columns' ? (
                                                             <>
-                                                                <TD cls="font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap">
-                                                                    {day.methods?.['Bank Transfer'] > 0 ? `KSh ${day.methods['Bank Transfer'].toLocaleString()}` : <span className="text-slate-300 dark:text-slate-600">—</span>}
+                                                                <TD cls="font-semibold text-slate-800 whitespace-nowrap">
+                                                                    {day.methods?.['Bank Transfer'] > 0 ? `KSh ${day.methods['Bank Transfer'].toLocaleString()}` : <span className="text-slate-300">—</span>}
                                                                 </TD>
-                                                                <TD cls="font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                                                                    {day.methods?.['M-Pesa'] > 0 ? `KSh ${day.methods['M-Pesa'].toLocaleString()}` : <span className="text-slate-300 dark:text-slate-600">—</span>}
+                                                                <TD cls="font-semibold text-emerald-700 whitespace-nowrap">
+                                                                    {day.methods?.['M-Pesa'] > 0 ? `KSh ${day.methods['M-Pesa'].toLocaleString()}` : <span className="text-slate-300">—</span>}
                                                                 </TD>
-                                                                <TD cls="font-semibold text-blue-700 dark:text-blue-400 whitespace-nowrap">
-                                                                    {day.methods?.['Cheque'] > 0 ? `KSh ${day.methods['Cheque'].toLocaleString()}` : <span className="text-slate-300 dark:text-slate-600">—</span>}
+                                                                <TD cls="font-semibold text-blue-700 whitespace-nowrap">
+                                                                    {day.methods?.['Cheque'] > 0 ? `KSh ${day.methods['Cheque'].toLocaleString()}` : <span className="text-slate-300">—</span>}
                                                                 </TD>
-                                                                <TD cls="font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap">
-                                                                    {day.methods?.['Cash'] > 0 ? `KSh ${day.methods['Cash'].toLocaleString()}` : <span className="text-slate-300 dark:text-slate-600">—</span>}
+                                                                <TD cls="font-semibold text-amber-700 whitespace-nowrap">
+                                                                    {day.methods?.['Cash'] > 0 ? `KSh ${day.methods['Cash'].toLocaleString()}` : <span className="text-slate-300">—</span>}
                                                                 </TD>
                                                             </>
                                                         ) : (
-                                                            <TD cls="text-[11px] text-slate-600 dark:text-slate-400">
+                                                            <TD cls="text-[11px] text-slate-600">
                                                                 {day.activeMethodsBreakdown && day.activeMethodsBreakdown.length > 0 ? (
                                                                     <div className="flex flex-col gap-1 py-0.5">
                                                                         {day.activeMethodsBreakdown.map((mb: any, mIdx: number) => (
                                                                             <div key={mIdx} className="flex items-center gap-1.5 whitespace-nowrap">
-                                                                                <span className="font-semibold text-slate-600 dark:text-slate-400">{mb.method}:</span>
-                                                                                <span className="font-bold text-slate-900 dark:text-white">KSh {mb.amount.toLocaleString()}</span>
+                                                                                <span className="font-semibold text-slate-600">{mb.method}:</span>
+                                                                                <span className="font-bold text-slate-900">KSh {mb.amount.toLocaleString()}</span>
                                                                             </div>
                                                                         ))}
                                                                     </div>
@@ -1460,16 +1460,16 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                                             </TD>
                                                         )}
                                                         <TD cls="font-black text-emerald-600 whitespace-nowrap">KSh {day.debit.toLocaleString()}</TD>
-                                                        <TD cls="font-black text-slate-900 dark:text-white whitespace-nowrap">KSh {day.cf.toLocaleString()}</TD>
+                                                        <TD cls="font-black text-slate-900 whitespace-nowrap">KSh {day.cf.toLocaleString()}</TD>
                                                     </tr>
                                                     {isExpanded && (
-                                                        <tr className="print:hidden bg-slate-50/50 dark:bg-slate-950/20">
-                                                            <td colSpan={cbModesDisplay === 'columns' ? 9 : 6} className="p-4 border-b border-slate-100 dark:border-slate-800">
-                                                                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800/80 p-4 space-y-4 shadow-sm text-left">
+                                                        <tr className="print:hidden bg-slate-50/50">
+                                                            <td colSpan={cbModesDisplay === 'columns' ? 9 : 6} className="p-4 border-b border-slate-100">
+                                                                <div className="bg-white rounded-2xl border border-slate-100 p-4 space-y-4 shadow-sm text-left">
                                                                     <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2">Itemized Inflows (Receipts)</p>
                                                                     <div className="space-y-1.5 max-h-40 overflow-y-auto pr-2">
                                                                         {day.receiptsList.map((r: any, rIdx: number) => (
-                                                                            <div key={rIdx} className="flex justify-between text-[11px] font-medium text-slate-600 dark:text-slate-400 border-b border-slate-50 dark:border-slate-800/40 pb-1">
+                                                                            <div key={rIdx} className="flex justify-between text-[11px] font-medium text-slate-600 border-b border-slate-50 pb-1">
                                                                                 <span>{r.particulars} ({r.ref}) · <span className="font-bold text-slate-500">{r.method}</span></span>
                                                                                 <span className="font-bold text-emerald-600">KSh {r.debit.toLocaleString()}</span>
                                                                             </div>
@@ -1512,27 +1512,27 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                                 <React.Fragment key={idx}>
                                                     <tr 
                                                         onClick={() => setExpandedCbDates(prev => prev.includes(day.date) ? prev.filter(d => d !== day.date) : [...prev, day.date])}
-                                                        className="border-b border-slate-50 dark:border-slate-800/50 hover:bg-slate-50 dark:hover:bg-slate-800/30 cursor-pointer transition-colors"
+                                                        className="border-b border-slate-50 hover:bg-slate-50 cursor-pointer transition-colors"
                                                     >
-                                                        <TD cls="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                                                        <TD cls="font-bold text-slate-900 flex items-center gap-1.5">
                                                             <span className="print:hidden text-[9px] text-slate-400">{isExpanded ? '▼' : '▶'}</span>
                                                             {day.date}
                                                         </TD>
                                                         <TD cls="text-slate-500 font-bold">KSh {day.bf.toLocaleString()}</TD>
-                                                        <TD cls="text-[10px] text-slate-600 dark:text-slate-400">
+                                                        <TD cls="text-[10px] text-slate-600">
                                                             <span className="font-semibold text-rose-600">{day.expensesList.length} expenses recorded</span>
                                                         </TD>
                                                         <TD cls="font-black text-rose-600">KSh {day.credit.toLocaleString()}</TD>
-                                                        <TD cls="font-black text-slate-900 dark:text-white">KSh {day.cf.toLocaleString()}</TD>
+                                                        <TD cls="font-black text-slate-900">KSh {day.cf.toLocaleString()}</TD>
                                                     </tr>
                                                     {isExpanded && (
-                                                        <tr className="print:hidden bg-slate-50/50 dark:bg-slate-950/20">
-                                                            <td colSpan={5} className="p-4 border-b border-slate-100 dark:border-slate-800">
-                                                                <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800/80 p-4 space-y-4 shadow-sm text-left">
+                                                        <tr className="print:hidden bg-slate-50/50">
+                                                            <td colSpan={5} className="p-4 border-b border-slate-100">
+                                                                <div className="bg-white rounded-2xl border border-slate-100 p-4 space-y-4 shadow-sm text-left">
                                                                     <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2">Itemized Outflows (Expenses)</p>
                                                                     <div className="space-y-1.5 max-h-40 overflow-y-auto pr-2">
                                                                         {day.expensesList.map((e: any, eIdx: number) => (
-                                                                            <div key={eIdx} className="flex justify-between text-[11px] font-medium text-slate-600 dark:text-slate-400 border-b border-slate-50 dark:border-slate-800/40 pb-1">
+                                                                            <div key={eIdx} className="flex justify-between text-[11px] font-medium text-slate-600 border-b border-slate-50 pb-1">
                                                                                 <span>{e.particulars} ({e.ref})</span>
                                                                                 <span className="font-bold text-rose-600">KSh {e.credit.toLocaleString()}</span>
                                                                             </div>
@@ -1557,9 +1557,9 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
 
                         {/* Cash Book Pagination Bar */}
                         {!isCbAll && totalCbPages > 1 && (
-                            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-6 border-t border-slate-100 dark:border-slate-800/80">
+                            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-6 border-t border-slate-100">
                                 <p className="text-xs text-slate-400 font-bold">
-                                    Page <span className="text-slate-900 dark:text-white font-black">{cbCurrentPage}</span> of <span className="text-slate-900 dark:text-white font-black">{totalCbPages}</span>
+                                    Page <span className="text-slate-900 font-black">{cbCurrentPage}</span> of <span className="text-slate-900 font-black">{totalCbPages}</span>
                                 </p>
 
                                 <div className="flex items-center gap-1.5">
@@ -1567,7 +1567,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                         type="button"
                                         onClick={() => setCbCurrentPage(1)}
                                         disabled={cbCurrentPage === 1}
-                                        className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
+                                        className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
                                     >
                                         « First
                                     </button>
@@ -1575,7 +1575,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                         type="button"
                                         onClick={() => setCbCurrentPage(prev => Math.max(1, prev - 1))}
                                         disabled={cbCurrentPage === 1}
-                                        className="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
+                                        className="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
                                     >
                                         ‹ Prev
                                     </button>
@@ -1600,7 +1600,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                                     className={`w-8 h-8 rounded-xl text-xs font-black transition-all cursor-pointer ${
                                                         cbCurrentPage === item
                                                             ? 'bg-indigo-600 text-white shadow-xs'
-                                                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                                                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                                                     }`}
                                                 >
                                                     {item}
@@ -1612,7 +1612,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                         type="button"
                                         onClick={() => setCbCurrentPage(prev => Math.min(totalCbPages, prev + 1))}
                                         disabled={cbCurrentPage === totalCbPages}
-                                        className="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
+                                        className="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
                                     >
                                         Next ›
                                     </button>
@@ -1620,7 +1620,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                         type="button"
                                         onClick={() => setCbCurrentPage(totalCbPages)}
                                         disabled={cbCurrentPage === totalCbPages}
-                                        className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
+                                        className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
                                     >
                                         Last »
                                     </button>
@@ -1680,10 +1680,10 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                 const totalArrearsSum = searchedFeeRegister.reduce((s, it) => s + it.arrears, 0);
 
                 return (
-                    <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm p-8 space-y-6">
+                    <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm p-8 space-y-6">
                         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                             <div>
-                                <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">Fee Register Summary</h3>
+                                <h3 className="text-lg font-black text-slate-900 uppercase tracking-tight">Fee Register Summary</h3>
                                 <p className="text-[10px] text-slate-400 font-medium">Term-by-term installment details, pre-payments, and outstanding arrears</p>
                             </div>
                             <div className="flex flex-wrap items-center gap-2.5 print:hidden">
@@ -1784,7 +1784,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                         </div>
 
                         {/* Filters block */}
-                        <div className="print:hidden bg-slate-50 dark:bg-slate-950 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 space-y-4">
+                        <div className="print:hidden bg-slate-50 p-6 rounded-[2rem] border border-slate-100 space-y-4">
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
                                 {/* Form / Class Filter */}
                                 <div className="space-y-1.5">
@@ -1796,7 +1796,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                             setFeeRegStream('All');
                                             setFeeRegCurrentPage(1);
                                         }} 
-                                        className="w-full py-2 px-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none text-xs font-bold text-slate-900 dark:text-white cursor-pointer"
+                                        className="w-full py-2 px-3 bg-white border border-slate-200 rounded-xl outline-none text-xs font-bold text-slate-900 cursor-pointer"
                                     >
                                         <option value="All">All Classes</option>
                                         {feeRegClasses.map(cls => (
@@ -1814,7 +1814,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                             setFeeRegStream(e.target.value);
                                             setFeeRegCurrentPage(1);
                                         }} 
-                                        className="w-full py-2 px-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none text-xs font-bold text-slate-900 dark:text-white cursor-pointer"
+                                        className="w-full py-2 px-3 bg-white border border-slate-200 rounded-xl outline-none text-xs font-bold text-slate-900 cursor-pointer"
                                     >
                                         <option value="All">All Streams</option>
                                         {feeRegStreams.map(st => (
@@ -1835,7 +1835,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                                 setFeeRegSearch(e.target.value);
                                                 setFeeRegCurrentPage(1);
                                             }}
-                                            className="w-full py-2 px-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none text-xs font-bold text-slate-900 dark:text-white placeholder:text-slate-400"
+                                            className="w-full py-2 px-3 bg-white border border-slate-200 rounded-xl outline-none text-xs font-bold text-slate-900 placeholder:text-slate-400"
                                         />
                                         {((feeRegClass !== '' && feeRegClass !== 'All') || (feeRegStream !== '' && feeRegStream !== 'All') || feeRegSearch) && (
                                             <button
@@ -1846,7 +1846,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                                     setFeeRegSearch('');
                                                     setFeeRegCurrentPage(1);
                                                 }}
-                                                className="px-3 py-2 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 text-slate-700 dark:text-slate-300 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer"
+                                                className="px-3 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer"
                                             >
                                                 Reset
                                             </button>
@@ -1856,9 +1856,9 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                             </div>
 
                             {/* Rows per page selector bar */}
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/60 dark:border-slate-800/60 text-xs text-slate-500">
+                            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/60 text-xs text-slate-500">
                                 <p className="font-bold">
-                                    Showing <span className="text-slate-900 dark:text-white font-black">{totalFeeRegRecords === 0 ? 0 : (isFeeRegAll ? 1 : (feeRegCurrentPage - 1) * feeRegPerPage + 1)}</span> to <span className="text-slate-900 dark:text-white font-black">{isFeeRegAll ? totalFeeRegRecords : Math.min(feeRegCurrentPage * feeRegPerPage, totalFeeRegRecords)}</span> of <span className="text-slate-900 dark:text-white font-black">{totalFeeRegRecords}</span> students
+                                    Showing <span className="text-slate-900 font-black">{totalFeeRegRecords === 0 ? 0 : (isFeeRegAll ? 1 : (feeRegCurrentPage - 1) * feeRegPerPage + 1)}</span> to <span className="text-slate-900 font-black">{isFeeRegAll ? totalFeeRegRecords : Math.min(feeRegCurrentPage * feeRegPerPage, totalFeeRegRecords)}</span> of <span className="text-slate-900 font-black">{totalFeeRegRecords}</span> students
                                 </p>
 
                                 <div className="flex items-center gap-2">
@@ -1874,7 +1874,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                             className={`px-2.5 py-1 rounded-lg text-[10px] font-black transition-all cursor-pointer ${
                                                 feeRegPerPage === size
                                                     ? 'bg-indigo-600 text-white shadow-xs'
-                                                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
+                                                    : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
                                             }`}
                                         >
                                             {size === 0 ? 'All' : size}
@@ -1885,73 +1885,73 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                         </div>
 
                         <div className="overflow-x-auto">
-                            <table className="w-full text-left border-collapse border border-slate-100 dark:border-slate-800/40">
+                            <table className="w-full text-left border-collapse border border-slate-100">
                                 <thead>
-                                    <tr className="bg-slate-50 dark:bg-slate-950/50">
-                                        <th rowSpan={2} className="py-3 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 dark:border-slate-800/60 whitespace-nowrap">Name</th>
-                                        <th rowSpan={2} className="py-3 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 dark:border-slate-800/60 whitespace-nowrap">Adm.No</th>
-                                        <th rowSpan={2} className="py-3 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 dark:border-slate-800/60 whitespace-nowrap text-right">Amount Bf.</th>
-                                        <th colSpan={2} className="py-2 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 dark:border-slate-800/60 text-center">1st TERM INSTALLMENTS</th>
-                                        <th colSpan={2} className="py-2 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 dark:border-slate-800/60 text-center">2nd TERM INSTALLMENTS</th>
-                                        <th colSpan={2} className="py-2 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 dark:border-slate-800/60 text-center">3rd TERM INSTALLMENTS</th>
-                                        <th rowSpan={2} className="py-3 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 dark:border-slate-800/60 whitespace-nowrap text-right">TOTAL</th>
-                                        <th rowSpan={2} className="py-3 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 dark:border-slate-800/60 whitespace-nowrap text-right">PREPAID</th>
-                                        <th rowSpan={2} className="py-3 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 dark:border-slate-800/60 whitespace-nowrap text-right">ARREARS</th>
+                                    <tr className="bg-slate-50">
+                                        <th rowSpan={2} className="py-3 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 whitespace-nowrap">Name</th>
+                                        <th rowSpan={2} className="py-3 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 whitespace-nowrap">Adm.No</th>
+                                        <th rowSpan={2} className="py-3 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 whitespace-nowrap text-right">Amount Bf.</th>
+                                        <th colSpan={2} className="py-2 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 text-center">1st TERM INSTALLMENTS</th>
+                                        <th colSpan={2} className="py-2 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 text-center">2nd TERM INSTALLMENTS</th>
+                                        <th colSpan={2} className="py-2 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 text-center">3rd TERM INSTALLMENTS</th>
+                                        <th rowSpan={2} className="py-3 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 whitespace-nowrap text-right">TOTAL</th>
+                                        <th rowSpan={2} className="py-3 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 whitespace-nowrap text-right">PREPAID</th>
+                                        <th rowSpan={2} className="py-3 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 whitespace-nowrap text-right">ARREARS</th>
                                     </tr>
-                                    <tr className="bg-slate-50 dark:bg-slate-950/50">
-                                        <th className="py-2 px-2 font-bold text-slate-400 text-[8px] uppercase border border-slate-100 dark:border-slate-800/60 text-center">No. Of. Inst.</th>
-                                        <th className="py-2 px-2 font-bold text-slate-400 text-[8px] uppercase border border-slate-100 dark:border-slate-800/60 text-right">Term 1 Amount</th>
-                                        <th className="py-2 px-2 font-bold text-slate-400 text-[8px] uppercase border border-slate-100 dark:border-slate-800/60 text-center">No. Of. Inst.</th>
-                                        <th className="py-2 px-2 font-bold text-slate-400 text-[8px] uppercase border border-slate-100 dark:border-slate-800/60 text-right">Term 2 Amount</th>
-                                        <th className="py-2 px-2 font-bold text-slate-400 text-[8px] uppercase border border-slate-100 dark:border-slate-800/60 text-center">No. Of. Inst.</th>
-                                        <th className="py-2 px-2 font-bold text-slate-400 text-[8px] uppercase border border-slate-100 dark:border-slate-800/60 text-right">Term 3 Amount</th>
+                                    <tr className="bg-slate-50">
+                                        <th className="py-2 px-2 font-bold text-slate-400 text-[8px] uppercase border border-slate-100 text-center">No. Of. Inst.</th>
+                                        <th className="py-2 px-2 font-bold text-slate-400 text-[8px] uppercase border border-slate-100 text-right">Term 1 Amount</th>
+                                        <th className="py-2 px-2 font-bold text-slate-400 text-[8px] uppercase border border-slate-100 text-center">No. Of. Inst.</th>
+                                        <th className="py-2 px-2 font-bold text-slate-400 text-[8px] uppercase border border-slate-100 text-right">Term 2 Amount</th>
+                                        <th className="py-2 px-2 font-bold text-slate-400 text-[8px] uppercase border border-slate-100 text-center">No. Of. Inst.</th>
+                                        <th className="py-2 px-2 font-bold text-slate-400 text-[8px] uppercase border border-slate-100 text-right">Term 3 Amount</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     {paginatedFeeRegister.map((s, i) => (
-                                        <tr key={i} className="border-b border-slate-50 dark:border-slate-800/50 hover:bg-slate-50 dark:hover:bg-slate-800/30 text-[11px]">
-                                            <td className="py-2.5 px-3 font-bold text-slate-800 dark:text-white border border-slate-50 dark:border-slate-800/40 whitespace-nowrap">
+                                        <tr key={i} className="border-b border-slate-50 hover:bg-slate-50 text-[11px]">
+                                            <td className="py-2.5 px-3 font-bold text-slate-800 border border-slate-50 whitespace-nowrap">
                                                 <div>{s.name}</div>
                                                 <div className="text-[9px] font-medium text-slate-400">
                                                     {s.class}{s.stream && s.stream !== '—' ? ` • ${s.stream}` : ''}
                                                 </div>
                                             </td>
-                                            <td className="py-2.5 px-3 text-slate-500 border border-slate-50 dark:border-slate-800/40">{s.admissionNumber}</td>
-                                            <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300 border border-slate-50 dark:border-slate-800/40 text-right font-medium">
+                                            <td className="py-2.5 px-3 text-slate-500 border border-slate-50">{s.admissionNumber}</td>
+                                            <td className="py-2.5 px-3 text-slate-700 border border-slate-50 text-right font-medium">
                                                 {s.bf > 0 ? `KSh ${s.bf.toLocaleString()}` : '0.00'}
                                             </td>
-                                            <td className="py-2.5 px-3 text-slate-600 dark:text-slate-400 border border-slate-50 dark:border-slate-800/40 text-center font-bold">
+                                            <td className="py-2.5 px-3 text-slate-600 border border-slate-50 text-center font-bold">
                                                 {s.t1Count > 0 ? s.t1Count : '—'}
                                             </td>
-                                            <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300 border border-slate-50 dark:border-slate-800/40 text-right font-medium">
+                                            <td className="py-2.5 px-3 text-slate-700 border border-slate-50 text-right font-medium">
                                                 {s.t1Amount > 0 ? `KSh ${s.t1Amount.toLocaleString()}` : '0.00'}
                                             </td>
-                                            <td className="py-2.5 px-3 text-slate-600 dark:text-slate-400 border border-slate-50 dark:border-slate-800/40 text-center font-bold">
+                                            <td className="py-2.5 px-3 text-slate-600 border border-slate-50 text-center font-bold">
                                                 {s.t2Count > 0 ? s.t2Count : '—'}
                                             </td>
-                                            <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300 border border-slate-50 dark:border-slate-800/40 text-right font-medium">
+                                            <td className="py-2.5 px-3 text-slate-700 border border-slate-50 text-right font-medium">
                                                 {s.t2Amount > 0 ? `KSh ${s.t2Amount.toLocaleString()}` : '0.00'}
                                             </td>
-                                            <td className="py-2.5 px-3 text-slate-600 dark:text-slate-400 border border-slate-50 dark:border-slate-800/40 text-center font-bold">
+                                            <td className="py-2.5 px-3 text-slate-600 border border-slate-50 text-center font-bold">
                                                 {s.t3Count > 0 ? s.t3Count : '—'}
                                             </td>
-                                            <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300 border border-slate-50 dark:border-slate-800/40 text-right font-medium">
+                                            <td className="py-2.5 px-3 text-slate-700 border border-slate-50 text-right font-medium">
                                                 {s.t3Amount > 0 ? `KSh ${s.t3Amount.toLocaleString()}` : '0.00'}
                                             </td>
-                                            <td className="py-2.5 px-3 font-black text-slate-900 dark:text-white border border-slate-50 dark:border-slate-800/40 text-right">
+                                            <td className="py-2.5 px-3 font-black text-slate-900 border border-slate-50 text-right">
                                                 KSh {s.totalPaid.toLocaleString()}
                                             </td>
-                                            <td className="py-2.5 px-3 font-black text-emerald-600 border border-slate-50 dark:border-slate-800/40 text-right">
+                                            <td className="py-2.5 px-3 font-black text-emerald-600 border border-slate-50 text-right">
                                                 {s.prepaid > 0 ? `KSh ${s.prepaid.toLocaleString()}` : '0.00'}
                                             </td>
-                                            <td className="py-2.5 px-3 font-black text-rose-600 border border-slate-50 dark:border-slate-800/40 text-right">
+                                            <td className="py-2.5 px-3 font-black text-rose-600 border border-slate-50 text-right">
                                                 {s.arrears > 0 ? `KSh ${s.arrears.toLocaleString()}` : '0.00'}
                                             </td>
                                         </tr>
                                     ))}
 
                                     {searchedFeeRegister.length > 0 && (
-                                        <tr className="bg-slate-50 dark:bg-slate-950 font-black text-[11px] text-slate-900 dark:text-white border-t-2 border-slate-200 dark:border-slate-800">
+                                        <tr className="bg-slate-50 font-black text-[11px] text-slate-900 border-t-2 border-slate-200">
                                             <td colSpan={2} className="py-3 px-3 text-right uppercase tracking-wider">TOTAL SUMMARY:</td>
                                             <td className="py-3 px-3 text-right">KSh {totalBfSum.toLocaleString()}</td>
                                             <td colSpan={2} className="py-3 px-3 text-right">KSh {totalT1Sum.toLocaleString()}</td>
@@ -1965,7 +1965,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
 
                                     {searchedFeeRegister.length === 0 && (
                                         <tr>
-                                            <td colSpan={12} className="py-8 text-center text-slate-400 font-medium border border-slate-50 dark:border-slate-800/40">No fee payments registered matching criteria.</td>
+                                            <td colSpan={12} className="py-8 text-center text-slate-400 font-medium border border-slate-50">No fee payments registered matching criteria.</td>
                                         </tr>
                                     )}
                                 </tbody>
@@ -1974,9 +1974,9 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
 
                         {/* Fee Register Pagination Bar */}
                         {!isFeeRegAll && totalFeeRegPages > 1 && (
-                            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-6 border-t border-slate-100 dark:border-slate-800/80">
+                            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-6 border-t border-slate-100">
                                 <p className="text-xs text-slate-400 font-bold">
-                                    Page <span className="text-slate-900 dark:text-white font-black">{feeRegCurrentPage}</span> of <span className="text-slate-900 dark:text-white font-black">{totalFeeRegPages}</span>
+                                    Page <span className="text-slate-900 font-black">{feeRegCurrentPage}</span> of <span className="text-slate-900 font-black">{totalFeeRegPages}</span>
                                 </p>
 
                                 <div className="flex items-center gap-1.5">
@@ -1984,7 +1984,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                         type="button"
                                         onClick={() => setFeeRegCurrentPage(1)}
                                         disabled={feeRegCurrentPage === 1}
-                                        className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
+                                        className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
                                     >
                                         « First
                                     </button>
@@ -1992,7 +1992,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                         type="button"
                                         onClick={() => setFeeRegCurrentPage(prev => Math.max(1, prev - 1))}
                                         disabled={feeRegCurrentPage === 1}
-                                        className="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
+                                        className="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
                                     >
                                         ‹ Prev
                                     </button>
@@ -2017,7 +2017,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                                     className={`w-8 h-8 rounded-xl text-xs font-black transition-all cursor-pointer ${
                                                         feeRegCurrentPage === item
                                                             ? 'bg-indigo-600 text-white shadow-xs'
-                                                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                                                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                                                     }`}
                                                 >
                                                     {item}
@@ -2029,7 +2029,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                         type="button"
                                         onClick={() => setFeeRegCurrentPage(prev => Math.min(totalFeeRegPages, prev + 1))}
                                         disabled={feeRegCurrentPage === totalFeeRegPages}
-                                        className="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
+                                        className="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
                                     >
                                         Next ›
                                     </button>
@@ -2037,7 +2037,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                         type="button"
                                         onClick={() => setFeeRegCurrentPage(totalFeeRegPages)}
                                         disabled={feeRegCurrentPage === totalFeeRegPages}
-                                        className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
+                                        className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
                                     >
                                         Last »
                                     </button>
@@ -2065,11 +2065,11 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                 } = computeCashFlowSummary(fyReceipts, fyExpenses);
 
                 const SectionTitle = ({ title }: { title: string }) => (
-                    <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest border-b border-slate-100 dark:border-slate-800 pb-2 mb-3">{title}</h4>
+                    <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest border-b border-slate-100 pb-2 mb-3">{title}</h4>
                 );
 
                 const Row = ({ label, val, isBold = false, isSubtotal = false }: { label: string; val: number; isBold?: boolean; isSubtotal?: boolean }) => (
-                    <div className={`flex justify-between py-2 text-xs ${isBold ? 'font-black text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-300'} ${isSubtotal ? 'border-t border-slate-200 dark:border-slate-700 mt-1 pt-2' : ''}`}>
+                    <div className={`flex justify-between py-2 text-xs ${isBold ? 'font-black text-slate-900' : 'text-slate-600'} ${isSubtotal ? 'border-t border-slate-200 mt-1 pt-2' : ''}`}>
                         <span>{label}</span>
                         <span className={val < 0 ? 'text-rose-600 font-bold' : val > 0 && isSubtotal ? 'text-emerald-600 font-bold' : ''}>
                             {val < 0 ? `(KSh ${Math.abs(val).toLocaleString()})` : `KSh ${val.toLocaleString()}`}
@@ -2078,10 +2078,10 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                 );
 
                 return (
-                    <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm p-8 space-y-6">
+                    <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm p-8 space-y-6">
                         <div className="flex justify-between items-start">
                             <div>
-                                <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">Statement of Cash Flows</h3>
+                                <h3 className="text-lg font-black text-slate-900 uppercase tracking-tight">Statement of Cash Flows</h3>
                                 <p className="text-[10px] text-slate-400 font-medium">Summarized cash inflows and outflows categorized by Operating, Investing, and Financing activities</p>
                             </div>
                             <div className="flex flex-wrap items-center gap-2 print:hidden">
@@ -2149,10 +2149,10 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                             </div>
                         </div>
 
-                        <div className="max-w-2xl mx-auto space-y-8 bg-slate-50/50 dark:bg-slate-950/40 p-8 rounded-[2rem] border border-slate-100/80 dark:border-slate-800/30">
+                        <div className="max-w-2xl mx-auto space-y-8 bg-slate-50/50 p-8 rounded-[2rem] border border-slate-100/80">
                             {/* Operating Activities */}
                             <div>
-                                <div className="flex justify-between items-center border-b border-slate-100 dark:border-slate-800 pb-2 mb-3">
+                                <div className="flex justify-between items-center border-b border-slate-100 pb-2 mb-3">
                                     <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">1. Cash Flows from Operating Activities</h4>
                                     <button onClick={() => setShowOpPreview(!showOpPreview)} className="print:hidden text-[9px] font-black uppercase tracking-wider text-indigo-600 hover:text-indigo-800 transition-colors">
                                         {showOpPreview ? 'Hide Details' : 'Preview Details'}
@@ -2163,12 +2163,12 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                 <Row label="Net Cash from Operating Activities" val={netOperating} isBold isSubtotal />
 
                                 {showOpPreview && (
-                                    <div className="print:hidden mt-4 p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 space-y-4 animate-in slide-in-from-top-2 duration-200">
+                                    <div className="print:hidden mt-4 p-4 bg-white rounded-2xl border border-slate-100 space-y-4 animate-in slide-in-from-top-2 duration-200">
                                         <div>
                                             <p className="text-[9px] font-black text-slate-400 uppercase tracking-wider mb-2">Collections breakdown ({fyReceipts.length} items)</p>
                                             <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
                                                 {fyReceipts.map((r: any, idx: number) => (
-                                                    <div key={idx} className="flex justify-between text-[11px] font-medium text-slate-600 dark:text-slate-400 border-b border-slate-50 dark:border-slate-800/40 pb-1">
+                                                    <div key={idx} className="flex justify-between text-[11px] font-medium text-slate-600 border-b border-slate-50 pb-1">
                                                         <span>{r.createdAt?.split('T')[0] || r.paymentDate?.split('T')[0] || '—'} · {r.studentName || 'Student'} ({r.receiptNumber || r.id?.slice(-8)})</span>
                                                         <span className="font-bold text-emerald-600">KSh {r.amountPaid.toLocaleString()}</span>
                                                     </div>
@@ -2180,7 +2180,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                             <p className="text-[9px] font-black text-slate-400 uppercase tracking-wider mb-2">Operating Expenses breakdown ({operatingDetails.length} items)</p>
                                             <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
                                                 {operatingDetails.map((o, idx) => (
-                                                    <div key={idx} className="flex justify-between text-[11px] font-medium text-slate-600 dark:text-slate-400 border-b border-slate-50 dark:border-slate-800/40 pb-1">
+                                                    <div key={idx} className="flex justify-between text-[11px] font-medium text-slate-600 border-b border-slate-50 pb-1">
                                                         <span>{o.date} · {o.desc}</span>
                                                         <span className="font-bold text-rose-600">KSh {o.amount.toLocaleString()}</span>
                                                     </div>
@@ -2194,7 +2194,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
 
                             {/* Investing Activities */}
                             <div>
-                                <div className="flex justify-between items-center border-b border-slate-100 dark:border-slate-800 pb-2 mb-3">
+                                <div className="flex justify-between items-center border-b border-slate-100 pb-2 mb-3">
                                     <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">2. Cash Flows from Investing Activities</h4>
                                     <button onClick={() => setShowInvPreview(!showInvPreview)} className="print:hidden text-[9px] font-black uppercase tracking-wider text-indigo-600 hover:text-indigo-800 transition-colors">
                                         {showInvPreview ? 'Hide Details' : 'Preview Details'}
@@ -2204,11 +2204,11 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                 <Row label="Net Cash used in Investing Activities" val={netInvesting} isBold isSubtotal />
 
                                 {showInvPreview && (
-                                    <div className="print:hidden mt-4 p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 space-y-4 animate-in slide-in-from-top-2 duration-200">
+                                    <div className="print:hidden mt-4 p-4 bg-white rounded-2xl border border-slate-100 space-y-4 animate-in slide-in-from-top-2 duration-200">
                                         <p className="text-[9px] font-black text-slate-400 uppercase tracking-wider mb-2">Investing Expenses breakdown ({investingDetails.length} items)</p>
                                         <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
                                             {investingDetails.map((inv, idx) => (
-                                                <div key={idx} className="flex justify-between text-[11px] font-medium text-slate-600 dark:text-slate-400 border-b border-slate-50 dark:border-slate-800/40 pb-1">
+                                                <div key={idx} className="flex justify-between text-[11px] font-medium text-slate-600 border-b border-slate-50 pb-1">
                                                     <span>{inv.date} · {inv.desc}</span>
                                                     <span className="font-bold text-rose-600">KSh {inv.amount.toLocaleString()}</span>
                                                 </div>
@@ -2221,7 +2221,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
 
                             {/* Financing Activities */}
                             <div>
-                                <div className="flex justify-between items-center border-b border-slate-100 dark:border-slate-800 pb-2 mb-3">
+                                <div className="flex justify-between items-center border-b border-slate-100 pb-2 mb-3">
                                     <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">3. Cash Flows from Financing Activities</h4>
                                     <button onClick={() => setShowFinPreview(!showFinPreview)} className="print:hidden text-[9px] font-black uppercase tracking-wider text-indigo-600 hover:text-indigo-800 transition-colors">
                                         {showFinPreview ? 'Hide Details' : 'Preview Details'}
@@ -2231,11 +2231,11 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                 <Row label="Net Cash used in Financing Activities" val={netFinancing} isBold isSubtotal />
 
                                 {showFinPreview && (
-                                    <div className="print:hidden mt-4 p-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800 space-y-4 animate-in slide-in-from-top-2 duration-200">
+                                    <div className="print:hidden mt-4 p-4 bg-white rounded-2xl border border-slate-100 space-y-4 animate-in slide-in-from-top-2 duration-200">
                                         <p className="text-[9px] font-black text-slate-400 uppercase tracking-wider mb-2">Financing Expenses breakdown ({financingDetails.length} items)</p>
                                         <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
                                             {financingDetails.map((fin, idx) => (
-                                                <div key={idx} className="flex justify-between text-[11px] font-medium text-slate-600 dark:text-slate-400 border-b border-slate-50 dark:border-slate-800/40 pb-1">
+                                                <div key={idx} className="flex justify-between text-[11px] font-medium text-slate-600 border-b border-slate-50 pb-1">
                                                     <span>{fin.date} · {fin.desc}</span>
                                                     <span className="font-bold text-rose-600">KSh {fin.amount.toLocaleString()}</span>
                                                 </div>
@@ -2247,15 +2247,15 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                             </div>
 
                             {/* Summary block */}
-                            <div className="border-t-2 border-dashed border-slate-200 dark:border-slate-700 pt-6 space-y-2">
-                                <div className="flex justify-between font-black text-sm text-slate-950 dark:text-white">
+                            <div className="border-t-2 border-dashed border-slate-200 pt-6 space-y-2">
+                                <div className="flex justify-between font-black text-sm text-slate-950">
                                     <span>Net Increase / (Decrease) in Cash</span>
                                     <span className={netCashChange < 0 ? 'text-rose-600' : 'text-emerald-600'}>
                                         {netCashChange < 0 ? `(KSh ${Math.abs(netCashChange).toLocaleString()})` : `KSh ${netCashChange.toLocaleString()}`}
                                     </span>
                                 </div>
                                 <Row label="Cash at Beginning of Period" val={0} />
-                                <div className="flex justify-between font-black text-base text-indigo-600 border-t border-indigo-100 dark:border-indigo-900/40 pt-3 mt-3">
+                                <div className="flex justify-between font-black text-base text-indigo-600 border-t border-indigo-100 pt-3 mt-3">
                                     <span>Cash at End of Period</span>
                                     <span>KSh {netCashChange.toLocaleString()}</span>
                                 </div>
@@ -2400,10 +2400,10 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                 };
 
                 return (
-                    <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm p-8 space-y-6">
+                    <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm p-8 space-y-6">
                         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                             <div>
-                                <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">Fees Installments</h3>
+                                <h3 className="text-lg font-black text-slate-900 uppercase tracking-tight">Fees Installments</h3>
                                 <p className="text-[10px] text-slate-400 font-medium">Detailed 12-installment payment tracking per student</p>
                             </div>
                             <div className="flex flex-wrap items-center gap-2.5 print:hidden">
@@ -2488,7 +2488,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                         </div>
 
                         {/* Filters block */}
-                        <div className="print:hidden bg-slate-50 dark:bg-slate-950 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 space-y-4">
+                        <div className="print:hidden bg-slate-50 p-6 rounded-[2rem] border border-slate-100 space-y-4">
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
                                 {/* Class Filter */}
                                 <div className="space-y-1.5">
@@ -2499,7 +2499,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                             setInstallmentClass(e.target.value);
                                             setInstallmentCurrentPage(1);
                                         }} 
-                                        className="w-full py-2 px-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none text-xs font-bold text-slate-900 dark:text-white cursor-pointer"
+                                        className="w-full py-2 px-3 bg-white border border-slate-200 rounded-xl outline-none text-xs font-bold text-slate-900 cursor-pointer"
                                     >
                                         <option value="All">All Classes</option>
                                         {installmentClasses.map(cls => (
@@ -2520,7 +2520,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                                 setInstallmentSearch(e.target.value);
                                                 setInstallmentCurrentPage(1);
                                             }}
-                                            className="w-full py-2 px-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl outline-none text-xs font-bold text-slate-900 dark:text-white placeholder:text-slate-400"
+                                            className="w-full py-2 px-3 bg-white border border-slate-200 rounded-xl outline-none text-xs font-bold text-slate-900 placeholder:text-slate-400"
                                         />
                                         {(installmentClass !== '' && installmentClass !== 'All' || installmentSearch) && (
                                             <button
@@ -2530,7 +2530,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                                     setInstallmentSearch('');
                                                     setInstallmentCurrentPage(1);
                                                 }}
-                                                className="px-3 py-2 bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 text-slate-700 dark:text-slate-300 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer"
+                                                className="px-3 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer"
                                             >
                                                 Reset
                                             </button>
@@ -2540,9 +2540,9 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                             </div>
 
                             {/* Rows per page selector bar */}
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/60 dark:border-slate-800/60 text-xs text-slate-500">
+                            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/60 text-xs text-slate-500">
                                 <p className="font-bold">
-                                    Showing <span className="text-slate-900 dark:text-white font-black">{totalInstallmentRecords === 0 ? 0 : (isInstallmentAll ? 1 : (installmentCurrentPage - 1) * installmentPerPage + 1)}</span> to <span className="text-slate-900 dark:text-white font-black">{isInstallmentAll ? totalInstallmentRecords : Math.min(installmentCurrentPage * installmentPerPage, totalInstallmentRecords)}</span> of <span className="text-slate-900 dark:text-white font-black">{totalInstallmentRecords}</span> students
+                                    Showing <span className="text-slate-900 font-black">{totalInstallmentRecords === 0 ? 0 : (isInstallmentAll ? 1 : (installmentCurrentPage - 1) * installmentPerPage + 1)}</span> to <span className="text-slate-900 font-black">{isInstallmentAll ? totalInstallmentRecords : Math.min(installmentCurrentPage * installmentPerPage, totalInstallmentRecords)}</span> of <span className="text-slate-900 font-black">{totalInstallmentRecords}</span> students
                                 </p>
 
                                 <div className="flex items-center gap-2">
@@ -2558,7 +2558,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                             className={`px-2.5 py-1 rounded-lg text-[10px] font-black transition-all cursor-pointer ${
                                                 installmentPerPage === size
                                                     ? 'bg-indigo-600 text-white shadow-xs'
-                                                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
+                                                    : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
                                             }`}
                                         >
                                             {size === 0 ? 'All' : size}
@@ -2569,20 +2569,20 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                         </div>
 
                         <div className="overflow-x-auto">
-                            <table className="w-full text-left border-collapse border border-slate-100 dark:border-slate-800/40">
+                            <table className="w-full text-left border-collapse border border-slate-100">
                                 <thead>
-                                    <tr className="bg-slate-50 dark:bg-slate-950/50">
-                                        <th rowSpan={2} className="py-2.5 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 dark:border-slate-800/60 whitespace-nowrap">Adm. No</th>
-                                        <th rowSpan={2} className="py-2.5 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 dark:border-slate-800/60 whitespace-nowrap">Names</th>
-                                        <th rowSpan={2} className="py-2.5 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 dark:border-slate-800/60 text-right whitespace-nowrap">Expected Fees</th>
-                                        <th colSpan={12} className="py-1.5 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 dark:border-slate-800/60 text-center">All Installments Since the Beginning of the Year</th>
-                                        <th rowSpan={2} className="py-2.5 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 dark:border-slate-800/60 text-right whitespace-nowrap">Totals</th>
-                                        <th rowSpan={2} className="py-2.5 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 dark:border-slate-800/60 text-right whitespace-nowrap">Balance</th>
-                                        <th rowSpan={2} className="py-2.5 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 dark:border-slate-800/60 text-center whitespace-nowrap">% Paid</th>
+                                    <tr className="bg-slate-50">
+                                        <th rowSpan={2} className="py-2.5 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 whitespace-nowrap">Adm. No</th>
+                                        <th rowSpan={2} className="py-2.5 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 whitespace-nowrap">Names</th>
+                                        <th rowSpan={2} className="py-2.5 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 text-right whitespace-nowrap">Expected Fees</th>
+                                        <th colSpan={12} className="py-1.5 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 text-center">All Installments Since the Beginning of the Year</th>
+                                        <th rowSpan={2} className="py-2.5 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 text-right whitespace-nowrap">Totals</th>
+                                        <th rowSpan={2} className="py-2.5 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 text-right whitespace-nowrap">Balance</th>
+                                        <th rowSpan={2} className="py-2.5 px-3 font-black text-slate-400 uppercase tracking-widest text-[9px] border border-slate-100 text-center whitespace-nowrap">% Paid</th>
                                     </tr>
-                                    <tr className="bg-slate-50 dark:bg-slate-950/50">
+                                    <tr className="bg-slate-50">
                                         {Array.from({ length: 12 }).map((_, colIdx) => (
-                                            <th key={colIdx} className="py-1.5 px-1.5 font-black text-slate-400 text-[8px] uppercase border border-slate-100 dark:border-slate-800/60 text-center">{colIdx + 1}</th>
+                                            <th key={colIdx} className="py-1.5 px-1.5 font-black text-slate-400 text-[8px] uppercase border border-slate-100 text-center">{colIdx + 1}</th>
                                         ))}
                                     </tr>
                                 </thead>
@@ -2593,40 +2593,40 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                             <React.Fragment key={i}>
                                                 <tr 
                                                     onClick={() => setExpandedInstallmentStudentIds(prev => prev.includes(s.id) ? prev.filter(id => id !== s.id) : [...prev, s.id])}
-                                                    className="border-b border-slate-50 dark:border-slate-800/50 hover:bg-slate-50 dark:hover:bg-slate-800/30 cursor-pointer transition-colors text-[11px]"
+                                                    className="border-b border-slate-50 hover:bg-slate-50 cursor-pointer transition-colors text-[11px]"
                                                 >
-                                                    <td className="py-2 px-3 text-slate-500 border border-slate-50 dark:border-slate-800/40">{s.admissionNumber}</td>
-                                                    <td className="py-2 px-3 font-bold text-slate-800 dark:text-white border border-slate-50 dark:border-slate-800/40 whitespace-nowrap flex items-center gap-1.5">
+                                                    <td className="py-2 px-3 text-slate-500 border border-slate-50">{s.admissionNumber}</td>
+                                                    <td className="py-2 px-3 font-bold text-slate-800 border border-slate-50 whitespace-nowrap flex items-center gap-1.5">
                                                         <span className="print:hidden text-[9px] text-slate-400">{isExpanded ? '▼' : '▶'}</span>
                                                         {s.name}
                                                     </td>
-                                                    <td className="py-2 px-3 text-slate-700 dark:text-slate-300 border border-slate-50 dark:border-slate-800/40 text-right font-medium">
+                                                    <td className="py-2 px-3 text-slate-700 border border-slate-50 text-right font-medium">
                                                         {s.expectedFees !== 0 ? `KSh ${s.expectedFees.toLocaleString()}` : '0.00'}
                                                     </td>
                                                     {s.installments.map((val, colIdx) => (
-                                                        <td key={colIdx} className="py-2 px-1.5 text-slate-700 dark:text-slate-300 border border-slate-50 dark:border-slate-800/40 text-right">
+                                                        <td key={colIdx} className="py-2 px-1.5 text-slate-700 border border-slate-50 text-right">
                                                             {val > 0 ? `KSh ${val.toLocaleString()}` : '—'}
                                                         </td>
                                                     ))}
-                                                    <td className="py-2 px-3 font-bold text-slate-900 dark:text-white border border-slate-50 dark:border-slate-800/40 text-right">
+                                                    <td className="py-2 px-3 font-bold text-slate-900 border border-slate-50 text-right">
                                                         {s.totals > 0 ? `KSh ${s.totals.toLocaleString()}` : '0.00'}
                                                     </td>
-                                                    <td className={`py-2 px-3 font-bold border border-slate-50 dark:border-slate-800/40 text-right ${s.balance < 0 ? 'text-emerald-600' : s.balance > 0 ? 'text-rose-600' : 'text-slate-900 dark:text-white'}`}>
+                                                    <td className={`py-2 px-3 font-bold border border-slate-50 text-right ${s.balance < 0 ? 'text-emerald-600' : s.balance > 0 ? 'text-rose-600' : 'text-slate-900'}`}>
                                                         {s.balance !== 0 ? `KSh ${s.balance.toLocaleString()}` : '0.00'}
                                                     </td>
-                                                    <td className="py-2 px-3 font-black border border-slate-50 dark:border-slate-800/40 text-center text-slate-700 dark:text-slate-300">
+                                                    <td className="py-2 px-3 font-black border border-slate-50 text-center text-slate-700">
                                                         {s.pctPaid}%
                                                     </td>
                                                 </tr>
                                                 {isExpanded && (
-                                                    <tr className="print:hidden bg-slate-50/50 dark:bg-slate-950/20">
-                                                        <td colSpan={18} className="p-4 border-b border-slate-100 dark:border-slate-800">
-                                                            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-100 dark:border-slate-800/80 p-4 space-y-4 shadow-sm text-left">
+                                                    <tr className="print:hidden bg-slate-50/50">
+                                                        <td colSpan={18} className="p-4 border-b border-slate-100">
+                                                            <div className="bg-white rounded-2xl border border-slate-100 p-4 space-y-4 shadow-sm text-left">
                                                                 <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2">Itemized Payments History ({s.receipts.length} transactions)</p>
                                                                 {s.receipts.length > 0 ? (
                                                                     <div className="space-y-1.5 max-h-40 overflow-y-auto pr-2">
                                                                         {s.receipts.map((r: any, rIdx: number) => (
-                                                                            <div key={rIdx} className="flex justify-between text-[11px] font-medium text-slate-600 dark:text-slate-400 border-b border-slate-50 dark:border-slate-800/40 pb-1">
+                                                                            <div key={rIdx} className="flex justify-between text-[11px] font-medium text-slate-600 border-b border-slate-50 pb-1">
                                                                                 <span>Installment {rIdx + 1}: Receipt {r.receiptNumber || r.id?.slice(-8)} · Paid on {r.paymentDate?.split('T')[0] || '—'} via <span className="font-bold text-slate-500">{r.paymentMethod || 'Cash'}</span></span>
                                                                                 <span className="font-bold text-emerald-600">KSh {r.amountPaid?.toLocaleString()}</span>
                                                                             </div>
@@ -2644,7 +2644,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                     })}
 
                                     {searchedStudentInstallments.length > 0 && (
-                                        <tr className="bg-slate-50 dark:bg-slate-950 font-black text-[11px] text-slate-900 dark:text-white border-t-2 border-slate-200 dark:border-slate-800">
+                                        <tr className="bg-slate-50 font-black text-[11px] text-slate-900 border-t-2 border-slate-200">
                                             <td colSpan={2} className="py-2.5 px-3 text-right uppercase tracking-wider">TOTAL SUMMARY:</td>
                                             <td className="py-2.5 px-3 text-right">KSh {totalExpectedSum.toLocaleString()}</td>
                                             {totalInstSums.map((val, colIdx) => (
@@ -2660,7 +2660,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
 
                                     {searchedStudentInstallments.length === 0 && (
                                         <tr>
-                                            <td colSpan={18} className="py-8 text-center text-slate-400 font-medium border border-slate-50 dark:border-slate-800/40">No records found matching criteria.</td>
+                                            <td colSpan={18} className="py-8 text-center text-slate-400 font-medium border border-slate-50">No records found matching criteria.</td>
                                         </tr>
                                     )}
                                 </tbody>
@@ -2669,9 +2669,9 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
 
                         {/* Fees Installments Pagination Bar */}
                         {!isInstallmentAll && totalInstallmentPages > 1 && (
-                            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-6 border-t border-slate-100 dark:border-slate-800/80">
+                            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-6 border-t border-slate-100">
                                 <p className="text-xs text-slate-400 font-bold">
-                                    Page <span className="text-slate-900 dark:text-white font-black">{installmentCurrentPage}</span> of <span className="text-slate-900 dark:text-white font-black">{totalInstallmentPages}</span>
+                                    Page <span className="text-slate-900 font-black">{installmentCurrentPage}</span> of <span className="text-slate-900 font-black">{totalInstallmentPages}</span>
                                 </p>
 
                                 <div className="flex items-center gap-1.5">
@@ -2679,7 +2679,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                         type="button"
                                         onClick={() => setInstallmentCurrentPage(1)}
                                         disabled={installmentCurrentPage === 1}
-                                        className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
+                                        className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
                                     >
                                         « First
                                     </button>
@@ -2687,7 +2687,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                         type="button"
                                         onClick={() => setInstallmentCurrentPage(prev => Math.max(1, prev - 1))}
                                         disabled={installmentCurrentPage === 1}
-                                        className="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
+                                        className="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
                                     >
                                         ‹ Prev
                                     </button>
@@ -2712,7 +2712,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                                     className={`w-8 h-8 rounded-xl text-xs font-black transition-all cursor-pointer ${
                                                         installmentCurrentPage === item
                                                             ? 'bg-indigo-600 text-white shadow-xs'
-                                                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                                                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                                                     }`}
                                                 >
                                                     {item}
@@ -2724,7 +2724,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                         type="button"
                                         onClick={() => setInstallmentCurrentPage(prev => Math.min(totalInstallmentPages, prev + 1))}
                                         disabled={installmentCurrentPage === totalInstallmentPages}
-                                        className="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
+                                        className="px-3 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
                                     >
                                         Next ›
                                     </button>
@@ -2732,7 +2732,7 @@ export const ReceiptsLedgerView: React.FC<ReceiptsLedgerViewProps> = ({
                                         type="button"
                                         onClick={() => setInstallmentCurrentPage(totalInstallmentPages)}
                                         disabled={installmentCurrentPage === totalInstallmentPages}
-                                        className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
+                                        className="px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
                                     >
                                         Last »
                                     </button>

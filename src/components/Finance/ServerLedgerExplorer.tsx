@@ -405,29 +405,29 @@ export const ServerLedgerExplorer: React.FC<ServerLedgerExplorerProps> = ({
 
             {/* 5 Server-Aggregated KPI Cards */}
             <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-                <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm">
                     <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Total Invoiced</p>
-                    <p className="text-lg font-black text-slate-900 dark:text-white mt-1">{fmtKes(tot.totalInvoiced || 0)}</p>
+                    <p className="text-lg font-black text-slate-900 mt-1">{fmtKes(tot.totalInvoiced || 0)}</p>
                     <p className="text-[10px] font-bold text-slate-500 mt-0.5">{(tot.invoiceCount || 0).toLocaleString()} invoice(s)</p>
                 </div>
-                <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm">
                     <p className="text-[10px] font-black uppercase tracking-widest text-emerald-500">Total Collected</p>
-                    <p className="text-lg font-black text-emerald-600 dark:text-emerald-400 mt-1">{fmtKes(tot.totalCollected || 0)}</p>
+                    <p className="text-lg font-black text-emerald-600 mt-1">{fmtKes(tot.totalCollected || 0)}</p>
                     <p className="text-[10px] font-bold text-slate-500 mt-0.5">{(tot.receiptCount || 0).toLocaleString()} receipt(s) • {tot.collectionRate || 0}%</p>
                 </div>
-                <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm">
                     <p className="text-[10px] font-black uppercase tracking-widest text-rose-500">Operating Expenses</p>
-                    <p className="text-lg font-black text-rose-600 dark:text-rose-400 mt-1">{fmtKes(tot.totalExpenses || 0)}</p>
+                    <p className="text-lg font-black text-rose-600 mt-1">{fmtKes(tot.totalExpenses || 0)}</p>
                     <p className="text-[10px] font-bold text-slate-500 mt-0.5">{(tot.expenseCount || 0).toLocaleString()} voucher(s)</p>
                 </div>
-                <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm">
                     <p className="text-[10px] font-black uppercase tracking-widest text-amber-500">Payroll Gross</p>
-                    <p className="text-lg font-black text-amber-600 dark:text-amber-400 mt-1">{fmtKes(tot.totalPayroll || 0)}</p>
+                    <p className="text-lg font-black text-amber-600 mt-1">{fmtKes(tot.totalPayroll || 0)}</p>
                     <p className="text-[10px] font-bold text-slate-500 mt-0.5">{(tot.payrollCount || 0).toLocaleString()} payslip(s)</p>
                 </div>
-                <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm">
                     <p className="text-[10px] font-black uppercase tracking-widest text-indigo-500">Net Cashflow</p>
-                    <p className={`text-lg font-black mt-1 ${(tot.netCashflow || 0) >= 0 ? 'text-indigo-600 dark:text-indigo-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                    <p className={`text-lg font-black mt-1 ${(tot.netCashflow || 0) >= 0 ? 'text-indigo-600' : 'text-rose-600'}`}>
                         {fmtKes(tot.netCashflow || 0)}
                     </p>
                     <p className="text-[10px] font-bold text-slate-500 mt-0.5">Collected − (Exp + Payroll)</p>
@@ -437,17 +437,17 @@ export const ServerLedgerExplorer: React.FC<ServerLedgerExplorerProps> = ({
             {/* Compact Server Analytics Strip */}
             {(activeSummary.monthlyTrend?.length > 0 || activeSummary.byPaymentMethod?.length > 0) && (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                    <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                    <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm">
                         <h4 className="text-xs font-black uppercase tracking-widest text-slate-500 mb-3">
                             Monthly Cashflow Trend (SQL)
                         </h4>
-                        <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                        <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 text-xs">
                             {(activeSummary.monthlyTrend || []).slice(-12).reverse().map((m: any) => (
                                 <div key={m.month} className="py-2 flex items-center justify-between gap-2">
-                                    <span className="font-mono font-black text-slate-700 dark:text-slate-200">{m.month}</span>
+                                    <span className="font-mono font-black text-slate-700">{m.month}</span>
                                     <div className="flex items-center gap-4 font-mono text-[11px]">
                                         <span className="text-slate-500">Inv: {fmtKes(m.invoiced)}</span>
-                                        <span className="text-emerald-600 dark:text-emerald-400 font-bold">Col: {fmtKes(m.collected)}</span>
+                                        <span className="text-emerald-600 font-bold">Col: {fmtKes(m.collected)}</span>
                                         <span className="text-rose-500">Exp: {fmtKes(m.expenses)}</span>
                                     </div>
                                 </div>
@@ -455,7 +455,7 @@ export const ServerLedgerExplorer: React.FC<ServerLedgerExplorerProps> = ({
                         </div>
                     </div>
 
-                    <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                    <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm">
                         <h4 className="text-xs font-black uppercase tracking-widest text-slate-500 mb-3">
                             Collections by Payment Channel (SQL)
                         </h4>
@@ -465,10 +465,10 @@ export const ServerLedgerExplorer: React.FC<ServerLedgerExplorerProps> = ({
                                 return (
                                     <div key={c.method} className="space-y-1">
                                         <div className="flex items-center justify-between text-xs font-bold">
-                                            <span className="text-slate-800 dark:text-slate-200">{c.method} ({c.count})</span>
-                                            <span className="font-mono text-indigo-600 dark:text-indigo-400">{fmtKes(c.amount)} ({pct}%)</span>
+                                            <span className="text-slate-800">{c.method} ({c.count})</span>
+                                            <span className="font-mono text-indigo-600">{fmtKes(c.amount)} ({pct}%)</span>
                                         </div>
-                                        <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                                        <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
                                             <div className="h-full bg-indigo-600 rounded-full" style={{ width: `${pct}%` }} />
                                         </div>
                                     </div>
@@ -480,10 +480,10 @@ export const ServerLedgerExplorer: React.FC<ServerLedgerExplorerProps> = ({
             )}
 
             {/* Paginated Server Ledger Table */}
-            <div className="bg-white dark:bg-slate-900 p-6 rounded-[2rem] border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+            <div className="bg-white p-6 rounded-[2rem] border border-slate-200 shadow-sm space-y-4">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                     {/* Entity Switcher */}
-                    <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-2xl w-fit">
+                    <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-2xl w-fit">
                         {[
                             { id: 'receipts', label: '🧾 Receipts' },
                             { id: 'invoices', label: '📄 Invoices' },
@@ -496,7 +496,7 @@ export const ServerLedgerExplorer: React.FC<ServerLedgerExplorerProps> = ({
                                 className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
                                     entity === tab.id
                                         ? 'bg-indigo-600 text-white shadow-sm'
-                                        : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700'
+                                        : 'text-slate-600 hover:bg-white/60'
                                 }`}
                             >
                                 {tab.label}
@@ -513,13 +513,13 @@ export const ServerLedgerExplorer: React.FC<ServerLedgerExplorerProps> = ({
                                 value={searchInput}
                                 onChange={(e) => setSearchInput(e.target.value)}
                                 placeholder={`Search ${entity}...`}
-                                className="pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500 w-56"
+                                className="pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 outline-none focus:ring-2 focus:ring-indigo-500 w-56"
                             />
                         </div>
                         <select
                             value={methodFilter}
                             onChange={(e) => { setMethodFilter(e.target.value); setPage(1); }}
-                            className="px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold text-slate-800 dark:text-white"
+                            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
                         >
                             {filterOptions.map(opt => (
                                 <option key={opt} value={opt}>
@@ -530,7 +530,7 @@ export const ServerLedgerExplorer: React.FC<ServerLedgerExplorerProps> = ({
                         <select
                             value={pageSize}
                             onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}
-                            className="px-2.5 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold"
+                            className="px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold"
                         >
                             <option value={25}>25 / page</option>
                             <option value={50}>50 / page</option>
@@ -540,7 +540,7 @@ export const ServerLedgerExplorer: React.FC<ServerLedgerExplorerProps> = ({
                             type="button"
                             onClick={handleExportCurrentPage}
                             disabled={rows.length === 0}
-                            className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-[10px] font-black uppercase tracking-wider disabled:opacity-40 cursor-pointer"
+                            className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[10px] font-black uppercase tracking-wider disabled:opacity-40 cursor-pointer"
                         >
                             📊 Export Page CSV
                         </button>
@@ -548,22 +548,22 @@ export const ServerLedgerExplorer: React.FC<ServerLedgerExplorerProps> = ({
                 </div>
 
                 {/* Running Server Totals Strip */}
-                <div className="px-4 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-600 dark:text-slate-300">
+                <div className="px-4 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-600">
                     <span>
                         {ledgerLoading ? 'Querying PostgreSQL...' : `Found ${totalCount.toLocaleString()} matching ${entity} record(s)`}
                         {activeLedger.engine === 'postgresql' ? ` • ${activeLedger.queryMs ?? 0}ms` : ''}
                     </span>
-                    <span className="font-mono font-black text-indigo-600 dark:text-indigo-400">
+                    <span className="font-mono font-black text-indigo-600">
                         Filtered Total: {fmtKes(activeLedger.totalAmount || 0)}
                     </span>
                 </div>
 
                 {/* Data Table */}
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+                <div className="rounded-2xl border border-slate-200 overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                         <thead>
                             {entity === 'receipts' ? (
-                                <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-[10px] font-black uppercase tracking-wider text-slate-500">
+                                <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-black uppercase tracking-wider text-slate-500">
                                     <th className="py-3 px-4">Date</th>
                                     <th className="py-3 px-4">Receipt No</th>
                                     <th className="py-3 px-4">Student &amp; Adm</th>
@@ -573,7 +573,7 @@ export const ServerLedgerExplorer: React.FC<ServerLedgerExplorerProps> = ({
                                     <th className="py-3 px-4 text-right">Amount</th>
                                 </tr>
                             ) : entity === 'invoices' ? (
-                                <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-[10px] font-black uppercase tracking-wider text-slate-500">
+                                <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-black uppercase tracking-wider text-slate-500">
                                     <th className="py-3 px-4">Issue Date</th>
                                     <th className="py-3 px-4">Invoice No</th>
                                     <th className="py-3 px-4">Student &amp; Adm</th>
@@ -583,7 +583,7 @@ export const ServerLedgerExplorer: React.FC<ServerLedgerExplorerProps> = ({
                                     <th className="py-3 px-4 text-right">Balance</th>
                                 </tr>
                             ) : (
-                                <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-[10px] font-black uppercase tracking-wider text-slate-500">
+                                <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-black uppercase tracking-wider text-slate-500">
                                     <th className="py-3 px-4">Date</th>
                                     <th className="py-3 px-4">Voucher Ref</th>
                                     <th className="py-3 px-4">Category</th>
@@ -594,7 +594,7 @@ export const ServerLedgerExplorer: React.FC<ServerLedgerExplorerProps> = ({
                                 </tr>
                             )}
                         </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        <tbody className="divide-y divide-slate-100">
                             {rows.length === 0 ? (
                                 <tr>
                                     <td colSpan={7} className="py-10 text-center text-slate-400 font-bold">
@@ -605,10 +605,10 @@ export const ServerLedgerExplorer: React.FC<ServerLedgerExplorerProps> = ({
                                 rows.map((r: any, idx: number) => {
                                     if (entity === 'receipts') {
                                         return (
-                                            <tr key={r.id || idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                                            <tr key={r.id || idx} className="hover:bg-slate-50">
                                                 <td className="py-2.5 px-4 font-mono whitespace-nowrap">{r.resolved_date || '—'}</td>
-                                                <td className="py-2.5 px-4 font-mono font-bold text-slate-900 dark:text-white">{r.receipt_number || r.receiptNumber || '—'}</td>
-                                                <td className="py-2.5 px-4 font-bold text-slate-800 dark:text-slate-200">
+                                                <td className="py-2.5 px-4 font-mono font-bold text-slate-900">{r.receipt_number || r.receiptNumber || '—'}</td>
+                                                <td className="py-2.5 px-4 font-bold text-slate-800">
                                                     {r.joined_student_name || r.student_name || r.studentName || '—'}
                                                     {(r.joined_adm_no || r.admission_number || r.admissionNumber) && (
                                                         <span className="ml-1.5 text-[10px] font-mono text-slate-400">({r.joined_adm_no || r.admission_number || r.admissionNumber})</span>
@@ -617,16 +617,16 @@ export const ServerLedgerExplorer: React.FC<ServerLedgerExplorerProps> = ({
                                                 <td className="py-2.5 px-4">{r.payment_method || r.paymentMethod || '—'}</td>
                                                 <td className="py-2.5 px-4 font-mono text-slate-500">{r.related_transaction_id || r.relatedTransactionId || '—'}</td>
                                                 <td className="py-2.5 px-4 text-slate-500 max-w-xs truncate">{r.paid_for || r.paidFor || '—'}</td>
-                                                <td className="py-2.5 px-4 text-right font-mono font-black text-emerald-600 dark:text-emerald-400">{fmtKes(r.resolved_amount || 0)}</td>
+                                                <td className="py-2.5 px-4 text-right font-mono font-black text-emerald-600">{fmtKes(r.resolved_amount || 0)}</td>
                                             </tr>
                                         );
                                     }
                                     if (entity === 'invoices') {
                                         return (
-                                            <tr key={r.id || idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                                            <tr key={r.id || idx} className="hover:bg-slate-50">
                                                 <td className="py-2.5 px-4 font-mono whitespace-nowrap">{r.resolved_date || '—'}</td>
-                                                <td className="py-2.5 px-4 font-mono font-bold text-slate-900 dark:text-white">{r.invoice_number || r.invoiceNumber || '—'}</td>
-                                                <td className="py-2.5 px-4 font-bold text-slate-800 dark:text-slate-200">
+                                                <td className="py-2.5 px-4 font-mono font-bold text-slate-900">{r.invoice_number || r.invoiceNumber || '—'}</td>
+                                                <td className="py-2.5 px-4 font-bold text-slate-800">
                                                     {r.joined_student_name || r.student_name || r.studentName || '—'}
                                                     {(r.joined_adm_no || r.admission_number || r.admissionNumber) && (
                                                         <span className="ml-1.5 text-[10px] font-mono text-slate-400">({r.joined_adm_no || r.admission_number || r.admissionNumber})</span>
@@ -634,24 +634,24 @@ export const ServerLedgerExplorer: React.FC<ServerLedgerExplorerProps> = ({
                                                 </td>
                                                 <td className="py-2.5 px-4 text-slate-500">{r.class_name || r.className || '—'}</td>
                                                 <td className="py-2.5 px-4 text-center">
-                                                    <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                                                    <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-slate-100 text-slate-700">
                                                         {r.status || 'Unpaid'}
                                                     </span>
                                                 </td>
-                                                <td className="py-2.5 px-4 text-right font-mono font-black text-indigo-600 dark:text-indigo-400">{fmtKes(r.resolved_amount || 0)}</td>
-                                                <td className="py-2.5 px-4 text-right font-mono font-bold text-rose-600 dark:text-rose-400">{fmtKes(parseAmt(r.balance))}</td>
+                                                <td className="py-2.5 px-4 text-right font-mono font-black text-indigo-600">{fmtKes(r.resolved_amount || 0)}</td>
+                                                <td className="py-2.5 px-4 text-right font-mono font-bold text-rose-600">{fmtKes(parseAmt(r.balance))}</td>
                                             </tr>
                                         );
                                     }
                                     return (
-                                        <tr key={r.id || idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                                        <tr key={r.id || idx} className="hover:bg-slate-50">
                                             <td className="py-2.5 px-4 font-mono whitespace-nowrap">{r.resolved_date || '—'}</td>
-                                            <td className="py-2.5 px-4 font-mono font-bold text-slate-900 dark:text-white">{r.reference_number || r.referenceNumber || '—'}</td>
+                                            <td className="py-2.5 px-4 font-mono font-bold text-slate-900">{r.reference_number || r.referenceNumber || '—'}</td>
                                             <td className="py-2.5 px-4 font-bold">{r.category || 'General'}</td>
-                                            <td className="py-2.5 px-4 text-slate-600 dark:text-slate-300">{r.payee_name || r.payeeName || '—'}</td>
+                                            <td className="py-2.5 px-4 text-slate-600">{r.payee_name || r.payeeName || '—'}</td>
                                             <td className="py-2.5 px-4 text-slate-500 max-w-xs truncate">{r.description || '—'}</td>
                                             <td className="py-2.5 px-4">{r.payment_method || r.paymentMethod || '—'}</td>
-                                            <td className="py-2.5 px-4 text-right font-mono font-black text-rose-600 dark:text-rose-400">{fmtKes(r.resolved_amount || 0)}</td>
+                                            <td className="py-2.5 px-4 text-right font-mono font-black text-rose-600">{fmtKes(r.resolved_amount || 0)}</td>
                                         </tr>
                                     );
                                 })
@@ -670,7 +670,7 @@ export const ServerLedgerExplorer: React.FC<ServerLedgerExplorerProps> = ({
                             type="button"
                             onClick={() => setPage(p => Math.max(1, p - 1))}
                             disabled={currentPage <= 1 || ledgerLoading}
-                            className="px-3.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                            className="px-3.5 py-1.5 rounded-xl bg-slate-100 disabled:opacity-40 cursor-pointer"
                         >
                             Prev
                         </button>
@@ -679,7 +679,7 @@ export const ServerLedgerExplorer: React.FC<ServerLedgerExplorerProps> = ({
                             type="button"
                             onClick={() => setPage(p => Math.min(totalPages, p + 1))}
                             disabled={currentPage >= totalPages || ledgerLoading}
-                            className="px-3.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                            className="px-3.5 py-1.5 rounded-xl bg-slate-100 disabled:opacity-40 cursor-pointer"
                         >
                             Next
                         </button>

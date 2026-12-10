@@ -17545,15 +17545,15 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                             )}
 
                             {/* Global Financial Year Filter Bar */}
-                            <div className="bg-white dark:bg-slate-900 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 print:hidden">
+                            <div className="bg-white rounded-[2rem] border border-slate-100 shadow-sm px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 print:hidden">
                                 <div className="flex flex-wrap items-center gap-3">
-                                    <span className="text-[10px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400">
+                                    <span className="text-[10px] font-black uppercase tracking-widest text-indigo-600">
                                         📅 Financial Year Filter
                                     </span>
                                     <select
                                         value={selectedReportFyId}
                                         onChange={(e) => setSelectedReportFyId(e.target.value)}
-                                        className="px-4 py-2 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 rounded-xl text-xs font-black text-indigo-800 dark:text-indigo-200 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                                        className="px-4 py-2 bg-indigo-50 border border-indigo-200 rounded-xl text-xs font-black text-indigo-800 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                                     >
                                         <optgroup label="Financial Years (Audit Period)">
                                             {availableReportFinancialYears.map(fy => (
@@ -17572,15 +17572,15 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                         <option value="all">📅 All Years (Cumulative)</option>
                                     </select>
                                     {selectedReportFy ? (
-                                        <span className="px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300 font-mono">
+                                        <span className="px-3 py-1 rounded-lg bg-slate-100 text-[10px] font-bold text-slate-600 font-mono">
                                             {selectedReportFy.startDate} → {selectedReportFy.endDate}
                                         </span>
                                     ) : (
-                                        <span className="px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                                        <span className="px-3 py-1 rounded-lg bg-slate-100 text-[10px] font-bold text-slate-500">
                                             Showing all recorded dates
                                         </span>
                                     )}
-                                    <span className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 text-[9px] font-black uppercase tracking-wider">
+                                    <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[9px] font-black uppercase tracking-wider">
                                         {hasCustomFinancialYears
                                             ? 'Configured FY'
                                             : (isPrivateSchool ? 'Private Default (Jan–Dec)' : 'Public Default (Jul–Jun)')}
@@ -17592,14 +17592,14 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                         setActiveTab('settings');
                                         setSettingsSubTab('financial_year');
                                     }}
-                                    className="px-3.5 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-indigo-600 hover:text-white text-slate-600 dark:text-slate-300 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer"
+                                    className="px-3.5 py-1.5 bg-slate-100 hover:bg-indigo-600 hover:text-white text-slate-600 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all cursor-pointer"
                                 >
                                     ⚙️ Configure FY
                                 </button>
                             </div>
 
                             {/* Main Reports horizontal nav */}
-                            <div className="bg-white dark:bg-slate-900 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm p-2 flex items-center gap-1 overflow-x-auto custom-scrollbar-horizontal pb-2 print:hidden">
+                            <div className="bg-white rounded-[2rem] border border-slate-100 shadow-sm p-2 flex items-center gap-1 overflow-x-auto custom-scrollbar-horizontal pb-2 print:hidden">
                                 {reportSubTabs.map(tab => (
                                     <button
                                         key={tab.id}
@@ -17607,7 +17607,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                         className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest whitespace-nowrap transition-all duration-200 ${
                                             reportsSubTab === tab.id
                                                 ? 'bg-indigo-600 text-white shadow-md'
-                                                : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                                : 'text-slate-500 hover:bg-slate-100'
                                         }`}
                                     >
                                         <span>{tab.icon}</span>
@@ -17862,18 +17862,18 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
 
                             {/* Expense Summary */}
                             {reportsSubTab === 'expenses' && (
-                                <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm p-8">
-                                    <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight mb-2">Expense Summary</h3>
+                                <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm p-8">
+                                    <h3 className="text-lg font-black text-slate-900 uppercase tracking-tight mb-2">Expense Summary</h3>
                                     <p className="text-[10px] text-slate-400 font-medium mb-6">Total expenditure: KSh {totalExpenses.toLocaleString()}</p>
                                     <div className="overflow-x-auto">
                                         <table className="w-full text-left text-xs">
-                                            <thead><tr className="border-b border-slate-100 dark:border-slate-800">
+                                            <thead><tr className="border-b border-slate-100">
                                                 {['Description','Category','Date','Amount','Recorded By'].map(h=>(<th key={h} className="py-3 px-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">{h}</th>))}
                                             </tr></thead>
                                             <tbody>
                                                 {[...fyExpenses].sort((a,b)=>new Date(b.date||0).getTime()-new Date(a.date||0).getTime()).map((e,i)=>(
-                                                    <tr key={i} className="border-b border-slate-50 dark:border-slate-800/50 hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors">
-                                                        <td className="py-3 px-4 font-bold text-slate-800 dark:text-white">{e.description||'—'}</td>
+                                                    <tr key={i} className="border-b border-slate-50 hover:bg-slate-50 transition-colors">
+                                                        <td className="py-3 px-4 font-bold text-slate-800">{e.description||'—'}</td>
                                                         <td className="py-3 px-4"><span className="text-[10px] font-black px-2 py-1 bg-amber-50 text-amber-700 rounded-full">{e.category||'General'}</span></td>
                                                         <td className="py-3 px-4 text-slate-500">{e.date?.split('T')[0]||'—'}</td>
                                                         <td className="py-3 px-4 font-black text-amber-700">KSh {(e.amount||0).toLocaleString()}</td>
@@ -17889,10 +17889,10 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
 
                             {/* Payroll Summary */}
                             {reportsSubTab === 'payroll_summary' && (
-                                <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm p-8">
+                                <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm p-8">
                                     <div className="flex justify-between items-center mb-6">
                                         <div>
-                                            <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">Payroll Summary</h3>
+                                            <h3 className="text-lg font-black text-slate-900 uppercase tracking-tight">Payroll Summary</h3>
                                             <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest mt-1">{fyPayroll.length} payroll records</p>
                                         </div>
                                         <button
@@ -17910,13 +17910,13 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                     </div>
                                     <div className="overflow-x-auto">
                                         <table className="w-full text-left text-xs">
-                                            <thead><tr className="border-b border-slate-100 dark:border-slate-800">
+                                            <thead><tr className="border-b border-slate-100">
                                                 {['Employee','Period','Gross Pay','PAYE','NSSF','NHIF/SHIF','Net Pay'].map(h=>(<th key={h} className="py-3 px-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">{h}</th>))}
                                             </tr></thead>
                                             <tbody>
                                                 {fyPayroll.map((p:any,i:number)=>(
-                                                    <tr key={i} className="border-b border-slate-50 dark:border-slate-800/50 hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors">
-                                                        <td className="py-3 px-4 font-bold text-slate-800 dark:text-white">{p.employeeName||p.staffName||'—'}</td>
+                                                    <tr key={i} className="border-b border-slate-50 hover:bg-slate-50 transition-colors">
+                                                        <td className="py-3 px-4 font-bold text-slate-800">{p.employeeName||p.staffName||'—'}</td>
                                                         <td className="py-3 px-4 text-slate-500">{p.period||p.payPeriod||'—'}</td>
                                                         <td className="py-3 px-4 font-black text-slate-700">KSh {(p.grossPay||p.gross||0).toLocaleString()}</td>
                                                         <td className="py-3 px-4 text-rose-600">KSh {(p.paye||p.tax||0).toLocaleString()}</td>
@@ -17935,20 +17935,20 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                             {/* Annual Report */}
                             {reportsSubTab === 'annual' && (
                                 <div className="space-y-6">
-                                    <div className="bg-gradient-to-br from-slate-900 to-indigo-950 rounded-[2.5rem] p-8 text-white">
-                                        <p className="text-indigo-300 text-[10px] font-black uppercase tracking-[0.4em] mb-2">Annual Financial Report</p>
+                                    <div className="bg-white border border-slate-200 rounded-[2.5rem] p-8 text-slate-900 shadow-sm">
+                                        <p className="text-indigo-600 text-[10px] font-black uppercase tracking-[0.4em] mb-2">Annual Financial Report</p>
                                         <h3 className="text-2xl font-black tracking-tight mb-1">{props.institution.name}</h3>
-                                        <p className="text-slate-400 text-sm">
+                                        <p className="text-slate-500 text-sm">
                                             {selectedReportFy ? `${selectedReportFy.name} (${selectedReportFy.startDate} → ${selectedReportFy.endDate})` : `All Financial Years (Cumulative)`}
                                         </p>
                                         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-8">
                                             {[
-                                                {label:'Total Revenue', val: totalCollected, cls:'text-emerald-400'},
-                                                {label:'Total Billed', val: totalBilled, cls:'text-indigo-300'},
-                                                {label:'Outstanding', val: outstanding, cls:'text-rose-400'},
-                                                {label:'Total Expenses', val: totalExpenses, cls:'text-amber-400'},
+                                                {label:'Total Revenue', val: totalCollected, cls:'text-emerald-700'},
+                                                {label:'Total Billed', val: totalBilled, cls:'text-indigo-700'},
+                                                {label:'Outstanding', val: outstanding, cls:'text-rose-600'},
+                                                {label:'Total Expenses', val: totalExpenses, cls:'text-amber-700'},
                                             ].map((m,i)=>(
-                                                <div key={i} className="bg-white/10 rounded-2xl p-4">
+                                                <div key={i} className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4">
                                                     <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">{m.label}</p>
                                                     <p className={`text-lg font-black ${m.cls}`}>KSh {m.val.toLocaleString()}</p>
                                                 </div>
@@ -17956,16 +17956,16 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                         </div>
                                     </div>
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                        <div className="bg-white dark:bg-slate-900 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm p-6">
-                                            <h4 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-tight mb-4">Income Statement</h4>
+                                        <div className="bg-white rounded-[2rem] border border-slate-100 shadow-sm p-6">
+                                            <h4 className="text-sm font-black text-slate-900 uppercase tracking-tight mb-4">Income Statement</h4>
                                             <div className="space-y-3">
                                                 <div className="flex justify-between"><span className="text-xs font-bold text-slate-600">Total Fees Collected</span><span className="text-xs font-black text-emerald-600">+ KSh {totalCollected.toLocaleString()}</span></div>
                                                 <div className="flex justify-between"><span className="text-xs font-bold text-slate-600">Total Expenses</span><span className="text-xs font-black text-rose-600">- KSh {totalExpenses.toLocaleString()}</span></div>
-                                                <div className="flex justify-between border-t pt-3"><span className="text-xs font-black text-slate-900 dark:text-white">Net Surplus / (Deficit)</span><span className={`text-xs font-black ${totalCollected-totalExpenses>=0?'text-emerald-600':'text-rose-600'}`}>KSh {(totalCollected-totalExpenses).toLocaleString()}</span></div>
+                                                <div className="flex justify-between border-t pt-3"><span className="text-xs font-black text-slate-900">Net Surplus / (Deficit)</span><span className={`text-xs font-black ${totalCollected-totalExpenses>=0?'text-emerald-600':'text-rose-600'}`}>KSh {(totalCollected-totalExpenses).toLocaleString()}</span></div>
                                             </div>
                                         </div>
-                                        <div className="bg-white dark:bg-slate-900 rounded-[2rem] border border-slate-100 dark:border-slate-800/60 shadow-sm p-6">
-                                            <h4 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-tight mb-4">Key Metrics</h4>
+                                        <div className="bg-white rounded-[2rem] border border-slate-100 shadow-sm p-6">
+                                            <h4 className="text-sm font-black text-slate-900 uppercase tracking-tight mb-4">Key Metrics</h4>
                                             <div className="space-y-3">
                                                 <div className="flex justify-between"><span className="text-xs font-bold text-slate-600">Collection Rate</span><span className={`text-xs font-black ${collectionRate>=80?'text-emerald-600':'text-rose-600'}`}>{collectionRate.toFixed(1)}%</span></div>
                                                 {(() => {
@@ -18041,10 +18041,10 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                             )}
 
                             {reportsSubTab === 'activity_logs' && (
-                                <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm p-8 space-y-6 text-left">
+                                <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm p-8 space-y-6 text-left">
                                                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                                                     <div>
-                                                        <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">Financial & System Activity Logs</h3>
+                                                        <h3 className="text-lg font-black text-slate-900 uppercase tracking-tight">Financial & System Activity Logs</h3>
                                                         <p className="text-[10px] text-slate-400 font-medium">Detailed audit trail of recorded transactions, ledger edits, and system actions</p>
                                                     </div>
                                                     <button
@@ -18055,25 +18055,25 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                                     </button>
                                                 </div>
 
-                                                <div className="overflow-x-auto border border-slate-100 dark:border-slate-800/60 rounded-3xl">
+                                                <div className="overflow-x-auto border border-slate-100 rounded-3xl">
                                                     <table className="w-full border-collapse">
                                                         <thead>
-                                                            <tr className="bg-slate-50 dark:bg-slate-800/50 border-b border-slate-100 dark:border-slate-800">
+                                                            <tr className="bg-slate-50 border-b border-slate-100">
                                                                 <th className="px-6 py-4 text-left text-[9px] font-black text-slate-400 uppercase tracking-widest">Timestamp</th>
                                                                 <th className="px-6 py-4 text-left text-[9px] font-black text-slate-400 uppercase tracking-widest">User / Actor</th>
                                                                 <th className="px-6 py-4 text-left text-[9px] font-black text-slate-400 uppercase tracking-widest">Action Details</th>
                                                             </tr>
                                                         </thead>
-                                                        <tbody className="divide-y divide-slate-50 dark:divide-slate-800/40 text-xs">
+                                                        <tbody className="divide-y divide-slate-50 text-xs">
                                                             {(props.activityLog || []).map((log: any, idx: number) => (
-                                                                <tr key={log.id || idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/10">
+                                                                <tr key={log.id || idx} className="hover:bg-slate-50/50">
                                                                     <td className="px-6 py-4 font-bold text-slate-500 whitespace-nowrap">
                                                                         {log.timestamp || log.created_at ? new Date(log.timestamp || log.created_at).toLocaleString() : '—'}
                                                                     </td>
-                                                                    <td className="px-6 py-4 font-black text-slate-900 dark:text-white">
+                                                                    <td className="px-6 py-4 font-black text-slate-900">
                                                                         {log.user || log.userName || log.recordedBy || 'System User'}
                                                                     </td>
-                                                                    <td className="px-6 py-4 font-semibold text-slate-700 dark:text-slate-300">
+                                                                    <td className="px-6 py-4 font-semibold text-slate-700">
                                                                         {log.action || log.message || log.details || '—'}
                                                                     </td>
                                                                 </tr>

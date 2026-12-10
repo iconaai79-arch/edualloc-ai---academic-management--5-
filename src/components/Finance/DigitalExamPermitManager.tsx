@@ -182,7 +182,7 @@ export function DigitalExamPermitManager({
     };
 
     return (
-        <div className="space-y-8 text-slate-900 dark:text-white animate-fade-in">
+        <div className="space-y-8 text-slate-900 animate-fade-in">
             {/* Header Banner */}
             <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 p-8 rounded-[2.5rem] bg-gradient-to-br from-slate-900 via-sky-950 to-indigo-950 border border-sky-500/20 shadow-2xl relative overflow-hidden">
                 <div className="absolute top-0 right-0 w-96 h-96 bg-sky-500/10 rounded-full blur-3xl -mr-48 -mt-48 pointer-events-none" />
@@ -205,7 +205,7 @@ export function DigitalExamPermitManager({
                 </div>
 
                 {/* Threshold Configuration Dial */}
-                <div className="relative z-10 bg-white/10 dark:bg-black/40 backdrop-blur-xl p-5 rounded-2xl border border-white/10 flex flex-col sm:flex-row items-center gap-4 shrink-0">
+                <div className="relative z-10 bg-white/10 backdrop-blur-xl p-5 rounded-2xl border border-white/10 flex flex-col sm:flex-row items-center gap-4 shrink-0">
                     <div>
                         <p className="text-[9px] font-black uppercase tracking-widest text-sky-300">Clearance Threshold %</p>
                         <p className="text-2xl font-black text-white">{thresholdPercent}% Paid</p>
@@ -236,7 +236,7 @@ export function DigitalExamPermitManager({
                     <p className="text-[10px] text-slate-400 font-bold">Colleges &amp; TVET Students</p>
                 </div>
 
-                <div className="p-6 bg-emerald-950/40 border border-emerald-500/30 rounded-[2rem] space-y-1">
+                <div className="p-6 bg-emerald-50 text-emerald-800/40 border border-emerald-500/30 rounded-[2rem] space-y-1">
                     <p className="text-[9px] font-black uppercase tracking-widest text-emerald-400">Cleared for Exams ({thresholdPercent}%+)</p>
                     <p className="text-3xl font-black text-emerald-300">{clearedCount}</p>
                     <p className="text-[10px] text-emerald-400 font-bold">

@@ -324,15 +324,15 @@ export const StudentStatementReportView: React.FC<StudentStatementReportViewProp
     return (
         <div className="space-y-6">
             {/* Filter Card */}
-            <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm p-8">
-                <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight mb-2">Student Account Statement</h3>
+            <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm p-8">
+                <h3 className="text-lg font-black text-slate-900 uppercase tracking-tight mb-2">Student Account Statement</h3>
                 <p className="text-[10px] text-slate-400 font-medium mb-6">Search and select a student to generate their full financial statement and preview official PDF</p>
                 <div className="flex flex-col md:flex-row gap-4">
                     <div className="relative flex-1">
                         <span className="absolute left-4 top-3 text-slate-400">🔍</span>
-                        <input type="text" placeholder="Filter by name or admission number..." value={stmtSearch} onChange={e => setStmtSearch(e.target.value)} className="w-full pl-10 pr-4 py-3 bg-slate-50 dark:bg-slate-950 border-none rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm font-bold text-slate-900 dark:text-white" />
+                        <input type="text" placeholder="Filter by name or admission number..." value={stmtSearch} onChange={e => setStmtSearch(e.target.value)} className="w-full pl-10 pr-4 py-3 bg-slate-50 border-none rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm font-bold text-slate-900" />
                     </div>
-                    <select value={stmtStudentId} onChange={e => { setStmtStudentId(e.target.value); setStmtPdfDataUri(null); }} className="flex-1 py-3 px-4 bg-slate-50 dark:bg-slate-950 border-none rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm font-bold text-slate-900 dark:text-white">
+                    <select value={stmtStudentId} onChange={e => { setStmtStudentId(e.target.value); setStmtPdfDataUri(null); }} className="flex-1 py-3 px-4 bg-slate-50 border-none rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500 text-sm font-bold text-slate-900">
                         <option value="">— Select Student —</option>
                         {filteredStudents.map((s: any) => {
                              const adm = studentAdmissionNumber(s);
@@ -445,7 +445,7 @@ export const StudentStatementReportView: React.FC<StudentStatementReportViewProp
 
                     {/* MODE 1: Standard Table View */}
                     {stmtViewMode === 'table' && (
-                        <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm overflow-hidden animate-in fade-in duration-200">
+                        <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-sm overflow-hidden animate-in fade-in duration-200">
                             <div className="bg-gradient-to-r from-indigo-700 to-purple-700 p-8 text-white">
                                 <div className="flex justify-between items-start">
                                     <div>
@@ -462,9 +462,9 @@ export const StudentStatementReportView: React.FC<StudentStatementReportViewProp
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-3 border-b border-slate-100 dark:border-slate-800">
-                                {[{label:'Total Charged', val: totalInvoiced, color:'text-slate-700 dark:text-slate-200'},{label:'Total Paid', val: totalPaid, color:'text-emerald-600'},{label:'Balance Due', val: balance, color: balance > 0 ? 'text-rose-600' : 'text-emerald-600'}].map((s,i)=>(
-                                    <div key={i} className={`p-6 ${i<2?'border-r border-slate-100 dark:border-slate-800':''}`}>
+                            <div className="grid grid-cols-3 border-b border-slate-100">
+                                {[{label:'Total Charged', val: totalInvoiced, color:'text-slate-700'},{label:'Total Paid', val: totalPaid, color:'text-emerald-600'},{label:'Balance Due', val: balance, color: balance > 0 ? 'text-rose-600' : 'text-emerald-600'}].map((s,i)=>(
+                                    <div key={i} className={`p-6 ${i<2?'border-r border-slate-100':''}`}>
                                         <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">{s.label}</p>
                                         <p className={`text-xl font-black ${s.color}`}>KSh {Math.abs(s.val).toLocaleString()}</p>
                                     </div>
@@ -472,31 +472,31 @@ export const StudentStatementReportView: React.FC<StudentStatementReportViewProp
                             </div>
 
                             <div className="p-8">
-                                <h4 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-tight mb-4">Transaction Ledger</h4>
+                                <h4 className="text-sm font-black text-slate-900 uppercase tracking-tight mb-4">Transaction Ledger</h4>
                                 {ledger.length === 0 ? (
                                     <p className="text-xs text-slate-400 text-center py-8 font-medium">No transactions found for this student.</p>
                                 ) : (
                                     <div className="overflow-x-auto">
                                         <table className="w-full text-left text-xs">
                                             <thead>
-                                                <tr className="border-b-2 border-slate-200 dark:border-slate-700">
+                                                <tr className="border-b-2 border-slate-200">
                                                     {['Date','Reference','Particulars','Charges (Dr)','Payments (Cr)','Running Balance'].map(h=>(<th key={h} className="py-3 px-3 font-black text-slate-500 uppercase tracking-widest text-[10px]">{h}</th>))}
                                                 </tr>
                                             </thead>
                                             <tbody>
                                                 {ledger.map((entry, i) => (
-                                                    <tr key={i} className={`border-b border-slate-50 dark:border-slate-800/50 ${entry.eType === 'payment' ? 'bg-emerald-50/40 dark:bg-emerald-900/10' : ''}`}>
+                                                    <tr key={i} className={`border-b border-slate-50 ${entry.eType === 'payment' ? 'bg-emerald-50/40' : ''}`}>
                                                         <td className="py-3 px-3 text-slate-500 whitespace-nowrap">{entry.date}</td>
-                                                        <td className="py-3 px-3 font-mono text-slate-700 dark:text-slate-300 font-bold">{(entry as any).reference || '—'}</td>
-                                                        <td className="py-3 px-3 font-medium text-slate-800 dark:text-slate-200">{entry.description}</td>
-                                                        <td className="py-3 px-3 font-black text-slate-700 dark:text-slate-300">{entry.debit > 0 ? `KSh ${entry.debit.toLocaleString()}` : '—'}</td>
+                                                        <td className="py-3 px-3 font-mono text-slate-700 font-bold">{(entry as any).reference || '—'}</td>
+                                                        <td className="py-3 px-3 font-medium text-slate-800">{entry.description}</td>
+                                                        <td className="py-3 px-3 font-black text-slate-700">{entry.debit > 0 ? `KSh ${entry.debit.toLocaleString()}` : '—'}</td>
                                                         <td className="py-3 px-3 font-black text-emerald-600">{entry.credit > 0 ? `KSh ${entry.credit.toLocaleString()}` : '—'}</td>
                                                         <td className={`py-3 px-3 font-black whitespace-nowrap ${entry.balance > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>KSh {Math.abs(entry.balance).toLocaleString()} <span className="text-[10px] opacity-70">{entry.balance > 0 ? 'Dr' : 'Cr'}</span></td>
                                                     </tr>
                                                 ))}
-                                                <tr className="border-t-2 border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800/50 font-black">
-                                                    <td className="py-3 px-3" /><td className="py-3 px-3" /><td className="py-3 px-3 text-[10px] uppercase tracking-widest text-slate-700 dark:text-white">TOTALS</td>
-                                                    <td className="py-3 px-3 text-slate-900 dark:text-white">KSh {totalInvoiced.toLocaleString()}</td>
+                                                <tr className="border-t-2 border-slate-300 bg-slate-50 font-black">
+                                                    <td className="py-3 px-3" /><td className="py-3 px-3" /><td className="py-3 px-3 text-[10px] uppercase tracking-widest text-slate-700">TOTALS</td>
+                                                    <td className="py-3 px-3 text-slate-900">KSh {totalInvoiced.toLocaleString()}</td>
                                                     <td className="py-3 px-3 text-emerald-600">KSh {totalPaid.toLocaleString()}</td>
                                                     <td className={`py-3 px-3 ${balance > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>KSh {Math.abs(balance).toLocaleString()} <span className="text-[10px] opacity-70">{balance > 0 ? 'Dr' : 'Cr'}</span></td>
                                                 </tr>
@@ -504,7 +504,7 @@ export const StudentStatementReportView: React.FC<StudentStatementReportViewProp
                                         </table>
                                     </div>
                                 )}
-                                <div className="mt-8 pt-4 border-t border-slate-100 dark:border-slate-800 text-center">
+                                <div className="mt-8 pt-4 border-t border-slate-100 text-center">
                                     <p className="text-[10px] text-slate-400 font-medium">This is a computer-generated statement and does not require a signature.</p>
                                     <p className="text-[10px] text-slate-400 font-medium mt-0.5">{institution.name} · {new Date().toISOString().split('T')[0]}</p>
                                 </div>
@@ -514,7 +514,7 @@ export const StudentStatementReportView: React.FC<StudentStatementReportViewProp
 
                     {/* MODE 2: On-Screen PDF Document Preview Canvas */}
                     {stmtViewMode === 'preview' && (
-                        <div className="bg-slate-100/80 dark:bg-slate-950 p-4 sm:p-6 md:p-8 rounded-[2rem] border border-slate-200 dark:border-slate-800 shadow-inner space-y-4 animate-in fade-in duration-200">
+                        <div className="bg-slate-100/80 p-4 sm:p-6 md:p-8 rounded-[2rem] border border-slate-200 shadow-inner space-y-4 animate-in fade-in duration-200">
                             {/* Document Controls Banner */}
                             <div className="flex justify-between items-center text-xs font-bold text-slate-500 px-2">
                                 <span className="flex items-center gap-2">
@@ -649,7 +649,7 @@ export const StudentStatementReportView: React.FC<StudentStatementReportViewProp
                                     <div className="space-y-4">
                                         <div>
                                             <p className="text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1">Issued By Accounts Officer</p>
-                                            <p className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wide mb-3">{currentUser?.name || 'Accounts Officer'}</p>
+                                            <p className="text-xs font-black text-slate-900 uppercase tracking-wide mb-3">{currentUser?.name || 'Accounts Officer'}</p>
                                             <div className="w-44 border-b-2 border-slate-400 border-dashed" />
                                             <p className="text-[9px] font-bold text-slate-500 mt-1">Signature & Date</p>
                                         </div>
@@ -676,7 +676,7 @@ export const StudentStatementReportView: React.FC<StudentStatementReportViewProp
                 <div className="fixed inset-0 z-[250] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-2 sm:p-4 animate-in fade-in duration-200" onClick={(e) => {
                     if (e.target === e.currentTarget) setShowStmtPdfModal(false);
                 }}>
-                    <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-2xl w-full max-w-6xl overflow-hidden flex flex-col h-[96vh] max-h-[97vh]">
+                    <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-2xl w-full max-w-6xl overflow-hidden flex flex-col h-[96vh] max-h-[97vh]">
                         <div className="p-4 sm:p-5 px-6 bg-slate-900 text-white flex justify-between items-center border-b border-slate-800 shrink-0">
                             <div className="flex items-center gap-3">
                                 <span className="text-xl">📄</span>
@@ -717,9 +717,9 @@ export const StudentStatementReportView: React.FC<StudentStatementReportViewProp
                                 </button>
                             </div>
                         </div>
-                        <div className="p-2 sm:p-4 flex-1 bg-slate-100 dark:bg-slate-950 overflow-hidden flex items-center justify-center">
+                        <div className="p-2 sm:p-4 flex-1 bg-slate-100 overflow-hidden flex items-center justify-center">
                             {stmtPdfDataUri ? (
-                                <iframe src={createBlobUrlFromPdfData(stmtPdfDataUri)} className="w-full h-full min-h-[82vh] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-md" title="Student Statement PDF" />
+                                <iframe src={createBlobUrlFromPdfData(stmtPdfDataUri)} className="w-full h-full min-h-[82vh] rounded-2xl border border-slate-200 shadow-md" title="Student Statement PDF" />
                             ) : (
                                 <div className="text-center space-y-3 py-12">
                                     <span className="w-8 h-8 rounded-full border-2 border-indigo-600 border-t-transparent animate-spin inline-block" />

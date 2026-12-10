@@ -545,20 +545,20 @@ export const BankReconciliationView: React.FC<BankReconciliationViewProps> = ({
             </div>
 
             {saveMessage && (
-                <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-200">
+                <div className="p-3.5 rounded-2xl bg-emerald-50 text-emerald-800/40 border border-emerald-200 flex items-center gap-2 text-xs font-bold text-emerald-800">
                     <CheckCircleIcon className="w-5 h-5 text-emerald-600" />
                     <span>{saveMessage}</span>
                 </div>
             )}
 
             {/* Statement Inputs & Account Filter */}
-            <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4 bg-white dark:bg-slate-900 p-5 rounded-[2rem] border border-slate-200 dark:border-slate-800 shadow-sm">
+            <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4 bg-white p-5 rounded-[2rem] border border-slate-200 shadow-sm">
                 <div className="md:col-span-2">
                     <label className="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">Bank / M-Pesa Account</label>
                     <select
                         value={selectedAccountId}
                         onChange={(e) => setSelectedAccountId(e.target.value)}
-                        className="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold text-slate-900 dark:text-white"
+                        className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900"
                     >
                         <option value="ALL">Consolidated (All Accounts)</option>
                         {(bankAccounts || []).map(ba => (
@@ -574,7 +574,7 @@ export const BankReconciliationView: React.FC<BankReconciliationViewProps> = ({
                         type="date"
                         value={startDate}
                         onChange={(e) => setStartDate(e.target.value)}
-                        className="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold"
+                        className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold"
                     />
                 </div>
                 <div>
@@ -583,7 +583,7 @@ export const BankReconciliationView: React.FC<BankReconciliationViewProps> = ({
                         type="date"
                         value={asOfDate}
                         onChange={(e) => setAsOfDate(e.target.value)}
-                        className="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold"
+                        className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold"
                     />
                 </div>
                 <div>
@@ -592,7 +592,7 @@ export const BankReconciliationView: React.FC<BankReconciliationViewProps> = ({
                         type="number"
                         value={openingCashBook}
                         onChange={(e) => setOpeningCashBook(e.target.value)}
-                        className="w-full px-3 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold font-mono"
+                        className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold font-mono"
                     />
                 </div>
                 <div>
@@ -601,7 +601,7 @@ export const BankReconciliationView: React.FC<BankReconciliationViewProps> = ({
                         type="number"
                         value={bankStatementClosing}
                         onChange={(e) => setBankStatementClosing(e.target.value)}
-                        className="w-full px-3 py-2.5 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 rounded-xl text-xs font-black font-mono text-indigo-700 dark:text-indigo-300"
+                        className="w-full px-3 py-2.5 bg-indigo-50 text-indigo-800/40 border border-indigo-200 rounded-xl text-xs font-black font-mono text-indigo-700"
                     />
                 </div>
                 <div>
@@ -610,7 +610,7 @@ export const BankReconciliationView: React.FC<BankReconciliationViewProps> = ({
                         type="number"
                         value={bankCharges}
                         onChange={(e) => setBankCharges(e.target.value)}
-                        className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold font-mono"
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold font-mono"
                     />
                 </div>
                 <div>
@@ -619,7 +619,7 @@ export const BankReconciliationView: React.FC<BankReconciliationViewProps> = ({
                         type="number"
                         value={interestEarned}
                         onChange={(e) => setInterestEarned(e.target.value)}
-                        className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold font-mono"
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold font-mono"
                     />
                 </div>
                 <div className="md:col-span-4">
@@ -629,60 +629,60 @@ export const BankReconciliationView: React.FC<BankReconciliationViewProps> = ({
                         value={notes}
                         onChange={(e) => setNotes(e.target.value)}
                         placeholder="e.g. Monthly KCB Main Tuition account reconciliation verified against statement..."
-                        className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold"
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold"
                     />
                 </div>
             </div>
 
             {/* Side-by-Side Reconciliation Summary */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                <div className="bg-white dark:bg-slate-900 p-6 rounded-[2rem] border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
-                    <h4 className="text-xs font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400">Bank Statement Reconciliation</h4>
+                <div className="bg-white p-6 rounded-[2rem] border border-slate-200 shadow-sm space-y-3">
+                    <h4 className="text-xs font-black uppercase tracking-widest text-indigo-600">Bank Statement Reconciliation</h4>
                     <div className="space-y-2 text-xs">
-                        <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
-                            <span className="font-semibold text-slate-600 dark:text-slate-300">Closing Balance per Bank Statement</span>
+                        <div className="flex justify-between py-1.5 border-b border-slate-100">
+                            <span className="font-semibold text-slate-600">Closing Balance per Bank Statement</span>
                             <span className="font-mono font-bold">{fmtKes(reconMetrics.stmtBal)}</span>
                         </div>
-                        <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
-                            <span className="font-semibold text-emerald-700 dark:text-emerald-400">+ Deposits in Transit ({reconMetrics.depositsInTransitCount})</span>
+                        <div className="flex justify-between py-1.5 border-b border-slate-100">
+                            <span className="font-semibold text-emerald-700">+ Deposits in Transit ({reconMetrics.depositsInTransitCount})</span>
                             <span className="font-mono font-bold text-emerald-600">{fmtKes(reconMetrics.depositsInTransit)}</span>
                         </div>
-                        <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
-                            <span className="font-semibold text-rose-600 dark:text-rose-400">− Unpresented Cheques / Payments ({reconMetrics.unpresentedChequesCount})</span>
+                        <div className="flex justify-between py-1.5 border-b border-slate-100">
+                            <span className="font-semibold text-rose-600">− Unpresented Cheques / Payments ({reconMetrics.unpresentedChequesCount})</span>
                             <span className="font-mono font-bold text-rose-600">({fmtKes(reconMetrics.unpresentedCheques)})</span>
                         </div>
-                        <div className="flex justify-between pt-2 text-sm font-black text-slate-900 dark:text-white">
+                        <div className="flex justify-between pt-2 text-sm font-black text-slate-900">
                             <span>Adjusted Bank Balance</span>
-                            <span className="font-mono text-indigo-600 dark:text-indigo-400">{fmtKes(reconMetrics.adjustedBankBalance)}</span>
+                            <span className="font-mono text-indigo-600">{fmtKes(reconMetrics.adjustedBankBalance)}</span>
                         </div>
                     </div>
                 </div>
 
-                <div className="bg-white dark:bg-slate-900 p-6 rounded-[2rem] border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
-                    <h4 className="text-xs font-black uppercase tracking-widest text-emerald-600 dark:text-emerald-400">Cash Book Reconciliation</h4>
+                <div className="bg-white p-6 rounded-[2rem] border border-slate-200 shadow-sm space-y-3">
+                    <h4 className="text-xs font-black uppercase tracking-widest text-emerald-600">Cash Book Reconciliation</h4>
                     <div className="space-y-2 text-xs">
-                        <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
-                            <span className="font-semibold text-slate-600 dark:text-slate-300">Opening Balance + Period Receipts ({fmtKes(reconMetrics.totalReceipts)})</span>
+                        <div className="flex justify-between py-1.5 border-b border-slate-100">
+                            <span className="font-semibold text-slate-600">Opening Balance + Period Receipts ({fmtKes(reconMetrics.totalReceipts)})</span>
                             <span className="font-mono font-bold">{fmtKes(reconMetrics.openBal + reconMetrics.totalReceipts)}</span>
                         </div>
-                        <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
-                            <span className="font-semibold text-rose-600 dark:text-rose-400">− Period Cash Book Expenses &amp; Vouchers</span>
+                        <div className="flex justify-between py-1.5 border-b border-slate-100">
+                            <span className="font-semibold text-rose-600">− Period Cash Book Expenses &amp; Vouchers</span>
                             <span className="font-mono font-bold text-rose-600">({fmtKes(reconMetrics.totalExpenses)})</span>
                         </div>
-                        <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
-                            <span className="font-semibold text-slate-600 dark:text-slate-300">+ Bank Interest − Bank Charges</span>
+                        <div className="flex justify-between py-1.5 border-b border-slate-100">
+                            <span className="font-semibold text-slate-600">+ Bank Interest − Bank Charges</span>
                             <span className="font-mono font-bold">{fmtKes(reconMetrics.interestAmt - reconMetrics.chargesAmt)}</span>
                         </div>
-                        <div className="flex justify-between pt-2 text-sm font-black text-slate-900 dark:text-white">
+                        <div className="flex justify-between pt-2 text-sm font-black text-slate-900">
                             <span>Adjusted Cash Book Balance</span>
-                            <span className="font-mono text-emerald-600 dark:text-emerald-400">{fmtKes(reconMetrics.adjustedCashBookBalance)}</span>
+                            <span className="font-mono text-emerald-600">{fmtKes(reconMetrics.adjustedCashBookBalance)}</span>
                         </div>
                     </div>
                 </div>
             </div>
 
             {/* Transaction Clearing Table */}
-            <div className="bg-white dark:bg-slate-900 p-6 rounded-[2rem] border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+            <div className="bg-white p-6 rounded-[2rem] border border-slate-200 shadow-sm space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-2">
                         <div className="relative">
@@ -692,13 +692,13 @@ export const BankReconciliationView: React.FC<BankReconciliationViewProps> = ({
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 placeholder="Search ref, party, description..."
-                                className="pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold w-60"
+                                className="pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold w-60"
                             />
                         </div>
                         <select
                             value={typeFilter}
                             onChange={(e) => setTypeFilter(e.target.value as any)}
-                            className="px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-bold"
+                            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold"
                         >
                             <option value="all">All Entries ({cashBookEntries.length})</option>
                             <option value="uncleared">Uncleared Only</option>
@@ -710,24 +710,24 @@ export const BankReconciliationView: React.FC<BankReconciliationViewProps> = ({
                         <button
                             type="button"
                             onClick={handleMarkFilteredCleared}
-                            className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-black uppercase tracking-wider cursor-pointer"
+                            className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800/60 text-emerald-700 text-[10px] font-black uppercase tracking-wider cursor-pointer"
                         >
                             ✓ Mark Filtered Cleared
                         </button>
                         <button
                             type="button"
                             onClick={handleUnmarkFilteredCleared}
-                            className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-black uppercase tracking-wider cursor-pointer"
+                            className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-[10px] font-black uppercase tracking-wider cursor-pointer"
                         >
                             Reset Filtered
                         </button>
                     </div>
                 </div>
 
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+                <div className="rounded-2xl border border-slate-200 overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                         <thead>
-                            <tr className="bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-[10px] font-black uppercase tracking-wider text-slate-500">
+                            <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-black uppercase tracking-wider text-slate-500">
                                 <th className="py-3 px-4 text-center w-24">Cleared?</th>
                                 <th className="py-3 px-4">Date</th>
                                 <th className="py-3 px-4">Ref / Receipt / PV</th>
@@ -737,7 +737,7 @@ export const BankReconciliationView: React.FC<BankReconciliationViewProps> = ({
                                 <th className="py-3 px-4 text-right">Amount</th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        <tbody className="divide-y divide-slate-100">
                             {pagedEntries.length === 0 ? (
                                 <tr>
                                     <td colSpan={7} className="py-10 text-center text-slate-400 font-bold">
@@ -753,8 +753,8 @@ export const BankReconciliationView: React.FC<BankReconciliationViewProps> = ({
                                             onClick={() => toggleCleared(entry.id)}
                                             className={`cursor-pointer transition-colors ${
                                                 isCleared
-                                                    ? 'bg-emerald-50/40 dark:bg-emerald-950/20 hover:bg-emerald-50/70'
-                                                    : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                                                    ? 'bg-emerald-50/40 text-emerald-800/20 hover:bg-emerald-50/70'
+                                                    : 'hover:bg-slate-50'
                                             }`}
                                         >
                                             <td className="py-2.5 px-4 text-center" onClick={(e) => e.stopPropagation()}>
@@ -766,17 +766,17 @@ export const BankReconciliationView: React.FC<BankReconciliationViewProps> = ({
                                                 />
                                             </td>
                                             <td className="py-2.5 px-4 font-mono whitespace-nowrap">{entry.date}</td>
-                                            <td className="py-2.5 px-4 font-mono font-bold text-slate-900 dark:text-white">{entry.ref}</td>
+                                            <td className="py-2.5 px-4 font-mono font-bold text-slate-900">{entry.ref}</td>
                                             <td className="py-2.5 px-4">
-                                                <div className="font-bold text-slate-900 dark:text-white">{entry.party}</div>
+                                                <div className="font-bold text-slate-900">{entry.party}</div>
                                                 <div className="text-[11px] text-slate-500 truncate max-w-xs">{entry.description}</div>
                                             </td>
                                             <td className="py-2.5 px-4">{entry.method}</td>
                                             <td className="py-2.5 px-4">
                                                 <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
                                                     entry.kind === 'receipt'
-                                                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                                                        : 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                                                        ? 'bg-emerald-100 text-emerald-700 text-emerald-800/60'
+                                                        : 'bg-rose-100 text-rose-700'
                                                 }`}>
                                                     {entry.kind === 'receipt' ? (isCleared ? 'Cleared Deposit' : 'Deposit in Transit') : (isCleared ? 'Cleared Payment' : 'Unpresented')}
                                                 </span>
@@ -796,9 +796,9 @@ export const BankReconciliationView: React.FC<BankReconciliationViewProps> = ({
                     <div className="flex items-center justify-between text-xs font-bold text-slate-500">
                         <span>Showing {(safePage - 1) * PER_PAGE + 1}–{Math.min(safePage * PER_PAGE, filteredEntries.length)} of {filteredEntries.length}</span>
                         <div className="flex items-center gap-2">
-                            <button type="button" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={safePage <= 1} className="px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 disabled:opacity-40">Prev</button>
+                            <button type="button" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={safePage <= 1} className="px-3 py-1 rounded-lg bg-slate-100 disabled:opacity-40">Prev</button>
                             <span className="font-mono">Page {safePage} / {totalPages}</span>
-                            <button type="button" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={safePage >= totalPages} className="px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 disabled:opacity-40">Next</button>
+                            <button type="button" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={safePage >= totalPages} className="px-3 py-1 rounded-lg bg-slate-100 disabled:opacity-40">Next</button>
                         </div>
                     </div>
                 )}

@@ -515,14 +515,14 @@ export const BoardingHouseholdBalanceManager: React.FC<BoardingHouseholdBalanceM
                         <div key={house.houseName} className="bg-slate-950 border border-slate-800/80 rounded-2xl p-5 space-y-4 hover:border-indigo-600/40 transition-all">
                             <div className="flex justify-between items-start">
                                 <div>
-                                    <span className="inline-block px-2.5 py-0.5 bg-indigo-950 text-indigo-400 border border-indigo-800/40 rounded-full text-[9px] font-black uppercase tracking-widest mb-1">
+                                    <span className="inline-block px-2.5 py-0.5 bg-indigo-50 text-indigo-800 text-indigo-400 border border-indigo-800/40 rounded-full text-[9px] font-black uppercase tracking-widest mb-1">
                                         {house.gender} House
                                     </span>
                                     <h4 className="text-base font-black text-white">{house.houseName}</h4>
                                     <p className="text-[10px] text-slate-400 font-medium">Patron: {house.patronName}</p>
                                 </div>
                                 <span className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider ${
-                                    house.riskLevel === 'LOW' ? 'bg-emerald-950 text-emerald-400 border border-emerald-800/50' :
+                                    house.riskLevel === 'LOW' ? 'bg-emerald-50 text-emerald-800 text-emerald-400 border border-emerald-800/50' :
                                     house.riskLevel === 'MEDIUM' ? 'bg-amber-950 text-amber-400 border border-amber-800/50' :
                                     'bg-rose-950 text-rose-400 border border-rose-800/50'
                                 }`}>
@@ -561,7 +561,7 @@ export const BoardingHouseholdBalanceManager: React.FC<BoardingHouseholdBalanceM
                             <button
                                 type="button"
                                 onClick={() => handlePrintHouseholdStatement(house.houseName)}
-                                className="w-full py-2 bg-indigo-950 hover:bg-indigo-900 text-indigo-300 border border-indigo-800/50 rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer"
+                                className="w-full py-2 bg-indigo-50 text-indigo-800 hover:bg-indigo-900 text-indigo-300 border border-indigo-800/50 rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer"
                             >
                                 <PrinterIcon className="w-3.5 h-3.5" />
                                 <span>Print Official Statement</span>
@@ -661,7 +661,7 @@ export const BoardingHouseholdBalanceManager: React.FC<BoardingHouseholdBalanceM
                                         </td>
                                         <td className="p-4 text-center">
                                             <span className={`inline-block px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider ${
-                                                sb.status === 'FULLY_PAID' ? 'bg-emerald-950 text-emerald-400 border border-emerald-800/40' :
+                                                sb.status === 'FULLY_PAID' ? 'bg-emerald-50 text-emerald-800 text-emerald-400 border border-emerald-800/40' :
                                                 sb.status === 'PARTIAL' ? 'bg-amber-950 text-amber-400 border border-amber-800/40' :
                                                 'bg-rose-950 text-rose-400 border border-rose-800/40'
                                             }`}>
@@ -686,7 +686,7 @@ export const BoardingHouseholdBalanceManager: React.FC<BoardingHouseholdBalanceM
                     <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-xl w-full p-6 md:p-8 space-y-6 text-left shadow-2xl">
                         <div className="flex justify-between items-start">
                             <div>
-                                <span className="inline-block px-3 py-1 bg-indigo-950 text-indigo-400 border border-indigo-800/40 rounded-full text-[9px] font-black uppercase tracking-widest mb-2">
+                                <span className="inline-block px-3 py-1 bg-indigo-50 text-indigo-800 text-indigo-400 border border-indigo-800/40 rounded-full text-[9px] font-black uppercase tracking-widest mb-2">
                                     Targeted SMS Engine
                                 </span>
                                 <h3 className="text-xl font-black text-white uppercase tracking-tight">
