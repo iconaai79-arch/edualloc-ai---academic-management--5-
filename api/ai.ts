@@ -452,6 +452,127 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             }
         }
 
+        // ── 2b. Specialized Mode: School Payment Voucher Vision Extraction (Structured JSON) ──
+        if (mode === 'extract_payment_voucher' && imageBase64) {
+            const voteHeadsList: string[] = Array.isArray(req.body?.voteHeads)
+                ? req.body.voteHeads.map((v: any) => String(v || '').trim()).filter(Boolean)
+                : [];
+            const bankAccountsList: string[] = Array.isArray(req.body?.bankAccounts)
+                ? req.body.bankAccounts.map((b: any) => String(b || '').trim()).filter(Boolean)
+                : [];
+
+            const voucherExtractionPrompt = `You are a Kenyan school accounting assistant specializing in reading handwritten and printed Payment Vouchers (PVs), cash sale receipts, and expenditure sheets.
+Carefully inspect the uploaded payment voucher image and extract all expenditure details into STRICT JSON ONLY (no markdown fences, no commentary).
+
+Available School Vote Heads (pick the closest match for each line item, or "" if none fit):
+${voteHeadsList.length > 0 ? voteHeadsList.join(', ') : 'Tuition, RMI, Boarding, Transport, Operations, Activity, General'}
+
+Available School Bank Accounts (optional match):
+${bankAccountsList.length > 0 ? bankAccountsList.join(', ') : 'Not specified'}
+
+Allowed Categories: Salaries, Utilities, Maintenance, Supplies, Marketing, Taxes, Other
+Allowed Payment Methods: Cash, Cheque, M-Pesa, EFT, Bank Transfer
+
+Return ONLY valid JSON with this exact schema:
+{
+  "voucherNumber": "string (e.g. PV-0412 or voucher/receipt number printed/written on form, or empty string)",
+  "voucherDate": "YYYY-MM-DD (convert Kenyan dates like 14/05/2026 to 2026-05-14; empty string if unreadable)",
+  "payeeName": "string (Paid To / Payee name)",
+  "paymentMethod": "Cash | Cheque | M-Pesa | EFT | Bank Transfer",
+  "paymentReference": "string (Cheque no., M-Pesa code, or bank ref if present, else empty string)",
+  "approvedBy": "string (Principal / Bursar / Approver name if visible, else empty string)",
+  "bankAccountHint": "string (matching bank account name if visible, else empty string)",
+  "voucherTotal": 0,
+  "confidence": "high | medium | low",
+  "notes": "brief note on any smudged/unclear handwriting or empty string",
+  "items": [
+    {
+      "description": "concise description of item/particulars",
+      "category": "Salaries | Utilities | Maintenance | Supplies | Marketing | Taxes | Other",
+      "voteHeadName": "best matching vote head from list above or empty string",
+      "amount": 0,
+      "confidence": "high | medium | low"
+    }
+  ]
+}
+
+Rules:
+- Amounts must be plain numbers in KES (no commas, no KSh prefix).
+- If the voucher has multiple line items in a table, return one entry in "items" per line item. If it has a single total/purpose, return 1 entry in "items".
+- Set "voucherTotal" to the grand total written/printed at the bottom of the voucher (number).
+- Never invent numbers; if a digit is uncertain, give your best reading and mark confidence as "low" or "medium".`;
+
+            const parseVoucherJson = (raw: string) => {
+                const cleaned = String(raw || '')
+                    .replace(/```json\s*/gi, '')
+                    .replace(/```\s*/g, '')
+                    .trim();
+                const start = cleaned.indexOf('{');
+                const end = cleaned.lastIndexOf('}');
+                if (start === -1 || end === -1 || end <= start) return null;
+                try {
+                    return JSON.parse(cleaned.slice(start, end + 1));
+                } catch {
+                    return null;
+                }
+            };
+
+            const cleanBase64 = String(imageBase64).replace(/^data:[^;]+;base64,/, '');
+            const safeMime = mimeType || 'image/jpeg';
+
+            // 1. Try Gemini Vision (gemini-2.5-flash -> gemini-2.0-flash) — fast & strong at handwriting
+            if (geminiApiKey) {
+                const genAI = new GoogleGenerativeAI(geminiApiKey);
+                for (const modelName of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
+                    try {
+                        const model = genAI.getGenerativeModel({ model: modelName });
+                        const result = await model.generateContent([
+                            voucherExtractionPrompt,
+                            { inlineData: { data: cleanBase64, mimeType: safeMime } }
+                        ]);
+                        const text = result.response.text();
+                        const parsed = parseVoucherJson(text);
+                        if (parsed && Array.isArray(parsed.items)) {
+                            return res.status(200).json({ extracted: parsed, provider: `gemini_vision:${modelName}` });
+                        }
+                    } catch (gErr: any) {
+                        console.warn(`[AI Voucher Vision ${modelName} warning]:`, gErr?.message || gErr);
+                    }
+                }
+            }
+
+            // 2. Fallback to OpenAI GPT-4o Vision
+            if (openAiApiKey) {
+                try {
+                    const formattedImgUrl = imageBase64.startsWith('data:') ? imageBase64 : `data:${safeMime};base64,${cleanBase64}`;
+                    const visionResponse = await runOpenAiChat({
+                        apiKey: openAiApiKey,
+                        model: 'gpt-4o',
+                        messages: [
+                            {
+                                role: 'user',
+                                content: [
+                                    { type: 'text', text: voucherExtractionPrompt },
+                                    { type: 'image_url', image_url: { url: formattedImgUrl } }
+                                ]
+                            }
+                        ]
+                    });
+                    const parsed = parseVoucherJson(visionResponse);
+                    if (parsed && Array.isArray(parsed.items)) {
+                        return res.status(200).json({ extracted: parsed, provider: 'openai_vision:gpt-4o' });
+                    }
+                } catch (oErr: any) {
+                    console.warn('[AI Voucher OpenAI Vision warning]:', oErr?.message || oErr);
+                }
+            }
+
+            return res.status(502).json({
+                error: 'VOUCHER_EXTRACTION_FAILED',
+                message: 'Could not extract payment voucher details from the image. Please ensure the photo is clear and well-lit.'
+            });
+        }
+
         // ── 3. Specialized Mode: Vision Document & Handwriting Analysis ──
         if (mode === 'vision' || imageBase64) {
             const visionPrompt = prompt || message || "Analyze this image and extract all text, tables, handwritten remarks, or assessment details cleanly.";

@@ -65,6 +65,7 @@ const StudentPromotionWizard = React.lazy(() => import('../Academics/StudentProm
 import { isEduInstitution, isSchoolInstitution } from '../../utils/roleUtils';
 import { KenyanOfficialStamp } from '../common/KenyanOfficialStamp';
 import { StampCustomizerModal } from '../common/StampCustomizerModal';
+const VoucherScanDraftModal = React.lazy(() => import('./VoucherScanDraftModal').then(m => ({ default: m.VoucherScanDraftModal })));
 import { generateKenyanStampSvgString } from '../../utils/stampGenerator';
 import { resolveRealStudentAdmNo, resolveRealStudentClass, resolveRealStudentStream, normalizeClassName, normalizeStreamName, naturalClassSort, isPlaceholderEmail } from '../../utils/academicUtils';
 import { extractParentPhoneNumber, isRealTransactionCode, cleanProviderTransactionCode } from '../../utils/stringUtils';
@@ -8480,6 +8481,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
     const [showVoucherPreviewModal, setShowVoucherPreviewModal] = useState(false);
     const [showBankScheduleModal, setShowBankScheduleModal] = useState(false);
     const [showRecordExpenseModal, setShowRecordExpenseModal] = useState(false);
+    const [showVoucherScannerModal, setShowVoucherScannerModal] = useState(false);
     const [scheduleChequeNumber, setScheduleChequeNumber] = useState('');
     const [scheduleSourceBankId, setScheduleSourceBankId] = useState('');
     const [schedulePeriod, setSchedulePeriod] = useState('');
@@ -8491,6 +8493,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         showReconcileModal ||
         showOtherIncomeModal ||
         showRecordExpenseModal ||
+        showVoucherScannerModal ||
         showExcelInvoiceModal ||
         showStmtPdfModal ||
         showCleanDuplicatesModal ||
@@ -15388,13 +15391,22 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                     <h3 className="text-xl font-black text-slate-900 dark:text-white tracking-tight">Expenditure Log</h3>
                                     <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest mt-1">{mappedExpenses.length} expense records</p>
                                 </div>
-                                <button
-                                    type="button"
-                                    onClick={() => setShowRecordExpenseModal(true)}
-                                    className="px-6 py-3.5 bg-slate-900 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-indigo-650 transition-all shadow-md flex items-center gap-1.5"
-                                >
-                                    💸 Post Expense
-                                </button>
+                                <div className="flex flex-wrap items-center gap-2.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowVoucherScannerModal(true)}
+                                        className="px-5 py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all shadow-md flex items-center gap-1.5"
+                                    >
+                                        📷 Scan Vouchers (AI Draft)
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowRecordExpenseModal(true)}
+                                        className="px-6 py-3.5 bg-slate-900 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest hover:bg-indigo-650 transition-all shadow-md flex items-center gap-1.5"
+                                    >
+                                        💸 Post Expense
+                                    </button>
+                                </div>
                             </div>
                             <div className="space-y-4">
                                 {mappedExpenses.map((exp, i) => {
@@ -15437,20 +15449,32 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                                     <p className="text-sm font-black text-rose-600">-KES {(exp.amount ?? 0)?.toLocaleString()}</p>
                                                     <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Voucher: {exp.referenceNumber || 'N/A'}</p>
                                                 </div>
-                                                <button
-                                                    onClick={() => pdfService.downloadExpenseVoucherPdf(
-                                                        exp,
-                                                        vhName,
-                                                        bankDetails,
-                                                        props.institution,
-                                                        props.companyDetails || {} as any,
-                                                        props.institution.logoUrl || null,
-                                                        null
+                                                <div className="flex items-center gap-1.5">
+                                                    {((exp as any).receiptUrl || (exp as any).attachmentUrl) && (
+                                                        <a
+                                                            href={(exp as any).receiptUrl || (exp as any).attachmentUrl}
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            className="px-3 py-1.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl text-[8px] font-black uppercase tracking-widest hover:bg-indigo-100 transition-all flex items-center gap-1"
+                                                        >
+                                                            📷 Voucher Photo
+                                                        </a>
                                                     )}
-                                                    className="px-3 py-1.5 bg-slate-900 text-white rounded-xl text-[8px] font-black uppercase tracking-widest hover:bg-indigo-600 transition-all flex items-center gap-1"
-                                                >
-                                                    📄 Print Voucher
-                                                </button>
+                                                    <button
+                                                        onClick={() => pdfService.downloadExpenseVoucherPdf(
+                                                            exp,
+                                                            vhName,
+                                                            bankDetails,
+                                                            props.institution,
+                                                            props.companyDetails || {} as any,
+                                                            props.institution.logoUrl || null,
+                                                            null
+                                                        )}
+                                                        className="px-3 py-1.5 bg-slate-900 text-white rounded-xl text-[8px] font-black uppercase tracking-widest hover:bg-indigo-600 transition-all flex items-center gap-1"
+                                                    >
+                                                        📄 Print Voucher
+                                                    </button>
+                                                </div>
                                             </div>
                                         </div>
                                     );
@@ -17373,6 +17397,24 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
 
                         </div>
                     </div>
+                )}
+
+                {/* AI Payment Voucher Scanner & Excel-Like Draft Modal */}
+                {showVoucherScannerModal && (
+                    <React.Suspense fallback={null}>
+                        <VoucherScanDraftModal
+                            isOpen={showVoucherScannerModal}
+                            onClose={() => setShowVoucherScannerModal(false)}
+                            institution={props.institution}
+                            currentUser={props.currentUser}
+                            voteHeads={mappedVoteheads}
+                            bankAccounts={bankAccounts || []}
+                            existingExpenses={mappedExpenses}
+                            closedFinancialYears={enforcedClosedFinancialYears}
+                            onPostExpense={props.onAddExpense}
+                            onLogAction={props.onLogAction}
+                        />
+                    </React.Suspense>
                 )}
 
                 {/* Record Expense Modal */}
