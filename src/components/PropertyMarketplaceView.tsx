@@ -23,6 +23,7 @@ import { TruckIcon } from './icons/TruckIcon';
 import { CarIcon } from './icons/CarIcon';
 import { PlusIcon } from './icons/PlusIcon';
 import { MinusIcon } from './icons/MinusIcon';
+import { ListfyLogo } from './common/ListfyLogo';
 import { UserPlusIcon } from './icons/UserPlusIcon';
 import { CourierSignupModal } from './retail/CourierSignupModal';
 import { VehicleMarketplaceView } from './VehicleMarketplaceView';
@@ -498,10 +499,10 @@ export const PropertyMarketplaceView: React.FC<PropertyMarketplaceViewProps> = (
                 setVehicleListings(cars);
                 setInstitutions(instList);
 
-                document.title = "EduAI Global Marketplace | B2B Wholesale, Bulk Equipment & RFQ Sourcing";
+                document.title = "Listfy Marketplace | Wholesale, Phones, Equipment & RFQ Sourcing";
                 const metaDesc = document.querySelector('meta[name="description"]');
                 if (metaDesc) {
-                    metaDesc.setAttribute("content", "EduAI B2B wholesale marketplace for institutions, schools, enterprises, equipment, vehicles, and campuses with Trade Assurance.");
+                    metaDesc.setAttribute("content", "Listfy marketplace for smartphones, retail stock, institutional equipment, vehicles, and properties with Trade Assurance.");
                 }
             } catch (e) {
                 console.error("Marketplace Load Error:", e);
@@ -582,22 +583,6 @@ export const PropertyMarketplaceView: React.FC<PropertyMarketplaceViewProps> = (
     const activeDeliveryFee = Number(selectedRate?.rate || 0);
     const activeTotalAmount = activeItemsSubtotal + activeDeliveryFee;
 
-    if (loading) {
-        return (
-            <div className="min-h-screen bg-[#FFF9F5] dark:bg-slate-950 flex flex-col items-center justify-center p-8 relative">
-                <div className="relative z-10 flex flex-col items-center">
-                    <div className="w-24 h-24 relative mb-6">
-                        <div className="absolute inset-0 border-4 border-[#FF6000]/20 rounded-full"></div>
-                        <div className="absolute inset-0 border-4 border-[#FF6000] border-t-transparent rounded-full animate-spin"></div>
-                        <img src="/marketplace_logo_3d.png" alt="Marketplace" className="w-12 h-12 absolute inset-0 m-auto object-contain rounded-xl shadow-lg" />
-                    </div>
-                    <h2 className="text-xl font-black text-slate-900 dark:text-white uppercase tracking-wider">EduAI Global Marketplace</h2>
-                    <p className="text-xs font-bold text-[#FF6000] mt-1 uppercase tracking-widest animate-pulse">Loading B2B Wholesale & RFQ Network...</p>
-                </div>
-            </div>
-        );
-    }
-
     return (
         <div className="min-h-screen bg-[#F5F5F7] dark:bg-slate-950 text-slate-800 dark:text-slate-100 transition-colors duration-300 pb-20 md:pb-12">
             
@@ -670,25 +655,21 @@ export const PropertyMarketplaceView: React.FC<PropertyMarketplaceViewProps> = (
                 <div className="max-w-[1500px] mx-auto px-4 sm:px-8 py-3.5">
                     <div className="flex flex-col md:flex-row items-center gap-4 justify-between">
                         
-                        {/* Left: EduAI Wholesale-Themed Logo & Slogan */}
+                        {/* Left: Listfy Redesigned Logo & Slogan */}
                         <div className="flex items-center gap-3 w-full md:w-auto justify-between md:justify-start">
                             <div className="flex items-center gap-3 cursor-pointer" onClick={() => { setActiveSection('all'); setSelectedCategoryTab('all'); }}>
-                                <img 
-                                    src="/marketplace_logo_3d.png" 
-                                    alt="EduAI Marketplace" 
-                                    className="w-11 h-11 rounded-2xl shadow-md border-2 border-white/30 object-contain bg-white"
-                                />
+                                <ListfyLogo size={44} className="rounded-2xl shadow-md shrink-0" />
                                 <div>
                                     <div className="flex items-center gap-2">
                                         <span className="text-2xl font-black tracking-tight leading-none text-white drop-shadow-sm font-sans">
-                                            EduAI<span className="text-amber-200 font-light">.trade</span>
+                                            List<span className="text-amber-200 font-extrabold">fy</span>
                                         </span>
                                         <span className="bg-white text-[#FF6000] text-[9px] font-black uppercase px-2 py-0.5 rounded shadow-sm">
-                                            B2B Wholesale
+                                            Marketplace
                                         </span>
                                     </div>
-                                    <p className="text-[10px] text-white/80 font-medium tracking-wide">
-                                        Global Institutional Procurement & RFQ
+                                    <p className="text-[10px] text-white/85 font-medium tracking-wide">
+                                        Smart Retail, Wholesale &amp; Verified Deals
                                     </p>
                                 </div>
                             </div>

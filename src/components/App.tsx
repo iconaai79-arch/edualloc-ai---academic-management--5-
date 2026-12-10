@@ -9162,6 +9162,24 @@ NOTIFY pgrst, 'reload schema';
         );
     }
 
+    // ── EARLY ESCAPE: Listfy Marketplace (bypass EduAI boot spinner and go straight to marketplace) ──
+    const isDirectMarketplaceUrl =
+        showMarketplace ||
+        new URLSearchParams(window.location.search).get('view') === 'marketplace' ||
+        window.location.pathname.startsWith('/marketplace');
+    if (isDirectMarketplaceUrl && !currentUser) {
+        return (
+            <Suspense fallback={<div className="min-h-screen bg-[#F5F5F7]" />}>
+                <PropertyMarketplaceView
+                    carListings={carListings}
+                    onClientOnboarded={(newInst: any) => {
+                        setInstitutions(prev => [newInst, ...(prev || [])]);
+                    }}
+                />
+            </Suspense>
+        );
+    }
+
     if (appInitializing || isTransitioning) return (
         <SystemPulseLoader 
             message={isTransitioning ? "Establishing secure perspective link..." : (loadError ? "System Handshake Compromised" : (isAlumnaeMode ? "Connecting to Alumnae Network..." : "Establishing secure cloud registry link..."))} 

@@ -28,6 +28,7 @@ import { GlobeAltIcon } from '../icons/GlobeAltIcon';
 import { TagIcon } from '../icons/TagIcon';
 import { ClockIcon } from '../icons/ClockIcon';
 import { StoreIcon } from '../icons/StoreIcon';
+import { ListfyLogo } from '../common/ListfyLogo';
 import { MarketplaceAiAdvisorModal } from './MarketplaceAiAdvisorModal';
 import { CreditCardIcon } from '../icons/CreditCardIcon';
 import { VehicleMarketplaceView } from '../VehicleMarketplaceView';
@@ -617,15 +618,21 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
 
     if (loading) {
         return (
-            <div className="min-h-screen bg-[#FFF9F5] dark:bg-slate-950 flex flex-col items-center justify-center p-8 relative">
-                <div className="relative z-10 flex flex-col items-center">
-                    <div className="w-24 h-24 relative mb-6">
-                        <div className="absolute inset-0 border-4 border-[#FF6000]/20 rounded-full"></div>
-                        <div className="absolute inset-0 border-4 border-[#FF6000] border-t-transparent rounded-full animate-spin"></div>
-                        <img src="/marketplace_logo_3d.png" alt="Marketplace" className="w-12 h-12 absolute inset-0 m-auto object-contain rounded-xl shadow-lg" />
+            <div className="min-h-screen bg-[#F5F5F7] p-6 sm:p-10">
+                <div className="max-w-[1500px] mx-auto space-y-6 animate-pulse">
+                    <div className="h-16 bg-gradient-to-r from-[#FF6000]/20 to-amber-500/20 rounded-2xl flex items-center px-6 gap-3">
+                        <ListfyLogo size={36} />
+                        <div className="h-4 w-44 bg-slate-300/70 rounded-full" />
                     </div>
-                    <h2 className="text-xl font-black text-slate-900 dark:text-white uppercase tracking-wider">Loading Storefront...</h2>
-                    <p className="text-xs font-bold text-[#FF6000] mt-1 uppercase tracking-widest animate-pulse">Initializing Wholesale Catalog & Trade Assurance...</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+                        {[1, 2, 3, 4, 5, 6, 7, 8].map(n => (
+                            <div key={n} className="bg-white rounded-3xl h-72 border border-slate-200/70 p-4 space-y-3">
+                                <div className="h-40 bg-slate-100 rounded-2xl" />
+                                <div className="h-4 w-3/4 bg-slate-100 rounded-full" />
+                                <div className="h-4 w-1/2 bg-slate-100 rounded-full" />
+                            </div>
+                        ))}
+                    </div>
                 </div>
             </div>
         );
