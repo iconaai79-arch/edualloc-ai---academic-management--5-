@@ -8436,7 +8436,9 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         showCleanDuplicatesModal ||
         showVoucherPreviewModal ||
         showBankScheduleModal ||
-        isCreatingDsInvoice
+        isCreatingDsInvoice ||
+        balPreviewStudentId ||
+        (reportsSubTab === 'student_statement' && stmtStudentId)
     );
 
     const {
@@ -12308,23 +12310,22 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                                 </p>
                                             </div>
 
-                                            {/* Official Stamp Box with live dynamic stamp badge */}
-                                            <div className="shrink-0 relative">
-                                                <div className="border-2 border-indigo-200 bg-indigo-50/60 rounded-2xl px-8 py-5 flex flex-col items-center justify-center min-w-[210px] min-h-[110px] text-center shadow-xs relative overflow-hidden">
-                                                    <p className="text-[10px] font-black text-indigo-700 uppercase tracking-widest">OFFICIAL STAMP</p>
-                                                    <p className="text-xs font-black text-indigo-900 mt-1">Finance Department</p>
-                                                    <p className="text-[8px] font-bold text-indigo-400 uppercase tracking-wider mt-3">VERIFIED DOCUMENT</p>
-
-                                                    {/* Embedded Live KenyanOfficialStamp overlay */}
-                                                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-85">
-                                                        <KenyanOfficialStamp 
-                                                            institution={props.institution} 
-                                                            departmentOverride="FINANCE"
-                                                            size={110} 
-                                                            showDate={true}
-                                                        />
+                                            {/* Official Stamp (clean, without overlapping placeholder text) */}
+                                            <div className="shrink-0 flex items-center justify-center p-1">
+                                                {(props.institution as any)?.letterheadConfig?.stampConfig?.mode === 'none' ? (
+                                                    <div className="border-2 border-indigo-200 bg-indigo-50/60 rounded-2xl px-8 py-5 flex flex-col items-center justify-center min-w-[210px] min-h-[110px] text-center shadow-xs">
+                                                        <p className="text-[10px] font-black text-indigo-700 uppercase tracking-widest">OFFICIAL STAMP</p>
+                                                        <p className="text-xs font-black text-indigo-900 mt-1">Finance Department</p>
+                                                        <p className="text-[8px] font-bold text-indigo-400 uppercase tracking-wider mt-3">VERIFIED DOCUMENT</p>
                                                     </div>
-                                                </div>
+                                                ) : (
+                                                    <KenyanOfficialStamp
+                                                        institution={props.institution}
+                                                        departmentOverride="FINANCE DEPARTMENT"
+                                                        size={140}
+                                                        showDate={true}
+                                                    />
+                                                )}
                                             </div>
                                         </div>
                                     </div>
