@@ -64,6 +64,7 @@ const AiFinancialIntelligence = React.lazy(() => import('./AiFinancialIntelligen
 const StudentPromotionWizard = React.lazy(() => import('../Academics/StudentPromotionWizard').then(m => ({ default: m.StudentPromotionWizard })));
 import { isEduInstitution, isSchoolInstitution } from '../../utils/roleUtils';
 import { KenyanOfficialStamp } from '../common/KenyanOfficialStamp';
+import { StampCustomizerModal } from '../common/StampCustomizerModal';
 import { generateKenyanStampSvgString } from '../../utils/stampGenerator';
 import { resolveRealStudentAdmNo, resolveRealStudentClass, resolveRealStudentStream, normalizeClassName, normalizeStreamName, naturalClassSort, isPlaceholderEmail } from '../../utils/academicUtils';
 import { extractParentPhoneNumber, isRealTransactionCode, cleanProviderTransactionCode } from '../../utils/stringUtils';
@@ -2536,8 +2537,10 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         letterheadUrl: props.institution?.letterheadConfig?.headerImageUrl || (props.institution as any)?.headerImageUrl || (props.institution as any)?.header_image_url || '',
         footerImageUrl: props.institution?.footerImageUrl || (props.institution as any)?.footer_image_url || props.institution?.letterheadConfig?.footerImageUrl || ''
     });
-    const [isUploadingBrandingAsset, setIsUploadingBrandingAsset] = useState<'logo' | 'letterhead' | 'footer' | null>(null);
+    const [isUploadingBrandingAsset, setIsUploadingBrandingAsset] = useState<'logo' | 'letterhead' | 'footer' | 'stamp' | null>(null);
     const [isSavingBranding, setIsSavingBranding] = useState(false);
+    const [isStampCustomizerOpen, setIsStampCustomizerOpen] = useState(false);
+    const [localStampLetterhead, setLocalStampLetterhead] = useState<any>(() => props.institution?.letterheadConfig || null);
 
     useEffect(() => {
         if (!props.institution?.id) return;
@@ -2548,7 +2551,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
             letterheadUrl: props.institution?.letterheadConfig?.headerImageUrl || (props.institution as any)?.headerImageUrl || (props.institution as any)?.header_image_url || '',
             footerImageUrl: props.institution?.footerImageUrl || (props.institution as any)?.footer_image_url || props.institution?.letterheadConfig?.footerImageUrl || ''
         }));
-    }, [props.institution?.id, props.institution?.logoUrl, props.institution?.footerImageUrl, props.institution?.letterheadConfig?.headerImageUrl, props.institution?.letterheadConfig?.footerImageUrl]);
+        setLocalStampLetterhead(props.institution?.letterheadConfig || null);
+    }, [props.institution?.id, props.institution?.logoUrl, props.institution?.footerImageUrl, props.institution?.letterheadConfig]);
 
     // ─── Transport & Logistics State for Schools Using Transport ───
     const [transportInvoices, setTransportInvoices] = useState<any[]>(() => {
@@ -4634,14 +4638,16 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         }
     };
 
-    const persistInstitutionBranding = async (nextBranding: typeof brandingConfig, logText?: string) => {
+    const persistInstitutionBranding = async (nextBranding: typeof brandingConfig, logText?: string, overrideLetterhead?: any) => {
         if (!props.institution?.id) return;
+        const baseLetterhead = overrideLetterhead || localStampLetterhead || props.institution.letterheadConfig || {};
         const updatedLetterheadConfig: any = {
-            ...(props.institution.letterheadConfig || {}),
+            ...baseLetterhead,
             headerImageUrl: nextBranding.letterheadUrl || null,
             footerImageUrl: nextBranding.footerImageUrl || null,
             footerText: nextBranding.footerNotes || ''
         };
+        const resolvedStampUrl = updatedLetterheadConfig?.stampImageUrl || updatedLetterheadConfig?.stampConfig?.stampImageUrl || null;
         const updatedInstitution: any = {
             ...props.institution,
             logoUrl: nextBranding.logoUrl || null,
@@ -4650,9 +4656,14 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
             header_image_url: nextBranding.letterheadUrl || null,
             footerImageUrl: nextBranding.footerImageUrl || null,
             footer_image_url: nextBranding.footerImageUrl || null,
+            stampImageUrl: resolvedStampUrl,
+            stamp_image_url: resolvedStampUrl,
+            stampUrl: resolvedStampUrl,
+            stamp_url: resolvedStampUrl,
             letterheadConfig: updatedLetterheadConfig,
             letterhead_config: updatedLetterheadConfig
         };
+        setLocalStampLetterhead(updatedLetterheadConfig);
         await apiService.saveInstitution(updatedInstitution);
         props.onRefreshData?.();
         if (props.onLogAction && logText) {
@@ -4660,7 +4671,28 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         }
     };
 
-    const handleFinanceBrandingUpload = async (e: React.ChangeEvent<HTMLInputElement>, type: 'logo' | 'letterhead' | 'footer') => {
+    const handleSaveFinanceStampConfig = async (updatedLetterhead: any) => {
+        if (!props.institution?.id) return;
+        setIsSavingBranding(true);
+        try {
+            const mergedLetterhead = {
+                ...(localStampLetterhead || props.institution.letterheadConfig || {}),
+                ...updatedLetterhead,
+                headerImageUrl: brandingConfig.letterheadUrl || updatedLetterhead?.headerImageUrl || null,
+                footerImageUrl: brandingConfig.footerImageUrl || updatedLetterhead?.footerImageUrl || null,
+                footerText: brandingConfig.footerNotes || updatedLetterhead?.footerText || ''
+            };
+            await persistInstitutionBranding(brandingConfig, 'Updated official institution stamp setup in Finance Branding', mergedLetterhead);
+            setIsStampCustomizerOpen(false);
+        } catch (err: any) {
+            console.error('Failed to save stamp setup:', err);
+            alert(`Failed to save stamp setup: ${err?.message || 'Unknown error'}`);
+        } finally {
+            setIsSavingBranding(false);
+        }
+    };
+
+    const handleFinanceBrandingUpload = async (e: React.ChangeEvent<HTMLInputElement>, type: 'logo' | 'letterhead' | 'footer' | 'stamp') => {
         const file = e.target.files?.[0];
         e.target.value = '';
         if (!file) return;
@@ -4681,14 +4713,28 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
             if (!uploadedUrl) {
                 throw new Error('Upload did not return a valid URL.');
             }
-            const nextBranding = {
-                ...brandingConfig,
-                ...(type === 'logo' ? { logoUrl: uploadedUrl } : {}),
-                ...(type === 'letterhead' ? { letterheadUrl: uploadedUrl } : {}),
-                ...(type === 'footer' ? { footerImageUrl: uploadedUrl } : {})
-            };
-            setBrandingConfig(nextBranding);
-            await persistInstitutionBranding(nextBranding, `Uploaded institutional ${type} image in Finance Branding`);
+            if (type === 'stamp') {
+                const nextLetterhead = {
+                    ...(localStampLetterhead || props.institution?.letterheadConfig || {}),
+                    stampImageUrl: uploadedUrl,
+                    showStamp: true,
+                    stampConfig: {
+                        ...((localStampLetterhead || props.institution?.letterheadConfig)?.stampConfig || {}),
+                        mode: 'uploaded',
+                        stampImageUrl: uploadedUrl
+                    }
+                };
+                await persistInstitutionBranding(brandingConfig, 'Uploaded custom institutional stamp image in Finance Branding', nextLetterhead);
+            } else {
+                const nextBranding = {
+                    ...brandingConfig,
+                    ...(type === 'logo' ? { logoUrl: uploadedUrl } : {}),
+                    ...(type === 'letterhead' ? { letterheadUrl: uploadedUrl } : {}),
+                    ...(type === 'footer' ? { footerImageUrl: uploadedUrl } : {})
+                };
+                setBrandingConfig(nextBranding);
+                await persistInstitutionBranding(nextBranding, `Uploaded institutional ${type} image in Finance Branding`);
+            }
         } catch (err: any) {
             console.error(`Failed to upload ${type}:`, err);
             alert(`Failed to upload ${type}: ${err?.message || 'Unknown error'}`);
@@ -4697,18 +4743,32 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         }
     };
 
-    const handleRemoveBrandingAsset = async (type: 'logo' | 'letterhead' | 'footer') => {
-        if (!window.confirm(`Remove the current ${type} image?`)) return;
+    const handleRemoveBrandingAsset = async (type: 'logo' | 'letterhead' | 'footer' | 'stamp') => {
+        if (!window.confirm(type === 'stamp' ? 'Remove the uploaded stamp image and revert to the auto-generated institution rubber stamp?' : `Remove the current ${type} image?`)) return;
         setIsSavingBranding(true);
         try {
-            const nextBranding = {
-                ...brandingConfig,
-                ...(type === 'logo' ? { logoUrl: '' } : {}),
-                ...(type === 'letterhead' ? { letterheadUrl: '' } : {}),
-                ...(type === 'footer' ? { footerImageUrl: '' } : {})
-            };
-            setBrandingConfig(nextBranding);
-            await persistInstitutionBranding(nextBranding, `Removed institutional ${type} image in Finance Branding`);
+            if (type === 'stamp') {
+                const nextLetterhead = {
+                    ...(localStampLetterhead || props.institution?.letterheadConfig || {}),
+                    stampImageUrl: null,
+                    showStamp: true,
+                    stampConfig: {
+                        ...((localStampLetterhead || props.institution?.letterheadConfig)?.stampConfig || {}),
+                        mode: 'system_generated',
+                        stampImageUrl: null
+                    }
+                };
+                await persistInstitutionBranding(brandingConfig, 'Reverted institutional stamp to auto-generated rubber stamp in Finance Branding', nextLetterhead);
+            } else {
+                const nextBranding = {
+                    ...brandingConfig,
+                    ...(type === 'logo' ? { logoUrl: '' } : {}),
+                    ...(type === 'letterhead' ? { letterheadUrl: '' } : {}),
+                    ...(type === 'footer' ? { footerImageUrl: '' } : {})
+                };
+                setBrandingConfig(nextBranding);
+                await persistInstitutionBranding(nextBranding, `Removed institutional ${type} image in Finance Branding`);
+            }
         } catch (err: any) {
             console.error(`Failed to remove ${type}:`, err);
             alert(`Failed to remove ${type}: ${err?.message || 'Unknown error'}`);
@@ -15856,8 +15916,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                         {settingsSubTab === 'branding' && (
                             <div className="bg-white dark:bg-slate-900 p-8 rounded-[2.5rem] border border-slate-100 dark:border-slate-800/60 shadow-sm text-left max-w-4xl mx-auto space-y-8">
                                 <div className="border-b border-slate-100 dark:border-slate-800 pb-4">
-                                    <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">Branding, Letterhead, Logo &amp; Footer</h3>
-                                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">Upload official institutional assets used across invoices, receipts, fee statements, and financial reports</p>
+                                    <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">Branding, Letterhead, Logo, Stamp &amp; Footer</h3>
+                                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">Configure official institutional assets and rubber stamp used across invoices, receipts, fee statements, and financial reports</p>
                                 </div>
 
                                 {/* Visual Assets Grid: Logo, Letterhead, Footer */}
@@ -15970,6 +16030,92 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                         </label>
                                     </div>
                                 </div>
+
+                                {/* 4. Official Institutional Stamp Setup */}
+                                {(() => {
+                                    const activeLetterhead = localStampLetterhead || props.institution?.letterheadConfig || {};
+                                    const activeStampCfg = activeLetterhead?.stampConfig;
+                                    const uploadedStampUrl = activeStampCfg?.stampImageUrl || activeLetterhead?.stampImageUrl || (props.institution as any)?.stampImageUrl || (props.institution as any)?.stampUrl || null;
+                                    const stampMode = activeStampCfg?.mode || (uploadedStampUrl ? 'uploaded' : 'system_generated');
+                                    const stampShape = activeStampCfg?.shape === 'oval' ? 'Oval' : 'Circle';
+                                    const stampDept = activeStampCfg?.department || 'FINANCE DEPARTMENT';
+                                    const previewInstitution = props.institution ? { ...props.institution, letterheadConfig: activeLetterhead } : undefined;
+                                    return (
+                                        <div className="p-6 rounded-3xl bg-gradient-to-br from-indigo-50/70 via-white to-slate-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 border border-indigo-100 dark:border-slate-800 flex flex-col md:flex-row items-center gap-6">
+                                            <div className="w-40 h-40 shrink-0 rounded-2xl bg-white dark:bg-slate-900 border border-dashed border-indigo-200 dark:border-slate-700 flex items-center justify-center p-3 overflow-hidden shadow-inner">
+                                                {stampMode === 'none' || activeLetterhead?.showStamp === false ? (
+                                                    <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 text-center">Stamp Hidden</span>
+                                                ) : stampMode === 'uploaded' && uploadedStampUrl ? (
+                                                    <img src={uploadedStampUrl} alt="Official Institution Stamp" className="max-h-full max-w-full object-contain" />
+                                                ) : (
+                                                    <KenyanOfficialStamp
+                                                        institution={previewInstitution}
+                                                        config={activeStampCfg}
+                                                        departmentOverride={stampDept}
+                                                        size={130}
+                                                    />
+                                                )}
+                                            </div>
+                                            <div className="flex-1 space-y-3 text-center md:text-left">
+                                                <div className="flex flex-wrap items-center justify-center md:justify-start gap-2">
+                                                    <span className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-white">Official Institutional Stamp Setup</span>
+                                                    <span className={`px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest ${
+                                                        stampMode === 'none'
+                                                            ? 'bg-slate-200 text-slate-600'
+                                                            : stampMode === 'uploaded'
+                                                                ? 'bg-emerald-100 text-emerald-700'
+                                                                : 'bg-indigo-100 text-indigo-700'
+                                                    }`}>
+                                                        {stampMode === 'none' ? 'Disabled' : stampMode === 'uploaded' ? 'Uploaded Custom Stamp' : `Auto-Generated (${stampShape})`}
+                                                    </span>
+                                                </div>
+                                                <p className="text-xs text-slate-600 dark:text-slate-400">
+                                                    Customize your school&apos;s rubber dater stamp (shape, department text, P.O. Box, ink color, date format) or upload a transparent PNG stamp image. Used automatically on all fee statements, receipts, and invoices.
+                                                </p>
+                                                <div className="flex flex-wrap items-center justify-center md:justify-start gap-2.5 pt-1">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setIsStampCustomizerOpen(true)}
+                                                        disabled={isSavingBranding}
+                                                        className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-black text-[10px] uppercase tracking-widest shadow-sm transition-all"
+                                                    >
+                                                        Customize Stamp
+                                                    </button>
+                                                    <label className="px-4 py-2.5 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-slate-700 rounded-xl font-black text-[10px] uppercase tracking-widest cursor-pointer transition-all shadow-sm">
+                                                        {isUploadingBrandingAsset === 'stamp' ? 'Uploading Stamp...' : (uploadedStampUrl ? 'Replace Stamp PNG' : 'Upload Stamp PNG')}
+                                                        <input
+                                                            type="file"
+                                                            accept="image/*"
+                                                            className="hidden"
+                                                            disabled={isUploadingBrandingAsset !== null}
+                                                            onChange={(e) => handleFinanceBrandingUpload(e, 'stamp')}
+                                                        />
+                                                    </label>
+                                                    {uploadedStampUrl && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleRemoveBrandingAsset('stamp')}
+                                                            disabled={isSavingBranding}
+                                                            className="px-3 py-2.5 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all"
+                                                        >
+                                                            Use Auto Stamp
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    );
+                                })()}
+
+                                {isStampCustomizerOpen && (
+                                    <StampCustomizerModal
+                                        isOpen={isStampCustomizerOpen}
+                                        onClose={() => setIsStampCustomizerOpen(false)}
+                                        currentInstitution={props.institution || null}
+                                        letterheadConfig={localStampLetterhead || props.institution?.letterheadConfig || null}
+                                        onSaveConfig={handleSaveFinanceStampConfig}
+                                    />
+                                )}
 
                                 <div className="space-y-4 pt-2 border-t border-slate-100 dark:border-slate-800">
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
