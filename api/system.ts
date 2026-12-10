@@ -3863,11 +3863,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     const otpHash = crypto.createHash('sha256').update(code).digest('hex');
                     const otpToken = signPortalToken({ instId, phone9, otpHash, purpose: 'transport_otp' }, 5 * 60 * 1000);
                     const schoolName = await loadInstitutionTitle(pool, supabase, instId);
+                    const webOtpHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().split(':')[0];
+                    const webOtpFooter = webOtpHost && !webOtpHost.includes('localhost') && !webOtpHost.startsWith('127.')
+                        ? `\n\n@${webOtpHost} #${code}`
+                        : '';
                     const smsResult = await sendPortalOtpSms(
                         req,
                         instId,
                         formatPhoneIntlKE(phone),
-                        `Your ${schoolName} Transport verification code is ${code}. Valid for 5 minutes.`
+                        `Your ${schoolName} Transport verification code is ${code}. Valid for 5 minutes.${webOtpFooter}`
                     );
                     if (!smsResult.ok) {
                         return res.status(502).json({

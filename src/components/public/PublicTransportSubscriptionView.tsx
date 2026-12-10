@@ -824,9 +824,9 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
         }
     };
 
-    const handleVerifyOtp = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (otpCode.trim().length < 4) {
+    const verifyOtpCode = useCallback(async (rawCode: string) => {
+        const cleanCode = String(rawCode || '').trim();
+        if (cleanCode.length < 4) {
             setVerifyError('Enter the 6-digit SMS code sent to your phone.');
             return;
         }
@@ -839,7 +839,7 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                 body: JSON.stringify({
                     institutionId: instId,
                     phone: lookupPhone.trim(),
-                    otpCode: otpCode.trim(),
+                    otpCode: cleanCode,
                     otpToken,
                 }),
             });
@@ -852,6 +852,71 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
             setVerifyError(err?.message || 'OTP verification failed.');
         } finally {
             setIsVerifying(false);
+        }
+    }, [instId, lookupPhone, otpToken, applyVerifiedPayload]);
+
+    const handleVerifyOtp = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (isVerifying) return;
+        await verifyOtpCode(otpCode);
+    };
+
+    const extractOtpDigits = useCallback((raw: string): string => {
+        const sixDigitMatch = String(raw || '').match(/\b(\d{6})\b/);
+        if (sixDigitMatch?.[1]) return sixDigitMatch[1];
+        return String(raw || '').replace(/\D/g, '').slice(0, 6);
+    }, []);
+
+    // WebOTP API: automatically read SMS OTP on supported mobile browsers (e.g. Android Chrome)
+    useEffect(() => {
+        if (step !== 0 || !otpToken || typeof window === 'undefined') return;
+        if (!('OTPCredential' in window) || !navigator.credentials?.get) return;
+        const ac = new AbortController();
+        (navigator.credentials as any)
+            .get({ otp: { transport: ['sms'] }, signal: ac.signal })
+            .then((otp: any) => {
+                const code = extractOtpDigits(otp?.code || '');
+                if (code) {
+                    setOtpCode(code);
+                    if (code.length === 6) {
+                        verifyOtpCode(code);
+                    }
+                }
+            })
+            .catch(() => {});
+        return () => ac.abort();
+    }, [step, otpToken, extractOtpDigits, verifyOtpCode]);
+
+    const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+        const pasted = e.clipboardData?.getData('text') || '';
+        const extracted = extractOtpDigits(pasted);
+        if (!extracted) return;
+        e.preventDefault();
+        setOtpCode(extracted);
+        if (extracted.length === 6 && !isVerifying) {
+            verifyOtpCode(extracted);
+        }
+    };
+
+    const handleClipboardPasteOtp = async () => {
+        setVerifyError('');
+        try {
+            if (!navigator.clipboard?.readText) {
+                setVerifyError('Tap the code box and use Paste from your keyboard.');
+                return;
+            }
+            const text = await navigator.clipboard.readText();
+            const extracted = extractOtpDigits(text);
+            if (!extracted) {
+                setVerifyError('No verification digits found in clipboard.');
+                return;
+            }
+            setOtpCode(extracted);
+            if (extracted.length === 6 && !isVerifying) {
+                verifyOtpCode(extracted);
+            }
+        } catch {
+            setVerifyError('Clipboard access blocked — long-press the code box and tap Paste.');
         }
     };
 
@@ -1214,14 +1279,35 @@ export const PublicTransportSubscriptionView: React.FC<PublicTransportSubscripti
                     </div>
 
                     <div>
-                        <label className="block text-xs font-bold uppercase tracking-widest text-slate-600 mb-1.5">
-                            Verification Code (OTP) *
-                        </label>
+                        <div className="flex items-center justify-between mb-1.5">
+                            <label className="block text-xs font-bold uppercase tracking-widest text-slate-600">
+                                Verification Code (OTP) *
+                            </label>
+                            <button
+                                type="button"
+                                onClick={handleClipboardPasteOtp}
+                                className="text-[11px] font-black uppercase tracking-wider text-sky-600 hover:text-sky-700 px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 transition-colors"
+                            >
+                                Paste Code
+                            </button>
+                        </div>
                         <input
                             type="text"
+                            name="otp"
+                            inputMode="numeric"
+                            autoComplete="one-time-code"
+                            pattern="[0-9]*"
+                            autoFocus
                             maxLength={6}
                             value={otpCode}
-                            onChange={e => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                            onPaste={handleOtpPaste}
+                            onChange={e => {
+                                const cleaned = extractOtpDigits(e.target.value);
+                                setOtpCode(cleaned);
+                                if (cleaned.length === 6 && !isVerifying) {
+                                    verifyOtpCode(cleaned);
+                                }
+                            }}
                             placeholder="123456"
                             className="w-full py-3 px-4 border border-slate-200 rounded-xl text-center text-2xl font-black tracking-[0.4em] text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500"
                         />
