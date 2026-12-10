@@ -8,6 +8,7 @@ import { detectDuplicateRemedialSessions } from '../utils/remedialDuplicateUtils
 import { SchoolFloatWalletCard } from './Finance/SchoolFloatWalletCard';
 import { walletService } from '../services/walletService';
 import { apiService, safeLocalStorage, invalidateModuleCache } from '../services/apiService';
+import { saveSchoolCommunication } from '../utils/parentCommsStorage';
 import { SubscriptionExpiryBanner } from './common/SubscriptionExpiryBanner';
 import { BuySMSModal } from './BuySMSModal';
 import { 
@@ -2159,7 +2160,7 @@ export const RemedialLessonsManager: React.FC<RemedialLessonsManagerProps> = ({
 
             // Disperse communication record to school communications
             try {
-                await apiService.saveModuleRecord('school_communications', {
+                await saveSchoolCommunication(institutionId, {
                     id: `comm_remedial_approval_${Date.now()}`,
                     institutionId,
                     type: 'notification',
@@ -2214,7 +2215,7 @@ export const RemedialLessonsManager: React.FC<RemedialLessonsManagerProps> = ({
             // Disperse individual notifications to allocated teachers
             for (const t of distinctTeachersInAllocations) {
                 try {
-                    await apiService.saveModuleRecord('school_communications', {
+                    await saveSchoolCommunication(institutionId, {
                         id: `comm_remedial_dispersed_${t.teacherId}_${Date.now()}`,
                         institutionId,
                         type: 'notification',
