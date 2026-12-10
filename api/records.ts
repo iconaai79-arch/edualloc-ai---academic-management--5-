@@ -3075,6 +3075,12 @@ const executeWithTimeout = async <T = any>(promise: Promise<T> | any, timeoutMs:
   }
 };
 
+// Virtual IMS-only modules or tables already confirmed absent in Postgres (avoids repeated 42P01 log noise)
+const _knownMissingPgTables = new Set<string>([
+  'parent_portal_activity',
+  'school_communications',
+]);
+
 const fetchViaDirectPg = async (
   table: string,
   conditions: DirectSqlCondition[],
@@ -3092,6 +3098,7 @@ const fetchViaDirectPg = async (
     return null;
   }
   if (!table || !/^[a-zA-Z0-9_]+$/.test(table)) return null;
+  if (_knownMissingPgTables.has(table)) return [];
 
   const pool = await getPgPool();
   if (!pool) return null;
@@ -3428,7 +3435,8 @@ const fetchViaDirectPg = async (
           return retryRes.rows || [];
         } catch (_) {}
       }
-      // Modules that don't have tables created yet cleanly return an empty list
+      // Modules that don't have tables created yet cleanly return an empty list and are cached to avoid repeated PG errors
+      _knownMissingPgTables.add(table);
       return [];
     }
 

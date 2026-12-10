@@ -22,12 +22,8 @@ const mergeById = (base: any[], incoming: any[]): any[] => {
 export const fetchSchoolCommunications = async (instId: string): Promise<any[]> => {
     if (!instId) return [];
     const imsId = `ims_school_communications_${instId}`;
-    const [imsRows, legacyRows] = await Promise.all([
-        apiService.fetchModuleRecords<any>('institution_module_states', instId).catch(() => []),
-        apiService.fetchModuleRecords<any>('school_communications', instId).catch(() => []),
-    ]);
-    const fromIms = extractRecordsFromIms(imsRows || [], imsId, 'school_communications');
-    return mergeById(Array.isArray(legacyRows) ? legacyRows : [], fromIms);
+    const imsRows = await apiService.fetchModuleRecords<any>('institution_module_states', instId).catch(() => []);
+    return extractRecordsFromIms(imsRows || [], imsId, 'school_communications');
 };
 
 export const saveSchoolCommunication = async (instId: string, record: any): Promise<void> => {
@@ -55,12 +51,8 @@ export const saveSchoolCommunication = async (instId: string, record: any): Prom
 export const fetchParentPortalActivity = async (instId: string): Promise<any[]> => {
     if (!instId) return [];
     const imsId = `ims_parent_portal_activity_${instId}`;
-    const [imsRows, legacyRows] = await Promise.all([
-        apiService.fetchModuleRecords<any>('institution_module_states', instId).catch(() => []),
-        apiService.fetchModuleRecords<any>('parent_portal_activity', instId).catch(() => []),
-    ]);
-    const fromIms = extractRecordsFromIms(imsRows || [], imsId, 'parent_portal_activity');
-    return mergeById(Array.isArray(legacyRows) ? legacyRows : [], fromIms);
+    const imsRows = await apiService.fetchModuleRecords<any>('institution_module_states', instId).catch(() => []);
+    return extractRecordsFromIms(imsRows || [], imsId, 'parent_portal_activity');
 };
 
 export const saveParentPortalActivity = async (instId: string, record: any): Promise<void> => {
