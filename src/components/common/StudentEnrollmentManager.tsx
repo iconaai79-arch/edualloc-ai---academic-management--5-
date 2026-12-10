@@ -1066,6 +1066,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
     );
     const [gradeFilter, setGradeFilter] = useState<string>(() => defaultGradeFilter || '');
     const [streamFilter, setStreamFilter] = useState('');
+    const [residenceFilter, setResidenceFilter] = useState<'All' | 'boarder' | 'day_scholar'>('All');
     const [yearFilter, setYearFilter] = useState<string>(() => (defaultYearFilter || String(new Date().getFullYear())).trim());
     const hasUserChangedYearFilterRef = useRef(false);
     const [groupByYear, setGroupByYear] = useState(false);
@@ -1110,6 +1111,23 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
         return 'Unspecified';
     }, []);
 
+    const getEnrollmentResidence = useCallback((enr?: any, user?: any): 'boarder' | 'day_scholar' => {
+        const raw = String(
+            enr?.metadata?.boardingStatus ||
+            enr?.metadata?.residenceType ||
+            enr?.metadata?.residenceStatus ||
+            user?.metadata?.boardingStatus ||
+            user?.metadata?.residenceType ||
+            user?.metadata?.residenceStatus ||
+            (enr as any)?.boardingStatus ||
+            ''
+        ).trim();
+        if (/board|boader|border|resident|hostel|dorm|in[-_\s]?school|^b$/i.test(raw) && !/non[-_\s]?resident/i.test(raw)) {
+            return 'boarder';
+        }
+        return 'day_scholar';
+    }, []);
+
     useEffect(() => {
         if (defaultGradeFilter && !gradeFilter) {
             setGradeFilter(defaultGradeFilter);
@@ -1128,7 +1146,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
     // Reset pagination to first page when filters change
     useEffect(() => {
         setCurrentPage(1);
-    }, [searchTerm, statusFilter, gradeFilter, streamFilter, yearFilter, groupByYear]);
+    }, [searchTerm, statusFilter, gradeFilter, streamFilter, residenceFilter, yearFilter, groupByYear]);
 
     // Parent Invite Modal State
     const [inviteModalEnrollment, setInviteModalEnrollment] = useState<StudentEnrollment | null>(null);
@@ -6218,6 +6236,10 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                 if (yr !== yearFilter) continue;
             }
 
+            if (residenceFilter !== 'All') {
+                if (getEnrollmentResidence(enr, associatedUser) !== residenceFilter) continue;
+            }
+
             matched.push({ enr, rank });
         }
 
@@ -6234,7 +6256,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
             });
         }
         return matched.map(m => m.enr);
-    }, [enrollments, findStudentUser, searchTerm, statusFilter, gradeFilter, streamFilter, yearFilter, groupByYear, getEnrollmentAcademicYear]);
+    }, [enrollments, findStudentUser, searchTerm, statusFilter, gradeFilter, streamFilter, residenceFilter, yearFilter, groupByYear, getEnrollmentAcademicYear, getEnrollmentResidence]);
 
     const paginatedEnrollments = useMemo(() => {
         const startIndex = (currentPage - 1) * itemsPerPage;
@@ -7786,8 +7808,17 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                         const graduatedCount = enrollments.filter(e => String(e.status || '').toLowerCase() === 'graduated').length;
                         const inactiveCount = Math.max(0, enrollments.length - allActiveList.length - graduatedCount);
                         const isSynced = activeEnrolledList.length === enrollments.length;
+                        let boardersCount = 0;
+                        let dayScholarsCount = 0;
+                        activeEnrolledList.forEach(e => {
+                            if (getEnrollmentResidence(e, findStudentUser(e)) === 'boarder') {
+                                boardersCount += 1;
+                            } else {
+                                dayScholarsCount += 1;
+                            }
+                        });
                         return (
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4 animate-in fade-in slide-in-from-top-4 duration-300">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4 animate-in fade-in slide-in-from-top-4 duration-300">
                                 <div className="bg-white dark:bg-slate-900 border-2 border-emerald-500/30 dark:border-emerald-800/60 rounded-3xl p-6 flex items-center justify-between shadow-sm hover:shadow-md transition-all">
                                     <div>
                                         <p className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 uppercase tracking-widest">
@@ -7808,6 +7839,55 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                                     >
                                         <UserCheck className="w-6 h-6" />
                                     </button>
+                                </div>
+
+                                <div className="bg-white dark:bg-slate-900 border border-teal-500/30 dark:border-teal-800/60 rounded-3xl p-5 flex flex-col justify-between shadow-sm hover:shadow-md transition-all">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <p className="text-[10px] font-black text-teal-600 dark:text-teal-400 uppercase tracking-widest">
+                                            Residence Population ({targetActiveYear})
+                                        </p>
+                                        {residenceFilter !== 'All' && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setResidenceFilter('All')}
+                                                className="text-[9px] font-black uppercase tracking-wider text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                                            >
+                                                Reset
+                                            </button>
+                                        )}
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-2 mt-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => setResidenceFilter(residenceFilter === 'boarder' ? 'All' : 'boarder')}
+                                            className={`p-2.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                                                residenceFilter === 'boarder'
+                                                    ? 'bg-teal-600 border-teal-500 text-white shadow-sm'
+                                                    : 'bg-teal-500/10 border-teal-500/20 hover:bg-teal-500/20 text-slate-900 dark:text-white'
+                                            }`}
+                                            title="Click to filter Boarders"
+                                        >
+                                            <span className={`text-[9px] font-black uppercase tracking-widest block ${residenceFilter === 'boarder' ? 'text-teal-100' : 'text-teal-600 dark:text-teal-400'}`}>
+                                                Boarders
+                                            </span>
+                                            <span className="text-2xl font-black tracking-tight">{boardersCount}</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setResidenceFilter(residenceFilter === 'day_scholar' ? 'All' : 'day_scholar')}
+                                            className={`p-2.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                                                residenceFilter === 'day_scholar'
+                                                    ? 'bg-indigo-600 border-indigo-500 text-white shadow-sm'
+                                                    : 'bg-indigo-500/10 border-indigo-500/20 hover:bg-indigo-500/20 text-slate-900 dark:text-white'
+                                            }`}
+                                            title="Click to filter Day Scholars"
+                                        >
+                                            <span className={`text-[9px] font-black uppercase tracking-widest block ${residenceFilter === 'day_scholar' ? 'text-indigo-100' : 'text-indigo-600 dark:text-indigo-400'}`}>
+                                                Day Scholars
+                                            </span>
+                                            <span className="text-2xl font-black tracking-tight">{dayScholarsCount}</span>
+                                        </button>
+                                    </div>
                                 </div>
 
                                 <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 flex items-center justify-between shadow-sm hover:shadow-md transition-all">
@@ -7928,6 +8008,20 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                                 </select>
                             )}
 
+                            {/* Residence Status filter — academic context only */}
+                            {context === 'academic' && (
+                                <select
+                                    value={residenceFilter}
+                                    onChange={e => setResidenceFilter(e.target.value as 'All' | 'boarder' | 'day_scholar')}
+                                    className="flex-1 min-w-[130px] py-2.5 px-4 bg-slate-50 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 rounded-xl font-bold text-xs text-slate-800 dark:text-white focus:outline-none focus:border-indigo-500 transition-colors"
+                                    title="Filter students by Residence Status (Boarder / Day Scholar)"
+                                >
+                                    <option value="All">All Residence</option>
+                                    <option value="boarder">Boarders</option>
+                                    <option value="day_scholar">Day Scholars</option>
+                                </select>
+                            )}
+
                             {/* Academic / Admission Year filter */}
                             <select
                                 value={yearFilter}
@@ -7973,12 +8067,13 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                             </button>
 
                             {/* Clear filters button — only visible when a filter is active */}
-                            {(gradeFilter || streamFilter || yearFilter || statusFilter !== 'All' || searchTerm) && (
+                            {(gradeFilter || streamFilter || residenceFilter !== 'All' || yearFilter || statusFilter !== 'All' || searchTerm) && (
                                 <button
                                     onClick={() => {
                                         hasUserChangedYearFilterRef.current = true;
                                         setGradeFilter('');
                                         setStreamFilter('');
+                                        setResidenceFilter('All');
                                         setYearFilter('');
                                         setStatusFilter('All');
                                         setSearchTerm('');
@@ -7991,7 +8086,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                         </div>
 
                         {/* Active filter summary chips */}
-                        {(gradeFilter || streamFilter || yearFilter) && (
+                        {(gradeFilter || streamFilter || residenceFilter !== 'All' || yearFilter) && (
                             <div className="flex flex-wrap gap-2 pt-1">
                                 {yearFilter && (
                                     <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 dark:text-emerald-400 px-3 py-1 rounded-full">
@@ -8009,6 +8104,12 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                                     <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider bg-purple-500/10 border border-purple-500/20 text-purple-400 px-3 py-1 rounded-full">
                                         Stream: {streamFilter}
                                         <button onClick={() => setStreamFilter('')} className="text-purple-300 hover:text-white transition-colors ml-0.5">×</button>
+                                    </span>
+                                )}
+                                {residenceFilter !== 'All' && (
+                                    <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider bg-teal-500/10 border border-teal-500/20 text-teal-500 dark:text-teal-400 px-3 py-1 rounded-full">
+                                        Residence: {residenceFilter === 'boarder' ? 'Boarders' : 'Day Scholars'}
+                                        <button onClick={() => setResidenceFilter('All')} className="text-teal-400 hover:text-white transition-colors ml-0.5">×</button>
                                     </span>
                                 )}
                                 <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider self-center">
