@@ -9191,13 +9191,16 @@ NOTIFY pgrst, 'reload schema';
                         setShowMarketing(false);
                         setLoginInitialView('register');
                     }}
-                    onBookDemo={() => {
-                        setBypassTransportLanding(true);
-                        if (!isTransportSubdomain) window.history.pushState({}, '', '/');
-                        setShowMarketing(false);
-                        setShowBookDemo(true);
-                    }}
+                    onBookDemo={() => setShowBookDemo(true)}
                 />
+                {showBookDemo && (
+                    <Suspense fallback={null}>
+                        <BookDemoModal
+                            moduleContext="transport"
+                            onClose={() => setShowBookDemo(false)}
+                        />
+                    </Suspense>
+                )}
             </Suspense>
         );
     }

@@ -8,15 +8,17 @@ import { apiService } from '../../services/apiService';
 
 interface BookDemoModalProps {
   onClose: () => void;
+  moduleContext?: 'transport' | 'general';
 }
 
-export const BookDemoModal: React.FC<BookDemoModalProps> = ({ onClose }) => {
+export const BookDemoModal: React.FC<BookDemoModalProps> = ({ onClose, moduleContext = 'general' }) => {
+  const isTransport = moduleContext === 'transport';
   const [formData, setFormData] = useState({
     name: '',
     email: '',
     institution: '',
     phone: '',
-    message: ''
+    message: isTransport ? 'Interested in the Education Transport Module (Live GPS, Parent OTP Enrollment, Bus Routes & Fee Billing).' : ''
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
@@ -30,12 +32,17 @@ export const BookDemoModal: React.FC<BookDemoModalProps> = ({ onClose }) => {
       await apiService.saveModuleRecord('demo_requests', {
         id: `demo_${Date.now()}`,
         ...formData,
+        module: isTransport ? 'education_transport' : 'general',
+        sourceUrl: typeof window !== 'undefined' ? window.location.href : '',
         status: 'new',
         requestedAt: new Date().toISOString()
       });
 
       // Notify Super Admins
-      await apiService.notifySuperAdmins(`New Demo Request from ${formData.name} (${formData.institution})`, 'demo_request');
+      await apiService.notifySuperAdmins(
+        `New ${isTransport ? 'School Transport ' : ''}Demo Request from ${formData.name} (${formData.institution})`,
+        'demo_request'
+      );
       
       setIsSuccess(true);
       setTimeout(() => {
@@ -65,14 +72,16 @@ export const BookDemoModal: React.FC<BookDemoModalProps> = ({ onClose }) => {
         <div className="p-10 relative">
           <div className="flex justify-between items-start mb-8">
             <div className="flex items-center gap-4">
-              <div className="p-3 bg-indigo-600 text-white rounded-2xl shadow-lg shadow-indigo-200 dark:shadow-none">
+              <div className={`p-3 text-white rounded-2xl shadow-lg dark:shadow-none ${isTransport ? 'bg-amber-500 shadow-amber-200' : 'bg-indigo-600 shadow-indigo-200'}`}>
                 <SparklesIcon className="w-6 h-6" />
               </div>
               <div>
                 <h3 className="text-2xl font-black text-slate-900 dark:text-white uppercase tracking-tighter">
-                  Book a Demo
+                  {isTransport ? 'Book Transport Demo' : 'Book a Demo'}
                 </h3>
-                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-1">Experience the Future of AI Management</p>
+                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-1">
+                  {isTransport ? 'School Fleet • Parent OTP Portal • Bus Fee Billing' : 'Experience the Future of AI Management'}
+                </p>
               </div>
             </div>
             <button onClick={onClose} className="p-2 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-slate-400">
