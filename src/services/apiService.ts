@@ -756,7 +756,7 @@ export const apiService = {
                 });
             }
 
-            const prefix = config?.prefix || defaultPrefixes[docType] || 'DOC-';
+            const prefix = config ? String(config.prefix ?? '') : (defaultPrefixes[docType] || 'DOC-');
             let currentNum = Number(config?.nextNumber || config?.next_number || defaultNextNumber);
             // Sanity check: Phone numbers or timestamps (>= 1,000,000) are never valid sequential document numbers
             if (currentNum >= 1000000) {
@@ -902,7 +902,7 @@ export const apiService = {
                 });
             }
 
-            const prefix = config?.prefix || defaultPrefixes[docType] || 'DOC-';
+            const prefix = config ? String(config.prefix ?? '') : (defaultPrefixes[docType] || 'DOC-');
             const stableId = config?.id || `num_cfg_${docType}_${cleanInstId || instId}`;
 
             let initialNext = defaultNextNumber;
