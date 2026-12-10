@@ -26,6 +26,7 @@ import autoTable from 'jspdf-autotable';
 import { PdfViewer } from '../PdfViewer';
 import { RetailStockActionHistory } from './RetailStockActionHistory';
 import { ItemActionHistoryModal } from './ItemActionHistoryModal';
+import { RetailAiMarketingModal } from './RetailAiMarketingModal';
 import { History as HistoryIcon, Sparkles } from 'lucide-react';
 
 interface RetailInventoryManagerProps {
@@ -48,6 +49,7 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
     const [editingItem, setEditingItem] = useState<RetailInventoryItem | null>(null);
     const [isUploading, setIsUploading] = useState(false);
     const [isGeneratingAiImage, setIsGeneratingAiImage] = useState(false);
+    const [marketingProduct, setMarketingProduct] = useState<RetailInventoryItem | null>(null);
     const [bulkAiImageProgress, setBulkAiImageProgress] = useState<{ active: boolean; current: number; total: number; updated: number; failed: number }>({
         active: false, current: 0, total: 0, updated: 0, failed: 0
     });
@@ -1565,11 +1567,15 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                                                 </div>
                                             </div>
 
-                                            <div className="flex items-center gap-1">
-                                                {[1, 2, 3].map(i => (
-                                                    <div key={i} className={`w-1 h-1 rounded-full ${i === 1 ? 'bg-indigo-500' : 'bg-slate-200 dark:bg-slate-700'}`}></div>
-                                                ))}
-                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={(e) => { e.stopPropagation(); setMarketingProduct(item); }}
+                                                className="px-2.5 py-1 rounded-xl bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white text-[9px] font-black uppercase tracking-wider transition-colors flex items-center gap-1"
+                                                title="Generate AI WhatsApp, Facebook & TikTok marketing copy"
+                                            >
+                                                <Sparkles className="w-3 h-3" />
+                                                Promote
+                                            </button>
                                         </div>
                                     </div>
                                 </div>
@@ -2546,6 +2552,16 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                     institutionId={institutionId}
                     onClose={() => setHistoryModalItem(null)}
                     onItemUpdated={fetchInventory}
+                />
+            )}
+
+            {/* ─ AI MARKETING KIT MODAL ─ */}
+            {marketingProduct && (
+                <RetailAiMarketingModal
+                    product={marketingProduct}
+                    storeName={currentInstitution?.name || 'Our Store'}
+                    institutionId={institutionId}
+                    onClose={() => setMarketingProduct(null)}
                 />
             )}
         </div>

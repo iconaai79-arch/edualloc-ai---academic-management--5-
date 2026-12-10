@@ -28,6 +28,7 @@ import { GlobeAltIcon } from '../icons/GlobeAltIcon';
 import { TagIcon } from '../icons/TagIcon';
 import { ClockIcon } from '../icons/ClockIcon';
 import { StoreIcon } from '../icons/StoreIcon';
+import { MarketplaceAiAdvisorModal } from './MarketplaceAiAdvisorModal';
 import { CreditCardIcon } from '../icons/CreditCardIcon';
 import { VehicleMarketplaceView } from '../VehicleMarketplaceView';
 import { AiSalesAgentWidget } from '../public/AiSalesAgentWidget';
@@ -49,6 +50,12 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
     const [selectedSubCategory, setSelectedSubCategory] = useState<string>('all');
     const [selectedBrand, setSelectedBrand] = useState<string>('all');
     const [minRamGb, setMinRamGb] = useState<number>(0);
+    const [showAiAdvisor, setShowAiAdvisor] = useState(false);
+    const [aiAdvisorTab, setAiAdvisorTab] = useState<'advisor' | 'compare'>('advisor');
+    const [compareIds, setCompareIds] = useState<string[]>([]);
+    const toggleCompareId = (id: string) => {
+        setCompareIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : prev.length >= 3 ? [...prev.slice(1), id] : [...prev, id]);
+    };
     const [selectedListing, setSelectedListing] = useState<PMListing | null>(null);
     const [selectedProduct, setSelectedProduct] = useState<RetailInventoryItem | null>(null);
 
@@ -1066,8 +1073,31 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                         </div>
                     )}
 
-                    <div className="text-xs font-bold text-slate-400">
-                        Showing {activeSection === 'retail' ? filteredProducts.length : activeSection === 'vehicles' ? filteredVehicles.length : filteredListings.length} items
+                    <div className="flex items-center gap-2 shrink-0">
+                        {activeSection === 'retail' && (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={() => { setAiAdvisorTab('advisor'); setShowAiAdvisor(true); }}
+                                    className="px-3.5 py-1.5 rounded-full bg-gradient-to-r from-indigo-600 to-violet-600 hover:opacity-95 text-white text-[10px] font-black uppercase tracking-wider shadow flex items-center gap-1.5 transition-all"
+                                >
+                                    <SparklesIcon className="w-3.5 h-3.5" />
+                                    AI Help Me Choose
+                                </button>
+                                {compareIds.length >= 2 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => { setAiAdvisorTab('compare'); setShowAiAdvisor(true); }}
+                                        className="px-3.5 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black uppercase tracking-wider shadow transition-all"
+                                    >
+                                        Compare ({compareIds.length}) with AI
+                                    </button>
+                                )}
+                            </>
+                        )}
+                        <div className="text-xs font-bold text-slate-400">
+                            Showing {activeSection === 'retail' ? filteredProducts.length : activeSection === 'vehicles' ? filteredVehicles.length : filteredListings.length} items
+                        </div>
                     </div>
                 </div>
             </div>
@@ -1125,6 +1155,19 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                                                 </span>
                                             )}
                                         </div>
+
+                                        <button
+                                            type="button"
+                                            onClick={(e) => { e.stopPropagation(); toggleCompareId(product.id); }}
+                                            className={`absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider shadow transition-all ${
+                                                compareIds.includes(product.id)
+                                                    ? 'bg-emerald-600 text-white'
+                                                    : 'bg-white/90 hover:bg-indigo-600 hover:text-white text-slate-700'
+                                            }`}
+                                            title="Add to AI side-by-side comparison"
+                                        >
+                                            {compareIds.includes(product.id) ? '✓ Comparing' : '+ Compare'}
+                                        </button>
 
                                         {/* Stock & Trade Assurance Badge */}
                                         <div className="absolute top-3 right-3 flex items-center gap-1 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md px-2 py-0.5 rounded-lg text-[9px] font-black uppercase text-emerald-600 shadow-sm">
@@ -2082,6 +2125,19 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                     }}
                 />
             )}
+            <MarketplaceAiAdvisorModal
+                isOpen={showAiAdvisor}
+                initialTab={aiAdvisorTab}
+                onClose={() => setShowAiAdvisor(false)}
+                storeName={tenant?.name || 'Marketplace'}
+                products={retailProducts}
+                compareIds={compareIds}
+                onToggleCompare={toggleCompareId}
+                onSelectProduct={(prod) => {
+                    setSelectedProduct(prod);
+                    openInquiry(prod);
+                }}
+            />
         </div>
     );
 };
