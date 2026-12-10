@@ -190,6 +190,7 @@ const TenantStorefrontView = safeLazy(() => import('./retail/TenantStorefrontVie
 const SchoolStorefrontView = safeLazy(() => import('./public/SchoolStorefrontView').then((m: any) => ({ default: m?.SchoolStorefrontView || m?.default || m })));
 const CommunityHubView = safeLazy(() => import('./public/CommunityHubView').then((m: any) => ({ default: m?.CommunityHubView || m?.default || m })));
 const TransportHubView = safeLazy(() => import('./public/TransportHubView').then((m: any) => ({ default: m?.TransportHubView || m?.default || m })));
+const TransportLandingPage = safeLazy(() => import('./public/TransportLandingPage').then((m: any) => ({ default: m?.TransportLandingPage || m?.default || m })));
 const HospitalityStorefront = safeLazy(() => import('./hospitality/HospitalityStorefront').then((m: any) => ({ default: m?.HospitalityStorefront || m?.default || m })));
 const HospitalityMarketplace = safeLazy(() => import('./hospitality/HospitalityMarketplace').then((m: any) => ({ default: m?.HospitalityMarketplace || m?.default || m })));
 const CampaignJoinPage = safeLazy(() => import('./public/CampaignJoinPage').then((m: any) => ({ default: m?.CampaignJoinPage || m?.default || m })));
@@ -8645,11 +8646,6 @@ NOTIFY pgrst, 'reload schema';
         currentUser: currentUser || undefined,
         currentInstitution: activeInstitution || undefined,
         invoices,
-        receipts,
-        expenses,
-        goals: financialGoals,
-        feeStructures,
-        students: (users || []).filter(u => {
             if (!u) return false;
             const r = String(u.role || '').toLowerCase();
             return ['student', 'learner', 'pupil', 'cadet', 'scholar'].includes(r) ||
@@ -9157,6 +9153,35 @@ NOTIFY pgrst, 'reload schema';
                         setShowCampaignLogin(true);
                     }}
                     onBookDemo={() => setShowBookDemo(true)}
+                />
+            </Suspense>
+        );
+    }
+
+    // ── EARLY ESCAPE: Standalone Education Transport Marketing Landing Page (/transport, /school-transport, ?view=transport-landing) ──
+    const isTransportLandingRoute =
+        /^\/(?:transport|school-transport)\/?$/i.test(window.location.pathname) ||
+        new URLSearchParams(window.location.search).get('view') === 'transport-landing' ||
+        new URLSearchParams(window.location.search).get('view') === 'school-transport';
+    if (isTransportLandingRoute && !currentUser) {
+        return (
+            <Suspense fallback={<div className="min-h-screen bg-slate-50" />}>
+                <TransportLandingPage
+                    onLogin={() => {
+                        window.history.pushState({}, '', '/');
+                        setShowMarketing(false);
+                        setLoginInitialView('login');
+                    }}
+                    onRegister={() => {
+                        window.history.pushState({}, '', '/');
+                        setShowMarketing(false);
+                        setLoginInitialView('register');
+                    }}
+                    onBookDemo={() => {
+                        window.history.pushState({}, '', '/');
+                        setShowMarketing(false);
+                        setShowBookDemo(true);
+                    }}
                 />
             </Suspense>
         );
