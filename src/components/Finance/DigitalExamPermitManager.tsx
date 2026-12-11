@@ -184,31 +184,31 @@ export function DigitalExamPermitManager({
     return (
         <div className="space-y-8 text-slate-900 animate-fade-in">
             {/* Header Banner */}
-            <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 p-8 rounded-[2.5rem] bg-gradient-to-br from-slate-900 via-sky-950 to-indigo-950 border border-sky-500/20 shadow-2xl relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-96 h-96 bg-sky-500/10 rounded-full blur-3xl -mr-48 -mt-48 pointer-events-none" />
+            <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 p-8 rounded-[2.5rem] bg-white border border-slate-200 shadow-sm relative overflow-hidden">
+                <div className="absolute top-0 right-0 w-96 h-96 bg-sky-100/70 rounded-full blur-3xl -mr-48 -mt-48 pointer-events-none" />
                 
                 <div className="relative z-10">
                     <div className="flex items-center space-x-3 mb-2">
-                        <div className="w-12 h-12 rounded-2xl bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sky-400">
+                        <div className="w-12 h-12 rounded-2xl bg-sky-50 border border-sky-200 flex items-center justify-center text-sky-600">
                             <QrCodeIcon className="w-6 h-6" />
                         </div>
                         <div>
-                            <span className="text-[10px] font-black uppercase tracking-[0.3em] text-sky-400">Higher Ed &amp; TVET Automation</span>
-                            <h2 className="text-2xl font-black uppercase tracking-tight text-white italic">
-                                Digital Fee Clearance <span className="text-sky-300">&amp; Exam Permit Generator</span>
+                            <span className="text-[10px] font-black uppercase tracking-[0.3em] text-sky-600">Higher Ed &amp; TVET Automation</span>
+                            <h2 className="text-2xl font-black uppercase tracking-tight text-slate-900 italic">
+                                Digital Fee Clearance <span className="text-sky-600">&amp; Exam Permit Generator</span>
                             </h2>
                         </div>
                     </div>
-                    <p className="text-xs text-slate-300 font-bold max-w-2xl mt-1 leading-relaxed">
+                    <p className="text-xs text-slate-600 font-bold max-w-2xl mt-1 leading-relaxed">
                         Automated QR-coded Gate Passes and Exam Admission Permits for Colleges, Polytechnics, Technical Institutes, and Universities based on configurable fee clearance thresholds.
                     </p>
                 </div>
 
                 {/* Threshold Configuration Dial */}
-                <div className="relative z-10 bg-white/10 backdrop-blur-xl p-5 rounded-2xl border border-white/10 flex flex-col sm:flex-row items-center gap-4 shrink-0">
+                <div className="relative z-10 bg-slate-50 p-5 rounded-2xl border border-slate-200 flex flex-col sm:flex-row items-center gap-4 shrink-0">
                     <div>
-                        <p className="text-[9px] font-black uppercase tracking-widest text-sky-300">Clearance Threshold %</p>
-                        <p className="text-2xl font-black text-white">{thresholdPercent}% Paid</p>
+                        <p className="text-[9px] font-black uppercase tracking-widest text-sky-600">Clearance Threshold %</p>
+                        <p className="text-2xl font-black text-slate-900">{thresholdPercent}% Paid</p>
                     </div>
                     <div className="flex items-center space-x-2">
                         {[50, 75, 90, 100].map(pct => (
@@ -217,8 +217,8 @@ export function DigitalExamPermitManager({
                                 onClick={() => setThresholdPercent(pct)}
                                 className={`px-3 py-2 rounded-xl text-xs font-black transition-all ${
                                     thresholdPercent === pct
-                                        ? 'bg-sky-500 text-slate-950 shadow-lg shadow-sky-500/30 scale-105'
-                                        : 'bg-white/5 hover:bg-white/10 text-slate-300'
+                                        ? 'bg-sky-600 text-white shadow-sm scale-105'
+                                        : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
                                 }`}
                             >
                                 {pct}%
@@ -230,35 +230,35 @@ export function DigitalExamPermitManager({
 
             {/* Stat KPI Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-                <div className="p-6 bg-slate-900/60 border border-white/10 rounded-[2rem] space-y-1">
+                <div className="p-6 bg-white border border-slate-200 rounded-[2rem] space-y-1 shadow-sm">
                     <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">Total Enrolled Students</p>
-                    <p className="text-3xl font-black text-white">{tertiaryStudents.length}</p>
+                    <p className="text-3xl font-black text-slate-900">{tertiaryStudents.length}</p>
                     <p className="text-[10px] text-slate-400 font-bold">Colleges &amp; TVET Students</p>
                 </div>
 
-                <div className="p-6 bg-emerald-50 text-emerald-800/40 border border-emerald-500/30 rounded-[2rem] space-y-1">
-                    <p className="text-[9px] font-black uppercase tracking-widest text-emerald-400">Cleared for Exams ({thresholdPercent}%+)</p>
-                    <p className="text-3xl font-black text-emerald-300">{clearedCount}</p>
-                    <p className="text-[10px] text-emerald-400 font-bold">
+                <div className="p-6 bg-emerald-50 border border-emerald-200 rounded-[2rem] space-y-1">
+                    <p className="text-[9px] font-black uppercase tracking-widest text-emerald-700">Cleared for Exams ({thresholdPercent}%+)</p>
+                    <p className="text-3xl font-black text-emerald-700">{clearedCount}</p>
+                    <p className="text-[10px] text-emerald-600 font-bold">
                         {tertiaryStudents.length > 0 ? Math.round((clearedCount / tertiaryStudents.length) * 100) : 0}% of Total Class
                     </p>
                 </div>
 
-                <div className="p-6 bg-amber-950/40 border border-amber-500/30 rounded-[2rem] space-y-1">
-                    <p className="text-[9px] font-black uppercase tracking-widest text-amber-400">Conditional Permits</p>
-                    <p className="text-3xl font-black text-amber-300">{conditionalCount}</p>
-                    <p className="text-[10px] text-amber-400 font-bold">Waivers &amp; Promissory Plans</p>
+                <div className="p-6 bg-amber-50 border border-amber-200 rounded-[2rem] space-y-1">
+                    <p className="text-[9px] font-black uppercase tracking-widest text-amber-700">Conditional Permits</p>
+                    <p className="text-3xl font-black text-amber-700">{conditionalCount}</p>
+                    <p className="text-[10px] text-amber-600 font-bold">Waivers &amp; Promissory Plans</p>
                 </div>
 
-                <div className="p-6 bg-rose-950/40 border border-rose-500/30 rounded-[2rem] space-y-1">
-                    <p className="text-[9px] font-black uppercase tracking-widest text-rose-400">Blocked / Overdue</p>
-                    <p className="text-3xl font-black text-rose-300">{blockedCount}</p>
-                    <p className="text-[10px] text-rose-400 font-bold">Permit Withheld (&lt; {thresholdPercent}%)</p>
+                <div className="p-6 bg-rose-50 border border-rose-200 rounded-[2rem] space-y-1">
+                    <p className="text-[9px] font-black uppercase tracking-widest text-rose-700">Blocked / Overdue</p>
+                    <p className="text-3xl font-black text-rose-700">{blockedCount}</p>
+                    <p className="text-[10px] text-rose-600 font-bold">Permit Withheld (&lt; {thresholdPercent}%)</p>
                 </div>
             </div>
 
             {/* Filter Controls Bar */}
-            <div className="p-6 bg-slate-900/60 border border-white/10 rounded-[2rem] flex flex-col md:flex-row gap-4 items-center justify-between">
+            <div className="p-6 bg-white border border-slate-200 rounded-[2rem] shadow-sm flex flex-col md:flex-row gap-4 items-center justify-between">
                 <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
                     {/* Search */}
                     <div className="relative w-full sm:w-72">
@@ -268,7 +268,7 @@ export function DigitalExamPermitManager({
                             value={searchQuery}
                             onChange={e => setSearchQuery(e.target.value)}
                             placeholder="Search Student, Reg #, Permit #..."
-                            className="w-full bg-black/40 border border-white/10 focus:border-sky-500 rounded-2xl pl-11 pr-4 py-3 text-xs font-bold text-white outline-none uppercase"
+                            className="w-full bg-slate-50 border border-slate-200 focus:border-sky-500 rounded-2xl pl-11 pr-4 py-3 text-xs font-bold text-slate-900 outline-none uppercase"
                         />
                     </div>
 
@@ -278,7 +278,7 @@ export function DigitalExamPermitManager({
                         value={selectedExamSeries}
                         onChange={e => setSelectedExamSeries(e.target.value)}
                         placeholder="Exam Series Title..."
-                        className="w-full sm:w-80 bg-black/40 border border-white/10 focus:border-sky-500 rounded-2xl px-4 py-3 text-xs font-bold text-sky-300 outline-none uppercase"
+                        className="w-full sm:w-80 bg-slate-50 border border-slate-200 focus:border-sky-500 rounded-2xl px-4 py-3 text-xs font-bold text-sky-700 outline-none uppercase"
                     />
                 </div>
 
@@ -288,7 +288,7 @@ export function DigitalExamPermitManager({
                     <select
                         value={selectedCourseFilter}
                         onChange={e => setSelectedCourseFilter(e.target.value)}
-                        className="bg-black/40 border border-white/10 text-white font-bold rounded-2xl px-4 py-3 text-xs uppercase outline-none focus:border-sky-500"
+                        className="bg-slate-50 border border-slate-200 text-slate-900 font-bold rounded-2xl px-4 py-3 text-xs uppercase outline-none focus:border-sky-500"
                     >
                         <option value="All">All Department Courses</option>
                         <option value="Diploma in Information Technology">Diploma in IT</option>
@@ -306,10 +306,10 @@ export function DigitalExamPermitManager({
                         key={student.id}
                         className={`p-6 rounded-[2.5rem] border transition-all duration-300 flex flex-col justify-between space-y-4 ${
                             student.clearanceStatus === 'CLEARED'
-                                ? 'bg-slate-900/80 border-emerald-500/30 hover:border-emerald-500/60 shadow-xl shadow-emerald-950/20'
+                                ? 'bg-white border-emerald-200 hover:border-emerald-400 shadow-sm'
                                 : student.clearanceStatus === 'CONDITIONAL'
-                                ? 'bg-slate-900/80 border-amber-500/30 hover:border-amber-500/60'
-                                : 'bg-slate-900/80 border-rose-500/30 hover:border-rose-500/60'
+                                ? 'bg-white border-amber-200 hover:border-amber-400 shadow-sm'
+                                : 'bg-white border-rose-200 hover:border-rose-400 shadow-sm'
                         }`}
                     >
                         {/* Student Card Top */}
@@ -318,29 +318,29 @@ export function DigitalExamPermitManager({
                                 <div className="flex items-center space-x-3">
                                     <div className={`w-12 h-12 rounded-2xl flex items-center justify-center font-black text-lg ${
                                         student.clearanceStatus === 'CLEARED'
-                                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                             : student.clearanceStatus === 'CONDITIONAL'
-                                            ? 'bg-amber-500/20 text-amber-300 border border-amber-400/30'
-                                            : 'bg-rose-500/20 text-rose-300 border border-rose-400/30'
+                                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                            : 'bg-rose-50 text-rose-700 border border-rose-200'
                                     }`}>
                                         {(student.fullName || student.name || 'S')[0]}
                                     </div>
                                     <div>
-                                        <h3 className="font-black text-base uppercase tracking-tight text-white line-clamp-1">
+                                        <h3 className="font-black text-base uppercase tracking-tight text-slate-900 line-clamp-1">
                                             {student.fullName || student.name}
                                         </h3>
                                         <p className="text-[10px] text-slate-400 font-bold uppercase">
-                                            Reg: <span className="text-white font-mono">{student.admissionNumber || student.admission_number || student.id?.substring(0, 8)}</span>
+                                            Reg: <span className="text-slate-900 font-mono">{student.admissionNumber || student.admission_number || student.id?.substring(0, 8)}</span>
                                         </p>
                                     </div>
                                 </div>
 
                                 <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest border ${
                                     student.clearanceStatus === 'CLEARED'
-                                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                         : student.clearanceStatus === 'CONDITIONAL'
-                                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                                        : 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                                        ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                        : 'bg-rose-50 text-rose-700 border-rose-200'
                                 }`}>
                                     {student.clearanceStatus}
                                 </span>
@@ -351,14 +351,14 @@ export function DigitalExamPermitManager({
                             </p>
 
                             {/* Progress bar */}
-                            <div className="space-y-1.5 p-3 bg-black/40 rounded-2xl border border-white/5">
+                            <div className="space-y-1.5 p-3 bg-slate-50 rounded-2xl border border-slate-200">
                                 <div className="flex justify-between text-[10px] font-bold">
                                     <span className="text-slate-400">Fee Paid: KES {student.totalPaid.toLocaleString()}</span>
-                                    <span className={student.percentage >= thresholdPercent ? 'text-emerald-400 font-black' : 'text-rose-400 font-black'}>
+                                    <span className={student.percentage >= thresholdPercent ? 'text-emerald-700 font-black' : 'text-rose-600 font-black'}>
                                         {student.percentage}%
                                     </span>
                                 </div>
-                                <div className="w-full bg-white/10 rounded-full h-2 overflow-hidden">
+                                <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
                                     <div
                                         className={`h-2 rounded-full transition-all duration-500 ${
                                             student.percentage >= thresholdPercent ? 'bg-emerald-400' : 'bg-rose-500'
@@ -374,7 +374,7 @@ export function DigitalExamPermitManager({
                         </div>
 
                         {/* Action Buttons */}
-                        <div className="pt-3 border-t border-white/10 flex items-center justify-between">
+                        <div className="pt-3 border-t border-slate-200 flex items-center justify-between">
                             <span className="text-[9px] font-mono text-slate-400 font-bold">
                                 {student.permitNumber}
                             </span>
@@ -383,8 +383,8 @@ export function DigitalExamPermitManager({
                                 onClick={() => handlePrintSinglePermit(student)}
                                 className={`px-4 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all flex items-center space-x-1.5 shadow-lg italic ${
                                     student.clearanceStatus === 'CLEARED'
-                                        ? 'bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 shadow-emerald-950/40'
-                                        : 'bg-white/10 hover:bg-white/20 text-slate-300 border border-white/10'
+                                        ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white shadow-sm'
+                                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
                                 }`}
                             >
                                 <PrinterIcon className="w-3.5 h-3.5" />
@@ -395,7 +395,7 @@ export function DigitalExamPermitManager({
                 ))}
 
                 {filteredStudents.length === 0 && (
-                    <div className="col-span-full py-16 text-center bg-slate-900/40 rounded-[2.5rem] border border-white/10">
+                    <div className="col-span-full py-16 text-center bg-slate-50 rounded-[2.5rem] border border-slate-200">
                         <QrCodeIcon className="w-12 h-12 text-slate-600 mx-auto mb-3" />
                         <p className="text-sm font-black text-slate-400 uppercase tracking-widest">No tertiary students match filter</p>
                     </div>

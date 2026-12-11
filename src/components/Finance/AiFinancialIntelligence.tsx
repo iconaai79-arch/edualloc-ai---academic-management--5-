@@ -191,20 +191,20 @@ export const AiFinancialIntelligence: React.FC<AiFinancialIntelligenceProps> = (
     return (
         <div className="space-y-6">
             {/* ── Top Header Banner ── */}
-            <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white rounded-3xl p-6 sm:p-8 shadow-2xl relative overflow-hidden border border-slate-800">
-                <div className="absolute -right-10 -bottom-10 w-80 h-80 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
+            <div className="bg-white text-slate-900 rounded-3xl p-6 sm:p-8 shadow-sm relative overflow-hidden border border-slate-200">
+                <div className="absolute -right-10 -bottom-10 w-80 h-80 bg-indigo-100/60 rounded-full blur-3xl pointer-events-none" />
                 <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
                     <div>
                         <div className="flex items-center gap-2 mb-2">
-                            <span className="px-3 py-1 bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 rounded-full text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5">
-                                <SparklesIcon className="w-3.5 h-3.5 text-indigo-400" /> AI Predictive Governance
+                            <span className="px-3 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-full text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5">
+                                <SparklesIcon className="w-3.5 h-3.5 text-indigo-600" /> AI Predictive Governance
                             </span>
-                            <span className="px-3 py-1 bg-white/10 text-slate-300 rounded-full text-[10px] font-black uppercase tracking-widest">
+                            <span className="px-3 py-1 bg-slate-100 text-slate-700 border border-slate-200 rounded-full text-[10px] font-black uppercase tracking-widest">
                                 Revenue Forecasting &amp; Fraud Guard
                             </span>
                         </div>
                         <h2 className="text-2xl sm:text-3xl font-black tracking-tight">AI Financial Intelligence &amp; Sentinel</h2>
-                        <p className="text-slate-400 text-xs sm:text-sm mt-1 max-w-2xl">
+                        <p className="text-slate-600 text-xs sm:text-sm mt-1 max-w-2xl">
                             Continuous machine learning forecasting of fee collection velocity, real-time budget overrun protection, and forensic duplicate detection.
                         </p>
                     </div>
@@ -221,31 +221,31 @@ export const AiFinancialIntelligence: React.FC<AiFinancialIntelligenceProps> = (
                 </div>
 
                 {/* KPI Ribbon */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-8 pt-6 border-t border-slate-800/80">
-                    <div className="bg-slate-800/50 backdrop-blur rounded-2xl p-4 border border-slate-700/50">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-8 pt-6 border-t border-slate-200">
+                    <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200">
                         <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Current Collection Rate</p>
-                        <p className="text-lg sm:text-xl font-black text-white mt-0.5">
+                        <p className="text-lg sm:text-xl font-black text-slate-900 mt-0.5">
                             {analytics.collectionRate}%
                         </p>
                         <p className="text-[10px] text-slate-400 mt-1">KSh {analytics.totalCollected.toLocaleString()} Paid</p>
                     </div>
-                    <div className="bg-slate-800/50 backdrop-blur rounded-2xl p-4 border border-slate-700/50">
+                    <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200">
                         <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">AI Projected Final Rate</p>
-                        <p className="text-lg sm:text-xl font-black text-emerald-400 mt-0.5">
+                        <p className="text-lg sm:text-xl font-black text-emerald-700 mt-0.5">
                             {analytics.projectedCollectionRate}%
                         </p>
                         <p className="text-[10px] text-slate-400 mt-1">Est. KSh {analytics.projectedRevenue.toLocaleString()}</p>
                     </div>
-                    <div className="bg-slate-800/50 backdrop-blur rounded-2xl p-4 border border-slate-700/50">
+                    <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200">
                         <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Estimated Cash Runway</p>
-                        <p className="text-lg sm:text-xl font-black text-indigo-400 mt-0.5">
+                        <p className="text-lg sm:text-xl font-black text-indigo-700 mt-0.5">
                             {analytics.runwayMonths} Months
                         </p>
                         <p className="text-[10px] text-slate-400 mt-1">Based on Monthly Burn Rate</p>
                     </div>
-                    <div className="bg-slate-800/50 backdrop-blur rounded-2xl p-4 border border-slate-700/50">
+                    <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200">
                         <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Active Sentinel Alerts</p>
-                        <p className="text-lg sm:text-xl font-black text-amber-400 mt-0.5">
+                        <p className="text-lg sm:text-xl font-black text-amber-700 mt-0.5">
                             {anomalies.length} Flagged
                         </p>
                         <p className="text-[10px] text-slate-400 mt-1">0 Critical Vulnerabilities</p>
@@ -256,14 +256,14 @@ export const AiFinancialIntelligence: React.FC<AiFinancialIntelligenceProps> = (
             {/* ── Grid: Revenue Forecast & Budget Sentinel ── */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {/* 1. Collection Velocity Forecaster */}
-                <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 space-y-6 shadow-sm">
-                    <div className="flex justify-between items-center pb-4 border-b border-slate-100 dark:border-slate-800">
+                <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 space-y-6 shadow-sm">
+                    <div className="flex justify-between items-center pb-4 border-b border-slate-100">
                         <div>
                             <span className="text-[10px] font-black text-indigo-600 uppercase tracking-widest">Predictive Velocity</span>
-                            <h3 className="text-base font-black text-slate-900 dark:text-white mt-0.5">Fee Collection Forecaster</h3>
+                            <h3 className="text-base font-black text-slate-900 mt-0.5">Fee Collection Forecaster</h3>
                             <p className="text-xs text-slate-400">S-Curve seasonal revenue projection</p>
                         </div>
-                        <span className="px-3 py-1 bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-300 rounded-full text-xs font-bold">
+                        <span className="px-3 py-1 bg-indigo-50 text-indigo-600 rounded-full text-xs font-bold">
                             94% Model Confidence
                         </span>
                     </div>
@@ -272,43 +272,43 @@ export const AiFinancialIntelligence: React.FC<AiFinancialIntelligenceProps> = (
                     <div className="space-y-4">
                         <div>
                             <div className="flex justify-between text-xs font-bold mb-1">
-                                <span className="text-slate-600 dark:text-slate-400">Current Collection Progress</span>
-                                <span className="font-mono text-slate-900 dark:text-white">{analytics.collectionRate}%</span>
+                                <span className="text-slate-600">Current Collection Progress</span>
+                                <span className="font-mono text-slate-900">{analytics.collectionRate}%</span>
                             </div>
-                            <div className="h-3 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                            <div className="h-3 w-full bg-slate-100 rounded-full overflow-hidden">
                                 <div className="h-full bg-indigo-600 rounded-full" style={{ width: `${analytics.collectionRate}%` }} />
                             </div>
                         </div>
 
                         <div>
                             <div className="flex justify-between text-xs font-bold mb-1">
-                                <span className="text-emerald-600 dark:text-emerald-400">AI Target Collection by Term End</span>
-                                <span className="font-mono text-emerald-600 dark:text-emerald-400 font-black">{analytics.projectedCollectionRate}%</span>
+                                <span className="text-emerald-600">AI Target Collection by Term End</span>
+                                <span className="font-mono text-emerald-600 font-black">{analytics.projectedCollectionRate}%</span>
                             </div>
-                            <div className="h-3 w-full bg-emerald-100 dark:bg-emerald-950 rounded-full overflow-hidden">
+                            <div className="h-3 w-full bg-emerald-100 rounded-full overflow-hidden">
                                 <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${analytics.projectedCollectionRate}%` }} />
                             </div>
                         </div>
                     </div>
 
                     {/* Strategic Insight */}
-                    <div className="p-4 bg-slate-50 dark:bg-slate-950 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-start gap-3">
+                    <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex items-start gap-3">
                         <LightBulbIcon className="w-5 h-5 text-amber-500 flex-shrink-0 mt-0.5" />
-                        <div className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                            <span className="font-bold text-slate-900 dark:text-white">AI Revenue Optimization Insight:</span> Historically, 35% of remaining fee balances are settled during the first 10 days after mid-term. Sending automated SMS statements now will accelerate collections by up to 14%.
+                        <div className="text-xs text-slate-600 leading-relaxed">
+                            <span className="font-bold text-slate-900">AI Revenue Optimization Insight:</span> Historically, 35% of remaining fee balances are settled during the first 10 days after mid-term. Sending automated SMS statements now will accelerate collections by up to 14%.
                         </div>
                     </div>
                 </div>
 
                 {/* 2. Budget Overrun Sentinel */}
-                <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 space-y-6 shadow-sm">
-                    <div className="flex justify-between items-center pb-4 border-b border-slate-100 dark:border-slate-800">
+                <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 space-y-6 shadow-sm">
+                    <div className="flex justify-between items-center pb-4 border-b border-slate-100">
                         <div>
                             <span className="text-[10px] font-black text-rose-600 uppercase tracking-widest">Expenditure Sentinel</span>
-                            <h3 className="text-base font-black text-slate-900 dark:text-white mt-0.5">Vote-Head Budget Caps</h3>
+                            <h3 className="text-base font-black text-slate-900 mt-0.5">Vote-Head Budget Caps</h3>
                             <p className="text-xs text-slate-400">Real-time expenditure thresholds &amp; overrun alarms</p>
                         </div>
-                        <span className="px-3 py-1 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-full text-xs font-bold">
+                        <span className="px-3 py-1 bg-slate-100 text-slate-600 rounded-full text-xs font-bold">
                             5 Vote Heads
                         </span>
                     </div>
@@ -317,19 +317,19 @@ export const AiFinancialIntelligence: React.FC<AiFinancialIntelligenceProps> = (
                         {voteHeadBudgets.map(vh => (
                             <div key={vh.name} className="space-y-1">
                                 <div className="flex justify-between items-center text-xs">
-                                    <span className="font-bold text-slate-800 dark:text-slate-200">{vh.name}</span>
+                                    <span className="font-bold text-slate-800">{vh.name}</span>
                                     <div className="flex items-center gap-2">
                                         <span className="font-mono text-slate-500">
                                             KSh {vh.spent.toLocaleString()} / {vh.budget.toLocaleString()}
                                         </span>
                                         <span className={`font-mono font-black text-xs px-2 py-0.5 rounded ${
-                                            vh.percentage > 90 ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                                            vh.percentage > 90 ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-700'
                                         }`}>
                                             {vh.percentage}%
                                         </span>
                                     </div>
                                 </div>
-                                <div className="h-2 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                                <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
                                     <div
                                         className={`h-full rounded-full transition-all ${
                                             vh.percentage > 90 ? 'bg-rose-500' : vh.percentage > 70 ? 'bg-amber-500' : 'bg-indigo-500'
@@ -344,14 +344,14 @@ export const AiFinancialIntelligence: React.FC<AiFinancialIntelligenceProps> = (
             </div>
 
             {/* ── 3. Forensic Anomaly & Duplicate Detection List ── */}
-            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 space-y-6 shadow-sm">
-                <div className="flex justify-between items-center pb-4 border-b border-slate-100 dark:border-slate-800">
+            <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 space-y-6 shadow-sm">
+                <div className="flex justify-between items-center pb-4 border-b border-slate-100">
                     <div>
                         <span className="text-[10px] font-black text-amber-600 uppercase tracking-widest">Fraud &amp; Discrepancy Sentinel</span>
-                        <h3 className="text-base font-black text-slate-900 dark:text-white mt-0.5">Audit Anomalies &amp; Risk Guard</h3>
+                        <h3 className="text-base font-black text-slate-900 mt-0.5">Audit Anomalies &amp; Risk Guard</h3>
                         <p className="text-xs text-slate-400">Automated screening for duplicate payments, persistent deficits, and expense spikes</p>
                     </div>
-                    <span className="px-3 py-1 bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 rounded-full text-xs font-bold">
+                    <span className="px-3 py-1 bg-amber-50 text-amber-700 rounded-full text-xs font-bold">
                         {anomalies.length} Potential Issues Flagged
                     </span>
                 </div>
@@ -362,22 +362,22 @@ export const AiFinancialIntelligence: React.FC<AiFinancialIntelligenceProps> = (
                         <span>All clear! No financial anomalies, duplicate references, or budget breaches detected.</span>
                     </div>
                 ) : (
-                    <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                    <div className="divide-y divide-slate-100">
                         {anomalies.map(ano => (
                             <div key={ano.id} className="py-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                                 <div className="space-y-1 max-w-2xl">
                                     <div className="flex items-center gap-2">
                                         <span className={`px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ${
                                             ano.severity === 'HIGH'
-                                                ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
-                                                : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                                                ? 'bg-rose-100 text-rose-800'
+                                                : 'bg-amber-100 text-amber-800'
                                         }`}>
                                             {ano.severity} RISK
                                         </span>
-                                        <h4 className="text-xs font-black text-slate-900 dark:text-white">{ano.title}</h4>
+                                        <h4 className="text-xs font-black text-slate-900">{ano.title}</h4>
                                     </div>
-                                    <p className="text-xs text-slate-500 dark:text-slate-400">{ano.description}</p>
-                                    <p className="text-[11px] text-indigo-600 dark:text-indigo-400 font-bold">
+                                    <p className="text-xs text-slate-500">{ano.description}</p>
+                                    <p className="text-[11px] text-indigo-600 font-bold">
                                         ↳ Recommended Action: {ano.suggestedAction}
                                     </p>
                                 </div>
@@ -385,7 +385,7 @@ export const AiFinancialIntelligence: React.FC<AiFinancialIntelligenceProps> = (
                                 <button
                                     type="button"
                                     onClick={() => alert(`Resolved: ${ano.title}`)}
-                                    className="px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 font-bold text-xs rounded-xl cursor-pointer transition-all flex-shrink-0"
+                                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer transition-all flex-shrink-0"
                                 >
                                     Dismiss / Review
                                 </button>

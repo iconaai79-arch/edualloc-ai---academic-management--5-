@@ -40,11 +40,11 @@ const IcoResolve  = () => <Icon d="M9 12l2 2 4-4 M21 12a9 9 0 1 1-18 0 9 9 0 0 1
 
 // ─── Severity config ──────────────────────────────────────────────────────────
 const SEV: Record<AuditSeverity, { bg: string; text: string; border: string; dot: string; label: string }> = {
-    CRITICAL: { bg: 'bg-rose-50 dark:bg-rose-900/20',    text: 'text-rose-700 dark:text-rose-300',   border: 'border-rose-200 dark:border-rose-700',   dot: 'bg-rose-500',    label: 'Critical' },
-    HIGH:     { bg: 'bg-orange-50 dark:bg-orange-900/20', text: 'text-orange-700 dark:text-orange-300', border: 'border-orange-200 dark:border-orange-700', dot: 'bg-orange-500',  label: 'High' },
-    MEDIUM:   { bg: 'bg-amber-50 dark:bg-amber-900/20',  text: 'text-amber-700 dark:text-amber-300',  border: 'border-amber-200 dark:border-amber-700',   dot: 'bg-amber-500',   label: 'Medium' },
-    LOW:      { bg: 'bg-blue-50 dark:bg-blue-900/20',    text: 'text-blue-700 dark:text-blue-300',    border: 'border-blue-200 dark:border-blue-700',     dot: 'bg-blue-500',    label: 'Low' },
-    INFO:     { bg: 'bg-slate-50 dark:bg-slate-800',     text: 'text-slate-600 dark:text-slate-400',  border: 'border-slate-200 dark:border-slate-700',   dot: 'bg-slate-400',   label: 'Info' },
+    CRITICAL: { bg: 'bg-rose-50',    text: 'text-rose-700',   border: 'border-rose-200',   dot: 'bg-rose-500',    label: 'Critical' },
+    HIGH:     { bg: 'bg-orange-50', text: 'text-orange-700', border: 'border-orange-200', dot: 'bg-orange-500',  label: 'High' },
+    MEDIUM:   { bg: 'bg-amber-50',  text: 'text-amber-700',  border: 'border-amber-200',   dot: 'bg-amber-500',   label: 'Medium' },
+    LOW:      { bg: 'bg-blue-50',    text: 'text-blue-700',    border: 'border-blue-200',     dot: 'bg-blue-500',    label: 'Low' },
+    INFO:     { bg: 'bg-slate-50',     text: 'text-slate-600',  border: 'border-slate-200',   dot: 'bg-slate-400',   label: 'Info' },
 };
 
 // ─── Props ────────────────────────────────────────────────────────────────────
@@ -60,9 +60,9 @@ interface FinancialAuditDashboardProps {
 
 // ─── Stat card ────────────────────────────────────────────────────────────────
 const StatCard = ({ label, value, sub, color = 'slate' }: { label: string; value: string | number; sub?: string; color?: string }) => (
-    <div className={`p-6 rounded-3xl border bg-white dark:bg-slate-800 border-${color}-100 dark:border-${color}-800 shadow-sm`}>
+    <div className={`p-6 rounded-3xl border bg-white border-${color}-100${color}-800 shadow-sm`}>
         <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">{label}</p>
-        <p className={`text-2xl font-black text-${color}-600 dark:text-${color}-400 tracking-tight`}>{value}</p>
+        <p className={`text-2xl font-black text-${color}-600${color}-400 tracking-tight`}>{value}</p>
         {sub && <p className="text-xs text-slate-400 mt-1 font-medium">{sub}</p>}
     </div>
 );
@@ -119,7 +119,7 @@ const PastReportRow = ({ r, onSelect }: { r: any; onSelect: (r: any) => void }) 
                 </p>
             </div>
             <div className="text-right flex-shrink-0">
-                <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400">{formattedDate}</p>
+                <p className="text-[10px] font-bold text-slate-500">{formattedDate}</p>
                 <p className="text-[9px] uppercase tracking-wider text-slate-400 font-semibold">{triggeredBy}</p>
             </div>
         </button>
@@ -150,7 +150,7 @@ const IssueRow = ({ issue, onResolve }: { issue: AuditIssue; onResolve?: (id: st
                 <button
                     onClick={() => onResolve(issue.id)}
                     title="Mark as resolved"
-                    className="flex-shrink-0 p-1.5 rounded-xl bg-white/60 dark:bg-slate-700/60 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 text-slate-400 hover:text-emerald-600 transition-all"
+                    className="flex-shrink-0 p-1.5 rounded-xl bg-white/60 hover:bg-emerald-50 text-slate-400 hover:text-emerald-600 transition-all"
                 >
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><path d="M9 12l2 2 4-4 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"/></svg>
                 </button>
@@ -368,7 +368,7 @@ export const FinancialAuditDashboard: React.FC<FinancialAuditDashboardProps> = (
             {/* ── Header ── */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                    <h2 className="text-2xl font-black text-slate-900 dark:text-white uppercase tracking-tight italic">
+                    <h2 className="text-2xl font-black text-slate-900 uppercase tracking-tight italic">
                         Automated Financial Audit
                     </h2>
                     <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">
@@ -386,7 +386,7 @@ export const FinancialAuditDashboard: React.FC<FinancialAuditDashboardProps> = (
                             {report && (
                         <button
                             onClick={exportCSV}
-                            className="flex items-center gap-2 px-4 py-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-slate-50 transition-all"
+                            className="flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-200 text-slate-600 rounded-2xl font-black text-[10px] uppercase tracking-widest hover:bg-slate-50 transition-all"
                         >
                             <IcoDownload /> Export CSV
                         </button>
@@ -426,7 +426,7 @@ export const FinancialAuditDashboard: React.FC<FinancialAuditDashboardProps> = (
                         </p>
                     </div>
                     {report.summary.totalIssues === 0 && (
-                        <div className="text-emerald-600 dark:text-emerald-400"><IcoCheck /></div>
+                        <div className="text-emerald-600"><IcoCheck /></div>
                     )}
                 </div>
             )}
@@ -440,7 +440,7 @@ export const FinancialAuditDashboard: React.FC<FinancialAuditDashboardProps> = (
                         className={`px-5 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest transition-all ${
                             activeView === v.id
                                 ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-500/20'
-                                : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-slate-700'
+                                : 'bg-white border border-slate-200 text-slate-500 hover:text-slate-700'
                         }`}
                     >
                         {v.label}
@@ -503,12 +503,12 @@ export const FinancialAuditDashboard: React.FC<FinancialAuditDashboardProps> = (
                             ))}
                         </div>
                     ) : (
-                        <div className="p-12 bg-slate-50 dark:bg-slate-800/50 rounded-[2.5rem] border border-dashed border-slate-200 dark:border-slate-700 text-center space-y-4">
-                            <div className="w-16 h-16 bg-indigo-50 dark:bg-indigo-900/30 rounded-[1.5rem] flex items-center justify-center mx-auto text-indigo-600">
+                        <div className="p-12 bg-slate-50 rounded-[2.5rem] border border-dashed border-slate-200 text-center space-y-4">
+                            <div className="w-16 h-16 bg-indigo-50 rounded-[1.5rem] flex items-center justify-center mx-auto text-indigo-600">
                                 <IcoShield />
                             </div>
                             <div>
-                                <p className="font-black text-slate-900 dark:text-white uppercase text-lg tracking-tight">
+                                <p className="font-black text-slate-900 uppercase text-lg tracking-tight">
                                     Audit Not Yet Run
                                 </p>
                                 <p className="text-slate-400 text-sm mt-1">
@@ -534,8 +534,8 @@ export const FinancialAuditDashboard: React.FC<FinancialAuditDashboardProps> = (
                                 onClick={() => setFilterSeverity(f)}
                                 className={`px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all ${
                                     filterSeverity === f
-                                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-500 hover:bg-slate-200'
+                                        ? 'bg-indigo-600 text-white'
+                                        : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
                                 }`}
                             >
                                 {f}
@@ -570,8 +570,8 @@ export const FinancialAuditDashboard: React.FC<FinancialAuditDashboardProps> = (
                 <div className="space-y-4">
                     <div className={`p-4 rounded-2xl border flex items-center gap-3 ${
                         trialBalance.isBalanced
-                            ? 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-700'
-                            : 'bg-rose-50 dark:bg-rose-900/20 border-rose-200 dark:border-rose-700'
+                            ? 'bg-emerald-50 border-emerald-200'
+                            : 'bg-rose-50 border-rose-200'
                     }`}>
                         <IcoBalance />
                         <span className={`text-sm font-black uppercase ${trialBalance.isBalanced ? 'text-emerald-700' : 'text-rose-700'}`}>
@@ -581,9 +581,9 @@ export const FinancialAuditDashboard: React.FC<FinancialAuditDashboardProps> = (
                         </span>
                     </div>
 
-                    <div className="overflow-x-auto rounded-3xl border border-slate-100 dark:border-slate-700">
+                    <div className="overflow-x-auto rounded-3xl border border-slate-100">
                         <table className="w-full text-sm">
-                            <thead className="bg-slate-50 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-700">
+                            <thead className="bg-slate-50 border-b border-slate-100">
                                 <tr>
                                     <th className="p-4 text-left text-[10px] font-black uppercase tracking-widest text-slate-400">Category</th>
                                     <th className="p-4 text-right text-[10px] font-black uppercase tracking-widest text-slate-400">Debit</th>
@@ -593,17 +593,17 @@ export const FinancialAuditDashboard: React.FC<FinancialAuditDashboardProps> = (
                             </thead>
                             <tbody>
                                 {trialBalance.lines.map((line, i) => (
-                                    <tr key={i} className="border-b border-slate-50 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                                        <td className="p-4 font-bold text-slate-900 dark:text-white">{line.category}</td>
-                                        <td className="p-4 text-right font-mono text-slate-600 dark:text-slate-300">{line.debit > 0 ? fmt(line.debit) : '—'}</td>
-                                        <td className="p-4 text-right font-mono text-slate-600 dark:text-slate-300">{line.credit > 0 ? fmt(line.credit) : '—'}</td>
-                                        <td className={`p-4 text-right font-black font-mono ${line.net >= 0 ? 'text-slate-900 dark:text-white' : 'text-emerald-600'}`}>
+                                    <tr key={i} className="border-b border-slate-50 hover:bg-slate-50">
+                                        <td className="p-4 font-bold text-slate-900">{line.category}</td>
+                                        <td className="p-4 text-right font-mono text-slate-600">{line.debit > 0 ? fmt(line.debit) : '—'}</td>
+                                        <td className="p-4 text-right font-mono text-slate-600">{line.credit > 0 ? fmt(line.credit) : '—'}</td>
+                                        <td className={`p-4 text-right font-black font-mono ${line.net >= 0 ? 'text-slate-900' : 'text-emerald-600'}`}>
                                             {fmt(Math.abs(line.net))} {line.net < 0 ? 'Cr' : ''}
                                         </td>
                                     </tr>
                                 ))}
                             </tbody>
-                            <tfoot className="bg-slate-900 dark:bg-slate-700">
+                            <tfoot className="bg-slate-100 border-t-2 border-slate-300 text-slate-900">
                                 <tr>
                                     <td className="p-4 font-black text-white text-[10px] uppercase tracking-widest">Total</td>
                                     <td className="p-4 text-right font-black text-white font-mono">{fmt(trialBalance.totalDebit)}</td>
@@ -629,13 +629,13 @@ export const FinancialAuditDashboard: React.FC<FinancialAuditDashboardProps> = (
                     </div>
 
                     {anomalies.length === 0 ? (
-                        <div className="p-12 text-center text-emerald-600 font-black uppercase tracking-wide rounded-3xl bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-700">
+                        <div className="p-12 text-center text-emerald-600 font-black uppercase tracking-wide rounded-3xl bg-emerald-50 border border-emerald-200">
                             ✓ No statistical anomalies detected in {receipts.length} receipts.
                         </div>
                     ) : (
-                        <div className="overflow-x-auto rounded-3xl border border-slate-100 dark:border-slate-700">
+                        <div className="overflow-x-auto rounded-3xl border border-slate-100">
                             <table className="w-full text-sm">
-                                <thead className="bg-slate-50 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-700">
+                                <thead className="bg-slate-50 border-b border-slate-100">
                                     <tr>
                                         {['Receipt #','Amount','Date','z-Score','Risk'].map(h => (
                                             <th key={h} className="p-4 text-left text-[10px] font-black uppercase tracking-widest text-slate-400">{h}</th>
@@ -644,8 +644,8 @@ export const FinancialAuditDashboard: React.FC<FinancialAuditDashboardProps> = (
                                 </thead>
                                 <tbody>
                                     {anomalies.map(r => (
-                                        <tr key={r.id} className="border-b border-slate-50 dark:border-slate-800 bg-rose-50/30 dark:bg-rose-900/10">
-                                            <td className="p-4 font-bold text-slate-900 dark:text-white">{r.receiptNumber}</td>
+                                        <tr key={r.id} className="border-b border-slate-50 bg-rose-50/30">
+                                            <td className="p-4 font-bold text-slate-900">{r.receiptNumber}</td>
                                             <td className="p-4 font-black font-mono text-rose-600">{fmt(r.amountPaid)}</td>
                                             <td className="p-4 text-slate-500">{r.paymentDate?.split('T')[0] ?? '—'}</td>
                                             <td className="p-4 font-black text-orange-600">{r.zScore}</td>
@@ -671,9 +671,9 @@ export const FinancialAuditDashboard: React.FC<FinancialAuditDashboardProps> = (
                     <p className="text-xs text-slate-400 font-medium">
                         Edit budget figures to match your institution's budget. Variances &gt;10% are flagged automatically.
                     </p>
-                    <div className="overflow-x-auto rounded-3xl border border-slate-100 dark:border-slate-700">
+                    <div className="overflow-x-auto rounded-3xl border border-slate-100">
                         <table className="w-full text-sm">
-                            <thead className="bg-slate-50 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-700">
+                            <thead className="bg-slate-50 border-b border-slate-100">
                                 <tr>
                                     {['Category','Budget','Actual','Variance','%','Flag'].map(h => (
                                         <th key={h} className="p-4 text-left text-[10px] font-black uppercase tracking-widest text-slate-400">{h}</th>
@@ -689,17 +689,17 @@ export const FinancialAuditDashboard: React.FC<FinancialAuditDashboardProps> = (
                                         CRITICAL: 'bg-rose-100 text-rose-700',
                                     };
                                     return (
-                                        <tr key={i} className="border-b border-slate-50 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                                            <td className="p-4 font-bold text-slate-900 dark:text-white">{line.category}</td>
+                                        <tr key={i} className="border-b border-slate-50 hover:bg-slate-50">
+                                            <td className="p-4 font-bold text-slate-900">{line.category}</td>
                                             <td className="p-4 font-mono text-slate-500">
                                                 <input
                                                     type="number"
                                                     value={line.budgetedAmount}
                                                     onChange={e => setBudgetLines(prev => prev.map((b, bi) => bi === i ? { ...b, budgetedAmount: parseFloat(e.target.value) || 0 } : b))}
-                                                    className="w-28 bg-transparent border-b border-slate-200 dark:border-slate-600 outline-none text-xs font-black text-slate-900 dark:text-white py-0.5"
+                                                    className="w-28 bg-transparent border-b border-slate-200 outline-none text-xs font-black text-slate-900 py-0.5"
                                                 />
                                             </td>
-                                            <td className="p-4 font-mono font-black text-slate-900 dark:text-white">{fmt(line.actual)}</td>
+                                            <td className="p-4 font-mono font-black text-slate-900">{fmt(line.actual)}</td>
                                             <td className={`p-4 font-black font-mono ${line.variance > 0 ? 'text-rose-600' : line.variance < 0 ? 'text-emerald-600' : 'text-slate-400'}`}>
                                                 {line.variance > 0 ? '+' : ''}{fmt(line.variance)}
                                             </td>
@@ -732,7 +732,7 @@ export const FinancialAuditDashboard: React.FC<FinancialAuditDashboardProps> = (
                         <button
                             onClick={loadHistory}
                             disabled={loadingHistory}
-                            className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 rounded-xl font-bold text-[10px] uppercase tracking-widest hover:bg-slate-50 transition-all"
+                            className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 text-slate-600 rounded-xl font-bold text-[10px] uppercase tracking-widest hover:bg-slate-50 transition-all"
                         >
                             <IcoRefresh /> Refresh
                         </button>
@@ -744,7 +744,7 @@ export const FinancialAuditDashboard: React.FC<FinancialAuditDashboardProps> = (
                             Loading audit history...
                         </div>
                     ) : pastReports.length === 0 ? (
-                        <div className="p-12 text-center text-slate-400 font-bold uppercase tracking-widest rounded-3xl bg-slate-50 dark:bg-slate-800/50 border border-dashed border-slate-200 dark:border-slate-700">
+                        <div className="p-12 text-center text-slate-400 font-bold uppercase tracking-widest rounded-3xl bg-slate-50 border border-dashed border-slate-200">
                             No past audit reports found.
                         </div>
                     ) : (
