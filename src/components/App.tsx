@@ -191,6 +191,8 @@ const SchoolStorefrontView = safeLazy(() => import('./public/SchoolStorefrontVie
 const CommunityHubView = safeLazy(() => import('./public/CommunityHubView').then((m: any) => ({ default: m?.CommunityHubView || m?.default || m })));
 const TransportHubView = safeLazy(() => import('./public/TransportHubView').then((m: any) => ({ default: m?.TransportHubView || m?.default || m })));
 const TransportLandingPage = safeLazy(() => import('./public/TransportLandingPage').then((m: any) => ({ default: m?.TransportLandingPage || m?.default || m })));
+const ModuleLandingPage = safeLazy(() => import('./public/ModuleLandingPage').then((m: any) => ({ default: m?.ModuleLandingPage || m?.default || m })));
+import { ModuleSlug, resolveModuleSlugFromLocation } from './public/moduleLandingCatalog';
 const HospitalityStorefront = safeLazy(() => import('./hospitality/HospitalityStorefront').then((m: any) => ({ default: m?.HospitalityStorefront || m?.default || m })));
 const HospitalityMarketplace = safeLazy(() => import('./hospitality/HospitalityMarketplace').then((m: any) => ({ default: m?.HospitalityMarketplace || m?.default || m })));
 const CampaignJoinPage = safeLazy(() => import('./public/CampaignJoinPage').then((m: any) => ({ default: m?.CampaignJoinPage || m?.default || m })));
@@ -3620,7 +3622,12 @@ NOTIFY pgrst, 'reload schema';
     }, [schoolRegistry]);
     const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
     const [showBookDemo, setShowBookDemo] = useState(false);
+    const [demoModuleContext, setDemoModuleContext] = useState<'general' | ModuleSlug>('general');
     const [bypassTransportLanding, setBypassTransportLanding] = useState(false);
+    const [activeModuleLanding, setActiveModuleLanding] = useState<Exclude<ModuleSlug, 'transport'> | null>(() => {
+        const detected = resolveModuleSlugFromLocation();
+        return detected && detected !== 'transport' ? detected : null;
+    });
     const [activeAlumna, setActiveAlumna] = useState<any>(null);
     const [showAlumnaePortal, setShowAlumnaePortal] = useState(() => {
         try {
@@ -9205,6 +9212,59 @@ NOTIFY pgrst, 'reload schema';
         );
     }
 
+    // ── EARLY ESCAPE: Dedicated Module Landing Pages (/finance, /library, /inventory, /academics, /attendance or subdomains) ──
+    if (activeModuleLanding && !currentUser) {
+        return (
+            <Suspense fallback={<div className="min-h-screen bg-white" />}>
+                <ModuleLandingPage
+                    slug={activeModuleLanding}
+                    onBackToShowcase={() => {
+                        setActiveModuleLanding(null);
+                        setShowMarketing(true);
+                        if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+                            window.history.pushState({}, '', '/');
+                        }
+                    }}
+                    onSelectModule={(nextSlug: ModuleSlug) => {
+                        if (nextSlug === 'transport') {
+                            setActiveModuleLanding(null);
+                            setBypassTransportLanding(false);
+                            if (typeof window !== 'undefined') window.history.pushState({}, '', '/transport');
+                        } else {
+                            setActiveModuleLanding(nextSlug);
+                            if (typeof window !== 'undefined') window.history.pushState({}, '', `/${nextSlug}`);
+                        }
+                    }}
+                    onLogin={() => {
+                        setActiveModuleLanding(null);
+                        if (typeof window !== 'undefined' && window.location.pathname !== '/') window.history.pushState({}, '', '/');
+                        setShowMarketing(false);
+                        setLoginInitialView('login');
+                    }}
+                    onRegister={(modId: string) => {
+                        setActiveModuleLanding(null);
+                        if (typeof window !== 'undefined' && window.location.pathname !== '/') window.history.pushState({}, '', '/');
+                        setRegistrationModuleId(modId);
+                        setShowMarketing(false);
+                        setLoginInitialView('register');
+                    }}
+                    onBookDemo={(slug: ModuleSlug) => {
+                        setDemoModuleContext(slug);
+                        setShowBookDemo(true);
+                    }}
+                />
+                {showBookDemo && (
+                    <Suspense fallback={null}>
+                        <BookDemoModal
+                            moduleContext={demoModuleContext}
+                            onClose={() => setShowBookDemo(false)}
+                        />
+                    </Suspense>
+                )}
+            </Suspense>
+        );
+    }
+
     // ── EARLY ESCAPE: Listfy Marketplace (bypass EduAI boot spinner and go straight to marketplace) ──
     const isDirectMarketplaceUrl =
         showMarketplace ||
@@ -9466,7 +9526,17 @@ NOTIFY pgrst, 'reload schema';
                     <Suspense fallback={<SystemPulseLoader message="Loading EduAI Showcase..." />}>
                         <MarketingLandingPage 
                             onLogin={() => setShowMarketing(false)}
-                            onBookDemo={() => setShowBookDemo(true)}
+                            onBookDemo={(ctx?: any) => { setDemoModuleContext(ctx || 'general'); setShowBookDemo(true); }}
+                            onOpenModule={(slug: ModuleSlug) => {
+                                if (slug === 'transport') {
+                                    setBypassTransportLanding(false);
+                                    if (typeof window !== 'undefined') window.history.pushState({}, '', '/transport');
+                                    setShowMarketing(false);
+                                } else {
+                                    setActiveModuleLanding(slug);
+                                    if (typeof window !== 'undefined') window.history.pushState({}, '', `/${slug}`);
+                                }
+                            }}
                             onOpenStore={() => { setShowMarketing(false); setShowMarketplace(true); }}
                             onLaunchSimulator={handleLaunchSimulator}
                             onRegister={(modId: any) => {
@@ -11156,7 +11226,17 @@ NOTIFY pgrst, 'reload schema';
                         ) : showMarketing ? (
                             <MarketingLandingPage 
                                 onLogin={() => setShowMarketing(false)}
-                                onBookDemo={() => setShowBookDemo(true)}
+                                onBookDemo={(ctx?: any) => { setDemoModuleContext(ctx || 'general'); setShowBookDemo(true); }}
+                                onOpenModule={(slug: ModuleSlug) => {
+                                    if (slug === 'transport') {
+                                        setBypassTransportLanding(false);
+                                        if (typeof window !== 'undefined') window.history.pushState({}, '', '/transport');
+                                        setShowMarketing(false);
+                                    } else {
+                                        setActiveModuleLanding(slug);
+                                        if (typeof window !== 'undefined') window.history.pushState({}, '', `/${slug}`);
+                                    }
+                                }}
                                 onOpenStore={() => setShowMarketplace(true)}
                                 onLaunchSimulator={handleLaunchSimulator}
                                 onRegister={(modId: any) => {
@@ -11737,7 +11817,10 @@ NOTIFY pgrst, 'reload schema';
                 />
                 {showBookDemo && (
                     <Suspense fallback={null}>
-                        <BookDemoModal onClose={() => setShowBookDemo(false)} />
+                        <BookDemoModal
+                            moduleContext={demoModuleContext}
+                            onClose={() => setShowBookDemo(false)}
+                        />
                     </Suspense>
                 )}
                 {isProfileModalOpen && currentUser && (

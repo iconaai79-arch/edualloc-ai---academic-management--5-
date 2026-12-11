@@ -6,19 +6,22 @@ import { CheckCircleIcon } from '../icons/CheckCircleIcon';
 import { SparklesIcon } from '../icons/SparklesIcon';
 import { apiService } from '../../services/apiService';
 
+import { MODULE_LANDING_CATALOG, ModuleSlug } from './moduleLandingCatalog';
+
 interface BookDemoModalProps {
   onClose: () => void;
-  moduleContext?: 'transport' | 'general';
+  moduleContext?: 'general' | ModuleSlug;
 }
 
 export const BookDemoModal: React.FC<BookDemoModalProps> = ({ onClose, moduleContext = 'general' }) => {
   const isTransport = moduleContext === 'transport';
+  const moduleMeta = moduleContext !== 'general' ? MODULE_LANDING_CATALOG[moduleContext] : null;
   const [formData, setFormData] = useState({
     name: '',
     email: '',
     institution: '',
     phone: '',
-    message: isTransport ? 'Interested in the Education Transport Module (Live GPS, Parent OTP Enrollment, Bus Routes & Fee Billing).' : ''
+    message: moduleMeta ? moduleMeta.demoMessage : ''
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
@@ -32,7 +35,7 @@ export const BookDemoModal: React.FC<BookDemoModalProps> = ({ onClose, moduleCon
       await apiService.saveModuleRecord('demo_requests', {
         id: `demo_${Date.now()}`,
         ...formData,
-        module: isTransport ? 'education_transport' : 'general',
+        module: moduleContext === 'general' ? 'general' : `education_${moduleContext}`,
         sourceUrl: typeof window !== 'undefined' ? window.location.href : '',
         status: 'new',
         requestedAt: new Date().toISOString()
@@ -40,7 +43,7 @@ export const BookDemoModal: React.FC<BookDemoModalProps> = ({ onClose, moduleCon
 
       // Notify Super Admins
       await apiService.notifySuperAdmins(
-        `New ${isTransport ? 'School Transport ' : ''}Demo Request from ${formData.name} (${formData.institution})`,
+        `New ${moduleMeta ? `${moduleMeta.shortName} ` : ''}Demo Request from ${formData.name} (${formData.institution})`,
         'demo_request'
       );
       
@@ -77,10 +80,10 @@ export const BookDemoModal: React.FC<BookDemoModalProps> = ({ onClose, moduleCon
               </div>
               <div>
                 <h3 className="text-2xl font-black text-slate-900 dark:text-white uppercase tracking-tighter">
-                  {isTransport ? 'Book Transport Demo' : 'Book a Demo'}
+                  {moduleMeta ? `Book ${moduleMeta.shortName} Demo` : 'Book a Demo'}
                 </h3>
                 <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-1">
-                  {isTransport ? 'School Fleet • Parent OTP Portal • Bus Fee Billing' : 'Experience the Future of AI Management'}
+                  {moduleMeta ? moduleMeta.tagline : 'Experience the Future of AI Management'}
                 </p>
               </div>
             </div>

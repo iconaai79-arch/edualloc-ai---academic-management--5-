@@ -1,8 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import '../index.css';
 import { MarketingLandingPage } from './components/public/MarketingLandingPage';
+import { ModuleLandingPage } from './components/public/ModuleLandingPage';
+import { TransportLandingPage } from './components/public/TransportLandingPage';
 import { BookDemoModal } from './components/public/BookDemoModal';
+import { ModuleSlug, resolveModuleSlugFromLocation } from './components/public/moduleLandingCatalog';
 
 const PORTAL_ORIGIN = 'https://portal.eduai.co.ke';
 const MARKETPLACE_ORIGIN = 'https://marketplace.eduai.co.ke';
@@ -52,30 +55,86 @@ if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
   }
 }
 
+const resolveInitialShowcaseModule = (): ModuleSlug | null => {
+  if (typeof window === 'undefined') return null;
+  const host = window.location.hostname.toLowerCase();
+  const path = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
+  if (host === 'transport.eduai.co.ke' || host.startsWith('transport.') || path === '/transport' || path === '/school-transport') {
+    return 'transport';
+  }
+  return resolveModuleSlugFromLocation();
+};
+
 const ShowcaseApp: React.FC = () => {
   const [showBookDemo, setShowBookDemo] = useState(false);
+  const [demoModuleContext, setDemoModuleContext] = useState<'general' | ModuleSlug>('general');
+  const [activeModule, setActiveModule] = useState<ModuleSlug | null>(() => resolveInitialShowcaseModule());
+
+  useEffect(() => {
+    const onPop = () => setActiveModule(resolveInitialShowcaseModule());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  const openModule = (slug: ModuleSlug | null) => {
+    setActiveModule(slug);
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', slug ? `/${slug}` : '/');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const openDemo = (ctx: 'general' | ModuleSlug = 'general') => {
+    setDemoModuleContext(ctx);
+    setShowBookDemo(true);
+  };
 
   return (
     <>
-      <MarketingLandingPage
-        onLogin={() => {
-          window.location.href = `${PORTAL_ORIGIN}/`;
-        }}
-        onBookDemo={() => setShowBookDemo(true)}
-        onOpenStore={() => {
-          window.location.href = `${MARKETPLACE_ORIGIN}/`;
-        }}
-        onLaunchSimulator={(role: any, modId: string) => {
-          const demoRole = encodeURIComponent(String(role || ''));
-          const mod = encodeURIComponent(String(modId || ''));
-          window.location.href = `${PORTAL_ORIGIN}/?view=showcase&demo=${demoRole}&module=${mod}`;
-        }}
-        onRegister={(modId: string) => {
-          const mod = encodeURIComponent(String(modId || ''));
-          window.location.href = `${PORTAL_ORIGIN}/?module=${mod}`;
-        }}
-      />
-      {showBookDemo && <BookDemoModal onClose={() => setShowBookDemo(false)} />}
+      {activeModule === 'transport' ? (
+        <TransportLandingPage
+          onLogin={() => { window.location.href = `${PORTAL_ORIGIN}/`; }}
+          onRegister={() => { window.location.href = `${PORTAL_ORIGIN}/?module=transport`; }}
+          onBookDemo={() => openDemo('transport')}
+        />
+      ) : activeModule ? (
+        <ModuleLandingPage
+          slug={activeModule}
+          onBackToShowcase={() => openModule(null)}
+          onSelectModule={(slug) => openModule(slug)}
+          onLogin={() => { window.location.href = `${PORTAL_ORIGIN}/`; }}
+          onRegister={(modId) => {
+            window.location.href = `${PORTAL_ORIGIN}/?module=${encodeURIComponent(String(modId || ''))}`;
+          }}
+          onBookDemo={(slug) => openDemo(slug)}
+        />
+      ) : (
+        <MarketingLandingPage
+          onLogin={() => {
+            window.location.href = `${PORTAL_ORIGIN}/`;
+          }}
+          onBookDemo={(ctx) => openDemo(ctx || 'general')}
+          onOpenModule={(slug) => openModule(slug)}
+          onOpenStore={() => {
+            window.location.href = `${MARKETPLACE_ORIGIN}/`;
+          }}
+          onLaunchSimulator={(role: any, modId: string) => {
+            const demoRole = encodeURIComponent(String(role || ''));
+            const mod = encodeURIComponent(String(modId || ''));
+            window.location.href = `${PORTAL_ORIGIN}/?view=showcase&demo=${demoRole}&module=${mod}`;
+          }}
+          onRegister={(modId: string) => {
+            const mod = encodeURIComponent(String(modId || ''));
+            window.location.href = `${PORTAL_ORIGIN}/?module=${mod}`;
+          }}
+        />
+      )}
+      {showBookDemo && (
+        <BookDemoModal
+          moduleContext={demoModuleContext}
+          onClose={() => setShowBookDemo(false)}
+        />
+      )}
     </>
   );
 };

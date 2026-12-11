@@ -1,0 +1,698 @@
+import React, { useEffect, useState } from 'react';
+import {
+    ArrowLeft, ArrowRight, CheckCircle2, Sparkles, ShieldCheck,
+    ChevronDown, CreditCard, BookOpen, Package, GraduationCap,
+    Fingerprint, Bus, Check, Zap, Building2, HelpCircle, ExternalLink
+} from 'lucide-react';
+import {
+    MODULE_LANDING_CATALOG,
+    ModuleLandingData,
+    ModuleSlug,
+    SHOWCASE_MODULES_ORDER
+} from './moduleLandingCatalog';
+
+interface ModuleLandingPageProps {
+    slug: Exclude<ModuleSlug, 'transport'>;
+    onBackToShowcase: () => void;
+    onSelectModule: (slug: ModuleSlug) => void;
+    onLogin: () => void;
+    onRegister: (moduleId: string) => void;
+    onBookDemo: (moduleSlug: ModuleSlug) => void;
+}
+
+const ACCENT_MAP: Record<ModuleLandingData['accentColor'], {
+    pill: string;
+    btn: string;
+    btnLight: string;
+    border: string;
+    iconBg: string;
+    highlight: string;
+    softBg: string;
+}> = {
+    indigo: {
+        pill: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+        btn: 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-500/25',
+        btnLight: 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200',
+        border: 'border-indigo-200',
+        iconBg: 'bg-indigo-600 text-white',
+        highlight: 'text-indigo-600',
+        softBg: 'from-indigo-50/80 via-white to-slate-50',
+    },
+    emerald: {
+        pill: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        btn: 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-500/25',
+        btnLight: 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200',
+        border: 'border-emerald-200',
+        iconBg: 'bg-emerald-600 text-white',
+        highlight: 'text-emerald-600',
+        softBg: 'from-emerald-50/80 via-white to-slate-50',
+    },
+    amber: {
+        pill: 'bg-amber-50 text-amber-800 border-amber-200',
+        btn: 'bg-amber-600 hover:bg-amber-700 text-white shadow-amber-500/25',
+        btnLight: 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200',
+        border: 'border-amber-200',
+        iconBg: 'bg-amber-600 text-white',
+        highlight: 'text-amber-600',
+        softBg: 'from-amber-50/80 via-white to-slate-50',
+    },
+    violet: {
+        pill: 'bg-violet-50 text-violet-700 border-violet-200',
+        btn: 'bg-violet-600 hover:bg-violet-700 text-white shadow-violet-500/25',
+        btnLight: 'bg-violet-50 hover:bg-violet-100 text-violet-700 border-violet-200',
+        border: 'border-violet-200',
+        iconBg: 'bg-violet-600 text-white',
+        highlight: 'text-violet-600',
+        softBg: 'from-violet-50/80 via-white to-slate-50',
+    },
+    sky: {
+        pill: 'bg-sky-50 text-sky-700 border-sky-200',
+        btn: 'bg-sky-600 hover:bg-sky-700 text-white shadow-sky-500/25',
+        btnLight: 'bg-sky-50 hover:bg-sky-100 text-sky-700 border-sky-200',
+        border: 'border-sky-200',
+        iconBg: 'bg-sky-600 text-white',
+        highlight: 'text-sky-600',
+        softBg: 'from-sky-50/80 via-white to-slate-50',
+    },
+    rose: {
+        pill: 'bg-rose-50 text-rose-700 border-rose-200',
+        btn: 'bg-rose-600 hover:bg-rose-700 text-white shadow-rose-500/25',
+        btnLight: 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200',
+        border: 'border-rose-200',
+        iconBg: 'bg-rose-600 text-white',
+        highlight: 'text-rose-600',
+        softBg: 'from-rose-50/80 via-white to-slate-50',
+    },
+};
+
+export const getModuleIcon = (slug: ModuleSlug, className = 'w-5 h-5') => {
+    switch (slug) {
+        case 'finance': return <CreditCard className={className} />;
+        case 'library': return <BookOpen className={className} />;
+        case 'inventory': return <Package className={className} />;
+        case 'academics': return <GraduationCap className={className} />;
+        case 'attendance': return <Fingerprint className={className} />;
+        case 'transport': return <Bus className={className} />;
+    }
+};
+
+const AnimatedModuleHeroCard: React.FC<{ slug: Exclude<ModuleSlug, 'transport'> }> = ({ slug }) => {
+    const [tick, setTick] = useState(0);
+
+    useEffect(() => {
+        const timer = window.setInterval(() => setTick(t => (t + 1) % 4), 2400);
+        return () => window.clearInterval(timer);
+    }, []);
+
+    if (slug === 'finance') {
+        const feed = [
+            { ref: 'TKT9X2M1', student: 'Brian Kiprop • Grade 7', amount: 'KES 18,500', status: 'Auto-Matched' },
+            { ref: 'TLB4P8Q2', student: 'Faith Wanjiku • Form 3', amount: 'KES 24,000', status: 'Receipt Stamped' },
+            { ref: 'PV-0412', student: 'AI Voucher Scan • Elimu Ltd', amount: 'KES 12,400', status: 'Draft Verified' },
+            { ref: 'TMC7K1R9', student: 'Amina Hassan • Grade 5', amount: 'KES 15,200', status: 'SMS Dispatched' },
+        ];
+        return (
+            <div className="bg-white rounded-[2rem] border border-indigo-200/80 shadow-xl shadow-indigo-950/5 p-6 space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <div className="flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                        <span className="text-xs font-black uppercase tracking-wider text-slate-900">Live M-Pesa &amp; AI Voucher Feed</span>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-black uppercase">99.9% Auto-Match</span>
+                </div>
+                <div className="space-y-2.5">
+                    {feed.map((item, idx) => (
+                        <div
+                            key={item.ref}
+                            className={`p-3 rounded-2xl border transition-all duration-500 flex items-center justify-between gap-3 ${
+                                tick === idx
+                                    ? 'bg-indigo-50/90 border-indigo-300 scale-[1.02] shadow-sm'
+                                    : 'bg-slate-50/70 border-slate-100'
+                            }`}
+                        >
+                            <div className="min-w-0">
+                                <p className="text-xs font-black text-slate-900 truncate">{item.student}</p>
+                                <p className="text-[10px] font-mono text-slate-500">{item.ref}</p>
+                            </div>
+                            <div className="text-right shrink-0">
+                                <p className="text-xs font-black text-indigo-700">{item.amount}</p>
+                                <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase text-emerald-700">
+                                    <Check className="w-3 h-3" /> {item.status}
+                                </span>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+                <div className="pt-2 flex items-center justify-between text-[11px] font-bold text-slate-500 border-t border-slate-100">
+                    <span>Official Kenyan Rubber Stamp • Ready</span>
+                    <span className="text-indigo-600 font-black">CPA Trial Balance ✓</span>
+                </div>
+            </div>
+        );
+    }
+
+    if (slug === 'library') {
+        const books = [
+            { isbn: '978-9966-25-104-6', title: 'KLB Mathematics Form 3', holder: 'ADM 2104 • Grace M.', action: 'Issued (14 Days)' },
+            { isbn: '978-9966-49-882-1', title: 'The Samaritan (Set Book)', holder: 'ADM 1892 • Kevin O.', action: 'Returned ✓' },
+            { isbn: '978-9966-31-410-9', title: 'CBC Integrated Science G7', holder: 'Grade 7 East (42 Copies)', action: 'Bulk Class Set' },
+            { isbn: '978-9966-10-552-3', title: 'Kiswahili Kitukuzwe G8', holder: 'ADM 2033 • Mercy K.', action: 'SMS Reminder Sent' },
+        ];
+        return (
+            <div className="bg-white rounded-[2rem] border border-emerald-200/80 shadow-xl shadow-emerald-950/5 p-6 space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <span className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
+                        Barcode Circulation Desk
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-black uppercase">2-Sec Scan</span>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-emerald-50/80 border border-emerald-200 flex items-center justify-between">
+                    <div>
+                        <p className="text-[10px] font-black uppercase text-emerald-700 tracking-widest">Active Barcode Scan</p>
+                        <p className="font-mono text-sm font-black text-slate-900 mt-0.5">{books[tick].isbn}</p>
+                    </div>
+                    <div className="flex gap-0.5 h-8 items-end">
+                        {[3, 1, 2, 4, 1, 3, 2, 1, 4, 2, 1, 3].map((w, i) => (
+                            <span key={i} className="bg-slate-900 h-full rounded-xs" style={{ width: `${w * 2}px` }} />
+                        ))}
+                    </div>
+                </div>
+                <div className="space-y-2">
+                    {books.map((b, idx) => (
+                        <div
+                            key={b.isbn}
+                            className={`p-3 rounded-xl border flex items-center justify-between transition-all duration-500 ${
+                                tick === idx ? 'bg-white border-emerald-300 shadow-sm scale-[1.01]' : 'bg-slate-50/70 border-slate-100'
+                            }`}
+                        >
+                            <div className="min-w-0">
+                                <p className="text-xs font-black text-slate-900 truncate">{b.title}</p>
+                                <p className="text-[10px] font-semibold text-slate-500">{b.holder}</p>
+                            </div>
+                            <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 text-[9px] font-black uppercase shrink-0">
+                                {b.action}
+                            </span>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        );
+    }
+
+    if (slug === 'inventory') {
+        const items = [
+            { name: 'Dry Maize (90kg Bags)', store: 'Kitchen Store', qty: '48 Bags', pct: 76, alert: false },
+            { name: 'Photocopy Paper (A4 Reams)', store: 'Stationery', qty: '12 Reams', pct: 22, alert: true },
+            { name: 'Cooking Oil (20L Jerricans)', store: 'Kitchen Store', qty: '19 Units', pct: 64, alert: false },
+            { name: 'Lab Reagents Pack (KCSE)', store: 'Science Lab', qty: '6 Packs', pct: 18, alert: true },
+        ];
+        return (
+            <div className="bg-white rounded-[2rem] border border-amber-200/80 shadow-xl shadow-amber-950/5 p-6 space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <span className="text-xs font-black uppercase tracking-wider text-slate-900">Live School Store Bin Cards</span>
+                    <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-black uppercase">LPO #408 Approved ✓</span>
+                </div>
+                <div className="space-y-3">
+                    {items.map((it, idx) => (
+                        <div
+                            key={it.name}
+                            className={`p-3 rounded-2xl border transition-all duration-500 ${
+                                tick === idx ? 'bg-amber-50/70 border-amber-300 shadow-sm' : 'bg-slate-50/70 border-slate-100'
+                            }`}
+                        >
+                            <div className="flex items-center justify-between text-xs mb-1.5">
+                                <span className="font-black text-slate-900">{it.name}</span>
+                                <span className={`font-black text-[11px] ${it.alert ? 'text-rose-600' : 'text-emerald-700'}`}>
+                                    {it.qty} {it.alert ? '• Low Stock!' : ''}
+                                </span>
+                            </div>
+                            <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                                <div
+                                    className={`h-full rounded-full transition-all duration-700 ${it.alert ? 'bg-rose-500' : 'bg-emerald-500'}`}
+                                    style={{ width: `${it.pct}%` }}
+                                />
+                            </div>
+                            <p className="text-[10px] font-bold text-slate-400 uppercase mt-1">{it.store}</p>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        );
+    }
+
+    if (slug === 'academics') {
+        const slots = [
+            { day: 'MON 08:00', subject: 'Mathematics', teacher: 'Mr. Kamau • G8 East', badge: '0 Clashes' },
+            { day: 'MON 08:40', subject: 'Chemistry Lab (Double)', teacher: 'Ms. Otieno • Lab 2', badge: 'Room Locked' },
+            { day: 'TUE 10:20', subject: 'Integrated Science', teacher: 'Mr. Mutua • G7 West', badge: 'CBC Strand' },
+            { day: 'WED 14:00', subject: 'KCSE Broadsheet & Rank', teacher: 'Mean: 9.84 (B+) • 128 Students', badge: 'PDF + SMS ✓' },
+        ];
+        return (
+            <div className="bg-white rounded-[2rem] border border-violet-200/80 shadow-xl shadow-violet-950/5 p-6 space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <span className="text-xs font-black uppercase tracking-wider text-slate-900">AI Timetable &amp; Broadsheet Engine</span>
+                    <span className="px-2.5 py-1 rounded-full bg-violet-50 text-violet-700 text-[10px] font-black uppercase">Solved in 3.8s</span>
+                </div>
+                <div className="space-y-2.5">
+                    {slots.map((sl, idx) => (
+                        <div
+                            key={sl.day}
+                            className={`p-3 rounded-2xl border flex items-center justify-between gap-2 transition-all duration-500 ${
+                                tick === idx ? 'bg-violet-50 border-violet-300 shadow-sm scale-[1.01]' : 'bg-slate-50/70 border-slate-100'
+                            }`}
+                        >
+                            <div>
+                                <p className="text-[10px] font-black uppercase tracking-wider text-violet-600">{sl.day}</p>
+                                <p className="text-xs font-black text-slate-900">{sl.subject}</p>
+                                <p className="text-[10px] font-semibold text-slate-500">{sl.teacher}</p>
+                            </div>
+                            <span className="px-2.5 py-1 rounded-xl bg-white border border-violet-200 text-violet-700 text-[9px] font-black uppercase shrink-0">
+                                {sl.badge}
+                            </span>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        );
+    }
+
+    // attendance
+    const scans = [
+        { time: '07:12 AM', person: 'Daniel Mwangi • Grade 6', gate: 'Main Gate • Face ID', sms: 'Parent SMS Sent ✓' },
+        { time: '07:14 AM', person: 'Tr. Susan Chebet • Staff', gate: 'Admin Block • Fingerprint', sms: 'Payroll Synced ✓' },
+        { time: '07:18 AM', person: 'Esther Njoroge • Form 2', gate: 'Main Gate • Face ID', sms: 'Parent SMS Sent ✓' },
+        { time: '10:05 AM', person: 'Visitor • KCB Bank Rep', gate: 'Security Kiosk • QR Pass', sms: 'Host Notified ✓' },
+    ];
+    return (
+        <div className="bg-white rounded-[2rem] border border-sky-200/80 shadow-xl shadow-sky-950/5 p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <span className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-sky-500 animate-pulse" />
+                    Live Biometric &amp; Gate Stream
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 text-[10px] font-black uppercase">Dahua / ZKTeco Cloud</span>
+            </div>
+            <div className="space-y-2.5">
+                {scans.map((sc, idx) => (
+                    <div
+                        key={sc.person}
+                        className={`p-3 rounded-2xl border flex items-center justify-between gap-2 transition-all duration-500 ${
+                            tick === idx ? 'bg-sky-50 border-sky-300 shadow-sm scale-[1.01]' : 'bg-slate-50/70 border-slate-100'
+                        }`}
+                    >
+                        <div>
+                            <p className="text-xs font-black text-slate-900">{sc.person}</p>
+                            <p className="text-[10px] font-semibold text-slate-500">{sc.time} • {sc.gate}</p>
+                        </div>
+                        <span className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-black uppercase shrink-0">
+                            {sc.sms}
+                        </span>
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+};
+
+export const ModuleLandingPage: React.FC<ModuleLandingPageProps> = ({
+    slug,
+    onBackToShowcase,
+    onSelectModule,
+    onLogin,
+    onRegister,
+    onBookDemo,
+}) => {
+    const data = MODULE_LANDING_CATALOG[slug];
+    const theme = ACCENT_MAP[data.accentColor];
+    const [openFaq, setOpenFaq] = useState<number | null>(0);
+
+    useEffect(() => {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        document.title = `${data.shortName} — EduAI School OS`;
+    }, [slug, data.shortName]);
+
+    return (
+        <div className="min-h-screen bg-white text-slate-900 font-sans antialiased">
+            {/* Sticky Modern Top Nav */}
+            <header className="sticky top-0 z-50 bg-white/90 backdrop-blur-xl border-b border-slate-200/80">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                        <button
+                            type="button"
+                            onClick={onBackToShowcase}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-colors shrink-0"
+                        >
+                            <ArrowLeft className="w-3.5 h-3.5" />
+                            <span>All Modules</span>
+                        </button>
+                        <div className="hidden sm:flex items-center gap-2 min-w-0">
+                            <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${theme.iconBg}`}>
+                                {getModuleIcon(slug, 'w-4 h-4')}
+                            </span>
+                            <span className="font-black text-sm tracking-tight text-slate-900 truncate">
+                                EduAI <span className={theme.highlight}>{data.shortName}</span>
+                            </span>
+                        </div>
+                    </div>
+
+                    {/* Quick Module Switcher (Desktop) */}
+                    <nav className="hidden lg:flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200">
+                        {SHOWCASE_MODULES_ORDER.map((mSlug) => {
+                            const mod = MODULE_LANDING_CATALOG[mSlug];
+                            const active = mSlug === slug;
+                            return (
+                                <button
+                                    key={mSlug}
+                                    type="button"
+                                    onClick={() => onSelectModule(mSlug)}
+                                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all ${
+                                        active
+                                            ? 'bg-white text-slate-900 shadow-sm'
+                                            : 'text-slate-600 hover:text-slate-900'
+                                    }`}
+                                >
+                                    {mod.shortName}
+                                </button>
+                            );
+                        })}
+                    </nav>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                        <button
+                            type="button"
+                            onClick={onLogin}
+                            className="hidden sm:inline-flex px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 transition-colors"
+                        >
+                            Sign In
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => onBookDemo(slug)}
+                            className={`px-4 py-2 rounded-xl text-xs font-black shadow-md transition-all ${theme.btn}`}
+                        >
+                            Book Demo
+                        </button>
+                    </div>
+                </div>
+            </header>
+
+            {/* Hero Section */}
+            <section className={`relative overflow-hidden bg-gradient-to-b ${theme.softBg} border-b border-slate-100`}>
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 py-14 sm:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+                    <div className="lg:col-span-7 space-y-6 text-left">
+                        <div className="inline-flex flex-wrap items-center gap-2">
+                            <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-black uppercase tracking-wider ${theme.pill}`}>
+                                <Sparkles className="w-3.5 h-3.5" />
+                                {data.badge}
+                            </span>
+                            <span className="text-[11px] font-mono font-bold text-slate-400">
+                                {data.subdomain}
+                            </span>
+                        </div>
+
+                        <h1 className="text-4xl sm:text-5xl lg:text-[3.35rem] font-black tracking-tight text-slate-950 leading-[1.08]">
+                            {data.heroHeadline}{' '}
+                            <span className={theme.highlight}>{data.heroHighlight}</span>
+                        </h1>
+
+                        <p className="text-base sm:text-lg text-slate-600 leading-relaxed max-w-2xl">
+                            {data.heroDescription}
+                        </p>
+
+                        <div className="flex flex-wrap items-center gap-3 pt-2">
+                            <button
+                                type="button"
+                                onClick={() => onBookDemo(slug)}
+                                className={`px-6 py-3.5 rounded-2xl text-sm font-black shadow-lg flex items-center gap-2 transition-all ${theme.btn}`}
+                            >
+                                <span>Book {data.shortName} Demo</span>
+                                <ArrowRight className="w-4 h-4" />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => onRegister(data.registerModuleId)}
+                                className="px-6 py-3.5 rounded-2xl bg-white hover:bg-slate-50 text-slate-900 border border-slate-300 text-sm font-black transition-all shadow-sm"
+                            >
+                                Get Started Free
+                            </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-2 text-xs font-bold text-slate-500">
+                            <span className="inline-flex items-center gap-1.5"><ShieldCheck className="w-4 h-4 text-emerald-600" /> Built for Kenyan Schools</span>
+                            <span className="inline-flex items-center gap-1.5"><Zap className="w-4 h-4 text-amber-500" /> Live in 24 Hours</span>
+                            <span className="inline-flex items-center gap-1.5"><Building2 className="w-4 h-4 text-indigo-600" /> Works Standalone or Full Suite</span>
+                        </div>
+                    </div>
+
+                    <div className="lg:col-span-5">
+                        <AnimatedModuleHeroCard slug={slug} />
+                    </div>
+                </div>
+            </section>
+
+            {/* Impact Stats Strip */}
+            <section className="border-b border-slate-100 bg-white">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 grid grid-cols-2 lg:grid-cols-4 gap-6">
+                    {data.stats.map((st) => (
+                        <div key={st.label} className="p-5 rounded-2xl bg-slate-50 border border-slate-200/70 text-center">
+                            <p className={`text-2xl sm:text-3xl font-black tracking-tight ${theme.highlight}`}>{st.value}</p>
+                            <p className="text-xs font-bold text-slate-600 mt-1">{st.label}</p>
+                        </div>
+                    ))}
+                </div>
+            </section>
+
+            {/* Problem -> Solution Section */}
+            <section className="py-16 sm:py-20 bg-slate-50/70 border-b border-slate-100">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-10">
+                    <div className="max-w-2xl">
+                        <span className={`inline-block px-3 py-1 rounded-full border text-[10px] font-black uppercase tracking-widest ${theme.pill}`}>
+                            Why Schools Switch
+                        </span>
+                        <h2 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight mt-3">
+                            Replace Manual Paperwork with Automated Precision
+                        </h2>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                        {data.painPoints.map((pp, i) => (
+                            <div key={i} className="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm flex flex-col justify-between space-y-5">
+                                <div>
+                                    <span className="inline-block px-2.5 py-0.5 rounded-lg bg-rose-50 text-rose-700 text-[10px] font-black uppercase tracking-wider mb-2">
+                                        Old Manual Way
+                                    </span>
+                                    <p className="text-sm font-semibold text-slate-500 leading-relaxed">{pp.problem}</p>
+                                </div>
+                                <div className="pt-4 border-t border-slate-100">
+                                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 text-[10px] font-black uppercase tracking-wider mb-2">
+                                        <CheckCircle2 className="w-3 h-3" /> With EduAI
+                                    </span>
+                                    <p className="text-sm font-bold text-slate-900 leading-relaxed">{pp.solution}</p>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            </section>
+
+            {/* Core Features Grid */}
+            <section className="py-16 sm:py-20 bg-white border-b border-slate-100">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-10">
+                    <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+                        <div className="max-w-2xl">
+                            <span className={`inline-block px-3 py-1 rounded-full border text-[10px] font-black uppercase tracking-widest ${theme.pill}`}>
+                                Complete Capabilities
+                            </span>
+                            <h2 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight mt-3">
+                                Everything Built Into {data.shortName}
+                            </h2>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => onBookDemo(slug)}
+                            className={`px-4 py-2.5 rounded-xl border text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5 ${theme.btnLight}`}
+                        >
+                            <span>See Live Walkthrough</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                        {data.features.map((feat) => (
+                            <div
+                                key={feat.title}
+                                className="p-6 rounded-3xl bg-slate-50/70 hover:bg-white border border-slate-200/80 hover:border-slate-300 hover:shadow-lg transition-all space-y-3"
+                            >
+                                <span className={`inline-block px-2.5 py-0.5 rounded-lg border text-[10px] font-black uppercase tracking-wider ${theme.pill}`}>
+                                    {feat.tag}
+                                </span>
+                                <h3 className="text-base font-black text-slate-900">{feat.title}</h3>
+                                <p className="text-sm text-slate-600 leading-relaxed">{feat.desc}</p>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            </section>
+
+            {/* 4-Step Workflow */}
+            <section className="py-16 sm:py-20 bg-slate-50/70 border-b border-slate-100">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-10">
+                    <div className="text-center max-w-2xl mx-auto">
+                        <h2 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight">
+                            How It Works in 4 Simple Steps
+                        </h2>
+                        <p className="text-sm text-slate-600 mt-2">
+                            Designed so your school staff can start using it on day one without complex IT setup.
+                        </p>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                        {data.workflowSteps.map((ws) => (
+                            <div key={ws.step} className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm space-y-3">
+                                <span className={`inline-flex items-center justify-center w-10 h-10 rounded-2xl text-sm font-black ${theme.iconBg}`}>
+                                    {ws.step}
+                                </span>
+                                <h3 className="text-base font-black text-slate-900">{ws.title}</h3>
+                                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{ws.desc}</p>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            </section>
+
+            {/* Role Benefits */}
+            <section className="py-16 sm:py-20 bg-white border-b border-slate-100">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-10">
+                    <h2 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight">
+                        Built for Every Stakeholder
+                    </h2>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                        {data.roleBenefits.map((rb) => (
+                            <div key={rb.role} className="p-6 rounded-3xl bg-slate-50 border border-slate-200 space-y-4">
+                                <h3 className="text-base font-black text-slate-900">{rb.role}</h3>
+                                <ul className="space-y-2.5">
+                                    {rb.points.map((pt) => (
+                                        <li key={pt} className="flex items-start gap-2 text-sm text-slate-700 font-medium">
+                                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                                            <span>{pt}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            </section>
+
+            {/* FAQs */}
+            {data.faqs.length > 0 && (
+                <section className="py-16 bg-slate-50/70 border-b border-slate-100">
+                    <div className="max-w-3xl mx-auto px-4 sm:px-6 space-y-6">
+                        <div className="flex items-center gap-2 justify-center">
+                            <HelpCircle className={`w-5 h-5 ${theme.highlight}`} />
+                            <h2 className="text-2xl font-black text-slate-950 tracking-tight">Frequently Asked Questions</h2>
+                        </div>
+                        <div className="space-y-3">
+                            {data.faqs.map((f, idx) => (
+                                <div key={f.q} className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+                                    <button
+                                        type="button"
+                                        onClick={() => setOpenFaq(openFaq === idx ? null : idx)}
+                                        className="w-full px-5 py-4 flex items-center justify-between text-left gap-3"
+                                    >
+                                        <span className="text-sm font-black text-slate-900">{f.q}</span>
+                                        <ChevronDown className={`w-4 h-4 text-slate-500 transition-transform ${openFaq === idx ? 'rotate-180' : ''}`} />
+                                    </button>
+                                    {openFaq === idx && (
+                                        <div className="px-5 pb-4 text-sm text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
+                                            {f.a}
+                                        </div>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </section>
+            )}
+
+            {/* Explore Other EduAI Modules */}
+            <section className="py-16 bg-white border-b border-slate-100">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
+                    <div className="flex items-center justify-between">
+                        <h2 className="text-xl font-black text-slate-950">Explore Other EduAI Modules</h2>
+                        <button
+                            type="button"
+                            onClick={onBackToShowcase}
+                            className="text-xs font-black text-indigo-600 hover:text-indigo-700 inline-flex items-center gap-1"
+                        >
+                            <span>View Full Platform</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                        </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+                        {SHOWCASE_MODULES_ORDER.filter(m => m !== slug).map((otherSlug) => {
+                            const other = MODULE_LANDING_CATALOG[otherSlug];
+                            const otherTheme = ACCENT_MAP[other.accentColor];
+                            return (
+                                <button
+                                    key={otherSlug}
+                                    type="button"
+                                    onClick={() => onSelectModule(otherSlug)}
+                                    className="p-4 rounded-2xl bg-slate-50 hover:bg-white border border-slate-200 hover:border-slate-300 hover:shadow-md transition-all text-left space-y-2 group"
+                                >
+                                    <span className={`w-9 h-9 rounded-xl inline-flex items-center justify-center ${otherTheme.iconBg}`}>
+                                        {getModuleIcon(otherSlug, 'w-4 h-4')}
+                                    </span>
+                                    <p className="text-sm font-black text-slate-900 group-hover:text-indigo-600 transition-colors">{other.shortName}</p>
+                                    <p className="text-[11px] text-slate-500 line-clamp-2">{other.tagline}</p>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+            </section>
+
+            {/* Final CTA Banner */}
+            <section className="py-16 bg-white">
+                <div className="max-w-5xl mx-auto px-4 sm:px-6">
+                    <div className={`rounded-[2.5rem] p-8 sm:p-12 border ${theme.border} bg-gradient-to-br ${theme.softBg} text-center space-y-5 shadow-sm`}>
+                        <h2 className="text-2xl sm:text-4xl font-black text-slate-950 tracking-tight">
+                            Ready to Modernize Your School’s {data.shortName}?
+                        </h2>
+                        <p className="text-sm sm:text-base text-slate-600 max-w-2xl mx-auto">
+                            Book a 15-minute live walkthrough tailored to your school, or create your account and start onboarding today.
+                        </p>
+                        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                            <button
+                                type="button"
+                                onClick={() => onBookDemo(slug)}
+                                className={`px-7 py-3.5 rounded-2xl text-sm font-black shadow-lg inline-flex items-center gap-2 ${theme.btn}`}
+                            >
+                                <span>Book Live Demo</span>
+                                <ArrowRight className="w-4 h-4" />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => onRegister(data.registerModuleId)}
+                                className="px-7 py-3.5 rounded-2xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-900 text-sm font-black shadow-sm"
+                            >
+                                Create School Account
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            {/* Footer */}
+            <footer className="border-t border-slate-200 bg-slate-50 py-8">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 font-semibold">
+                    <span>© {new Date().getFullYear()} EduAI Automation Network • {data.shortName}</span>
+                    <div className="flex items-center gap-4">
+                        <button type="button" onClick={onBackToShowcase} className="hover:text-slate-900">Home Showcase</button>
+                        <button type="button" onClick={onLogin} className="hover:text-slate-900">Portal Login</button>
+                        <button type="button" onClick={() => onBookDemo(slug)} className="hover:text-slate-900">Book Demo</button>
+                    </div>
+                </div>
+            </footer>
+        </div>
+    );
+};
