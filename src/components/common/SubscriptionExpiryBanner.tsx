@@ -322,7 +322,7 @@ export const SubscriptionExpiryBanner: React.FC<SubscriptionExpiryBannerProps> =
                             }`}
                         >
                             <ChatBubbleLeftRightIcon className="w-3 h-3 text-cyan-400" />
-                            <span>SMS Fuel</span>
+                            <span>SMS Balance</span>
                         </button>
                     </div>
 

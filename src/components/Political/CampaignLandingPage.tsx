@@ -431,7 +431,7 @@ export const CampaignLandingPage: React.FC<CampaignLandingPageProps> = ({
                                 { title: 'Safaricom & Airtel Approved', desc: 'Official campaign Sender ID registration & fast-track compliance.' },
                                 { title: 'Ward & Center Targeting', desc: 'Send rallies, manifestos & GOTV reminders only to your target wards.' },
                                 { title: 'High-Speed Dispatch', desc: 'Deliver thousands of rally invites & agent alerts in minutes.' },
-                                { title: 'M-Pesa Unit Top-Ups', desc: 'Instant Pay-As-You-Go SMS fuel with real-time delivery reports.' },
+                                { title: 'M-Pesa Unit Top-Ups', desc: 'Instant Pay-As-You-Go SMS balance with real-time delivery reports.' },
                             ].map(item => (
                                 <div key={item.title} className="p-4 rounded-2xl bg-slate-900/90 border border-white/10 space-y-1">
                                     <p className="text-xs font-black text-white flex items-center gap-1.5">
