@@ -9,6 +9,8 @@ import { PublicSmartTimetableSimulator } from './PublicSmartTimetableSimulator';
 import { PublicSchoolFinanceSimulator } from './PublicSchoolFinanceSimulator';
 import { EduAiAvatar } from '../common/EduAiAvatar';
 import {
+  EDUCATION_MODULES_ORDER,
+  ENTERPRISE_MODULES_ORDER,
   MODULE_LANDING_CATALOG,
   ModuleSlug,
   SHOWCASE_MODULES_ORDER
@@ -103,6 +105,14 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [liveTicker, setLiveTicker] = useState(0);
   const [sandboxTab, setSandboxTab] = useState<'finance' | 'timetable'>('finance');
+  const [moduleFilter, setModuleFilter] = useState<'all' | 'Education' | 'Enterprise'>('all');
+
+  const visibleModuleSlugs: ModuleSlug[] =
+    moduleFilter === 'Education'
+      ? EDUCATION_MODULES_ORDER
+      : moduleFilter === 'Enterprise'
+        ? ENTERPRISE_MODULES_ORDER
+        : SHOWCASE_MODULES_ORDER;
 
   useEffect(() => {
     const id = window.setInterval(() => setLiveTicker(t => (t + 1) % 4), 2600);
@@ -176,33 +186,68 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
               </button>
 
               {modulesMenuOpen && (
-                <div className="absolute left-0 top-full pt-2 w-[560px]">
-                  <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl shadow-slate-900/10 p-4 grid grid-cols-2 gap-2">
-                    {SHOWCASE_MODULES_ORDER.map((slug) => {
-                      const mod = MODULE_LANDING_CATALOG[slug];
-                      const st = MODULE_CARD_STYLES[mod.accentColor];
-                      return (
-                        <button
-                          key={slug}
-                          type="button"
-                          onClick={() => handleModuleClick(slug)}
-                          className="p-3 rounded-2xl hover:bg-slate-50 border border-transparent hover:border-slate-200 transition-all text-left flex items-start gap-3 group"
-                        >
-                          <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${st.icon}`}>
-                            {getModuleIcon(slug, 'w-4 h-4')}
-                          </span>
-                          <div className="min-w-0">
-                            <p className="text-xs font-black text-slate-900 group-hover:text-indigo-600 flex items-center gap-1">
-                              <span>{mod.shortName}</span>
-                              <ArrowRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
-                            </p>
-                            <p className="text-[11px] text-slate-500 line-clamp-2 mt-0.5 leading-snug">
-                              {mod.tagline}
-                            </p>
-                          </div>
-                        </button>
-                      );
-                    })}
+                <div className="absolute left-0 top-full pt-2 w-[740px]">
+                  <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl shadow-slate-900/10 p-5 grid grid-cols-2 gap-5 max-h-[75vh] overflow-y-auto">
+                    <div>
+                      <p className="text-[10px] font-black uppercase tracking-widest text-indigo-600 mb-2.5 px-2">
+                        Education Suite ({EDUCATION_MODULES_ORDER.length})
+                      </p>
+                      <div className="space-y-1">
+                        {EDUCATION_MODULES_ORDER.map((slug) => {
+                          const mod = MODULE_LANDING_CATALOG[slug];
+                          const st = MODULE_CARD_STYLES[mod.accentColor];
+                          return (
+                            <button
+                              key={slug}
+                              type="button"
+                              onClick={() => handleModuleClick(slug)}
+                              className="w-full p-2.5 rounded-2xl hover:bg-slate-50 border border-transparent hover:border-slate-200 transition-all text-left flex items-center gap-3 group"
+                            >
+                              <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${st.icon}`}>
+                                {getModuleIcon(slug, 'w-4 h-4')}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="text-xs font-black text-slate-900 group-hover:text-indigo-600 flex items-center gap-1">
+                                  <span className="truncate">{mod.shortName}</span>
+                                  <ArrowRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+                                </p>
+                                <p className="text-[10px] text-slate-500 truncate">{mod.tagline}</p>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div className="border-l border-slate-100 pl-4">
+                      <p className="text-[10px] font-black uppercase tracking-widest text-emerald-600 mb-2.5 px-2">
+                        Enterprise &amp; Industry ({ENTERPRISE_MODULES_ORDER.length})
+                      </p>
+                      <div className="space-y-1">
+                        {ENTERPRISE_MODULES_ORDER.map((slug) => {
+                          const mod = MODULE_LANDING_CATALOG[slug];
+                          const st = MODULE_CARD_STYLES[mod.accentColor];
+                          return (
+                            <button
+                              key={slug}
+                              type="button"
+                              onClick={() => handleModuleClick(slug)}
+                              className="w-full p-2.5 rounded-2xl hover:bg-slate-50 border border-transparent hover:border-slate-200 transition-all text-left flex items-center gap-3 group"
+                            >
+                              <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${st.icon}`}>
+                                {getModuleIcon(slug, 'w-4 h-4')}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="text-xs font-black text-slate-900 group-hover:text-indigo-600 flex items-center gap-1">
+                                  <span className="truncate">{mod.shortName}</span>
+                                  <ArrowRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+                                </p>
+                                <p className="text-[10px] text-slate-500 truncate">{mod.tagline}</p>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
                 </div>
               )}
@@ -334,7 +379,7 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
                 className="px-6 py-3.5 rounded-2xl bg-white hover:bg-slate-50 text-slate-900 border border-slate-300 text-sm font-black shadow-sm transition-all inline-flex items-center gap-2"
               >
                 <Layers className="w-4 h-4 text-indigo-600" />
-                <span>Explore 6 Core Modules</span>
+                <span>Explore All {SHOWCASE_MODULES_ORDER.length} Modules</span>
               </a>
             </div>
 
@@ -404,7 +449,7 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div className="max-w-2xl space-y-2">
               <span className="inline-block px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-black uppercase tracking-widest">
-                Modular Architecture
+                Modular Architecture • {SHOWCASE_MODULES_ORDER.length} Dedicated Product Pages
               </span>
               <h2 className="text-3xl sm:text-4xl font-black text-slate-950 tracking-tight">
                 Click Any Module to Explore Full Features
@@ -413,10 +458,39 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
                 Every module has its own dedicated page with live workflow animations, role benefits, and standalone or full-suite onboarding.
               </p>
             </div>
+            <div className="inline-flex bg-white p-1.5 rounded-2xl border border-slate-200 shadow-xs self-start">
+              <button
+                type="button"
+                onClick={() => setModuleFilter('all')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all ${
+                  moduleFilter === 'all' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                All ({SHOWCASE_MODULES_ORDER.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setModuleFilter('Education')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all ${
+                  moduleFilter === 'Education' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Education ({EDUCATION_MODULES_ORDER.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setModuleFilter('Enterprise')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-black transition-all ${
+                  moduleFilter === 'Enterprise' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Enterprise ({ENTERPRISE_MODULES_ORDER.length})
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {SHOWCASE_MODULES_ORDER.map((slug) => {
+            {visibleModuleSlugs.map((slug) => {
               const mod = MODULE_LANDING_CATALOG[slug];
               const st = MODULE_CARD_STYLES[mod.accentColor];
               return (
@@ -547,11 +621,14 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
                     type="button"
                     onClick={() => {
                       if (sol.actionType === 'store' && onOpenStore) onOpenStore();
+                      else if (sol.id === 'healthcare') handleModuleClick('his');
+                      else if (sol.id === 'driving') handleModuleClick('ds');
+                      else if (sol.id === 'property') handleModuleClick('property');
                       else onBookDemo?.('general');
                     }}
                     className="inline-flex items-center gap-1 text-xs font-black text-indigo-600 hover:text-indigo-700"
                   >
-                    <span>{sol.cta}</span>
+                    <span>{sol.actionType === 'store' ? sol.cta : 'Explore Module'}</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -616,9 +693,9 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
           </div>
 
           <div>
-            <h4 className="text-[11px] font-black uppercase tracking-widest text-slate-900 mb-3">School Modules</h4>
+            <h4 className="text-[11px] font-black uppercase tracking-widest text-slate-900 mb-3">Education Modules</h4>
             <ul className="space-y-2 text-xs font-semibold text-slate-600">
-              {SHOWCASE_MODULES_ORDER.map((slug) => (
+              {EDUCATION_MODULES_ORDER.slice(0, 7).map((slug) => (
                 <li key={slug}>
                   <button
                     type="button"

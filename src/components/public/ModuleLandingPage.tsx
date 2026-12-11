@@ -2,9 +2,13 @@ import React, { useEffect, useState } from 'react';
 import {
     ArrowLeft, ArrowRight, CheckCircle2, Sparkles, ShieldCheck,
     ChevronDown, CreditCard, BookOpen, Package, GraduationCap,
-    Fingerprint, Bus, Check, Zap, Building2, HelpCircle, ExternalLink
+    Fingerprint, Bus, Check, Zap, Building2, HelpCircle, ExternalLink,
+    Users, Award, Car, Stethoscope, Home, ShoppingBag, Sprout,
+    Fuel, Wrench, Scale, HardHat, Truck, Compass, Globe, Megaphone, Briefcase
 } from 'lucide-react';
 import {
+    EDUCATION_MODULES_ORDER,
+    ENTERPRISE_MODULES_ORDER,
     MODULE_LANDING_CATALOG,
     ModuleLandingData,
     ModuleSlug,
@@ -93,6 +97,23 @@ export const getModuleIcon = (slug: ModuleSlug, className = 'w-5 h-5') => {
         case 'academics': return <GraduationCap className={className} />;
         case 'attendance': return <Fingerprint className={className} />;
         case 'transport': return <Bus className={className} />;
+        case 'hr_payroll': return <Briefcase className={className} />;
+        case 'parent_portal': return <Users className={className} />;
+        case 'alumni': return <Award className={className} />;
+        case 'ds': return <Car className={className} />;
+        case 'his': return <Stethoscope className={className} />;
+        case 'property': return <Home className={className} />;
+        case 'retail': return <ShoppingBag className={className} />;
+        case 'coop': return <Sprout className={className} />;
+        case 'fuel': return <Fuel className={className} />;
+        case 'autoservice': return <Wrench className={className} />;
+        case 'showroom': return <Car className={className} />;
+        case 'legal': return <Scale className={className} />;
+        case 'civil': return <HardHat className={className} />;
+        case 'logistics': return <Truck className={className} />;
+        case 'tourism': return <Compass className={className} />;
+        case 'community': return <Globe className={className} />;
+        case 'campaign': return <Megaphone className={className} />;
     }
 };
 
@@ -277,39 +298,85 @@ const AnimatedModuleHeroCard: React.FC<{ slug: Exclude<ModuleSlug, 'transport'> 
         );
     }
 
-    // attendance
-    const scans = [
-        { time: '07:12 AM', person: 'Daniel Mwangi • Grade 6', gate: 'Main Gate • Face ID', sms: 'Parent SMS Sent ✓' },
-        { time: '07:14 AM', person: 'Tr. Susan Chebet • Staff', gate: 'Admin Block • Fingerprint', sms: 'Payroll Synced ✓' },
-        { time: '07:18 AM', person: 'Esther Njoroge • Form 2', gate: 'Main Gate • Face ID', sms: 'Parent SMS Sent ✓' },
-        { time: '10:05 AM', person: 'Visitor • KCB Bank Rep', gate: 'Security Kiosk • QR Pass', sms: 'Host Notified ✓' },
-    ];
+    if (slug === 'attendance') {
+        const scans = [
+            { time: '07:12 AM', person: 'Daniel Mwangi • Grade 6', gate: 'Main Gate • Face ID', sms: 'Parent SMS Sent ✓' },
+            { time: '07:14 AM', person: 'Tr. Susan Chebet • Staff', gate: 'Admin Block • Fingerprint', sms: 'Payroll Synced ✓' },
+            { time: '07:18 AM', person: 'Esther Njoroge • Form 2', gate: 'Main Gate • Face ID', sms: 'Parent SMS Sent ✓' },
+            { time: '10:05 AM', person: 'Visitor • KCB Bank Rep', gate: 'Security Kiosk • QR Pass', sms: 'Host Notified ✓' },
+        ];
+        return (
+            <div className="bg-white rounded-[2rem] border border-sky-200/80 shadow-xl shadow-sky-950/5 p-6 space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <span className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-sky-500 animate-pulse" />
+                        Live Biometric &amp; Gate Stream
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 text-[10px] font-black uppercase">Dahua / ZKTeco Cloud</span>
+                </div>
+                <div className="space-y-2.5">
+                    {scans.map((sc, idx) => (
+                        <div
+                            key={sc.person}
+                            className={`p-3 rounded-2xl border flex items-center justify-between gap-2 transition-all duration-500 ${
+                                tick === idx ? 'bg-sky-50 border-sky-300 shadow-sm scale-[1.01]' : 'bg-slate-50/70 border-slate-100'
+                            }`}
+                        >
+                            <div>
+                                <p className="text-xs font-black text-slate-900">{sc.person}</p>
+                                <p className="text-[10px] font-semibold text-slate-500">{sc.time} • {sc.gate}</p>
+                            </div>
+                            <span className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-black uppercase shrink-0">
+                                {sc.sms}
+                            </span>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        );
+    }
+
+    // Dynamic animated live-pulse dashboard for all remaining modules
+    const mod = MODULE_LANDING_CATALOG[slug];
+    const accent = ACCENT_MAP[mod.accentColor];
+    const feed = mod.heroFeed || [];
     return (
-        <div className="bg-white rounded-[2rem] border border-sky-200/80 shadow-xl shadow-sky-950/5 p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <span className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-sky-500 animate-pulse" />
-                    Live Biometric &amp; Gate Stream
+        <div className={`bg-white rounded-[2rem] border ${accent.border} shadow-xl shadow-slate-950/5 p-6 space-y-4`}>
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 gap-2">
+                <span className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center gap-2 truncate">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                    <span className="truncate">{mod.heroFeedTitle || `${mod.shortName} • Live`}</span>
                 </span>
-                <span className="px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 text-[10px] font-black uppercase">Dahua / ZKTeco Cloud</span>
+                <span className={`px-2.5 py-1 rounded-full border text-[10px] font-black uppercase shrink-0 ${accent.pill}`}>
+                    {mod.heroFeedBadge || mod.badge}
+                </span>
             </div>
             <div className="space-y-2.5">
-                {scans.map((sc, idx) => (
+                {feed.map((ev, idx) => (
                     <div
-                        key={sc.person}
-                        className={`p-3 rounded-2xl border flex items-center justify-between gap-2 transition-all duration-500 ${
-                            tick === idx ? 'bg-sky-50 border-sky-300 shadow-sm scale-[1.01]' : 'bg-slate-50/70 border-slate-100'
+                        key={ev.title}
+                        className={`p-3 rounded-2xl border flex items-center justify-between gap-3 transition-all duration-500 ${
+                            tick === idx
+                                ? `bg-gradient-to-r ${accent.softBg} ${accent.border} shadow-sm scale-[1.02]`
+                                : 'bg-slate-50/70 border-slate-100'
                         }`}
                     >
-                        <div>
-                            <p className="text-xs font-black text-slate-900">{sc.person}</p>
-                            <p className="text-[10px] font-semibold text-slate-500">{sc.time} • {sc.gate}</p>
+                        <div className="min-w-0">
+                            <span className={`text-[9px] font-black uppercase tracking-widest ${accent.highlight}`}>
+                                {ev.label}
+                            </span>
+                            <p className="text-xs font-black text-slate-900 truncate">{ev.title}</p>
+                            <p className="text-[10px] font-semibold text-slate-500 truncate">{ev.sub}</p>
                         </div>
-                        <span className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-[9px] font-black uppercase shrink-0">
-                            {sc.sms}
+                        <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-800 text-[9px] font-black uppercase shrink-0 shadow-xs">
+                            {ev.status}
                         </span>
                     </div>
                 ))}
+            </div>
+            <div className="pt-2 flex items-center justify-between text-[11px] font-bold text-slate-500 border-t border-slate-100">
+                <span>Cloud Synced • {mod.subdomain}</span>
+                <span className={`font-black ${accent.highlight}`}>Live Ready ✓</span>
             </div>
         </div>
     );
@@ -356,26 +423,31 @@ export const ModuleLandingPage: React.FC<ModuleLandingPageProps> = ({
                         </div>
                     </div>
 
-                    {/* Quick Module Switcher (Desktop) */}
+                    {/* Quick Module Switcher (Desktop - top siblings in same category) */}
                     <nav className="hidden lg:flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200">
-                        {SHOWCASE_MODULES_ORDER.map((mSlug) => {
-                            const mod = MODULE_LANDING_CATALOG[mSlug];
-                            const active = mSlug === slug;
-                            return (
-                                <button
-                                    key={mSlug}
-                                    type="button"
-                                    onClick={() => onSelectModule(mSlug)}
-                                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all ${
-                                        active
-                                            ? 'bg-white text-slate-900 shadow-sm'
-                                            : 'text-slate-600 hover:text-slate-900'
-                                    }`}
-                                >
-                                    {mod.shortName}
-                                </button>
-                            );
-                        })}
+                        {(() => {
+                            const pool = data.category === 'Education' ? EDUCATION_MODULES_ORDER : ENTERPRISE_MODULES_ORDER;
+                            const pills = pool.slice(0, 6);
+                            if (!pills.includes(slug)) pills[pills.length - 1] = slug;
+                            return pills.map((mSlug) => {
+                                const mod = MODULE_LANDING_CATALOG[mSlug];
+                                const active = mSlug === slug;
+                                return (
+                                    <button
+                                        key={mSlug}
+                                        type="button"
+                                        onClick={() => onSelectModule(mSlug)}
+                                        className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all ${
+                                            active
+                                                ? 'bg-white text-slate-900 shadow-sm'
+                                                : 'text-slate-600 hover:text-slate-900'
+                                        }`}
+                                    >
+                                        {mod.shortName}
+                                    </button>
+                                );
+                            });
+                        })()}
                     </nav>
 
                     <div className="flex items-center gap-2 shrink-0">
@@ -629,7 +701,10 @@ export const ModuleLandingPage: React.FC<ModuleLandingPageProps> = ({
                         </button>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-                        {SHOWCASE_MODULES_ORDER.filter(m => m !== slug).map((otherSlug) => {
+                        {(data.category === 'Education' ? EDUCATION_MODULES_ORDER : ENTERPRISE_MODULES_ORDER)
+                            .filter(m => m !== slug)
+                            .slice(0, 5)
+                            .map((otherSlug) => {
                             const other = MODULE_LANDING_CATALOG[otherSlug];
                             const otherTheme = ACCENT_MAP[other.accentColor];
                             return (
