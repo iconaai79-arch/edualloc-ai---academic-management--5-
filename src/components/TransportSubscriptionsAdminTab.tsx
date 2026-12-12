@@ -268,7 +268,7 @@ export const TransportSubscriptionsAdminTab: React.FC<TransportSubscriptionsAdmi
             if (req.parentPhone) {
                 const schoolName = institution.name || 'School';
                 const prefLabel = PREFERENCE_META[req.tripPreference]?.label || req.tripPreference;
-                const smsText = `Dear Parent, ${req.studentName}'s transport subscription for ${req.routeName} (${prefLabel}) has been APPROVED by ${schoolName}. Bus pickup details will be shared shortly. Welcome aboard! - EduAI Transport`;
+                const smsText = `Dear Parent, ${req.studentName}'s transport subscription for ${req.routeName} (${prefLabel}) has been APPROVED by ${schoolName}. Bus pickup details will be shared shortly.`;
                 try {
                     await apiService.sendSms(req.parentPhone, smsText, undefined, undefined, institution.id);
                 } catch (smsErr) {
