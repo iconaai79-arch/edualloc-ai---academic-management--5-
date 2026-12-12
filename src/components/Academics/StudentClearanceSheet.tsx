@@ -7,9 +7,11 @@ import { KenyanOfficialStamp } from '../common/KenyanOfficialStamp';
 interface StudentClearanceSheetProps {
     record: StudentClearanceRecord;
     institution?: Institution | null;
+    /** Optional student passport photo shown at the top-right of the form */
+    studentPhotoUrl?: string | null;
 }
 
-export const StudentClearanceSheet: React.FC<StudentClearanceSheetProps> = ({ record, institution }) => {
+export const StudentClearanceSheet: React.FC<StudentClearanceSheetProps> = ({ record, institution, studentPhotoUrl }) => {
     const instName = institution?.name || 'ACADEMIC INSTITUTION';
     const boxNumber = (institution as any)?.boxNumber || institution?.address || '';
     const town = (institution as any)?.town || (institution as any)?.city || '';
@@ -46,7 +48,15 @@ export const StudentClearanceSheet: React.FC<StudentClearanceSheetProps> = ({ re
             ` }} />
 
             {/* School Header */}
-            <div className="text-center font-bold uppercase tracking-wider space-y-0.5 mb-5">
+            <div className="relative text-center font-bold uppercase tracking-wider space-y-0.5 mb-5">
+                {studentPhotoUrl && (
+                    <img
+                        src={studentPhotoUrl}
+                        alt={record.studentName || 'Student photo'}
+                        crossOrigin="anonymous"
+                        className="absolute right-0 top-0 w-[22mm] h-[27mm] object-cover border border-black"
+                    />
+                )}
                 <h1 className="text-base sm:text-lg font-black tracking-wide">{instName}</h1>
                 {boxNumber && <p className="text-xs font-semibold">{String(boxNumber).toUpperCase()}</p>}
                 {town && <p className="text-xs font-semibold">{String(town).toUpperCase()}</p>}

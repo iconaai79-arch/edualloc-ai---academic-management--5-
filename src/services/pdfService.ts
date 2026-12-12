@@ -672,6 +672,8 @@ const renderReceiptPageOnDoc = (
         name?: string;
         admNo?: string;
         studentClass?: string;
+        photoUrl?: string | null;
+        photoData?: string | null;
     },
     isReprint: boolean = false
 ) => {
@@ -770,6 +772,17 @@ const renderReceiptPageOnDoc = (
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(30, 41, 59);
+
+    // Student passport photo at the right edge of the metadata card (only when available)
+    if (studentInfo?.photoData) {
+        try {
+            const pW = 18, pH = 22;
+            const pX = pageWidth - margin - pW - 3, pY = tableStartY - 3;
+            doc.addImage(studentInfo.photoData, 'JPEG', pX, pY, pW, pH);
+            doc.setDrawColor(203, 213, 225);
+            doc.rect(pX, pY, pW, pH, 'S');
+        } catch (_) { /* ignore bad image */ }
+    }
 
     if (resolvedStudentName || resolvedAdmNo) {
         doc.text(`Student Name      :  ${resolvedStudentName || 'N/A'}`, pageWidth / 2 + 6, tableStartY + 7);
@@ -920,6 +933,8 @@ export const generateReceiptPdfDataUri = async (
         name?: string;
         admNo?: string;
         studentClass?: string;
+        photoUrl?: string | null;
+        photoData?: string | null;
     },
     isReprint: boolean = false
 ): Promise<string> => {
@@ -934,6 +949,9 @@ export const generateReceiptPdfDataUri = async (
     
     // Dynamic Kenyan Stamp generation matching physical rubber dater stamp (never fall back to Super Admin stamp for an institution)
     const { stampLetterConfig: receiptStampConfig, uploadedStampUrl: fallbackReceiptStampUrl } = getInstitutionStampSources(institution, companyDetails, false);
+    if (studentInfo && studentInfo.photoUrl && !studentInfo.photoData && (letterConfig as any)?.showStudentPhotoOnStatements !== false) {
+        studentInfo = { ...studentInfo, photoData: await loadStudentPhotoForPdf({ profilePhotoUrl: studentInfo.photoUrl }) };
+    }
     const stampImg = await resolvePdfStampImage(
         receiptStampConfig,
         fallbackReceiptStampUrl,
@@ -974,6 +992,8 @@ export const generateCombinedReceiptsPdfDataUri = async (
             name?: string;
             admNo?: string;
             studentClass?: string;
+        photoUrl?: string | null;
+        photoData?: string | null;
         };
     }>,
     institution: Institution,
@@ -1019,6 +1039,11 @@ export const generateCombinedReceiptsPdfDataUri = async (
             }
         }
 
+        let entryStudentInfo = entry.studentInfo;
+        if (entryStudentInfo && entryStudentInfo.photoUrl && !entryStudentInfo.photoData && (letterConfig as any)?.showStudentPhotoOnStatements !== false) {
+            entryStudentInfo = { ...entryStudentInfo, photoData: await loadStudentPhotoForPdf({ profilePhotoUrl: entryStudentInfo.photoUrl }) };
+        }
+
         renderReceiptPageOnDoc(
             doc,
             entry.receipt,
@@ -1032,7 +1057,7 @@ export const generateCombinedReceiptsPdfDataUri = async (
             footerText,
             entry.invoiceBalance,
             accountantName,
-            entry.studentInfo,
+            entryStudentInfo,
             isReprint
         );
 
@@ -1070,6 +1095,8 @@ export const downloadCombinedReceiptsPdf = async (
             name?: string;
             admNo?: string;
             studentClass?: string;
+        photoUrl?: string | null;
+        photoData?: string | null;
         };
     }>,
     institution: Institution,
@@ -2373,6 +2400,8 @@ export const downloadReceiptPdf = async (
         name?: string;
         admNo?: string;
         studentClass?: string;
+        photoUrl?: string | null;
+        photoData?: string | null;
     }
 ) => {
     const dataUri = await generateReceiptPdfDataUri(receipt, transaction, institution, companyDetails, logoUrl, invoiceBalance, accountantName, studentInfo);
@@ -2389,7 +2418,9 @@ export const generateFinanceEposThermalReceiptPdfDataUri = async (
     companyDetails: CompanyDetails,
     logoUrl: string | null,
     extraMeta?: { 
-        studentClass?: string; 
+        studentClass?: string;
+        photoUrl?: string | null;
+        photoData?: string | null; 
         invoiceDetails?: any; 
         isReprint?: boolean; 
         previousBalance?: number; 
@@ -2696,7 +2727,9 @@ export const downloadFinanceEposThermalReceiptPdf = async (
     companyDetails: CompanyDetails,
     logoUrl: string | null,
     extraMeta?: { 
-        studentClass?: string; 
+        studentClass?: string;
+        photoUrl?: string | null;
+        photoData?: string | null; 
         invoiceDetails?: any; 
         isReprint?: boolean; 
         previousBalance?: number; 

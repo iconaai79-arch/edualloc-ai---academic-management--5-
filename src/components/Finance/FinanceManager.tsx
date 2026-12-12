@@ -8070,7 +8070,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                     studentInfo: {
                         name: studentName,
                         admNo,
-                        studentClass
+                        studentClass,
+                        photoUrl: (student as any)?.profilePhotoUrl || null
                     }
                 };
             });
@@ -8155,7 +8156,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                     studentInfo: {
                         name: studentName,
                         admNo,
-                        studentClass
+                        studentClass,
+                        photoUrl: (student as any)?.profilePhotoUrl || null
                     }
                 };
             });
@@ -10006,7 +10008,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                 {
                     name: studentName,
                     admNo,
-                    studentClass
+                    studentClass,
+                        photoUrl: (student as any)?.profilePhotoUrl || null
                 }
             );
         } catch (err: any) {
@@ -10054,7 +10057,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                 {
                     name: studentName,
                     admNo,
-                    studentClass
+                    studentClass,
+                        photoUrl: (student as any)?.profilePhotoUrl || null
                 }
             );
             setOnScreenReceiptModal({ receipt: enrichedReceipt, dataUri, studentName, admNo });

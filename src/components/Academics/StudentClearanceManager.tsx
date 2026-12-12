@@ -907,7 +907,7 @@ export const StudentClearanceManager: React.FC<StudentClearanceManagerProps> = (
                         </div>
 
                         <div className="p-4 sm:p-8 overflow-y-auto max-h-[82vh] bg-slate-300/40 dark:bg-black/60 flex justify-center">
-                            <StudentClearanceSheet record={previewSheetRecord} institution={currentInstitution} />
+                            <StudentClearanceSheet record={previewSheetRecord} institution={currentInstitution} studentPhotoUrl={(users.find(u => u.id === previewSheetRecord.studentId) as any)?.profilePhotoUrl || null} />
                         </div>
                     </div>
                 </div>
