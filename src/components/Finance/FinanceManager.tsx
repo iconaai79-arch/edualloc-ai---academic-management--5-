@@ -16131,6 +16131,33 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                     );
                                 })()}
 
+                                <label className="flex items-start gap-3 p-4 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        className="mt-0.5 w-4 h-4 rounded border-slate-300 text-indigo-600"
+                                        checked={(localStampLetterhead || props.institution?.letterheadConfig || {})?.showStudentPhotoOnStatements !== false}
+                                        disabled={isSavingBranding}
+                                        onChange={async (e) => {
+                                            setIsSavingBranding(true);
+                                            try {
+                                                const nextLetterhead = {
+                                                    ...(localStampLetterhead || props.institution?.letterheadConfig || {}),
+                                                    showStudentPhotoOnStatements: e.target.checked
+                                                };
+                                                await persistInstitutionBranding(brandingConfig, `${e.target.checked ? 'Enabled' : 'Disabled'} student photo on statements of account`, nextLetterhead);
+                                            } catch (err: any) {
+                                                alert(`Failed to save setting: ${err?.message || 'Unknown error'}`);
+                                            } finally {
+                                                setIsSavingBranding(false);
+                                            }
+                                        }}
+                                    />
+                                    <span>
+                                        <span className="block text-xs font-black uppercase tracking-wider text-slate-900 dark:text-white">Show student photo on statements</span>
+                                        <span className="block text-xs text-slate-500 mt-0.5">Prints a passport-style photo (or initials if none uploaded) on Student Statements of Account.</span>
+                                    </span>
+                                </label>
+
                                 {isStampCustomizerOpen && (
                                     <StampCustomizerModal
                                         isOpen={isStampCustomizerOpen}

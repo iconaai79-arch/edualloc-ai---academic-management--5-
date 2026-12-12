@@ -12060,6 +12060,27 @@ export const resolveStudentAdmissionNo = (student: any): string => {
     return '—';
 };
 
+/** Loads a student photo, downscaled to a small JPEG data URI so PDFs stay light. Returns null if unavailable. */
+const loadStudentPhotoForPdf = async (student: any): Promise<string | null> => {
+    const url = student?.profilePhotoUrl || student?.profile_photo_url || student?.photoUrl || student?.photo_url || null;
+    if (!url) return null;
+    try {
+        const img = await loadImage(url);
+        if (!img || !img.naturalWidth) return null;
+        const maxH = 180;
+        const scale = Math.min(1, maxH / img.naturalHeight);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.naturalWidth * scale);
+        canvas.height = Math.round(img.naturalHeight * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL('image/jpeg', 0.8);
+    } catch {
+        return null; // tainted canvas / load failure -> initials fallback
+    }
+};
+
 export const generateStudentStatementPdfDataUri = async (
     student: any,
     ledgerEntries: Array<{ date: string; description: string; debit: number; credit: number; balance: number }>,
@@ -12134,6 +12155,30 @@ export const generateStudentStatementPdfDataUri = async (
     doc.setDrawColor(226, 232, 240);
     doc.roundedRect(margin, yPos, pageWidth - (margin * 2), 30, 3, 3, 'FD');
 
+    // Student photo (passport style) with initials fallback; can be disabled per school via letterhead config
+    const showPhoto = (letterConfig as any)?.showStudentPhotoOnStatements !== false;
+    const photoDx = showPhoto ? 22 : 0;
+    if (showPhoto) {
+        const photoW = 20, photoH = 24;
+        const photoX = margin + 4, photoY = yPos + 3;
+        const photoData = await loadStudentPhotoForPdf(student);
+        if (photoData) {
+            doc.addImage(photoData, 'JPEG', photoX, photoY, photoW, photoH);
+            doc.setDrawColor(203, 213, 225);
+            doc.rect(photoX, photoY, photoW, photoH, 'S');
+        } else {
+            doc.setFillColor(226, 232, 240);
+            doc.rect(photoX, photoY, photoW, photoH, 'F');
+            const initials = String(student?.name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w: string) => w[0]?.toUpperCase() || '').join('') || '?';
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(14);
+            doc.setTextColor(100, 116, 139);
+            doc.text(initials, photoX + photoW / 2, photoY + photoH / 2 + 2, { align: 'center' });
+        }
+        doc.setFillColor(248, 250, 252);
+        doc.setDrawColor(226, 232, 240);
+    }
+
     const admNo = resolveStudentAdmissionNo(student);
     const dateStr = new Date().toLocaleDateString('en-KE', { day: '2-digit', month: 'short', year: 'numeric' });
     const studentClass =
@@ -12153,17 +12198,20 @@ export const generateStudentStatementPdfDataUri = async (
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
     doc.setTextColor(148, 163, 184);
-    doc.text('STUDENT FULL NAME', margin + 8, yPos + 7);
-    doc.text('ADMISSION NUMBER', margin + 60, yPos + 7);
-    doc.text('CLASS / STREAM', margin + 105, yPos + 7);
+    const colName = margin + 8 + photoDx;
+    const colAdm = margin + 60 + photoDx * 0.65;
+    const colClass = margin + 105 + photoDx * 0.55;
+    doc.text('STUDENT FULL NAME', colName, yPos + 7);
+    doc.text('ADMISSION NUMBER', colAdm, yPos + 7);
+    doc.text('CLASS / STREAM', colClass, yPos + 7);
     doc.text('ACCOUNT STATUS', rightMargin, yPos + 7, { align: 'right' });
 
     doc.setFontSize(9);
     doc.setTextColor(30, 41, 59);
-    doc.text(String(student?.name || 'N/A'), margin + 8, yPos + 14);
-    doc.text(String(admNo), margin + 60, yPos + 14);
+    doc.text(doc.splitTextToSize(String(student?.name || 'N/A'), colAdm - colName - 3)[0], colName, yPos + 14);
+    doc.text(String(admNo), colAdm, yPos + 14);
     const classWithRoute = studentRoute ? `${studentClass} (${studentRoute})` : String(studentClass);
-    doc.text(classWithRoute, margin + 105, yPos + 14);
+    doc.text(doc.splitTextToSize(classWithRoute, rightMargin - colClass - 32)[0], colClass, yPos + 14);
 
     const balText = summary.balance > 0 ? `KSh ${summary.balance.toLocaleString()} OWING` : summary.balance < 0 ? `KSh ${Math.abs(summary.balance).toLocaleString()} CREDIT` : 'FULLY PAID';
     doc.setTextColor(summary.balance > 0 ? 225 : 16, summary.balance > 0 ? 29 : 185, summary.balance > 0 ? 72 : 129);
@@ -12172,7 +12220,7 @@ export const generateStudentStatementPdfDataUri = async (
 
     doc.setFontSize(7.5);
     doc.setTextColor(148, 163, 184);
-    doc.text(`Reference: STMT-${new Date().getFullYear()}/${admNo}${studentRoute ? ` · Route: ${studentRoute}` : ''}`, margin + 8, yPos + 24);
+    doc.text(`Reference: STMT-${new Date().getFullYear()}/${admNo}${studentRoute ? ` · Route: ${studentRoute}` : ''}`, colName, yPos + 24);
     doc.text(`Issue Date: ${dateStr}`, rightMargin, yPos + 24, { align: 'right' });
 
     yPos += 36;

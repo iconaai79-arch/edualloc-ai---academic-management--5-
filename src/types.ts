@@ -1360,6 +1360,8 @@ export interface LetterheadConfig {
     footerText?: string;
     showStamp?: boolean;
     stampConfig?: OfficialStampConfig;
+    /** Show student passport photo on Student Statements of Account (default: true) */
+    showStudentPhotoOnStatements?: boolean;
 }
 
 export interface SmsConfig {
