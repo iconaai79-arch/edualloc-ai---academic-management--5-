@@ -2865,7 +2865,7 @@ async function dispatchHrNotification(
                     if (r.ok) {
                         sentWhatsapp++;
                     } else {
-                        const errBody = await r.json().catch(() => ({} as any));
+                        const errBody: any = await r.json().catch(() => ({}));
                         const errCode = errBody?.error?.code;
                         console.warn(`[HR Attendance WA] Meta delivery failed for ${phone} (HTTP ${r.status}, code=${errCode || 'unknown'}) — queuing SMS fallback.`);
                         waFailedPhones.push(phone);
