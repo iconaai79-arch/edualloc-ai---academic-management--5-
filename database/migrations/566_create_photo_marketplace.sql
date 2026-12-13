@@ -307,6 +307,7 @@ DECLARE
     v_ph public.photo_photographers%ROWTYPE;
     v_settings public.photo_marketplace_settings%ROWTYPE;
     v_applies TEXT := 'TEACHER_WITHDRAWAL';
+    v_has_photo_rule BOOLEAN := FALSE;
     v_fee NUMERIC := 0;
     v_row public.photo_withdrawals%ROWTYPE;
 BEGIN
@@ -333,10 +334,21 @@ BEGIN
         RAISE EXCEPTION 'Add an M-Pesa phone number first';
     END IF;
 
-    IF EXISTS (SELECT 1 FROM public.convenience_fee_configs WHERE is_active = TRUE AND applies_to = 'PHOTOGRAPHER_PAYOUT') THEN
-        v_applies := 'PHOTOGRAPHER_PAYOUT';
-    END IF;
-    SELECT fee_amount INTO v_fee FROM public.calculate_convenience_fee(p_amount, v_applies);
+    BEGIN
+        IF EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'convenience_fee_configs' AND column_name = 'applies_to'
+        ) THEN
+            EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.convenience_fee_configs WHERE is_active = TRUE AND applies_to = ''PHOTOGRAPHER_PAYOUT'')'
+            INTO v_has_photo_rule;
+            IF v_has_photo_rule THEN
+                v_applies := 'PHOTOGRAPHER_PAYOUT';
+            END IF;
+        END IF;
+        SELECT fee_amount INTO v_fee FROM public.calculate_convenience_fee(p_amount, v_applies);
+    EXCEPTION WHEN OTHERS THEN
+        v_fee := 0;
+    END;
     v_fee := COALESCE(v_fee, 0);
     IF p_amount - v_fee <= 0 THEN RAISE EXCEPTION 'Amount is too small to cover the transfer charge'; END IF;
 
