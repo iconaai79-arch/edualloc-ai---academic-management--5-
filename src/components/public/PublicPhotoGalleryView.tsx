@@ -433,24 +433,23 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
         return () => { stopped = true; window.clearInterval(interval); };
     }, [payState, checkoutRequestId, orderId, activePayProvider, activePayConfig, confirmPaidOrder]);
 
-    const resolvePlatformPayGateway = async (): Promise<{ provider: 'mpesa' | 'ncba'; config: any }> => {
+    const resolvePlatformPayGateway = async (): Promise<{ provider: 'ncba'; config: any }> => {
         const { data: sData } = await apiService.getSystemSettings().catch(() => ({ data: null as any }));
-        const mpesaCfg = companyDetails?.mpesaConfig || sData?.mpesaConfig || (sData as any)?.mpesa_config;
-        const ncbaCfg = companyDetails?.ncbaConfig || sData?.ncbaConfig || (sData as any)?.ncba_config;
-        const enabled: string[] = Array.isArray(sData?.enabledGateways) ? sData.enabledGateways : ['mpesa'];
-        const hasDaraja = Boolean(mpesaCfg && (mpesaCfg.consumerKey || mpesaCfg.consumer_key) && !String(mpesaCfg.consumerKey || mpesaCfg.consumer_key).toLowerCase().includes('demo'));
-        const hasNcba = Boolean(ncbaCfg && (ncbaCfg.username || ncbaCfg.clientId || ncbaCfg.client_id) && (ncbaCfg.password || ncbaCfg.clientSecret || ncbaCfg.client_secret));
-
-        if (enabled[0] === 'ncba' && hasNcba) {
-            return { provider: 'ncba', config: ncbaCfg };
-        }
-        if (hasDaraja) {
-            return { provider: 'mpesa', config: mpesaCfg };
-        }
-        if (hasNcba) {
-            return { provider: 'ncba', config: ncbaCfg };
-        }
-        return { provider: 'mpesa', config: mpesaCfg };
+        let cachedCfg: any = null;
+        try {
+            const raw = localStorage.getItem('eduai_ncba_config_cache');
+            if (raw) cachedCfg = JSON.parse(raw);
+        } catch { /* ignore */ }
+        const sysNcba = companyDetails?.ncbaConfig || sData?.ncbaConfig || (sData as any)?.ncba_config || {};
+        const merged = { ...(cachedCfg || {}), ...(sysNcba || {}) };
+        return {
+            provider: 'ncba',
+            config: {
+                ...merged,
+                paybill: merged.paybill || merged.paybillNumber || '880100',
+                accountNumber: merged.accountNumber || merged.account_number || '272487',
+            },
+        };
     };
 
     const normalizeKenyanPhone = (raw: string): string => {
