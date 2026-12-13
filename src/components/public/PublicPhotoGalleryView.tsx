@@ -8,6 +8,7 @@ import { photoMarketplaceService, priceCart } from '../../services/photoMarketpl
 import type { CompanyDetails, PhotoServicePackage, User } from '../../types';
 import { PhotographerDashboard } from '../photos/PhotographerDashboard';
 import { PublicPhotographerStudioView } from './PublicPhotographerStudioView';
+import { DEMO_PACKAGES, DEMO_PHOTO_EVENTS, findDemoEventBySlug } from './demoPhotoGalleries';
 
 interface Props {
     initialSlug?: string | null;
@@ -119,6 +120,11 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
         setBookState('idle');
         setBookMsg('');
         setShowBookModal(true);
+        if ((event as any).isDemo) {
+            setStudioPackages(DEMO_PACKAGES);
+            setBookForm(f => ({ ...f, packageId: DEMO_PACKAGES[0].id, eventType: DEMO_PACKAGES[0].category }));
+            return;
+        }
         const pkgs = await photoMarketplaceService.listPackages(event.photographer_id, true).catch(() => []);
         setStudioPackages(pkgs);
         if (pkgs.length > 0) {
@@ -131,6 +137,13 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
         if (!event?.photographer_id) return;
         setBookState('submitting');
         setBookMsg('Creating your booking...');
+        if ((event as any).isDemo) {
+            setTimeout(() => {
+                setBookState('done');
+                setBookMsg(`Demo Booking Confirmed! In live mode, an M-Pesa deposit prompt locks ${bookForm.eventDate || 'your date'} and issues a branded letterhead receipt.`);
+            }, 900);
+            return;
+        }
         try {
             const pkg = studioPackages.find(p => p.id === bookForm.packageId);
             const created = await photoMarketplaceService.createBooking({
@@ -214,17 +227,28 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
         setError(null);
         try {
             const resp = await fetch('/api/photo-marketplace?action=events');
-            const data = await resp.json();
-            if (!resp.ok) throw new Error(data.error || 'Could not load events.');
-            setDirectory(data.events || []);
-        } catch (e: any) {
-            setError(e?.message || 'Could not load events.');
+            const data = await resp.json().catch(() => ({}));
+            const liveEvents: PublicEvent[] = resp.ok ? (data.events || []) : [];
+            setDirectory([...liveEvents, ...(DEMO_PHOTO_EVENTS as any[])]);
+        } catch {
+            setDirectory(DEMO_PHOTO_EVENTS as any[]);
         } finally {
             setLoading(false);
         }
     }, []);
 
     const loadEvent = useCallback(async (targetSlug: string, code?: string) => {
+        const demoEv = findDemoEventBySlug(targetSlug);
+        if (demoEv) {
+            setEvent(demoEv as any);
+            setRequiresCode(false);
+            setInvalidCode(false);
+            setPhotos(demoEv.photos);
+            setSelectedAlbum('ALL');
+            setLoading(false);
+            setError(null);
+            return;
+        }
         setLoading(true);
         setError(null);
         try {
@@ -349,6 +373,19 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
     const handleStartCheckout = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!event || cartIds.length === 0) return;
+        if ((event as any).isDemo) {
+            setPayState('stk_sent');
+            setPayMessage('Demo Mode: Simulating M-Pesa STK confirmation (no real charge)...');
+            setTimeout(() => {
+                const picked = photos.filter(p => cartIds.includes(p.id));
+                setOrderRef('DEMO-QKL92X');
+                setDownloads(picked.map(p => ({ photoId: p.id, token: p.id, url: p.preview_url })));
+                setPayState('paid');
+                setPayMessage('Demo M-Pesa confirmed! Watermark removed — download your clean sample photos below.');
+                setCartIds([]);
+            }, 1200);
+            return;
+        }
         setPayState('creating');
         setPayMessage('Creating your photo order...');
         try {
@@ -525,6 +562,9 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                                                 <div className="w-full h-full flex items-center justify-center text-slate-300"><Camera className="w-10 h-10" /></div>
                                             )}
                                             <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-black/65 text-white text-[10px] font-black uppercase">{ev.event_type}</span>
+                                            {(ev as any).isDemo && (
+                                                <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-rose-600 text-white text-[10px] font-black uppercase shadow">Sample Gallery</span>
+                                            )}
                                         </div>
                                         <div className="p-4 space-y-1">
                                             <h3 className="font-black text-slate-900 dark:text-white">{ev.title}</h3>
@@ -639,9 +679,18 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                                         className={`rounded-2xl overflow-hidden bg-white dark:bg-slate-900 border-2 transition-all ${
                                             selected ? 'border-indigo-600 shadow-lg shadow-indigo-500/20' : 'border-transparent shadow-sm'
                                         }`}>
-                                        <div className="aspect-square bg-slate-100 relative cursor-pointer" onClick={() => setLightbox(ph)}>
+                                        <div className="aspect-square bg-slate-100 relative cursor-pointer overflow-hidden" onClick={() => setLightbox(ph)}>
                                             <img src={ph.preview_url} alt={ph.caption || 'Event photo'} draggable={false}
                                                 className="w-full h-full object-cover" />
+                                            {(event as any).isDemo && (
+                                                <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 -rotate-24 pointer-events-none select-none">
+                                                    <span className="text-xs font-black tracking-[0.22em] uppercase text-white/65 drop-shadow">EDUAI PHOTOS</span>
+                                                    <span className="text-xs font-black tracking-[0.22em] uppercase text-white/65 drop-shadow">EDUAI PHOTOS</span>
+                                                </div>
+                                            )}
+                                            {ph.album && (
+                                                <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-black/65 text-white text-[10px] font-bold">{ph.album}</span>
+                                            )}
                                             <button
                                                 type="button"
                                                 onClick={e => { e.stopPropagation(); toggleCart(ph.id); }}

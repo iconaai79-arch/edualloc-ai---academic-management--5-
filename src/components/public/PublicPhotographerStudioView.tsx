@@ -6,6 +6,7 @@ import {
 import { apiService } from '../../services/apiService';
 import { photoMarketplaceService } from '../../services/photoMarketplaceService';
 import type { CompanyDetails, Photographer, PhotoServicePackage } from '../../types';
+import { DEMO_PACKAGES, DEMO_PHOTO_EVENTS, DEMO_STUDIO, DEMO_STUDIO_SLUG } from './demoPhotoGalleries';
 
 interface Props {
     studioSlug: string;
@@ -36,6 +37,14 @@ export const PublicPhotographerStudioView: React.FC<Props> = ({
     const [bookMsg, setBookMsg] = useState('');
 
     useEffect(() => {
+        if (studioSlug === DEMO_STUDIO_SLUG || studioSlug === DEMO_STUDIO.id) {
+            setStudio(DEMO_STUDIO);
+            setPackages(DEMO_PACKAGES);
+            setEvents(DEMO_PHOTO_EVENTS);
+            setLoading(false);
+            setError(null);
+            return;
+        }
         setLoading(true);
         setError(null);
         photoMarketplaceService.getPublicStudio(studioSlug)
@@ -59,6 +68,13 @@ export const PublicPhotographerStudioView: React.FC<Props> = ({
         if (!studio) return;
         setBookState('submitting');
         setBookMsg('Creating your booking...');
+        if (studio.id === DEMO_STUDIO.id) {
+            setTimeout(() => {
+                setBookState('done');
+                setBookMsg(`Demo Booking Confirmed! In live mode, ${studio.businessName} receives your booking, locks ${form.eventDate || 'your date'} via M-Pesa deposit, and sends a branded letterhead receipt.`);
+            }, 900);
+            return;
+        }
         try {
             const pkg = bookingPkg && bookingPkg !== 'custom' ? bookingPkg : null;
             const created = await photoMarketplaceService.createBooking({
