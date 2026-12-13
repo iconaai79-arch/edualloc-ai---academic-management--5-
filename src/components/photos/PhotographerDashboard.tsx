@@ -231,9 +231,10 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack }) 
 
     const handleRequestWithdrawal = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (!photographer) return;
         setRequestingWithdraw(true);
         try {
-            await photoMarketplaceService.requestWithdrawal(Number(withdrawAmount));
+            await photoMarketplaceService.requestWithdrawal(photographer.id, Number(withdrawAmount));
             setShowWithdraw(false);
             flash('ok', 'Withdrawal requested! Funds will be sent to your M-Pesa once approved.');
             await loadAll();
