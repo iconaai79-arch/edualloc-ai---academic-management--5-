@@ -69,7 +69,9 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
         return params.get('studio') === '1' && currentUser ? 'studio' : 'gallery';
     });
     const [publicStudioSlug, setPublicStudioSlug] = useState<string | null>(() => {
-        const s = new URLSearchParams(window.location.search).get('studio');
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('slug')) return null;
+        const s = params.get('studio');
         return s && s !== '1' ? s : null;
     });
     const [slug, setSlug] = useState<string | null>(initialSlug || null);
@@ -284,10 +286,12 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
     }, [slug, mode, loadDirectory, loadEvent]);
 
     const openEvent = (targetSlug: string) => {
+        setPublicStudioSlug(null);
         setSlug(targetSlug);
         const url = new URL(window.location.href);
         url.searchParams.set('view', 'photos');
         url.searchParams.set('slug', targetSlug);
+        url.searchParams.delete('studio');
         window.history.replaceState({}, '', url.toString());
     };
 
