@@ -99,7 +99,8 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
     const [orderId, setOrderId] = useState<string | null>(null);
     const [orderRef, setOrderRef] = useState<string | null>(null);
     const [checkoutRequestId, setCheckoutRequestId] = useState<string | null>(null);
-    const [stkProvider, setStkProvider] = useState<'kcb' | 'mpesa'>('kcb');
+    const [activePayProvider, setActivePayProvider] = useState<'mpesa' | 'ncba'>('mpesa');
+    const [activePayConfig, setActivePayConfig] = useState<any>(undefined);
     const [downloads, setDownloads] = useState<DownloadItem[]>([]);
 
     // Recover downloads modal
@@ -351,27 +352,27 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
         }
     }, [buyerPhone, orderRef]);
 
-    // Poll M-Pesa STK status while waiting
+    // Poll payment status using the exact same checkPaymentStatus engine as BuySMSModal (supports M-Pesa Daraja & NCBA)
     useEffect(() => {
         if (payState !== 'polling' || !checkoutRequestId || !orderId) return;
         let stopped = false;
         const startedAt = Date.now();
         const interval = window.setInterval(async () => {
             if (stopped) return;
-            if (Date.now() - startedAt > 95_000) {
+            if (Date.now() - startedAt > 120_000) {
                 window.clearInterval(interval);
                 setPayState('failed');
                 setPayMessage('Payment confirmation timed out. If you completed M-Pesa, use "My Downloads" with your phone number.');
                 return;
             }
             try {
-                const statusRes = await apiService.checkMpesaStkStatus(checkoutRequestId, companyDetails?.mpesaConfig, undefined, stkProvider);
-                const code = statusRes?.ResultCode ?? statusRes?.resultCode;
+                const statusRes: any = await apiService.checkPaymentStatus(activePayProvider, checkoutRequestId, activePayConfig);
                 const status = String(statusRes?.status || '').toLowerCase();
-                if (code === 0 || code === '0' || status === 'completed' || status === 'paid' || status === 'success') {
+                const code = statusRes?.ResultCode ?? statusRes?.resultCode;
+                if (code === 0 || code === '0' || status === 'completed' || status === 'paid' || status === 'success' || status === 'successful') {
                     window.clearInterval(interval);
-                    await confirmPaidOrder(orderId, checkoutRequestId, statusRes?.mpesaReceiptNumber || statusRes?.MpesaReceiptNumber || null);
-                } else if (code != null && String(code) !== '' && String(code) !== '0' && status !== 'pending') {
+                    await confirmPaidOrder(orderId, checkoutRequestId, statusRes?.mpesaReceiptNumber || statusRes?.MpesaReceiptNumber || statusRes?.transactionId || null);
+                } else if (status === 'failed' || status === 'error' || status === 'rejected' || (code != null && String(code) !== '' && String(code) !== '0' && status !== 'pending')) {
                     window.clearInterval(interval);
                     setPayState('failed');
                     setPayMessage(statusRes?.ResultDesc || statusRes?.message || 'Payment was cancelled or failed.');
@@ -379,9 +380,37 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
             } catch {
                 // keep polling until timeout
             }
-        }, 3500);
+        }, 3000);
         return () => { stopped = true; window.clearInterval(interval); };
-    }, [payState, checkoutRequestId, orderId, stkProvider, companyDetails?.mpesaConfig, confirmPaidOrder]);
+    }, [payState, checkoutRequestId, orderId, activePayProvider, activePayConfig, confirmPaidOrder]);
+
+    const resolvePlatformPayGateway = async (): Promise<{ provider: 'mpesa' | 'ncba'; config: any }> => {
+        const { data: sData } = await apiService.getSystemSettings().catch(() => ({ data: null as any }));
+        const mpesaCfg = companyDetails?.mpesaConfig || sData?.mpesaConfig || (sData as any)?.mpesa_config;
+        const ncbaCfg = companyDetails?.ncbaConfig || sData?.ncbaConfig || (sData as any)?.ncba_config;
+        const enabled: string[] = Array.isArray(sData?.enabledGateways) ? sData.enabledGateways : ['mpesa'];
+        const hasDaraja = Boolean(mpesaCfg && (mpesaCfg.consumerKey || mpesaCfg.consumer_key) && !String(mpesaCfg.consumerKey || mpesaCfg.consumer_key).toLowerCase().includes('demo'));
+        const hasNcba = Boolean(ncbaCfg && (ncbaCfg.username || ncbaCfg.clientId || ncbaCfg.client_id) && (ncbaCfg.password || ncbaCfg.clientSecret || ncbaCfg.client_secret));
+
+        if (enabled[0] === 'ncba' && hasNcba) {
+            return { provider: 'ncba', config: ncbaCfg };
+        }
+        if (hasDaraja) {
+            return { provider: 'mpesa', config: mpesaCfg };
+        }
+        if (hasNcba) {
+            return { provider: 'ncba', config: ncbaCfg };
+        }
+        return { provider: 'mpesa', config: mpesaCfg };
+    };
+
+    const normalizeKenyanPhone = (raw: string): string => {
+        const d = String(raw || '').replace(/\D/g, '');
+        if (d.startsWith('254') && d.length === 12) return d;
+        if (d.startsWith('0') && d.length === 10) return `254${d.slice(1)}`;
+        if ((d.startsWith('7') || d.startsWith('1')) && d.length === 9) return `254${d}`;
+        return d;
+    };
 
     const handleStartCheckout = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -402,13 +431,14 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
         setPayState('creating');
         setPayMessage('Creating your photo order...');
         try {
+            const formattedPhone = normalizeKenyanPhone(buyerPhone);
             const resp = await fetch('/api/photo-marketplace?action=checkout', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     eventId: event.id,
                     photoIds: cartIds,
-                    buyerPhone,
+                    buyerPhone: formattedPhone,
                     buyerName,
                     accessCode: accessCode || undefined,
                 }),
@@ -430,19 +460,30 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
             setPayState('stk_sent');
             setPayMessage(`Sending M-Pesa prompt for ${fmt(data.grossAmount)} to ${buyerPhone}...`);
 
-            const stk = await apiService.initiateMpesaStkPush({
-                phoneNumber: buyerPhone,
-                amount: Number(data.grossAmount),
+            // Use the exact same platform gateway resolution & initiatePayment flow as BuySMSModal
+            const { provider, config } = await resolvePlatformPayGateway();
+            setActivePayProvider(provider);
+            setActivePayConfig(config);
+
+            const metadata = {
+                type: 'photo_marketplace',
+                orderId: data.orderId,
+                orderRef: data.orderRef,
                 accountReference: data.orderRef,
-                transactionDesc: `Event Photos ${data.orderRef}`,
+                accountNumber: data.orderRef,
+                description: `Event Photos ${data.orderRef}`,
                 payerName: buyerName || 'Photo Buyer',
-                config: companyDetails?.mpesaConfig,
-                metadata: { type: 'photo_marketplace', orderId: data.orderId, orderRef: data.orderRef },
-            });
-            const reqId = stk?.CheckoutRequestID || stk?.checkoutRequestId || stk?.requestId || stk?.MerchantRequestID;
-            if (!reqId) throw new Error(stk?.message || stk?.errorMessage || 'Could not send M-Pesa STK prompt.');
+                payerPhoneNumber: formattedPhone,
+                institutionId: 'SYSTEM',
+                institution_id: 'SYSTEM',
+                provider,
+            };
+
+            const stk: any = await apiService.initiatePayment(provider, Number(data.grossAmount), formattedPhone, metadata, config);
+            const reqId = stk?.data?.CheckoutRequestID || stk?.CheckoutRequestID || stk?.checkoutRequestId || stk?.transactionId || stk?.requestId || stk?.MerchantRequestID;
+            if (!stk?.success && !reqId) throw new Error(stk?.message || stk?.errorMessage || 'Could not send M-Pesa STK prompt.');
+            if (!reqId) throw new Error(stk?.message || 'Payment prompt did not return a request ID.');
             setCheckoutRequestId(reqId);
-            setStkProvider(stk?.provider === 'mpesa' ? 'mpesa' : 'kcb');
             setPayState('polling');
             setPayMessage('Enter your M-Pesa PIN on your phone. Waiting for confirmation...');
         } catch (err: any) {
