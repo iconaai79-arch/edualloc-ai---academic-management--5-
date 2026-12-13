@@ -21,7 +21,8 @@ export type ModuleSlug =
     | 'logistics'
     | 'tourism'
     | 'community'
-    | 'campaign';
+    | 'campaign'
+    | 'event_photos';
 
 export interface ModuleHeroFeedItem {
     label: string;
@@ -1413,6 +1414,100 @@ export const MODULE_LANDING_CATALOG: Record<ModuleSlug, ModuleLandingData> = {
         demoMessage: 'Interested in Campaign AI (Political Campaign & Mobilization Platform).',
         registerModuleId: 'campaign',
     },
+
+    event_photos: {
+        slug: 'event_photos',
+        category: 'Enterprise',
+        name: 'Event Photo Marketplace',
+        shortName: 'Event Photos',
+        directUrl: '/event-photos',
+        aliases: ['event-photos', 'photo-marketplace', 'event_photos', 'photographers'],
+        subdomain: 'photos.eduai.co.ke',
+        badge: 'Open Event Soft-Copy Sales',
+        tagline: 'Auto-Watermarked Event Galleries, QR Discovery, M-Pesa Checkout & Instant Clean Downloads',
+        heroHeadline: 'Shoot Events. Share One QR.',
+        heroHighlight: 'Get Paid for Every Soft Copy.',
+        heroDescription:
+            'Turn weddings, graduations, sports days, concerts, church fellowships, and corporate functions into instant digital revenue. Upload once — EduAI automatically watermarks public previews, locks clean originals in a private vault, collects M-Pesa STK payments with bundle pricing, and settles your earnings via NCBA.',
+        accentColor: 'rose',
+        accentHex: '#e11d48',
+        stats: [
+            { value: '100% Auto', label: 'Tiled Preview Watermarking' },
+            { value: '< 10 sec', label: 'M-Pesa Pay to Clean HD Download' },
+            { value: '3 Modes', label: 'Public, Event Code & Private' },
+            { value: 'NCBA Payout', label: 'Automated Wallet Cash-Out' },
+        ],
+        painPoints: [
+            {
+                problem: 'Guests share soft copies freely on WhatsApp while photographers walk away unpaid',
+                solution: 'Every public preview is automatically stamped with a diagonal tiled watermark while the clean HD original stays locked in private storage until M-Pesa confirms payment.',
+            },
+            {
+                problem: 'Printing on-site is slow, costly, and leaves piles of unsold photos after the event',
+                solution: 'Share one event QR code or short link on the day — guests browse by album on their phones, buy single shots, bundles, or the full album, and download immediately.',
+            },
+            {
+                problem: 'Private weddings, church functions, and school events require strict privacy controls',
+                solution: 'Switch between Public, Event-Code protected, or Private galleries per event, with built-in photo reporting and instant takedown controls.',
+            },
+        ],
+        features: [
+            { title: 'Automatic Tiled Watermark & Private Vault', desc: 'Upload straight from your laptop or phone — EduAI generates a lightweight watermarked preview for browsing and locks the clean original in a private bucket.', tag: 'Anti-Piracy' },
+            { title: 'Instant QR Code & Short Event Link', desc: 'Every event gets a printable QR poster code and shareable link so guests scan and open the gallery with zero app downloads or login friction.', tag: 'Zero Friction' },
+            { title: 'Flexible Pricing: Per-Photo, Bundle & Full Album', desc: 'Set a per-photo price plus automatic multi-photo bundle discounts (e.g. 5 for KES 400) and a capped full-album price calculated cleanly at checkout.', tag: 'Higher Sales' },
+            { title: 'M-Pesa STK Push & Expiring Download Links', desc: 'Guests pay in seconds via M-Pesa STK push and immediately unlock expiring, download-limited links to clean originals — recoverable anytime by phone number.', tag: 'Instant Delivery' },
+            { title: 'Photographer Wallet & NCBA M-Pesa Payouts', desc: 'Track gross sales, platform commission, pending hold, and available balance in real time, with transparent NCBA transfer-fee previews before cash-out.', tag: 'Smart Wallet' },
+            { title: 'Super Admin Commission & Verification Engine', desc: 'Control global commission rates (default 15%), set VIP photographer overrides, verify photographer IDs, and approve payouts from one dashboard.', tag: 'Full Governance' },
+        ],
+        workflowSteps: [
+            { step: '01', title: 'Create Event & Set Prices', desc: 'Register as a photographer, pick Public or Event-Code privacy, and set per-photo, bundle, and full-album pricing.' },
+            { step: '02', title: 'Upload & Auto-Watermark', desc: 'Drag-and-drop event photos by album — watermarked previews publish immediately while clean originals lock safely.' },
+            { step: '03', title: 'Guests Scan QR & Pay', desc: 'Guests scan your event QR code, select their favorite moments, and complete checkout with one M-Pesa PIN.' },
+            { step: '04', title: 'Clean Delivery & Cash-Out', desc: 'Clean unwatermarked photos unlock instantly for the buyer while your earnings credit to your wallet for NCBA payout.' },
+        ],
+        roleBenefits: [
+            {
+                role: 'Independent Photographers',
+                points: [
+                    'Open to every event — weddings, graduations, sports days, concerts, and corporate galas',
+                    'Zero upfront printing waste; sell the same group photo to dozens of guests',
+                    'Clear earnings ledger with exact NCBA payout charges shown before withdrawal',
+                ],
+            },
+            {
+                role: 'Event Guests & Parents',
+                points: [
+                    'No account required — scan the QR code, filter by album, and pay with M-Pesa',
+                    'Automatic bundle discounts when selecting multiple photos',
+                    'Recover paid download links anytime using your M-Pesa phone number',
+                ],
+            },
+            {
+                role: 'Schools & Event Organizers',
+                points: [
+                    'Protect family and student privacy with Event-Code access gates',
+                    'Built-in photo reporting and instant takedown governance',
+                    'Delight parents and guests with same-day digital memories',
+                ],
+            },
+        ],
+        faqs: [
+            { q: 'Can anyone register as a photographer, or only schools?', a: 'It is open to all event photographers — weddings, graduations, sports days, church events, concerts, and corporate functions. Photographers register their profile and verify their ID before withdrawing earnings.' },
+            { q: 'How are my photos protected from free screenshots?', a: 'Public galleries only ever serve downscaled previews stamped with a diagonal tiled watermark. Clean HD originals are stored in a private bucket and delivered only through expiring, download-limited signed links after M-Pesa confirmation.' },
+            { q: 'How do commission and NCBA payout charges work?', a: 'Each sale snapshots the active Super Admin commission rate (default 15%) and credits your net earning to your wallet. When you cash out to M-Pesa, the shared NCBA transfer tariff is shown upfront before you confirm.' },
+            { q: 'What if a guest loses their download link?', a: 'They simply tap "My Downloads" on the Event Photos portal and enter the M-Pesa phone number they paid with to retrieve their active download links.' },
+        ],
+        heroFeedTitle: 'Live Event Photo Sales Stream',
+        heroFeedBadge: 'Watermark → M-Pesa → HD',
+        heroFeed: [
+            { label: 'Upload Vault', title: '124 Graduation Photos Watermarked', sub: 'St. Mary’s Graduation 2026 • Originals Locked', status: 'Vault Protected' },
+            { label: 'Bundle Cart', title: '5 Photos Selected • Bundle Applied', sub: 'KES 400 (Saved KES 100) • Code Verified', status: 'Cart Ready' },
+            { label: 'M-Pesa STK', title: 'KES 400 Paid • Ref QKL92X8M1P', sub: 'Clean HD Originals Unlocked • 72h Link Sent', status: 'Delivered ✓' },
+            { label: 'Wallet Split', title: 'KES 340 Credited to Photographer', sub: '15% Commission (KES 60) • NCBA Payout Ready', status: 'Settled ✓' },
+        ],
+        demoMessage: 'Hello EduAI team, I would like a live walkthrough of the Open Event Photo Marketplace.',
+        registerModuleId: 'event_photos',
+    },
 };
 
 export const EDUCATION_MODULES_ORDER: ModuleSlug[] = [
@@ -1442,6 +1537,7 @@ export const ENTERPRISE_MODULES_ORDER: ModuleSlug[] = [
     'tourism',
     'community',
     'campaign',
+    'event_photos',
 ];
 
 export const SHOWCASE_MODULES_ORDER: ModuleSlug[] = [

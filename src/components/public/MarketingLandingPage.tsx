@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Sparkles, ArrowRight, ShieldCheck, Zap, CheckCircle2, ChevronDown,
   Building2, ShoppingCart, Stethoscope, Car, Globe, CreditCard,
-  Menu, X, ExternalLink, Play, Layers, Users, Lock, Smartphone
+  Menu, X, ExternalLink, Play, Layers, Users, Lock, Unlock, Smartphone, Camera, QrCode, Download
 } from 'lucide-react';
 import { AiSalesAgentWidget } from './AiSalesAgentWidget';
 import { PublicSmartTimetableSimulator } from './PublicSmartTimetableSimulator';
@@ -115,7 +115,7 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
         : SHOWCASE_MODULES_ORDER;
 
   useEffect(() => {
-    const id = window.setInterval(() => setLiveTicker(t => (t + 1) % 4), 2600);
+    const id = window.setInterval(() => setLiveTicker(t => (t + 1) % 5), 2600);
     return () => window.clearInterval(id);
   }, []);
 
@@ -139,6 +139,7 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
     { module: 'Transport', color: 'text-amber-700 bg-amber-50', title: 'Bus KDG 412B • Zone A', detail: '38 Students Boarded • Parent OTP Enrollment Verified' },
     { module: 'Academics', color: 'text-violet-700 bg-violet-50', title: 'AI Timetable Solved', detail: '1,840 Weekly Lessons Scheduled • 0 Teacher Clashes' },
     { module: 'Biometrics', color: 'text-sky-700 bg-sky-50', title: 'Gate Face ID Check-In', detail: 'Arrival SMS sent to Parent • Staff Payroll Synced' },
+    { module: 'Event Photos', color: 'text-rose-700 bg-rose-50', title: 'Graduation Gallery • 5 Photos Paid', detail: 'M-Pesa KES 400 Confirmed • Clean HD Links Delivered' },
   ];
 
   return (
@@ -541,6 +542,138 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
                 </div>
               );
             })}
+          </div>
+        </div>
+      </section>
+
+      {/* ── Featured New Launch: Open Event Photo Marketplace Spotlight ── */}
+      <section className="py-20 bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-950 text-white relative overflow-hidden">
+        <div className="absolute -top-24 -right-24 w-96 h-96 rounded-full bg-rose-600/20 blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-24 -left-24 w-96 h-96 rounded-full bg-indigo-500/20 blur-3xl pointer-events-none" />
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 relative grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <div className="lg:col-span-6 space-y-6">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-rose-500/15 border border-rose-400/30 text-rose-300 text-[11px] font-black uppercase tracking-widest">
+              <span className="w-2 h-2 rounded-full bg-rose-400 animate-ping" />
+              <span>New Open Marketplace • All Events</span>
+            </div>
+            <h2 className="text-3xl sm:text-4xl font-black tracking-tight leading-tight">
+              Event Photo Marketplace:{' '}
+              <span className="text-transparent bg-clip-text bg-gradient-to-r from-rose-400 via-amber-300 to-emerald-300">
+                Sell Soft Copies Automatically.
+              </span>
+            </h2>
+            <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
+              Open for weddings, graduations, sports days, concerts, church events, and corporate galas. Photographers upload once — EduAI applies a tiled watermark to public previews, locks clean originals in private storage, accepts M-Pesa STK payments with bundle discounts, and settles payouts via NCBA.
+            </p>
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              {[
+                { title: 'Auto-Watermark Vault', sub: 'Previews protected; originals private' },
+                { title: 'QR + Event Code Gate', sub: 'Public, Code-locked, or Private' },
+                { title: 'Bundle & Album Pricing', sub: 'Per photo, 5-pack, or full album' },
+                { title: 'Super Admin + NCBA', sub: 'Configurable % & shared payout tariff' },
+              ].map((item) => (
+                <div key={item.title} className="p-3.5 rounded-2xl bg-white/5 border border-white/10 backdrop-blur">
+                  <p className="text-xs font-black text-white">{item.title}</p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">{item.sub}</p>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => handleModuleClick('event_photos')}
+                className="px-6 py-3.5 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-black shadow-lg shadow-rose-600/30 inline-flex items-center gap-2 transition-all"
+              >
+                <span>Explore Full Details</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+              <a
+                href="/?view=photos"
+                className="px-6 py-3.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs sm:text-sm font-black inline-flex items-center gap-2 transition-all"
+              >
+                <Camera className="w-4 h-4 text-rose-300" />
+                <span>Open Live Gallery</span>
+              </a>
+            </div>
+          </div>
+
+          {/* Animated Live Preview Card */}
+          <div className="lg:col-span-6">
+            {(() => {
+              const stage = liveTicker % 4;
+              const isUnlocked = stage >= 2;
+              const frames = [
+                { title: 'Graduation Toss', tag: 'Main Hall', bg: 'from-rose-500 via-pink-500 to-amber-400' },
+                { title: 'Bridal Portrait', tag: 'Garden VIP', bg: 'from-indigo-500 via-violet-500 to-fuchsia-500' },
+                { title: 'Finish Line Sprint', tag: 'Track Day', bg: 'from-emerald-500 via-teal-500 to-cyan-400' },
+              ];
+              return (
+                <div className="rounded-[2rem] bg-white/10 backdrop-blur-xl border border-white/15 p-5 sm:p-6 shadow-2xl space-y-4">
+                  <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                    <span className="text-xs font-black uppercase tracking-wider text-white flex items-center gap-2">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+                      Live Flow Simulation
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-rose-500/20 border border-rose-400/30 text-rose-200 text-[10px] font-black uppercase">
+                      {stage === 0 ? '1. Auto-Watermark' : stage === 1 ? '2. QR & Bundle' : stage === 2 ? '3. M-Pesa Unlock' : '4. HD + NCBA Split'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-3">
+                    {frames.map((f, idx) => (
+                      <div
+                        key={f.title}
+                        className={`relative aspect-[4/5] rounded-2xl overflow-hidden bg-gradient-to-br ${f.bg} transition-all duration-700 ${
+                          stage === 1 && idx < 2 ? 'ring-2 ring-amber-300 scale-[1.03]' : ''
+                        }`}
+                      >
+                        <div
+                          className={`absolute inset-0 flex flex-col items-center justify-center gap-3 -rotate-24 pointer-events-none transition-opacity duration-700 ${
+                            isUnlocked ? 'opacity-0' : 'opacity-100'
+                          }`}
+                        >
+                          <span className="text-[9px] font-black tracking-[0.2em] uppercase text-white/80 drop-shadow">EDUAI PHOTOS</span>
+                          <span className="text-[9px] font-black tracking-[0.2em] uppercase text-white/80 drop-shadow">EDUAI PHOTOS</span>
+                        </div>
+                        <span
+                          className={`absolute top-2 right-2 w-6 h-6 rounded-full flex items-center justify-center shadow transition-all duration-500 ${
+                            isUnlocked ? 'bg-emerald-500 text-white scale-110' : 'bg-black/60 text-white'
+                          }`}
+                        >
+                          {isUnlocked ? <Unlock className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
+                        </span>
+                        <div className="absolute bottom-0 inset-x-0 p-2 bg-gradient-to-t from-black/80 to-transparent">
+                          <p className="text-[10px] font-black text-white truncate">{f.title}</p>
+                          <p className="text-[8px] font-bold text-white/80 truncate">{isUnlocked ? 'Clean HD Unlocked' : f.tag}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-slate-900/70 border border-white/10 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center text-rose-300 shrink-0">
+                        {stage === 0 ? <Lock className="w-4 h-4" /> : stage === 1 ? <QrCode className="w-4 h-4" /> : stage === 2 ? <CheckCircle2 className="w-4 h-4 text-emerald-400" /> : <Download className="w-4 h-4 text-emerald-400" />}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-black text-white truncate">
+                          {stage === 0 && 'Originals locked in private vault'}
+                          {stage === 1 && 'Guest scanned QR • 5-Photo Bundle (KES 400)'}
+                          {stage === 2 && 'M-Pesa STK Paid • Watermark removed'}
+                          {stage === 3 && '85% (KES 340) to Photographer • 15% Platform'}
+                        </p>
+                        <p className="text-[10px] text-slate-400 truncate">
+                          {stage === 0 && 'Public gallery serves tiled watermarked previews only'}
+                          {stage === 1 && 'Automatic bundle & full-album discounts applied'}
+                          {stage === 2 && '72h signed download links delivered + phone recovery'}
+                          {stage === 3 && 'Cash-out via shared NCBA M-Pesa payout tariff'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       </section>

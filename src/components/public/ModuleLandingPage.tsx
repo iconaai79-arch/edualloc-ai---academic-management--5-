@@ -4,7 +4,8 @@ import {
     ChevronDown, CreditCard, BookOpen, Package, GraduationCap,
     Fingerprint, Bus, Check, Zap, Building2, HelpCircle, ExternalLink,
     Users, Award, Car, Stethoscope, Home, ShoppingBag, Sprout,
-    Fuel, Wrench, Scale, HardHat, Truck, Compass, Globe, Megaphone, Briefcase
+    Fuel, Wrench, Scale, HardHat, Truck, Compass, Globe, Megaphone, Briefcase,
+    Camera, QrCode, Lock, Unlock, Download
 } from 'lucide-react';
 import {
     EDUCATION_MODULES_ORDER,
@@ -114,6 +115,7 @@ export const getModuleIcon = (slug: ModuleSlug, className = 'w-5 h-5') => {
         case 'tourism': return <Compass className={className} />;
         case 'community': return <Globe className={className} />;
         case 'campaign': return <Megaphone className={className} />;
+        case 'event_photos': return <Camera className={className} />;
     }
 };
 
@@ -336,6 +338,138 @@ const AnimatedModuleHeroCard: React.FC<{ slug: Exclude<ModuleSlug, 'transport'> 
         );
     }
 
+    if (slug === 'event_photos') {
+        const stages = [
+            { id: 0, short: '1. Watermark', label: 'Auto-Watermarked Vault', badge: 'Originals Locked' },
+            { id: 1, short: '2. QR & Cart', label: 'Guest QR Scan & Bundle', badge: '5 for KES 400' },
+            { id: 2, short: '3. M-Pesa', label: 'M-Pesa STK Confirmed', badge: 'QKL92X8M1P' },
+            { id: 3, short: '4. HD & Split', label: 'Clean HD + 85/15 Split', badge: 'NCBA Ready' },
+        ];
+        const unlocked = tick >= 2;
+        const samplePhotos = [
+            { title: 'Graduation Toss', album: 'Main Hall', gradient: 'from-rose-500 via-pink-500 to-amber-400', selected: true },
+            { title: 'Family Portrait', album: 'Stage VIP', gradient: 'from-indigo-500 via-violet-500 to-fuchsia-500', selected: true },
+            { title: 'Cake Cutting', album: 'Reception', gradient: 'from-emerald-500 via-teal-500 to-sky-500', selected: tick >= 1 },
+        ];
+        return (
+            <div className="bg-white rounded-[2rem] border border-rose-200/80 shadow-xl shadow-rose-950/10 p-6 space-y-4 overflow-hidden">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3 gap-2">
+                    <span className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
+                        {stages[tick]?.label}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-black uppercase">
+                        {stages[tick]?.badge}
+                    </span>
+                </div>
+
+                {/* Animated 3-photo strip showing live watermark -> M-Pesa unlock transition */}
+                <div className="grid grid-cols-3 gap-2.5">
+                    {samplePhotos.map((ph, i) => (
+                        <div
+                            key={ph.title}
+                            className={`relative aspect-[4/5] rounded-2xl overflow-hidden bg-gradient-to-br ${ph.gradient} transition-all duration-500 ${
+                                tick === 1 && ph.selected ? 'ring-2 ring-rose-500 ring-offset-2 scale-[1.03]' : ''
+                            }`}
+                        >
+                            {/* Diagonal tiled watermark that fades out smoothly once M-Pesa confirms */}
+                            <div
+                                className={`absolute inset-0 flex flex-col items-center justify-center gap-3 -rotate-24 pointer-events-none transition-opacity duration-700 ${
+                                    unlocked ? 'opacity-0' : 'opacity-100'
+                                }`}
+                            >
+                                <span className="text-[9px] font-black tracking-[0.2em] uppercase text-white/75 drop-shadow">EDUAI PHOTOS</span>
+                                <span className="text-[9px] font-black tracking-[0.2em] uppercase text-white/75 drop-shadow">EDUAI PHOTOS</span>
+                            </div>
+
+                            {/* Lock / Unlock badge */}
+                            <span
+                                className={`absolute top-2 right-2 w-6 h-6 rounded-full flex items-center justify-center shadow transition-all duration-500 ${
+                                    unlocked ? 'bg-emerald-500 text-white scale-110' : 'bg-black/55 text-white'
+                                }`}
+                            >
+                                {unlocked ? <Unlock className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
+                            </span>
+
+                            {/* Caption footer */}
+                            <div className="absolute bottom-0 inset-x-0 p-2 bg-gradient-to-t from-black/75 via-black/35 to-transparent">
+                                <p className="text-[10px] font-black text-white truncate">{ph.title}</p>
+                                <p className="text-[8px] font-bold text-white/80 truncate">{unlocked ? 'Clean HD Ready' : ph.album}</p>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+
+                {/* Live stage detail panel */}
+                <div className="p-3.5 rounded-2xl bg-gradient-to-r from-rose-50/90 via-white to-indigo-50/70 border border-rose-100 transition-all duration-500">
+                    {tick === 0 && (
+                        <div className="flex items-center justify-between gap-2">
+                            <div>
+                                <p className="text-xs font-black text-slate-900">124 Event Originals Vaulted</p>
+                                <p className="text-[10px] font-semibold text-slate-500">Tiled watermark applied automatically on upload</p>
+                            </div>
+                            <span className="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[9px] font-black uppercase shrink-0">Private Bucket</span>
+                        </div>
+                    )}
+                    {tick === 1 && (
+                        <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2.5">
+                                <div className="w-9 h-9 rounded-xl bg-white border border-rose-200 flex items-center justify-center text-rose-600 shrink-0">
+                                    <QrCode className="w-5 h-5" />
+                                </div>
+                                <div>
+                                    <p className="text-xs font-black text-slate-900">Guest Scanned QR • 5 Photos in Cart</p>
+                                    <p className="text-[10px] font-semibold text-slate-500">Bundle price KES 400 (Saved KES 100)</p>
+                                </div>
+                            </div>
+                            <span className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[9px] font-black uppercase shrink-0">STK Ready</span>
+                        </div>
+                    )}
+                    {tick === 2 && (
+                        <div className="flex items-center justify-between gap-2">
+                            <div>
+                                <p className="text-xs font-black text-emerald-700 flex items-center gap-1.5">
+                                    <CheckCircle2 className="w-4 h-4" /> M-Pesa Paid • KES 400.00
+                                </p>
+                                <p className="text-[10px] font-semibold text-slate-500">Ref QKL92X8M1P • Watermark removed instantly</p>
+                            </div>
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[9px] font-black uppercase shrink-0">
+                                <Download className="w-3 h-3" /> HD Unlocked
+                            </span>
+                        </div>
+                    )}
+                    {tick === 3 && (
+                        <div className="space-y-2">
+                            <div className="flex items-center justify-between text-[11px] font-black">
+                                <span className="text-emerald-700">Photographer 85%: KES 340</span>
+                                <span className="text-indigo-700">Platform 15%: KES 60</span>
+                            </div>
+                            <div className="h-2 rounded-full bg-slate-200 overflow-hidden flex">
+                                <div className="w-[85%] bg-emerald-500 transition-all duration-700" />
+                                <div className="w-[15%] bg-indigo-500 transition-all duration-700" />
+                            </div>
+                            <p className="text-[10px] font-semibold text-slate-500">Shared NCBA M-Pesa payout tariff previewed before cash-out</p>
+                        </div>
+                    )}
+                </div>
+
+                {/* Progress dots */}
+                <div className="grid grid-cols-4 gap-1.5 pt-1">
+                    {stages.map((st) => (
+                        <div
+                            key={st.id}
+                            className={`text-center py-1 rounded-lg text-[9px] font-black uppercase transition-all ${
+                                tick === st.id ? 'bg-rose-600 text-white shadow-sm' : 'bg-slate-100 text-slate-500'
+                            }`}
+                        >
+                            {st.short}
+                        </div>
+                    ))}
+                </div>
+            </div>
+        );
+    }
+
     // Dynamic animated live-pulse dashboard for all remaining modules
     const mod = MODULE_LANDING_CATALOG[slug];
     const accent = ACCENT_MAP[mod.accentColor];
@@ -508,6 +642,15 @@ export const ModuleLandingPage: React.FC<ModuleLandingPageProps> = ({
                             >
                                 Get Started Free
                             </button>
+                            {slug === 'event_photos' && (
+                                <a
+                                    href="/?view=photos"
+                                    className="px-6 py-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black transition-all shadow-sm inline-flex items-center gap-2"
+                                >
+                                    <Camera className="w-4 h-4 text-rose-400" />
+                                    <span>Open Live Gallery</span>
+                                </a>
+                            )}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-2 text-xs font-bold text-slate-500">
