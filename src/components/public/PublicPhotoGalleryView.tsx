@@ -433,10 +433,23 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
         return () => { stopped = true; window.clearInterval(interval); };
     }, [payState, checkoutRequestId, orderId, activePayProvider, activePayConfig, confirmPaidOrder]);
 
-    const resolvePlatformPayGateway = async (): Promise<{ provider: 'mpesa'; config: any }> => {
+    const resolvePlatformPayGateway = async (): Promise<{ provider: 'ncba'; config: any }> => {
         const { data: sData } = await apiService.getSystemSettings().catch(() => ({ data: null as any }));
-        const mpesaCfg = companyDetails?.mpesaConfig || sData?.mpesaConfig || (sData as any)?.mpesa_config;
-        return { provider: 'mpesa', config: mpesaCfg };
+        let cachedCfg: any = null;
+        try {
+            const raw = localStorage.getItem('eduai_ncba_config_cache');
+            if (raw) cachedCfg = JSON.parse(raw);
+        } catch { /* ignore */ }
+        const sysNcba = companyDetails?.ncbaConfig || sData?.ncbaConfig || (sData as any)?.ncba_config || {};
+        const merged = { ...(cachedCfg || {}), ...(sysNcba || {}) };
+        return {
+            provider: 'ncba',
+            config: {
+                ...merged,
+                paybill: merged.paybill || merged.paybillNumber || '880100',
+                accountNumber: merged.accountNumber || merged.account_number || '272487',
+            },
+        };
     };
 
     const normalizeKenyanPhone = (raw: string): string => {
