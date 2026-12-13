@@ -2,7 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
-import { verifySessionToken, buildPgSslConfig } from './_sessionAuth';
+import { verifySessionToken } from './_sessionAuth';
 
 let _pgPool: any = null;
 let _schemaChecked = false;
@@ -22,9 +22,10 @@ const getPgPool = async () => {
         if (!Pool) return null;
 
         const cleanConnString = connectionString.trim();
+        const isLocal = cleanConnString.includes('localhost') || cleanConnString.includes('127.0.0.1') || cleanConnString.includes('postgres:') || cleanConnString.includes('sslmode=disable');
         _pgPool = new Pool({
             connectionString: cleanConnString,
-            ssl: buildPgSslConfig(cleanConnString),
+            ssl: isLocal ? false : { rejectUnauthorized: false },
             max: 6,
             idleTimeoutMillis: 15000,
             connectionTimeoutMillis: 8000,
@@ -105,7 +106,7 @@ const getCaller = (req: VercelRequest): { userId: string | null; role: string | 
     const auth = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
     if (auth) {
         const claims = verifySessionToken(auth);
-        if (claims?.sub) return { userId: String(claims.sub), role: String(claims.role || '') };
+        if (claims?.id) return { userId: String(claims.id), role: String(claims.role || '') };
     }
     const fallbackUser = req.body?.userId || req.query.userId;
     return { userId: fallbackUser ? String(fallbackUser) : null, role: null };
