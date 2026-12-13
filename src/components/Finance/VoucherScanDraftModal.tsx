@@ -39,8 +39,8 @@ interface VoucherScanDraftModalProps {
     bankAccounts: any[];
     existingExpenses: Expense[];
     closedFinancialYears: FinancialYearPeriod[];
-    onPostExpense: (expensePayload: any) => Promise<void>;
-    onLogAction?: (action: string) => Promise<void>;
+    onPostExpense: (expensePayload: any) => Promise<void> | void;
+    onLogAction?: (action: string) => Promise<void> | void;
 }
 
 const EXPENSE_CATEGORIES = ['Salaries', 'Utilities', 'Maintenance', 'Supplies', 'Marketing', 'Taxes', 'Other'];
