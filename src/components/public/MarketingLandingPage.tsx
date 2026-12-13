@@ -35,6 +35,8 @@ const MODULE_BANNER_IMAGES: Partial<Record<ModuleSlug, string>> = {
   attendance: '/showcase/modules/attendance.jpg',
   hr_payroll: '/showcase/modules/hr_payroll.jpg',
   parent_portal: '/showcase/modules/parent_portal.jpg',
+  alumni: '/showcase/modules/alumni.jpg',
+  retail: '/showcase/modules/retail.jpg',
 };
 
 const BANNER_GRADIENTS: Record<string, string> = {

@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { photoMarketplaceService, splitSale, DEFAULT_PHOTO_SETTINGS } from '../../services/photoMarketplaceService';
-import type { Photographer, PhotoMarketplaceSettings, PhotoWithdrawal } from '../../types';
+import { ncbaOpenBankingService } from '../../services/ncbaOpenBankingService';
+import { apiService } from '../../services/apiService';
+import type { NcbaConfig, Photographer, PhotoMarketplaceSettings, PhotoWithdrawal } from '../../types';
 
 interface Props {
     currentUserId?: string;
+    ncbaConfig?: Partial<NcbaConfig>;
     onLogAction?: (action: string) => Promise<void> | void;
 }
 
@@ -19,7 +22,7 @@ const Field: React.FC<{ label: string; hint?: string; children: React.ReactNode 
 
 const inputCls = 'form-input w-full rounded-xl text-sm';
 
-export const PhotoMarketplaceSettingsPanel: React.FC<Props> = ({ currentUserId, onLogAction }) => {
+export const PhotoMarketplaceSettingsPanel: React.FC<Props> = ({ currentUserId, ncbaConfig, onLogAction }) => {
     const [settings, setSettings] = useState<PhotoMarketplaceSettings>({ ...DEFAULT_PHOTO_SETTINGS });
     const [photographers, setPhotographers] = useState<Photographer[]>([]);
     const [withdrawals, setWithdrawals] = useState<Array<PhotoWithdrawal & { photographerName?: string }>>([]);
@@ -30,6 +33,41 @@ export const PhotoMarketplaceSettingsPanel: React.FC<Props> = ({ currentUserId, 
     const [payoutPreview, setPayoutPreview] = useState<{ transferFee: number; netAmount: number } | null>(null);
     const [storageUsage, setStorageUsage] = useState({ totalBytes: 0, photoCount: 0, expiredBytes: 0, expiredCount: 0 });
     const [cleaning, setCleaning] = useState(false);
+    const [disbursingId, setDisbursingId] = useState<string | null>(null);
+
+    const handleNcbaPayout = async (w: PhotoWithdrawal & { photographerName?: string }) => {
+        if (!window.confirm(`Send ${fmt(w.netAmount)} via NCBA M-Pesa B2C to ${w.photographerName || 'Photographer'} (${w.mpesaPhoneNumber})?`)) return;
+        setDisbursingId(w.id);
+        try {
+            const digits = String(w.mpesaPhoneNumber || '').replace(/\D/g, '');
+            const mobileNumber = digits.startsWith('254') ? digits : digits.startsWith('0') ? `254${digits.slice(1)}` : `254${digits}`;
+            const uniqueRef = `PHW${Date.now().toString().slice(-8)}`;
+            const res = await ncbaOpenBankingService.sendB2cMpesaPayment({
+                beneficiaryName: w.photographerName || 'Event Photographer',
+                mobileNumber,
+                amount: w.netAmount,
+                debitAmount: w.netAmount,
+                transactionNarration: `EduAI Photo Payout ${uniqueRef}`,
+                paymentReason: 'Photographer Earnings Withdrawal',
+                uniqueReferenceNumber: uniqueRef,
+                reference: uniqueRef,
+                currency: 'KES',
+            }, ncbaConfig);
+            const ncbaRef = (res as any)?.transactionId || (res as any)?.reference || (res as any)?.cbxReferenceNumber || uniqueRef;
+            await photoMarketplaceService.completeWithdrawal(w.id, String(ncbaRef));
+            await onLogAction?.(`Disbursed Photo Marketplace payout ${fmt(w.netAmount)} to ${w.photographerName || w.mpesaPhoneNumber} via NCBA (${ncbaRef})`);
+            apiService.sendSms(
+                mobileNumber,
+                `Your EduAI Photo Studio withdrawal of KES ${w.netAmount.toLocaleString()} has been sent to M-Pesa (Ref: ${ncbaRef}).`
+            ).catch(() => {});
+            flash('ok', `Sent ${fmt(w.netAmount)} via NCBA M-Pesa (Ref: ${ncbaRef}).`);
+            await load();
+        } catch (err: any) {
+            flash('err', `NCBA payout failed: ${err?.message || 'Check NCBA config or pay manually.'}`);
+        } finally {
+            setDisbursingId(null);
+        }
+    };
 
     const flash = (type: 'ok' | 'err', text: string) => {
         setMessage({ type, text });
@@ -271,6 +309,12 @@ export const PhotoMarketplaceSettingsPanel: React.FC<Props> = ({ currentUserId, 
                                         <td className="font-black">{fmt(w.netAmount)}</td>
                                         <td>{w.mpesaPhoneNumber}</td>
                                         <td className="text-right space-x-2 whitespace-nowrap">
+                                            <button
+                                                disabled={disbursingId === w.id}
+                                                className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black uppercase disabled:opacity-50"
+                                                onClick={() => handleNcbaPayout(w)}>
+                                                {disbursingId === w.id ? 'Sending...' : 'Send via NCBA'}
+                                            </button>
                                             <button className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[10px] font-black uppercase"
                                                 onClick={() => {
                                                     const ref = window.prompt('Enter the NCBA / M-Pesa transfer reference after paying out:');

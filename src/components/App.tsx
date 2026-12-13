@@ -206,6 +206,7 @@ const PublicCarInvoicePayment = safeLazy(() => import('./automotive/PublicCarInv
 const PublicScanToPayView = safeLazy(() => import('./public/PublicScanToPayView').then(m => ({ default: m?.PublicScanToPayView || m?.default || m })));
 const PublicTransportSubscriptionView = safeLazy(() => import('./public/PublicTransportSubscriptionView').then((m: any) => ({ default: m?.PublicTransportSubscriptionView || m?.default || m })));
 const PublicPhotoGalleryView = safeLazy(() => import('./public/PublicPhotoGalleryView').then((m: any) => ({ default: m?.PublicPhotoGalleryView || m?.default || m })));
+const PhotographerDashboard = safeLazy(() => import('./photos/PhotographerDashboard').then((m: any) => ({ default: m?.PhotographerDashboard || m?.default || m })));
 const PublicEventRegistration = safeLazy(() => import('./events/PublicEventRegistration').then((m: any) => ({ default: m?.PublicEventRegistration || m?.default || m })));
 const PublicEventConfirmation = safeLazy(() => import('./events/PublicEventConfirmation').then((m: any) => ({ default: m?.PublicEventConfirmation || m?.default || m })));
 const PublicVisitorAuthorization = safeLazy(() => import('./PublicVisitorAuthorization').then((m: any) => ({ default: m?.PublicVisitorAuthorization || m?.default || m })));
@@ -10724,6 +10725,8 @@ NOTIFY pgrst, 'reload schema';
                                         users={users.filter(u => u.institutionId === currentUser.institutionId)}
                                         onDataChange={loadData}
                                     />
+                                ) : (isAdminCatchAll && ((activeInstitution?.institutionType as string) === 'Event Photography' || (activeInstitution?.category || '').toLowerCase().includes('photography'))) ? (
+                                    <PhotographerDashboard currentUser={currentUser} />
                                 ) : (activeRole === 'construction_admin' || (isAdminCatchAll && (activeInstitution?.institutionType === 'Construction' || activeInstitution?.category?.includes('Construction')))) ? (
                                     <ConstructionManager 
                                         currentInstitution={activeInstitution!}

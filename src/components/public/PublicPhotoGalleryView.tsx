@@ -205,6 +205,10 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                             await photoMarketplaceService.confirmBookingPayment(init.payment.id, reqId, st?.mpesaReceiptNumber || st?.MpesaReceiptNumber || undefined);
                             setBookState('done');
                             setBookMsg(`Deposit confirmed! Booking ${created.bookingRef} is now LOCKED for ${bookForm.eventDate || 'your event'}.`);
+                            apiService.sendSms(
+                                bookForm.clientPhone,
+                                `Booking ${created.bookingRef} CONFIRMED! Deposit of KES ${created.depositRequired.toLocaleString()} received by ${photographerLabel(event)} for ${created.eventTitle} (${bookForm.eventDate || 'TBD'}).`
+                            ).catch(() => {});
                         } else if (code != null && String(code) !== '' && String(code) !== '0' && s !== 'pending') {
                             window.clearInterval(timer);
                             setBookState('done');
@@ -334,9 +338,14 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
         if (!resp.ok) throw new Error(data.error || 'Could not unlock downloads.');
         setDownloads(data.downloads || []);
         setPayState('paid');
-        setPayMessage('Payment confirmed! Your clean, unwatermarked photos are ready below.');
+        setPayMessage('Payment confirmed! Your clean, unwatermarked photos are ready below (also sent by SMS).');
         setCartIds([]);
-    }, []);
+        if (buyerPhone) {
+            const dlLink = `${window.location.origin}/?view=photos`;
+            const smsMsg = `Thank you! Your Event Photos order ${data.orderRef || orderRef || ''} is confirmed. Download your clean HD photos anytime under "My Downloads" at ${dlLink}`;
+            apiService.sendSms(buyerPhone, smsMsg).catch(() => {});
+        }
+    }, [buyerPhone, orderRef]);
 
     // Poll M-Pesa STK status while waiting
     useEffect(() => {

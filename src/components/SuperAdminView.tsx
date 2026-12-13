@@ -8221,6 +8221,7 @@ Please change it after login.`;
                     <React.Suspense fallback={<div className="p-12 text-center text-sm font-bold text-slate-400">Loading Photo Marketplace...</div>}>
                         <PhotoMarketplaceSettingsPanel
                             currentUserId={currentUser?.id}
+                            ncbaConfig={companyDetails?.ncbaConfig}
                             onLogAction={onLogAction}
                         />
                     </React.Suspense>

@@ -136,6 +136,17 @@ export const PublicPhotographerStudioView: React.FC<Props> = ({
                             await photoMarketplaceService.confirmBookingPayment(init.payment.id, reqId, st?.mpesaReceiptNumber || st?.MpesaReceiptNumber || undefined);
                             setBookState('done');
                             setBookMsg(`Deposit confirmed! Booking ${created.bookingRef} is LOCKED for ${form.eventDate || 'your event'}.`);
+                            const studioLabel = studio.businessName || studio.displayName;
+                            apiService.sendSms(
+                                form.clientPhone,
+                                `Booking ${created.bookingRef} CONFIRMED! Deposit of KES ${created.depositRequired.toLocaleString()} received by ${studioLabel} for ${created.eventTitle} (${form.eventDate || 'TBD'}).`
+                            ).catch(() => {});
+                            if (studio.phoneNumber) {
+                                apiService.sendSms(
+                                    studio.phoneNumber,
+                                    `New Confirmed Booking ${created.bookingRef}! ${form.clientName} (${form.clientPhone}) paid KES ${created.depositRequired.toLocaleString()} deposit for ${created.eventTitle} on ${form.eventDate || 'TBD'}.`
+                                ).catch(() => {});
+                            }
                         } else if (code != null && String(code) !== '' && String(code) !== '0' && s !== 'pending') {
                             window.clearInterval(timer);
                             setBookState('done');
