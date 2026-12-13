@@ -28,6 +28,8 @@ export const PhotoMarketplaceSettingsPanel: React.FC<Props> = ({ currentUserId, 
     const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
     const [simAmount, setSimAmount] = useState(1000);
     const [payoutPreview, setPayoutPreview] = useState<{ transferFee: number; netAmount: number } | null>(null);
+    const [storageUsage, setStorageUsage] = useState({ totalBytes: 0, photoCount: 0, expiredBytes: 0, expiredCount: 0 });
+    const [cleaning, setCleaning] = useState(false);
 
     const flash = (type: 'ok' | 'err', text: string) => {
         setMessage({ type, text });
@@ -37,14 +39,16 @@ export const PhotoMarketplaceSettingsPanel: React.FC<Props> = ({ currentUserId, 
     const load = useCallback(async () => {
         setLoading(true);
         try {
-            const [s, p, w] = await Promise.all([
+            const [s, p, w, u] = await Promise.all([
                 photoMarketplaceService.getSettings(),
                 photoMarketplaceService.listPhotographers().catch(() => []),
                 photoMarketplaceService.listPendingWithdrawals().catch(() => []),
+                photoMarketplaceService.getStorageUsage().catch(() => ({ totalBytes: 0, photoCount: 0, expiredBytes: 0, expiredCount: 0 })),
             ]);
             setSettings(s);
             setPhotographers(p);
             setWithdrawals(w);
+            setStorageUsage(u);
         } finally {
             setLoading(false);
         }
@@ -108,6 +112,58 @@ export const PhotoMarketplaceSettingsPanel: React.FC<Props> = ({ currentUserId, 
                 </div>
             )}
 
+            {/* Dedicated Storage Quota Monitor */}
+            {(() => {
+                const quotaGb = Math.max(1, Number(settings.storageQuotaGb ?? 50));
+                const usedGb = storageUsage.totalBytes / (1024 * 1024 * 1024);
+                const expiredMb = storageUsage.expiredBytes / (1024 * 1024);
+                const pct = Math.min(100, (usedGb / quotaGb) * 100);
+                const barColor = pct >= 95 ? 'bg-rose-600' : pct >= 80 ? 'bg-amber-500' : 'bg-emerald-500';
+                return (
+                    <section className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h3 className="text-sm font-black uppercase tracking-widest text-slate-900 dark:text-white">Dedicated Photo Storage Quota</h3>
+                                <p className="text-xs text-slate-500">
+                                    <b>{usedGb.toFixed(2)} GB</b> used of <b>{quotaGb} GB</b> ({pct.toFixed(1)}%) · {storageUsage.photoCount.toLocaleString()} HD originals stored
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                disabled={cleaning || storageUsage.expiredCount === 0}
+                                onClick={async () => {
+                                    if (!window.confirm(`Delete ${storageUsage.expiredCount} expired original photo file(s) (~${expiredMb.toFixed(1)} MB)? Sales records are kept.`)) return;
+                                    setCleaning(true);
+                                    try {
+                                        const res = await photoMarketplaceService.cleanupExpiredOriginals();
+                                        await onLogAction?.(`Cleaned ${res.removedCount} expired event photo originals (${(res.freedBytes / (1024 * 1024)).toFixed(1)} MB freed)`);
+                                        flash('ok', `Freed ${(res.freedBytes / (1024 * 1024)).toFixed(1)} MB from ${res.removedCount} expired photo(s).`);
+                                        await load();
+                                    } catch (err: any) {
+                                        flash('err', err?.message || 'Cleanup failed.');
+                                    } finally {
+                                        setCleaning(false);
+                                    }
+                                }}
+                                className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black uppercase tracking-wider disabled:opacity-40"
+                            >
+                                {cleaning ? 'Cleaning...' : `Free Expired Originals (${storageUsage.expiredCount})`}
+                            </button>
+                        </div>
+                        <div className="h-3 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                            <div className={`h-full ${barColor} transition-all duration-500`} style={{ width: `${pct}%` }} />
+                        </div>
+                        {pct >= 80 && (
+                            <p className={`text-xs font-bold ${pct >= 95 ? 'text-rose-600' : 'text-amber-700'}`}>
+                                {pct >= 95
+                                    ? 'Quota almost full — new photo uploads will automatically pause at 100% to protect your remaining ERP storage.'
+                                    : 'Over 80% of dedicated photo quota used. Consider freeing expired originals or raising the GB cap.'}
+                            </p>
+                        )}
+                    </section>
+                );
+            })()}
+
             <section className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 space-y-6">
                 <div className="flex items-center justify-between">
                     <div>
@@ -145,12 +201,26 @@ export const PhotoMarketplaceSettingsPanel: React.FC<Props> = ({ currentUserId, 
                         <input type="text" maxLength={80} className={inputCls}
                             value={settings.watermarkText} onChange={e => update('watermarkText', e.target.value)} />
                     </Field>
+                    <Field label="Dedicated storage quota (GB)" hint="Uploads pause at cap to protect your remaining storage.">
+                        <input type="number" min={1} max={2000} className={inputCls}
+                            value={settings.storageQuotaGb ?? 50} onChange={e => update('storageQuotaGb', Number(e.target.value))} />
+                    </Field>
+                    <Field label="Original retention (days)" hint="Old event originals become eligible for cleanup after this.">
+                        <input type="number" min={7} max={730} className={inputCls}
+                            value={settings.retentionDays ?? 90} onChange={e => update('retentionDays', Number(e.target.value))} />
+                    </Field>
                 </div>
 
-                <label className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" checked={settings.requireIdVerification} onChange={e => update('requireIdVerification', e.target.checked)} />
-                    Require ID verification before a photographer can withdraw
-                </label>
+                <div className="space-y-2">
+                    <label className="flex items-center gap-2 text-sm">
+                        <input type="checkbox" checked={settings.requireIdVerification} onChange={e => update('requireIdVerification', e.target.checked)} />
+                        Require ID verification before a photographer can withdraw
+                    </label>
+                    <label className="flex items-center gap-2 text-sm">
+                        <input type="checkbox" checked={settings.smartHdCompression !== false} onChange={e => update('smartHdCompression', e.target.checked)} />
+                        Smart HD upload compression (resize oversized camera photos to 3000px / ~1.5–2 MB to fit ~25,000+ photos in 50 GB)
+                    </label>
+                </div>
 
                 <div className="rounded-2xl bg-indigo-50/60 dark:bg-slate-800 p-5 space-y-3">
                     <p className="text-[10px] font-black uppercase tracking-widest text-indigo-700">Sale simulator</p>

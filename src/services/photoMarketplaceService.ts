@@ -22,6 +22,9 @@ export const DEFAULT_PHOTO_SETTINGS: PhotoMarketplaceSettings = {
     maxDownloadsPerPhoto: 5,
     watermarkText: 'EduAI Photos',
     requireIdVerification: true,
+    storageQuotaGb: 50,
+    retentionDays: 90,
+    smartHdCompression: true,
 };
 
 /** Most specific rate wins: event override > photographer override > platform setting. */
@@ -83,6 +86,9 @@ const mapSettings = (r: any): PhotoMarketplaceSettings => ({
     maxDownloadsPerPhoto: Number(r.max_downloads_per_photo ?? DEFAULT_PHOTO_SETTINGS.maxDownloadsPerPhoto),
     watermarkText: r.watermark_text || DEFAULT_PHOTO_SETTINGS.watermarkText,
     requireIdVerification: r.require_id_verification !== false,
+    storageQuotaGb: Number(r.storage_quota_gb ?? DEFAULT_PHOTO_SETTINGS.storageQuotaGb ?? 50),
+    retentionDays: Number(r.retention_days ?? DEFAULT_PHOTO_SETTINGS.retentionDays ?? 90),
+    smartHdCompression: r.smart_hd_compression !== false,
     updatedAt: r.updated_at,
 });
 
@@ -207,10 +213,71 @@ class PhotoMarketplaceService {
             max_downloads_per_photo: Math.max(1, Math.floor(Number(next.maxDownloadsPerPhoto) || 5)),
             watermark_text: (next.watermarkText || DEFAULT_PHOTO_SETTINGS.watermarkText).slice(0, 80),
             require_id_verification: next.requireIdVerification,
+            storage_quota_gb: Math.max(1, Number(next.storageQuotaGb ?? 50) || 50),
+            retention_days: Math.max(7, Math.floor(Number(next.retentionDays ?? 90) || 90)),
+            smart_hd_compression: next.smartHdCompression !== false,
             updated_by: updatedBy || null,
             updated_at: new Date().toISOString(),
         });
         if (error) throw new Error(error.message);
+    }
+
+    /** Returns live storage usage (bytes, photo count, and reclaimable expired originals). */
+    async getStorageUsage(): Promise<{ totalBytes: number; photoCount: number; expiredBytes: number; expiredCount: number }> {
+        const db = requireDb();
+        try {
+            const { data, error } = await db.rpc('photo_get_storage_usage');
+            if (!error && data) {
+                const row = Array.isArray(data) ? data[0] : data;
+                if (row) {
+                    return {
+                        totalBytes: Number(row.total_bytes || 0),
+                        photoCount: Number(row.photo_count || 0),
+                        expiredBytes: Number(row.expired_bytes || 0),
+                        expiredCount: Number(row.expired_count || 0),
+                    };
+                }
+            }
+        } catch {
+            // fallback if migration 567 RPC is not yet imported
+        }
+        const { data } = await db.from('photo_items').select('file_size_bytes, original_path');
+        const rows = data || [];
+        const totalBytes = rows.reduce((sum: number, r: any) => sum + Number(r.file_size_bytes || 0), 0);
+        const photoCount = rows.filter((r: any) => Boolean(r.original_path)).length;
+        return { totalBytes, photoCount, expiredBytes: 0, expiredCount: 0 };
+    }
+
+    /** Removes original files for expired events while preserving sales/order history. */
+    async cleanupExpiredOriginals(): Promise<{ removedCount: number; freedBytes: number }> {
+        const db = requireDb();
+        const nowIso = new Date().toISOString();
+        const { data: expiredEvents, error: evErr } = await db
+            .from('photo_events')
+            .select('id')
+            .not('originals_delete_after', 'is', null)
+            .lt('originals_delete_after', nowIso);
+        if (evErr) throw new Error(evErr.message);
+        const eventIds = (expiredEvents || []).map((e: any) => e.id);
+        if (eventIds.length === 0) return { removedCount: 0, freedBytes: 0 };
+
+        const { data: items, error: itErr } = await db
+            .from('photo_items')
+            .select('id, original_path, file_size_bytes')
+            .in('event_id', eventIds)
+            .neq('original_path', '');
+        if (itErr) throw new Error(itErr.message);
+        const toClean = (items || []).filter((i: any) => Boolean(i.original_path));
+        if (toClean.length === 0) return { removedCount: 0, freedBytes: 0 };
+
+        const paths = toClean.map((i: any) => i.original_path);
+        for (let idx = 0; idx < paths.length; idx += 100) {
+            await db.storage.from('photo-originals').remove(paths.slice(idx, idx + 100)).catch(() => {});
+        }
+        const ids = toClean.map((i: any) => i.id);
+        await db.from('photo_items').update({ original_path: '', file_size_bytes: 0 }).in('id', ids);
+        const freedBytes = toClean.reduce((sum: number, i: any) => sum + Number(i.file_size_bytes || 0), 0);
+        return { removedCount: toClean.length, freedBytes };
     }
 
     // ---------------------------------------------------------- payout tariff
@@ -307,6 +374,10 @@ class PhotoMarketplaceService {
         const accessCode = input.visibility === 'code'
             ? Math.random().toString(36).slice(2, 8).toUpperCase()
             : null;
+        const settings = await this.getSettings();
+        const retentionDays = Math.max(7, Number(settings.retentionDays ?? 90));
+        const baseDate = input.eventDate ? new Date(input.eventDate) : new Date();
+        const deleteAfter = new Date((isNaN(baseDate.getTime()) ? Date.now() : baseDate.getTime()) + retentionDays * 86400 * 1000).toISOString();
         const db = requireDb();
         const { data, error } = await db.from('photo_events').insert({
             photographer_id: photographerId,
@@ -323,6 +394,7 @@ class PhotoMarketplaceService {
             bundle_price: input.bundlePrice ?? null,
             full_album_price: input.fullAlbumPrice ?? null,
             institution_id: input.institutionId || null,
+            originals_delete_after: deleteAfter,
         }).select('*').single();
         if (error) throw new Error(error.message);
         return mapEvent(data);
@@ -404,6 +476,38 @@ class PhotoMarketplaceService {
         }
     }
 
+    /** Smart HD compression: caps oversized camera files at 3000px JPEG (~1.5-2 MB) to stretch the 50 GB quota. */
+    async compressOriginalToHd(file: File): Promise<File> {
+        if (file.size <= 1.5 * 1024 * 1024) return file;
+        const imgUrl = URL.createObjectURL(file);
+        try {
+            const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+                const el = new Image();
+                el.onload = () => resolve(el);
+                el.onerror = () => reject(new Error('Could not read image file.'));
+                el.src = imgUrl;
+            });
+            const maxDim = 3000;
+            const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+            const w = Math.max(1, Math.round(img.naturalWidth * scale));
+            const h = Math.max(1, Math.round(img.naturalHeight * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return file;
+            ctx.drawImage(img, 0, 0, w, h);
+            const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+            if (!blob || blob.size >= file.size) return file;
+            const baseName = file.name.replace(/\.[^.]+$/, '');
+            return new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' });
+        } catch {
+            return file;
+        } finally {
+            URL.revokeObjectURL(imgUrl);
+        }
+    }
+
     /** Uploads clean original to private `photo-originals` bucket and watermarked preview to public storage. */
     async uploadEventPhoto(
         event: PhotoEvent,
@@ -413,17 +517,27 @@ class PhotoMarketplaceService {
         opts?: { album?: string; caption?: string }
     ): Promise<PhotoItem> {
         const db = requireDb();
-        const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+        const settings = await this.getSettings();
+        const uploadFile = settings.smartHdCompression !== false ? await this.compressOriginalToHd(file) : file;
+
+        // Enforce dedicated Photo Marketplace storage quota (default 50 GB)
+        const quotaBytes = Math.max(1, Number(settings.storageQuotaGb ?? 50)) * 1024 * 1024 * 1024;
+        const usage = await this.getStorageUsage();
+        if (usage.totalBytes + uploadFile.size > quotaBytes) {
+            throw new Error(`Photo Marketplace storage quota (${settings.storageQuotaGb ?? 50} GB) reached. Ask Super Admin to clean expired originals or increase the quota.`);
+        }
+
+        const ext = (uploadFile.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
         const uid = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         const originalPath = `${photographerId}/${event.id}/${uid}.${ext}`;
 
-        const { blob: previewBlob, width, height } = await this.createWatermarkedPreview(file, watermarkText);
+        const { blob: previewBlob, width, height } = await this.createWatermarkedPreview(uploadFile, watermarkText);
         const previewFile = new File([previewBlob], `${uid}_preview.jpg`, { type: 'image/jpeg' });
         const previewPath = `photo-previews/${photographerId}/${event.id}/${uid}_preview.jpg`;
 
         const { error: origErr } = await db.storage
             .from('photo-originals')
-            .upload(originalPath, file, { contentType: file.type || 'image/jpeg', upsert: false });
+            .upload(originalPath, uploadFile, { contentType: uploadFile.type || 'image/jpeg', upsert: false });
         if (origErr) throw new Error(`Original upload failed: ${origErr.message}`);
 
         const previewUrl = await apiService.uploadFile('eduai', previewPath, previewFile, 'image/jpeg');
@@ -439,7 +553,7 @@ class PhotoMarketplaceService {
             original_path: originalPath,
             width,
             height,
-            file_size_bytes: file.size,
+            file_size_bytes: uploadFile.size,
         }).select('*').single();
         if (error) throw new Error(error.message);
 

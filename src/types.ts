@@ -8026,6 +8026,9 @@ export interface PhotoMarketplaceSettings {
     maxDownloadsPerPhoto: number;
     watermarkText: string;
     requireIdVerification: boolean;
+    storageQuotaGb?: number;
+    retentionDays?: number;
+    smartHdCompression?: boolean;
     updatedAt?: string;
 }
 
