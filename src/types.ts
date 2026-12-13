@@ -8050,6 +8050,17 @@ export interface Photographer {
     pendingBalance: number;
     totalEarned: number;
     totalWithdrawn: number;
+    studioSlug?: string | null;
+    bio?: string | null;
+    location?: string | null;
+    logoUrl?: string | null;
+    coverUrl?: string | null;
+    letterheadUrl?: string | null;
+    footerImageUrl?: string | null;
+    footerNote?: string | null;
+    accentColor?: string | null;
+    instagramUrl?: string | null;
+    portfolioPhotos?: Array<{ url: string; caption?: string; category?: string }>;
     createdAt?: string;
 }
 

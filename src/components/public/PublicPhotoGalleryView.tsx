@@ -7,6 +7,7 @@ import { apiService } from '../../services/apiService';
 import { photoMarketplaceService, priceCart } from '../../services/photoMarketplaceService';
 import type { CompanyDetails, PhotoServicePackage, User } from '../../types';
 import { PhotographerDashboard } from '../photos/PhotographerDashboard';
+import { PublicPhotographerStudioView } from './PublicPhotographerStudioView';
 
 interface Props {
     initialSlug?: string | null;
@@ -65,6 +66,10 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
     const [mode, setMode] = useState<'gallery' | 'studio'>(() => {
         const params = new URLSearchParams(window.location.search);
         return params.get('studio') === '1' && currentUser ? 'studio' : 'gallery';
+    });
+    const [publicStudioSlug, setPublicStudioSlug] = useState<string | null>(() => {
+        const s = new URLSearchParams(window.location.search).get('studio');
+        return s && s !== '1' ? s : null;
     });
     const [slug, setSlug] = useState<string | null>(initialSlug || null);
     const [directory, setDirectory] = useState<PublicEvent[]>([]);
@@ -430,6 +435,25 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
         return <PhotographerDashboard currentUser={currentUser} onBack={() => setMode('gallery')} />;
     }
 
+    if (publicStudioSlug) {
+        return (
+            <PublicPhotographerStudioView
+                studioSlug={publicStudioSlug}
+                companyDetails={companyDetails}
+                onBackToMarketplace={() => {
+                    setPublicStudioSlug(null);
+                    const url = new URL(window.location.href);
+                    url.searchParams.delete('studio');
+                    window.history.replaceState({}, '', url.toString());
+                }}
+                onOpenEvent={(evSlug) => {
+                    setPublicStudioSlug(null);
+                    openEvent(evSlug);
+                }}
+            />
+        );
+    }
+
     return (
         <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
             {/* Top Bar */}
@@ -549,7 +573,26 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                                 <div>
                                     <h2 className="text-xl font-black">{event.title}</h2>
                                     <p className="text-xs text-slate-500">
-                                        By {photographerLabel(event)} {event.venue ? `· ${event.venue}` : ''} · {fmt(event.price_per_photo)} / photo
+                                        By{' '}
+                                        {event.photographer_id ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    const p = Array.isArray(event.photo_photographers) ? event.photo_photographers[0] : event.photo_photographers;
+                                                    const target = (p as any)?.studio_slug || event.photographer_id!;
+                                                    setPublicStudioSlug(target);
+                                                    const url = new URL(window.location.href);
+                                                    url.searchParams.set('view', 'photos');
+                                                    url.searchParams.set('studio', target);
+                                                    url.searchParams.delete('slug');
+                                                    window.history.replaceState({}, '', url.toString());
+                                                }}
+                                                className="font-bold text-indigo-600 hover:underline"
+                                            >
+                                                {photographerLabel(event)}
+                                            </button>
+                                        ) : photographerLabel(event)}{' '}
+                                        {event.venue ? `· ${event.venue}` : ''} · {fmt(event.price_per_photo)} / photo
                                         {event.bundle_size && event.bundle_price != null ? ` · ${event.bundle_size} for ${fmt(event.bundle_price)}` : ''}
                                         {event.full_album_price != null ? ` · Full album ${fmt(event.full_album_price)}` : ''}
                                     </p>

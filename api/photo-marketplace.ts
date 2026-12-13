@@ -55,6 +55,18 @@ const ensureAuxTables = async (pool: any) => {
                 ADD COLUMN IF NOT EXISTS retention_days INTEGER NOT NULL DEFAULT 90,
                 ADD COLUMN IF NOT EXISTS smart_hd_compression BOOLEAN NOT NULL DEFAULT TRUE,
                 ADD COLUMN IF NOT EXISTS booking_commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 3.00;
+            ALTER TABLE public.photo_photographers
+                ADD COLUMN IF NOT EXISTS studio_slug VARCHAR(80),
+                ADD COLUMN IF NOT EXISTS bio TEXT,
+                ADD COLUMN IF NOT EXISTS location VARCHAR(160),
+                ADD COLUMN IF NOT EXISTS logo_url TEXT,
+                ADD COLUMN IF NOT EXISTS cover_url TEXT,
+                ADD COLUMN IF NOT EXISTS letterhead_url TEXT,
+                ADD COLUMN IF NOT EXISTS footer_image_url TEXT,
+                ADD COLUMN IF NOT EXISTS footer_note TEXT,
+                ADD COLUMN IF NOT EXISTS accent_color VARCHAR(20) DEFAULT '#4f46e5',
+                ADD COLUMN IF NOT EXISTS instagram_url TEXT,
+                ADD COLUMN IF NOT EXISTS portfolio_photos JSONB DEFAULT '[]'::jsonb;
         `).catch(() => {});
         await pool.query(`
             CREATE TABLE IF NOT EXISTS public.photo_service_packages (
@@ -277,7 +289,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const r = await pool.query(`
                 SELECT e.id, e.title, e.event_type, e.description, e.event_date, e.venue, e.slug, e.visibility,
                        e.price_per_photo, e.bundle_size, e.bundle_price, e.full_album_price, e.cover_photo_url, e.created_at,
-                       json_build_object('display_name', p.display_name, 'business_name', p.business_name) AS photo_photographers
+                       json_build_object('id', p.id, 'display_name', p.display_name, 'business_name', p.business_name, 'studio_slug', p.studio_slug, 'logo_url', p.logo_url) AS photo_photographers
                 FROM public.photo_events e
                 LEFT JOIN public.photo_photographers p ON p.id = e.photographer_id
                 WHERE e.status = 'published' AND e.visibility = 'public'
@@ -296,7 +308,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 SELECT e.id, e.photographer_id, e.title, e.event_type, e.description, e.event_date, e.venue, e.slug,
                        e.visibility, e.access_code, e.status, e.price_per_photo, e.bundle_size, e.bundle_price,
                        e.full_album_price, e.cover_photo_url,
-                       json_build_object('display_name', p.display_name, 'business_name', p.business_name) AS photo_photographers
+                       json_build_object('id', p.id, 'display_name', p.display_name, 'business_name', p.business_name, 'studio_slug', p.studio_slug, 'logo_url', p.logo_url) AS photo_photographers
                 FROM public.photo_events e
                 LEFT JOIN public.photo_photographers p ON p.id = e.photographer_id
                 WHERE e.slug = $1
@@ -1081,6 +1093,92 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 }
             }
             return res.status(200).json({ status: 'paid' });
+        }
+
+        if (action === 'photographer_update_branding' && req.method === 'POST') {
+            const b = req.body || {};
+            if (!b.photographerId) return res.status(400).json({ error: 'photographerId is required.' });
+            const cleanSlug = b.studioSlug
+                ? String(b.studioSlug).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64)
+                : null;
+            const r = await pool.query(`
+                UPDATE public.photo_photographers
+                   SET business_name = COALESCE($2, business_name),
+                       studio_slug = $3,
+                       bio = $4,
+                       location = $5,
+                       logo_url = $6,
+                       cover_url = $7,
+                       letterhead_url = $8,
+                       footer_image_url = $9,
+                       footer_note = $10,
+                       accent_color = $11,
+                       instagram_url = $12,
+                       portfolio_photos = $13::jsonb,
+                       updated_at = NOW()
+                 WHERE id = $1
+                 RETURNING *
+            `, [
+                b.photographerId,
+                b.businessName?.trim() || null,
+                cleanSlug || null,
+                b.bio?.trim() || null,
+                b.location?.trim() || null,
+                b.logoUrl || null,
+                b.coverUrl || null,
+                b.letterheadUrl || null,
+                b.footerImageUrl || null,
+                b.footerNote?.trim() || null,
+                b.accentColor || '#4f46e5',
+                b.instagramUrl?.trim() || null,
+                JSON.stringify(Array.isArray(b.portfolioPhotos) ? b.portfolioPhotos.slice(0, 24) : []),
+            ]);
+            return res.status(200).json({ photographer: r.rows[0] });
+        }
+
+        if (action === 'public_studio' && req.method === 'GET') {
+            const slug = String(req.query.slug || '').trim().toLowerCase();
+            const id = String(req.query.id || '').trim();
+            if (!slug && !id) return res.status(400).json({ error: 'Studio slug or id is required.' });
+
+            const phRes = slug
+                ? await pool.query(`
+                    SELECT id, display_name, business_name, phone_number, email, verification_status,
+                           studio_slug, bio, location, logo_url, cover_url, accent_color, instagram_url, portfolio_photos
+                    FROM public.photo_photographers
+                    WHERE LOWER(studio_slug) = $1 OR id::text = $1
+                    LIMIT 1
+                `, [slug])
+                : await pool.query(`
+                    SELECT id, display_name, business_name, phone_number, email, verification_status,
+                           studio_slug, bio, location, logo_url, cover_url, accent_color, instagram_url, portfolio_photos
+                    FROM public.photo_photographers
+                    WHERE id = $1::uuid
+                    LIMIT 1
+                `, [id]);
+
+            const studio = phRes.rows[0];
+            if (!studio || studio.verification_status === 'suspended') {
+                return res.status(404).json({ error: 'Photographer studio not found.' });
+            }
+
+            const [pkgsRes, evsRes] = await Promise.all([
+                pool.query(`SELECT * FROM public.photo_service_packages WHERE photographer_id = $1 AND is_active = TRUE ORDER BY price ASC`, [studio.id]),
+                pool.query(`
+                    SELECT id, title, event_type, description, event_date, venue, slug, visibility,
+                           price_per_photo, bundle_size, bundle_price, full_album_price, cover_photo_url
+                    FROM public.photo_events
+                    WHERE photographer_id = $1 AND status = 'published' AND visibility IN ('public', 'code')
+                    ORDER BY event_date DESC NULLS LAST, created_at DESC
+                    LIMIT 30
+                `, [studio.id]),
+            ]);
+
+            return res.status(200).json({
+                studio,
+                packages: pkgsRes.rows,
+                events: evsRes.rows,
+            });
         }
 
         return res.status(400).json({ error: `Unknown action: ${action}` });
