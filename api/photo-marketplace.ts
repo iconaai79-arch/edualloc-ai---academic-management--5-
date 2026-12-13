@@ -53,7 +53,72 @@ const ensureAuxTables = async (pool: any) => {
             ALTER TABLE public.photo_marketplace_settings
                 ADD COLUMN IF NOT EXISTS storage_quota_gb NUMERIC(8, 2) NOT NULL DEFAULT 50.00,
                 ADD COLUMN IF NOT EXISTS retention_days INTEGER NOT NULL DEFAULT 90,
-                ADD COLUMN IF NOT EXISTS smart_hd_compression BOOLEAN NOT NULL DEFAULT TRUE;
+                ADD COLUMN IF NOT EXISTS smart_hd_compression BOOLEAN NOT NULL DEFAULT TRUE,
+                ADD COLUMN IF NOT EXISTS booking_commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 3.00;
+        `).catch(() => {});
+        await pool.query(`
+            CREATE TABLE IF NOT EXISTS public.photo_service_packages (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                photographer_id UUID NOT NULL REFERENCES public.photo_photographers(id) ON DELETE CASCADE,
+                title VARCHAR(160) NOT NULL,
+                category VARCHAR(60) NOT NULL DEFAULT 'wedding',
+                description TEXT,
+                price NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                deposit_pct NUMERIC(5, 2) NOT NULL DEFAULT 30.00,
+                duration_hours NUMERIC(5, 1),
+                deliverables TEXT,
+                is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE TABLE IF NOT EXISTS public.photo_clients (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                photographer_id UUID NOT NULL REFERENCES public.photo_photographers(id) ON DELETE CASCADE,
+                name VARCHAR(160) NOT NULL,
+                phone_number VARCHAR(25) NOT NULL,
+                email VARCHAR(160),
+                notes TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE TABLE IF NOT EXISTS public.photo_bookings (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                booking_ref VARCHAR(24) NOT NULL UNIQUE,
+                photographer_id UUID NOT NULL REFERENCES public.photo_photographers(id) ON DELETE CASCADE,
+                client_id UUID REFERENCES public.photo_clients(id) ON DELETE SET NULL,
+                package_id UUID REFERENCES public.photo_service_packages(id) ON DELETE SET NULL,
+                client_name VARCHAR(160) NOT NULL,
+                client_phone VARCHAR(25) NOT NULL,
+                client_email VARCHAR(160),
+                event_title VARCHAR(200) NOT NULL,
+                event_type VARCHAR(60) NOT NULL DEFAULT 'wedding',
+                event_date DATE,
+                venue VARCHAR(200),
+                total_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                deposit_required NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                amount_paid NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                booking_commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 3.00,
+                status VARCHAR(30) NOT NULL DEFAULT 'inquiry',
+                notes TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE TABLE IF NOT EXISTS public.photo_booking_payments (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                booking_id UUID NOT NULL REFERENCES public.photo_bookings(id) ON DELETE CASCADE,
+                photographer_id UUID NOT NULL REFERENCES public.photo_photographers(id) ON DELETE CASCADE,
+                payment_type VARCHAR(20) NOT NULL DEFAULT 'deposit',
+                payment_method VARCHAR(20) NOT NULL DEFAULT 'mpesa',
+                gross_amount NUMERIC(12, 2) NOT NULL,
+                commission_pct_applied NUMERIC(5, 2) NOT NULL DEFAULT 3.00,
+                platform_commission NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                photographer_earning NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                mpesa_receipt VARCHAR(60),
+                checkout_request_id TEXT,
+                status VARCHAR(20) NOT NULL DEFAULT 'pending',
+                paid_at TIMESTAMPTZ,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
         `).catch(() => {});
         _schemaChecked = true;
     } catch (e) {
@@ -126,6 +191,7 @@ const getSettingsRow = async (pool: any) => {
         storage_quota_gb: 50,
         retention_days: 90,
         smart_hd_compression: true,
+        booking_commission_pct: 3,
     };
 };
 
@@ -480,13 +546,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const s = req.body?.settings || {};
             const pct = Number(s.commissionPct);
             if (!isFinite(pct) || pct < 0 || pct > 100) return res.status(400).json({ error: 'Commission must be between 0 and 100%.' });
+            const bookingPct = Math.min(100, Math.max(0, Number(s.bookingCommissionPct ?? 3) || 0));
             await pool.query(`
                 INSERT INTO public.photo_marketplace_settings (
                     id, is_enabled, commission_pct, min_withdrawal, payout_hold_hours,
                     download_expiry_hours, max_downloads_per_photo, watermark_text,
                     require_id_verification, storage_quota_gb, retention_days, smart_hd_compression,
-                    updated_by, updated_at
-                ) VALUES (1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW())
+                    booking_commission_pct, updated_by, updated_at
+                ) VALUES (1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW())
                 ON CONFLICT (id) DO UPDATE SET
                     is_enabled = EXCLUDED.is_enabled,
                     commission_pct = EXCLUDED.commission_pct,
@@ -499,6 +566,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     storage_quota_gb = EXCLUDED.storage_quota_gb,
                     retention_days = EXCLUDED.retention_days,
                     smart_hd_compression = EXCLUDED.smart_hd_compression,
+                    booking_commission_pct = EXCLUDED.booking_commission_pct,
                     updated_by = EXCLUDED.updated_by,
                     updated_at = NOW()
             `, [
@@ -511,6 +579,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 Math.max(1, Number(s.storageQuotaGb ?? 50) || 50),
                 Math.max(7, Math.floor(Number(s.retentionDays ?? 90) || 90)),
                 s.smartHdCompression !== false,
+                bookingPct,
                 req.body?.updatedBy || null,
             ]);
             return res.status(200).json({ ok: true });
@@ -788,6 +857,230 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             } finally {
                 client.release();
             }
+        }
+
+        // =====================================================================
+        // STUDIO CRM, SERVICE PACKAGES, BOOKINGS & DEPOSIT INVOICING
+        // =====================================================================
+        if (action === 'packages_list') {
+            const photographerId = String(req.query.photographerId || '');
+            const activeOnly = req.query.activeOnly === '1';
+            if (!photographerId) return res.status(200).json({ packages: [] });
+            const r = await pool.query(
+                `SELECT * FROM public.photo_service_packages WHERE photographer_id = $1 ${activeOnly ? 'AND is_active = TRUE' : ''} ORDER BY price ASC`,
+                [photographerId]
+            );
+            return res.status(200).json({ packages: r.rows });
+        }
+
+        if (action === 'package_save' && req.method === 'POST') {
+            const b = req.body || {};
+            if (!b.photographerId || !b.title) return res.status(400).json({ error: 'Package title is required.' });
+            if (b.id) {
+                const r = await pool.query(`
+                    UPDATE public.photo_service_packages
+                       SET title = $2, category = $3, description = $4, price = $5, deposit_pct = $6,
+                           duration_hours = $7, deliverables = $8, is_active = $9, updated_at = NOW()
+                     WHERE id = $1 RETURNING *
+                `, [b.id, String(b.title).trim(), b.category || 'wedding', b.description || null, Number(b.price) || 0,
+                    Math.min(100, Math.max(0, Number(b.depositPct ?? 30))), b.durationHours || null, b.deliverables || null, b.isActive !== false]);
+                return res.status(200).json({ pkg: r.rows[0] });
+            }
+            const r = await pool.query(`
+                INSERT INTO public.photo_service_packages (photographer_id, title, category, description, price, deposit_pct, duration_hours, deliverables, is_active)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *
+            `, [b.photographerId, String(b.title).trim(), b.category || 'wedding', b.description || null, Number(b.price) || 0,
+                Math.min(100, Math.max(0, Number(b.depositPct ?? 30))), b.durationHours || null, b.deliverables || null, b.isActive !== false]);
+            return res.status(200).json({ pkg: r.rows[0] });
+        }
+
+        if (action === 'package_delete' && req.method === 'POST') {
+            await pool.query(`DELETE FROM public.photo_service_packages WHERE id = $1`, [req.body?.packageId]);
+            return res.status(200).json({ ok: true });
+        }
+
+        if (action === 'clients_list') {
+            const photographerId = String(req.query.photographerId || '');
+            const r = await pool.query(`
+                SELECT c.*,
+                       COALESCE(SUM(b.total_amount) FILTER (WHERE b.status <> 'cancelled'), 0) AS total_billed,
+                       COALESCE(SUM(b.amount_paid) FILTER (WHERE b.status <> 'cancelled'), 0) AS total_paid,
+                       COUNT(b.id) FILTER (WHERE b.status <> 'cancelled')::int AS bookings_count
+                FROM public.photo_clients c
+                LEFT JOIN public.photo_bookings b ON b.client_id = c.id
+                WHERE c.photographer_id = $1
+                GROUP BY c.id
+                ORDER BY c.created_at DESC
+            `, [photographerId]);
+            return res.status(200).json({ clients: r.rows });
+        }
+
+        if (action === 'client_save' && req.method === 'POST') {
+            const b = req.body || {};
+            if (!b.photographerId || !b.name || !b.phoneNumber) return res.status(400).json({ error: 'Client name and phone are required.' });
+            const phone = normalizePhone(b.phoneNumber) || String(b.phoneNumber).trim();
+            if (b.id) {
+                const r = await pool.query(
+                    `UPDATE public.photo_clients SET name=$2, phone_number=$3, email=$4, notes=$5, updated_at=NOW() WHERE id=$1 RETURNING *`,
+                    [b.id, String(b.name).trim(), phone, b.email?.trim() || null, b.notes?.trim() || null]
+                );
+                return res.status(200).json({ client: r.rows[0] });
+            }
+            const r = await pool.query(
+                `INSERT INTO public.photo_clients (photographer_id, name, phone_number, email, notes) VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+                [b.photographerId, String(b.name).trim(), phone, b.email?.trim() || null, b.notes?.trim() || null]
+            );
+            return res.status(200).json({ client: r.rows[0] });
+        }
+
+        if (action === 'client_delete' && req.method === 'POST') {
+            await pool.query(`DELETE FROM public.photo_clients WHERE id = $1`, [req.body?.clientId]);
+            return res.status(200).json({ ok: true });
+        }
+
+        if (action === 'bookings_list') {
+            const photographerId = String(req.query.photographerId || '');
+            const r = await pool.query(`SELECT * FROM public.photo_bookings WHERE photographer_id = $1 ORDER BY event_date DESC NULLS LAST, created_at DESC LIMIT 200`, [photographerId]);
+            return res.status(200).json({ bookings: r.rows });
+        }
+
+        if (action === 'booking_create' && req.method === 'POST') {
+            const b = req.body || {};
+            const phone = normalizePhone(b.clientPhone);
+            if (!b.photographerId || !b.clientName || !phone || !b.eventTitle) {
+                return res.status(400).json({ error: 'Client name, phone, and event title are required.' });
+            }
+            const settingsRow = await getSettingsRow(pool);
+            const bookingCommissionPct = Number(settingsRow.booking_commission_pct ?? 3);
+
+            // Auto-link or create Client CRM entry
+            let clientId = b.clientId || null;
+            if (!clientId) {
+                const existing = await pool.query(
+                    `SELECT id FROM public.photo_clients WHERE photographer_id = $1 AND phone_number = $2 LIMIT 1`,
+                    [b.photographerId, phone]
+                );
+                if (existing.rows[0]?.id) {
+                    clientId = existing.rows[0].id;
+                } else {
+                    const ins = await pool.query(
+                        `INSERT INTO public.photo_clients (photographer_id, name, phone_number, email) VALUES ($1,$2,$3,$4) RETURNING id`,
+                        [b.photographerId, String(b.clientName).trim(), phone, b.clientEmail?.trim() || null]
+                    );
+                    clientId = ins.rows[0].id;
+                }
+            }
+
+            let totalAmount = round2(Math.max(0, Number(b.totalAmount || 0)));
+            let depositRequired = round2(Math.max(0, Number(b.depositRequired ?? 0)));
+            if (b.packageId) {
+                const pkRes = await pool.query(`SELECT price, deposit_pct FROM public.photo_service_packages WHERE id = $1 LIMIT 1`, [b.packageId]);
+                if (pkRes.rows[0]) {
+                    if (!(totalAmount > 0)) totalAmount = round2(Number(pkRes.rows[0].price || 0));
+                    if (!(depositRequired > 0)) depositRequired = round2(totalAmount * (Number(pkRes.rows[0].deposit_pct ?? 30) / 100));
+                }
+            }
+            if (depositRequired > totalAmount) depositRequired = totalAmount;
+
+            const bookingRef = `BKG-${Date.now().toString(36).toUpperCase().slice(-5)}${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+            const r = await pool.query(`
+                INSERT INTO public.photo_bookings (
+                    booking_ref, photographer_id, client_id, package_id, client_name, client_phone, client_email,
+                    event_title, event_type, event_date, venue, total_amount, deposit_required, amount_paid,
+                    booking_commission_pct, status, notes
+                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,0,$14,$15,$16)
+                RETURNING *
+            `, [
+                bookingRef, b.photographerId, clientId, b.packageId || null,
+                String(b.clientName).trim(), phone, b.clientEmail?.trim() || null,
+                String(b.eventTitle).trim(), b.eventType || 'wedding', b.eventDate || null, b.venue?.trim() || null,
+                totalAmount, depositRequired, bookingCommissionPct, b.status || 'quoted', b.notes?.trim() || null
+            ]);
+            return res.status(200).json({ booking: r.rows[0] });
+        }
+
+        if (action === 'booking_update_status' && req.method === 'POST') {
+            const { bookingId, status, notes } = req.body || {};
+            const r = await pool.query(
+                `UPDATE public.photo_bookings SET status = COALESCE($2, status), notes = COALESCE($3, notes), updated_at = NOW() WHERE id = $1 RETURNING *`,
+                [bookingId, status || null, notes !== undefined ? notes : null]
+            );
+            return res.status(200).json({ booking: r.rows[0] });
+        }
+
+        if (action === 'booking_pay_init' && req.method === 'POST') {
+            const { bookingId, amount, paymentType, paymentMethod, mpesaReceipt, manual } = req.body || {};
+            const gross = round2(Number(amount || 0));
+            if (!bookingId || !(gross > 0)) return res.status(400).json({ error: 'Booking and valid amount are required.' });
+
+            const bRes = await pool.query(`SELECT * FROM public.photo_bookings WHERE id = $1 LIMIT 1`, [bookingId]);
+            const booking = bRes.rows[0];
+            if (!booking) return res.status(404).json({ error: 'Booking not found.' });
+
+            const pct = manual ? 0 : Number(booking.booking_commission_pct ?? 3);
+            const commission = round2(gross * (pct / 100));
+            const earning = round2(gross - commission);
+
+            const pRes = await pool.query(`
+                INSERT INTO public.photo_booking_payments (
+                    booking_id, photographer_id, payment_type, payment_method, gross_amount,
+                    commission_pct_applied, platform_commission, photographer_earning, mpesa_receipt, status, paid_at
+                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *
+            `, [
+                booking.id, booking.photographer_id, paymentType || 'deposit', paymentMethod || (manual ? 'cash' : 'mpesa'),
+                gross, pct, commission, earning, mpesaReceipt || null, manual ? 'paid' : 'pending', manual ? new Date().toISOString() : null
+            ]);
+
+            if (manual) {
+                const newPaid = round2(Number(booking.amount_paid || 0) + gross);
+                const nextStatus = ['inquiry', 'quoted'].includes(booking.status)
+                    ? (newPaid >= Number(booking.deposit_required || 0) ? 'confirmed' : 'deposit_paid')
+                    : booking.status;
+                await pool.query(
+                    `UPDATE public.photo_bookings SET amount_paid = $2, status = $3, updated_at = NOW() WHERE id = $1`,
+                    [booking.id, newPaid, nextStatus]
+                );
+            }
+
+            return res.status(200).json({ payment: pRes.rows[0], bookingRef: booking.booking_ref });
+        }
+
+        if (action === 'booking_pay_confirm' && req.method === 'POST') {
+            const { paymentId, checkoutRequestId, mpesaReceipt } = req.body || {};
+            const pRes = await pool.query(`SELECT * FROM public.photo_booking_payments WHERE id = $1 LIMIT 1`, [paymentId]);
+            const pay = pRes.rows[0];
+            if (!pay) return res.status(404).json({ error: 'Payment record not found.' });
+
+            if (pay.status !== 'paid') {
+                const upd = await pool.query(`
+                    UPDATE public.photo_booking_payments
+                       SET status = 'paid', checkout_request_id = COALESCE($2, checkout_request_id),
+                           mpesa_receipt = COALESCE($3, mpesa_receipt), paid_at = NOW()
+                     WHERE id = $1 AND status = 'pending' RETURNING *
+                `, [pay.id, checkoutRequestId || null, mpesaReceipt || null]);
+
+                if (upd.rows.length > 0) {
+                    const bRes = await pool.query(`SELECT * FROM public.photo_bookings WHERE id = $1`, [pay.booking_id]);
+                    const booking = bRes.rows[0];
+                    if (booking) {
+                        const newPaid = round2(Number(booking.amount_paid || 0) + Number(pay.gross_amount || 0));
+                        const nextStatus = ['inquiry', 'quoted'].includes(booking.status)
+                            ? (newPaid >= Number(booking.deposit_required || 0) ? 'confirmed' : 'deposit_paid')
+                            : booking.status;
+                        await pool.query(
+                            `UPDATE public.photo_bookings SET amount_paid = $2, status = $3, updated_at = NOW() WHERE id = $1`,
+                            [booking.id, newPaid, nextStatus]
+                        );
+                    }
+                    const earning = Number(pay.photographer_earning || 0);
+                    await pool.query(`
+                        UPDATE public.photo_photographers
+                           SET available_balance = available_balance + $2, total_earned = total_earned + $2, updated_at = NOW()
+                         WHERE id = $1
+                    `, [pay.photographer_id, earning]);
+                }
+            }
+            return res.status(200).json({ status: 'paid' });
         }
 
         return res.status(400).json({ error: `Unknown action: ${action}` });

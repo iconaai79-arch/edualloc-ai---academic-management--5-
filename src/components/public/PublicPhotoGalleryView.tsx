@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     Camera, Check, Download, Flag, Lock, Phone, Search, ShoppingBag,
-    Sparkles, X, ArrowLeft, Loader2, CheckCircle2, AlertCircle
+    Sparkles, X, ArrowLeft, Loader2, CheckCircle2, AlertCircle, Calendar
 } from 'lucide-react';
 import { apiService } from '../../services/apiService';
-import { priceCart } from '../../services/photoMarketplaceService';
-import type { CompanyDetails, User } from '../../types';
+import { photoMarketplaceService, priceCart } from '../../services/photoMarketplaceService';
+import type { CompanyDetails, PhotoServicePackage, User } from '../../types';
 import { PhotographerDashboard } from '../photos/PhotographerDashboard';
 
 interface Props {
@@ -99,6 +99,110 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
     const [recoverPhone, setRecoverPhone] = useState('');
     const [recovering, setRecovering] = useState(false);
     const [recoveredOrders, setRecoveredOrders] = useState<any[] | null>(null);
+
+    // Book This Photographer modal
+    const [showBookModal, setShowBookModal] = useState(false);
+    const [studioPackages, setStudioPackages] = useState<PhotoServicePackage[]>([]);
+    const [bookForm, setBookForm] = useState({
+        packageId: '', clientName: '', clientPhone: '', eventTitle: '', eventType: 'wedding', eventDate: '', venue: '', notes: '', payDepositNow: true
+    });
+    const [bookState, setBookState] = useState<'idle' | 'submitting' | 'polling' | 'done' | 'error'>('idle');
+    const [bookMsg, setBookMsg] = useState('');
+
+    const openBookModal = async () => {
+        if (!event?.photographer_id) return;
+        setBookState('idle');
+        setBookMsg('');
+        setShowBookModal(true);
+        const pkgs = await photoMarketplaceService.listPackages(event.photographer_id, true).catch(() => []);
+        setStudioPackages(pkgs);
+        if (pkgs.length > 0) {
+            setBookForm(f => ({ ...f, packageId: pkgs[0].id, eventType: pkgs[0].category || 'wedding' }));
+        }
+    };
+
+    const handleBookSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!event?.photographer_id) return;
+        setBookState('submitting');
+        setBookMsg('Creating your booking...');
+        try {
+            const pkg = studioPackages.find(p => p.id === bookForm.packageId);
+            const created = await photoMarketplaceService.createBooking({
+                photographerId: event.photographer_id,
+                packageId: pkg?.id || null,
+                clientName: bookForm.clientName,
+                clientPhone: bookForm.clientPhone,
+                eventTitle: bookForm.eventTitle || `${bookForm.clientName} ${bookForm.eventType}`,
+                eventType: pkg?.category || bookForm.eventType,
+                eventDate: bookForm.eventDate || undefined,
+                venue: bookForm.venue || undefined,
+                totalAmount: pkg?.price || 0,
+                depositRequired: pkg ? Math.round(pkg.price * (pkg.depositPct / 100)) : 0,
+                status: 'inquiry',
+                notes: bookForm.notes || undefined,
+            });
+
+            if (bookForm.payDepositNow && created.depositRequired > 0) {
+                setBookMsg(`Sending M-Pesa deposit prompt (${fmt(created.depositRequired)}) to ${bookForm.clientPhone}...`);
+                const init = await photoMarketplaceService.recordBookingPayment({
+                    bookingId: created.id,
+                    amount: created.depositRequired,
+                    paymentType: 'deposit',
+                    paymentMethod: 'mpesa',
+                    manual: false,
+                });
+                const stk = await apiService.initiateMpesaStkPush({
+                    phoneNumber: bookForm.clientPhone,
+                    amount: created.depositRequired,
+                    accountReference: created.bookingRef,
+                    transactionDesc: `Photo Booking Deposit ${created.bookingRef}`,
+                    payerName: bookForm.clientName,
+                    config: companyDetails?.mpesaConfig,
+                    metadata: { type: 'photo_booking_deposit', bookingId: created.id, paymentId: init.payment.id },
+                });
+                const reqId = stk?.CheckoutRequestID || stk?.checkoutRequestId || stk?.requestId || stk?.MerchantRequestID;
+                if (!reqId) {
+                    setBookState('done');
+                    setBookMsg(`Booking ${created.bookingRef} saved! M-Pesa prompt could not be triggered right now — the photographer will follow up with you.`);
+                    return;
+                }
+                setBookState('polling');
+                setBookMsg('Enter your M-Pesa PIN on your phone to confirm your booking deposit...');
+                const provider: 'kcb' | 'mpesa' = stk?.provider === 'mpesa' ? 'mpesa' : 'kcb';
+                const started = Date.now();
+                const timer = window.setInterval(async () => {
+                    if (Date.now() - started > 90_000) {
+                        window.clearInterval(timer);
+                        setBookState('done');
+                        setBookMsg(`Booking ${created.bookingRef} saved! If you completed M-Pesa, your date will be confirmed shortly.`);
+                        return;
+                    }
+                    try {
+                        const st = await apiService.checkMpesaStkStatus(reqId, companyDetails?.mpesaConfig, undefined, provider);
+                        const code = st?.ResultCode ?? st?.resultCode;
+                        const s = String(st?.status || '').toLowerCase();
+                        if (code === 0 || code === '0' || s === 'completed' || s === 'paid' || s === 'success') {
+                            window.clearInterval(timer);
+                            await photoMarketplaceService.confirmBookingPayment(init.payment.id, reqId, st?.mpesaReceiptNumber || st?.MpesaReceiptNumber || undefined);
+                            setBookState('done');
+                            setBookMsg(`Deposit confirmed! Booking ${created.bookingRef} is now LOCKED for ${bookForm.eventDate || 'your event'}.`);
+                        } else if (code != null && String(code) !== '' && String(code) !== '0' && s !== 'pending') {
+                            window.clearInterval(timer);
+                            setBookState('done');
+                            setBookMsg(`Booking inquiry ${created.bookingRef} saved (deposit cancelled). The photographer can follow up with you.`);
+                        }
+                    } catch { /* keep polling */ }
+                }, 3500);
+            } else {
+                setBookState('done');
+                setBookMsg(`Booking request ${created.bookingRef} sent to ${photographerLabel(event)}! They will contact you shortly.`);
+            }
+        } catch (err: any) {
+            setBookState('error');
+            setBookMsg(err?.message || 'Could not submit booking.');
+        }
+    };
 
     const loadDirectory = useCallback(async () => {
         setLoading(true);
@@ -451,13 +555,22 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                                     </p>
                                 </div>
                             </div>
-                            {photos.length > 0 && (
-                                <button
-                                    onClick={() => setCartIds(cartIds.length === photos.length ? [] : photos.map(p => p.id))}
-                                    className="px-3.5 py-2 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-black uppercase">
-                                    {cartIds.length === photos.length ? 'Clear Selection' : `Select All (${photos.length})`}
-                                </button>
-                            )}
+                            <div className="flex flex-wrap items-center gap-2">
+                                {event.photographer_id && (
+                                    <button
+                                        onClick={openBookModal}
+                                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black uppercase shadow-sm">
+                                        <Calendar className="w-3.5 h-3.5" /> Book Photographer
+                                    </button>
+                                )}
+                                {photos.length > 0 && (
+                                    <button
+                                        onClick={() => setCartIds(cartIds.length === photos.length ? [] : photos.map(p => p.id))}
+                                        className="px-3.5 py-2 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-black uppercase">
+                                        {cartIds.length === photos.length ? 'Clear Selection' : `Select All (${photos.length})`}
+                                    </button>
+                                )}
+                            </div>
                         </div>
 
                         {albums.length > 0 && (
@@ -610,6 +723,80 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                                 <button type="submit" disabled={payState === 'creating' || payState === 'stk_sent' || payState === 'polling'}
                                     className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-widest disabled:opacity-60">
                                     {payState === 'polling' ? 'Waiting for M-Pesa PIN...' : `Pay ${fmt(cartPricing.amount)} via M-Pesa`}
+                                </button>
+                            </form>
+                        )}
+                    </div>
+                </div>
+            )}
+
+            {/* BOOK THIS PHOTOGRAPHER MODAL */}
+            {showBookModal && event && (
+                <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => bookState !== 'polling' && setShowBookModal(false)}>
+                    <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+                        <div className="flex items-center justify-between">
+                            <div>
+                                <h3 className="text-lg font-black">Book {photographerLabel(event)}</h3>
+                                <p className="text-xs text-slate-500">Reserve your event date &amp; pay deposit via M-Pesa.</p>
+                            </div>
+                            {bookState !== 'polling' && <button onClick={() => setShowBookModal(false)}><X className="w-5 h-5" /></button>}
+                        </div>
+
+                        {bookState === 'done' ? (
+                            <div className="space-y-4">
+                                <div className="p-4 rounded-2xl bg-emerald-50 text-emerald-800 text-xs font-bold flex items-center gap-2">
+                                    <CheckCircle2 className="w-5 h-5 shrink-0" />
+                                    <span>{bookMsg}</span>
+                                </div>
+                                <button onClick={() => setShowBookModal(false)} className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-black uppercase">Done</button>
+                            </div>
+                        ) : (
+                            <form onSubmit={handleBookSubmit} className="space-y-3">
+                                {studioPackages.length > 0 && (
+                                    <div>
+                                        <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Select Package</label>
+                                        <select className="form-select w-full rounded-xl text-sm" value={bookForm.packageId}
+                                            onChange={e => setBookForm({ ...bookForm, packageId: e.target.value })}>
+                                            {studioPackages.map(p => (
+                                                <option key={p.id} value={p.id}>
+                                                    {p.title} — {fmt(p.price)} (Dep {p.depositPct}%: {fmt(Math.round(p.price * p.depositPct / 100))})
+                                                </option>
+                                            ))}
+                                            <option value="">Custom Quote / Inquiry Only</option>
+                                        </select>
+                                    </div>
+                                )}
+                                <input required placeholder="Your Full Name *" className="form-input w-full rounded-xl text-sm" value={bookForm.clientName}
+                                    onChange={e => setBookForm({ ...bookForm, clientName: e.target.value })} />
+                                <input required placeholder="M-Pesa Phone Number (07XX...) *" className="form-input w-full rounded-xl text-sm" value={bookForm.clientPhone}
+                                    onChange={e => setBookForm({ ...bookForm, clientPhone: e.target.value })} />
+                                <input required placeholder="Event Title (e.g. Sarah's Graduation / Wedding) *" className="form-input w-full rounded-xl text-sm" value={bookForm.eventTitle}
+                                    onChange={e => setBookForm({ ...bookForm, eventTitle: e.target.value })} />
+                                <div className="grid grid-cols-2 gap-3">
+                                    <input type="date" className="form-input w-full rounded-xl text-sm" value={bookForm.eventDate}
+                                        onChange={e => setBookForm({ ...bookForm, eventDate: e.target.value })} />
+                                    <input placeholder="Venue / Location" className="form-input w-full rounded-xl text-sm" value={bookForm.venue}
+                                        onChange={e => setBookForm({ ...bookForm, venue: e.target.value })} />
+                                </div>
+                                {(() => {
+                                    const selPkg = studioPackages.find(p => p.id === bookForm.packageId);
+                                    const dep = selPkg ? Math.round(selPkg.price * (selPkg.depositPct / 100)) : 0;
+                                    return dep > 0 ? (
+                                        <label className="flex items-center gap-2 text-xs font-bold p-3 rounded-xl bg-emerald-50 text-emerald-800">
+                                            <input type="checkbox" checked={bookForm.payDepositNow} onChange={e => setBookForm({ ...bookForm, payDepositNow: e.target.checked })} />
+                                            Lock my date now by paying {fmt(dep)} deposit via M-Pesa
+                                        </label>
+                                    ) : null;
+                                })()}
+                                {bookMsg && (
+                                    <div className={`p-3 rounded-xl text-xs font-bold flex items-center gap-2 ${bookState === 'error' ? 'bg-rose-50 text-rose-700' : 'bg-indigo-50 text-indigo-700'}`}>
+                                        {bookState === 'error' ? <AlertCircle className="w-4 h-4 shrink-0" /> : <Loader2 className="w-4 h-4 animate-spin shrink-0" />}
+                                        <span>{bookMsg}</span>
+                                    </div>
+                                )}
+                                <button type="submit" disabled={bookState === 'submitting' || bookState === 'polling'}
+                                    className="w-full py-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black uppercase tracking-wider disabled:opacity-60">
+                                    {bookState === 'polling' ? 'Waiting for M-Pesa PIN...' : 'Confirm Booking'}
                                 </button>
                             </form>
                         )}

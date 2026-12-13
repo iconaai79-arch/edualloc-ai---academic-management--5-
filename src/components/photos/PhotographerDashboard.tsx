@@ -17,6 +17,7 @@ import type {
     PhotoWithdrawal,
     User,
 } from '../../types';
+import { PhotographerBusinessTabs } from './PhotographerBusinessTabs';
 
 interface Props {
     currentUser: User;
@@ -43,7 +44,7 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack }) 
     const [orders, setOrders] = useState<PhotoOrder[]>([]);
     const [withdrawals, setWithdrawals] = useState<PhotoWithdrawal[]>([]);
     const [loading, setLoading] = useState(true);
-    const [tab, setTab] = useState<'events' | 'sales' | 'withdrawals'>('events');
+    const [tab, setTab] = useState<'events' | 'bookings' | 'clients' | 'packages' | 'sales' | 'withdrawals'>('events');
     const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
     // Registration form
@@ -387,16 +388,30 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack }) 
             </div>
 
             {/* Tabs */}
-            <div className="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
-                {(['events', 'sales', 'withdrawals'] as const).map(k => (
+            <div className="flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+                {(['events', 'bookings', 'clients', 'packages', 'sales', 'withdrawals'] as const).map(k => (
                     <button key={k} onClick={() => { setTab(k); if (k !== 'events') setSelectedEvent(null); }}
                         className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider ${
                             tab === k ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
                         }`}>
-                        {k === 'events' ? `My Events (${events.length})` : k === 'sales' ? `Sales (${orders.length})` : `Withdrawals (${withdrawals.length})`}
+                        {k === 'events' ? `My Events (${events.length})`
+                            : k === 'bookings' ? 'Bookings & Invoices'
+                            : k === 'clients' ? 'Clients CRM'
+                            : k === 'packages' ? 'Service Packages'
+                            : k === 'sales' ? `Photo Sales (${orders.length})`
+                            : `Withdrawals (${withdrawals.length})`}
                     </button>
                 ))}
             </div>
+
+            {(tab === 'bookings' || tab === 'clients' || tab === 'packages') && (
+                <PhotographerBusinessTabs
+                    photographer={photographer}
+                    activeSection={tab}
+                    onFlash={flash}
+                    onWalletChanged={() => loadAll()}
+                />
+            )}
 
             {/* EVENTS TAB */}
             {tab === 'events' && !selectedEvent && (

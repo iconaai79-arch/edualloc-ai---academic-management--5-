@@ -8029,6 +8029,7 @@ export interface PhotoMarketplaceSettings {
     storageQuotaGb?: number;
     retentionDays?: number;
     smartHdCompression?: boolean;
+    bookingCommissionPct?: number;
     updatedAt?: string;
 }
 
@@ -8128,4 +8129,56 @@ export interface PhotoWithdrawal {
     failureReason?: string | null;
     requestedAt?: string;
     processedAt?: string | null;
+}
+
+export interface PhotoServicePackage {
+    id: string;
+    photographerId: string;
+    title: string;
+    category: string;
+    description?: string | null;
+    price: number;
+    depositPct: number;
+    durationHours?: number | null;
+    deliverables?: string | null;
+    isActive: boolean;
+    createdAt?: string;
+}
+
+export interface PhotoClient {
+    id: string;
+    photographerId: string;
+    name: string;
+    phoneNumber: string;
+    email?: string | null;
+    notes?: string | null;
+    totalBilled?: number;
+    totalPaid?: number;
+    bookingsCount?: number;
+    createdAt?: string;
+}
+
+export type PhotoBookingStatus = 'inquiry' | 'quoted' | 'deposit_paid' | 'confirmed' | 'shot' | 'editing' | 'delivered' | 'cancelled';
+
+export interface PhotoBooking {
+    id: string;
+    bookingRef: string;
+    photographerId: string;
+    clientId?: string | null;
+    packageId?: string | null;
+    clientName: string;
+    clientPhone: string;
+    clientEmail?: string | null;
+    eventTitle: string;
+    eventType: string;
+    eventDate?: string | null;
+    venue?: string | null;
+    totalAmount: number;
+    depositRequired: number;
+    amountPaid: number;
+    balanceDue: number;
+    bookingCommissionPct: number;
+    status: PhotoBookingStatus;
+    notes?: string | null;
+    createdAt?: string;
 }

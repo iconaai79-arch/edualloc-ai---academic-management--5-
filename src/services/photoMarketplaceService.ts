@@ -1,8 +1,9 @@
 import { apiService } from './apiService';
 import { walletService } from './walletService';
 import type {
-    ConvenienceFeeConfig, Photographer, PhotoEvent, PhotoItem, PhotoMarketplaceSettings,
-    PhotoOrder, PhotoPricingMode, PhotoWithdrawal
+    ConvenienceFeeConfig, Photographer, PhotoBooking, PhotoBookingStatus, PhotoClient,
+    PhotoEvent, PhotoItem, PhotoMarketplaceSettings, PhotoOrder, PhotoPricingMode,
+    PhotoServicePackage, PhotoWithdrawal
 } from '../types';
 
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -19,6 +20,7 @@ export const DEFAULT_PHOTO_SETTINGS: PhotoMarketplaceSettings = {
     storageQuotaGb: 50,
     retentionDays: 90,
     smartHdCompression: true,
+    bookingCommissionPct: 3,
 };
 
 export const resolveCommissionPct = (
@@ -73,6 +75,7 @@ const mapSettings = (r: any): PhotoMarketplaceSettings => ({
     storageQuotaGb: Number(r.storage_quota_gb ?? 50),
     retentionDays: Number(r.retention_days ?? 90),
     smartHdCompression: r.smart_hd_compression !== false,
+    bookingCommissionPct: Number(r.booking_commission_pct ?? 3),
     updatedAt: r.updated_at,
 });
 
@@ -436,6 +439,169 @@ class PhotoMarketplaceService {
 
     async rejectWithdrawal(withdrawalId: string, reason?: string, failed = false): Promise<void> {
         await callApi('withdraw_reject', { method: 'POST', body: { withdrawalId, reason, failed } });
+    }
+
+    // -------------------------------------- Studio Packages, Clients CRM & Bookings
+    async listPackages(photographerId: string, activeOnly = false): Promise<PhotoServicePackage[]> {
+        const data = await callApi<{ packages: any[] }>('packages_list', {
+            query: { photographerId, activeOnly: activeOnly ? '1' : '0' },
+        });
+        return (data.packages || []).map((r: any) => ({
+            id: r.id,
+            photographerId: r.photographer_id,
+            title: r.title,
+            category: r.category,
+            description: r.description,
+            price: Number(r.price || 0),
+            depositPct: Number(r.deposit_pct ?? 30),
+            durationHours: r.duration_hours == null ? null : Number(r.duration_hours),
+            deliverables: r.deliverables,
+            isActive: r.is_active !== false,
+            createdAt: r.created_at,
+        }));
+    }
+
+    async savePackage(input: Partial<PhotoServicePackage> & { photographerId: string; title: string }): Promise<PhotoServicePackage> {
+        const data = await callApi<{ pkg: any }>('package_save', { method: 'POST', body: input });
+        const r = data.pkg;
+        return {
+            id: r.id, photographerId: r.photographer_id, title: r.title, category: r.category,
+            description: r.description, price: Number(r.price || 0), depositPct: Number(r.deposit_pct ?? 30),
+            durationHours: r.duration_hours == null ? null : Number(r.duration_hours),
+            deliverables: r.deliverables, isActive: r.is_active !== false, createdAt: r.created_at,
+        };
+    }
+
+    async deletePackage(packageId: string): Promise<void> {
+        await callApi('package_delete', { method: 'POST', body: { packageId } });
+    }
+
+    async listClients(photographerId: string): Promise<PhotoClient[]> {
+        const data = await callApi<{ clients: any[] }>('clients_list', { query: { photographerId } });
+        return (data.clients || []).map((r: any) => ({
+            id: r.id,
+            photographerId: r.photographer_id,
+            name: r.name,
+            phoneNumber: r.phone_number,
+            email: r.email,
+            notes: r.notes,
+            totalBilled: Number(r.total_billed || 0),
+            totalPaid: Number(r.total_paid || 0),
+            bookingsCount: Number(r.bookings_count || 0),
+            createdAt: r.created_at,
+        }));
+    }
+
+    async saveClient(input: Partial<PhotoClient> & { photographerId: string; name: string; phoneNumber: string }): Promise<void> {
+        await callApi('client_save', { method: 'POST', body: input });
+    }
+
+    async deleteClient(clientId: string): Promise<void> {
+        await callApi('client_delete', { method: 'POST', body: { clientId } });
+    }
+
+    async listBookings(photographerId: string): Promise<PhotoBooking[]> {
+        const data = await callApi<{ bookings: any[] }>('bookings_list', { query: { photographerId } });
+        return (data.bookings || []).map((r: any) => {
+            const total = Number(r.total_amount || 0);
+            const paid = Number(r.amount_paid || 0);
+            return {
+                id: r.id,
+                bookingRef: r.booking_ref,
+                photographerId: r.photographer_id,
+                clientId: r.client_id,
+                packageId: r.package_id,
+                clientName: r.client_name,
+                clientPhone: r.client_phone,
+                clientEmail: r.client_email,
+                eventTitle: r.event_title,
+                eventType: r.event_type,
+                eventDate: r.event_date,
+                venue: r.venue,
+                totalAmount: total,
+                depositRequired: Number(r.deposit_required || 0),
+                amountPaid: paid,
+                balanceDue: round2(Math.max(0, total - paid)),
+                bookingCommissionPct: Number(r.booking_commission_pct ?? 3),
+                status: r.status,
+                notes: r.notes,
+                createdAt: r.created_at,
+            };
+        });
+    }
+
+    async createBooking(input: {
+        photographerId: string; clientId?: string | null; packageId?: string | null;
+        clientName: string; clientPhone: string; clientEmail?: string;
+        eventTitle: string; eventType?: string; eventDate?: string; venue?: string;
+        totalAmount?: number; depositRequired?: number; status?: PhotoBookingStatus; notes?: string;
+    }): Promise<PhotoBooking> {
+        const data = await callApi<{ booking: any }>('booking_create', { method: 'POST', body: input });
+        const r = data.booking;
+        const total = Number(r.total_amount || 0);
+        const paid = Number(r.amount_paid || 0);
+        return {
+            id: r.id, bookingRef: r.booking_ref, photographerId: r.photographer_id,
+            clientId: r.client_id, packageId: r.package_id,
+            clientName: r.client_name, clientPhone: r.client_phone, clientEmail: r.client_email,
+            eventTitle: r.event_title, eventType: r.event_type, eventDate: r.event_date, venue: r.venue,
+            totalAmount: total, depositRequired: Number(r.deposit_required || 0),
+            amountPaid: paid, balanceDue: round2(Math.max(0, total - paid)),
+            bookingCommissionPct: Number(r.booking_commission_pct ?? 3),
+            status: r.status, notes: r.notes, createdAt: r.created_at,
+        };
+    }
+
+    async updateBookingStatus(bookingId: string, status: PhotoBookingStatus, notes?: string): Promise<void> {
+        await callApi('booking_update_status', { method: 'POST', body: { bookingId, status, notes } });
+    }
+
+    async recordBookingPayment(input: {
+        bookingId: string; amount: number; paymentType: 'deposit' | 'balance' | 'full';
+        paymentMethod?: string; mpesaReceipt?: string; manual?: boolean;
+    }): Promise<{ payment: any; bookingRef: string }> {
+        return callApi('booking_pay_init', { method: 'POST', body: input });
+    }
+
+    async confirmBookingPayment(paymentId: string, checkoutRequestId?: string, mpesaReceipt?: string): Promise<void> {
+        await callApi('booking_pay_confirm', { method: 'POST', body: { paymentId, checkoutRequestId, mpesaReceipt } });
+    }
+
+    /** Opens a clean branded printable / Save-as-PDF Quotation, Invoice, or Receipt for a photography booking. */
+    printBookingDocument(booking: PhotoBooking, photographer: Photographer, docType: 'QUOTATION' | 'INVOICE' | 'RECEIPT') {
+        const studio = photographer.businessName || photographer.displayName;
+        const f = (n: number) => `KES ${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        const html = `<!doctype html><html><head><meta charset="utf-8"/><title>${docType} ${booking.bookingRef}</title>
+<style>
+body{font-family:system-ui,-apple-system,sans-serif;color:#0f172a;max-width:740px;margin:32px auto;padding:24px;}
+.top{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #4f46e5;padding-bottom:16px;margin-bottom:20px;}
+h1{margin:0;font-size:22px;color:#1e1b4b;} .badge{background:#eef2ff;color:#4338ca;padding:6px 12px;border-radius:99px;font-weight:800;font-size:12px;letter-spacing:.08em;}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin-bottom:20px;font-size:13px;}
+table{width:100%;border-collapse:collapse;margin-bottom:20px;font-size:13px;} th{background:#4f46e5;color:#fff;text-align:left;padding:10px;} td{padding:10px;border-bottom:1px solid #e2e8f0;}
+.totals{margin-left:auto;width:300px;font-size:13px;} .totals div{display:flex;justify-content:space-between;padding:6px 0;}
+.totals .due{font-weight:900;font-size:16px;border-top:2px solid #0f172a;padding-top:8px;color:${booking.balanceDue > 0 ? '#e11d48' : '#059669'};}
+.foot{margin-top:32px;font-size:11px;color:#64748b;border-top:1px solid #e2e8f0;padding-top:12px;}
+@media print{button{display:none;}}
+</style></head><body>
+<div class="top"><div><h1>${studio}</h1><div style="font-size:12px;color:#475569;margin-top:4px;">Tel: ${photographer.phoneNumber}${photographer.email ? ` · ${photographer.email}` : ''}</div></div>
+<div style="text-align:right;"><span class="badge">${docType}</span><div style="font-size:12px;margin-top:8px;font-family:monospace;">Ref: ${booking.bookingRef}</div><div style="font-size:11px;color:#64748b;">Date: ${new Date().toLocaleDateString('en-KE')}</div></div></div>
+<div class="grid">
+<div><div style="font-size:10px;font-weight:800;color:#64748b;text-transform:uppercase;">Billed To</div><strong>${booking.clientName}</strong><div>${booking.clientPhone}</div>${booking.clientEmail ? `<div>${booking.clientEmail}</div>` : ''}</div>
+<div><div style="font-size:10px;font-weight:800;color:#64748b;text-transform:uppercase;">Event Details</div><strong>${booking.eventTitle}</strong><div>${booking.eventType.toUpperCase()}${booking.eventDate ? ` · ${booking.eventDate}` : ''}</div>${booking.venue ? `<div>Venue: ${booking.venue}</div>` : ''}</div>
+</div>
+<table><thead><tr><th>Description</th><th style="text-align:right;">Amount</th></tr></thead>
+<tbody><tr><td><strong>${booking.eventTitle}</strong><div style="font-size:11px;color:#64748b;margin-top:3px;">${booking.notes || 'Professional Event Photography Coverage'}</div></td><td style="text-align:right;font-weight:700;">${f(booking.totalAmount)}</td></tr></tbody></table>
+<div class="totals">
+<div><span>Package Total</span><strong>${f(booking.totalAmount)}</strong></div>
+<div><span>Deposit Required</span><strong>${f(booking.depositRequired)}</strong></div>
+<div><span>Amount Paid</span><strong style="color:#059669;">${f(booking.amountPaid)}</strong></div>
+<div class="due"><span>${booking.balanceDue > 0 ? 'Balance Due' : 'Status'}</span><span>${booking.balanceDue > 0 ? f(booking.balanceDue) : 'FULLY PAID'}</span></div>
+</div>
+<div class="foot">Thank you for booking ${studio}. Generated via EduAI Photography Studio.</div>
+<script>window.onload=function(){window.print();}</script>
+</body></html>`;
+        const w = window.open('', '_blank', 'width=820,height=900');
+        if (w) { w.document.write(html); w.document.close(); }
     }
 }
 
