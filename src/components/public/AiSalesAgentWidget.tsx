@@ -36,6 +36,7 @@ interface AiSalesAgentWidgetProps {
     whatsappNumber?: string;
     onOrderProduct?: (item: any) => void;
     onBookService?: (service: any) => void;
+    onBookDemo?: () => void;
 }
 
 export const AiSalesAgentWidget: React.FC<AiSalesAgentWidgetProps> = ({
@@ -49,7 +50,8 @@ export const AiSalesAgentWidget: React.FC<AiSalesAgentWidgetProps> = ({
     contactEmail,
     whatsappNumber,
     onOrderProduct,
-    onBookService
+    onBookService,
+    onBookDemo
 }) => {
     const [isOpen, setIsOpen] = useState(false);
     const [messages, setMessages] = useState<AgentMessage[]>([]);
