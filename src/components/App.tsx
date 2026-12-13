@@ -205,6 +205,7 @@ const CampaignLandingPage = safeLazy(() => import('./Political/CampaignLandingPa
 const PublicCarInvoicePayment = safeLazy(() => import('./automotive/PublicCarInvoicePayment').then((m: any) => ({ default: m?.PublicCarInvoicePayment || m?.default || m })));
 const PublicScanToPayView = safeLazy(() => import('./public/PublicScanToPayView').then(m => ({ default: m?.PublicScanToPayView || m?.default || m })));
 const PublicTransportSubscriptionView = safeLazy(() => import('./public/PublicTransportSubscriptionView').then((m: any) => ({ default: m?.PublicTransportSubscriptionView || m?.default || m })));
+const PublicPhotoGalleryView = safeLazy(() => import('./public/PublicPhotoGalleryView').then((m: any) => ({ default: m?.PublicPhotoGalleryView || m?.default || m })));
 const PublicEventRegistration = safeLazy(() => import('./events/PublicEventRegistration').then((m: any) => ({ default: m?.PublicEventRegistration || m?.default || m })));
 const PublicEventConfirmation = safeLazy(() => import('./events/PublicEventConfirmation').then((m: any) => ({ default: m?.PublicEventConfirmation || m?.default || m })));
 const PublicVisitorAuthorization = safeLazy(() => import('./PublicVisitorAuthorization').then((m: any) => ({ default: m?.PublicVisitorAuthorization || m?.default || m })));
@@ -8847,6 +8848,26 @@ NOTIFY pgrst, 'reload schema';
         return (
             <Suspense fallback={<div className="min-h-screen bg-slate-950 flex items-center justify-center"><div className="w-12 h-12 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin"></div></div>}>
                 <PublicPocketMoneyPayPage shortCode={pocketPayCode} companyDetails={companyDetails} />
+            </Suspense>
+        );
+    }
+
+    // ── EARLY ESCAPE: Open Event Photo Marketplace (?view=photos, ?view=photos&slug=..., /photos) ──
+    const photoUrlParams = new URLSearchParams(window.location.search);
+    if (photoUrlParams.get('view') === 'photos' || window.location.pathname === '/photos' || window.location.pathname.startsWith('/photos/')) {
+        const pathSlug = window.location.pathname.startsWith('/photos/')
+            ? decodeURIComponent(window.location.pathname.replace(/^\/photos\//, '').replace(/\/$/, ''))
+            : null;
+        return (
+            <Suspense fallback={<div className="min-h-screen bg-slate-950 flex items-center justify-center"><div className="w-12 h-12 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin"></div></div>}>
+                <PublicPhotoGalleryView
+                    initialSlug={photoUrlParams.get('slug') || pathSlug}
+                    currentUser={currentUser}
+                    companyDetails={companyDetails}
+                    onOpenLogin={() => {
+                        window.location.href = `${window.location.origin}/?view=login`;
+                    }}
+                />
             </Suspense>
         );
     }

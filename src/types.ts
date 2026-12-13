@@ -7958,7 +7958,7 @@ export interface SuperAdminRevenueWallet {
 
 export type ConvenienceFeeType = 'FIXED' | 'PERCENTAGE' | 'HYBRID' | 'FREE';
 export type ConvenienceFeeBearer = 'TEACHER' | 'SCHOOL' | 'SPLIT';
-export type ConvenienceFeeAppliesTo = 'TEACHER_WITHDRAWAL' | 'REMEDIAL_PAYOUT' | 'FLOAT_TOPUP' | 'ALL_PAYOUTS';
+export type ConvenienceFeeAppliesTo = 'TEACHER_WITHDRAWAL' | 'REMEDIAL_PAYOUT' | 'FLOAT_TOPUP' | 'ALL_PAYOUTS' | 'PHOTOGRAPHER_PAYOUT';
 
 export interface ConvenienceFeeConfig {
     id: string;
@@ -8014,4 +8014,115 @@ export interface WalletTransaction {
     notes?: string;
     createdAt?: string;
 }
+// ============================================================================
+// Open Event Photo Marketplace
+// ============================================================================
+export interface PhotoMarketplaceSettings {
+    isEnabled: boolean;
+    commissionPct: number;
+    minWithdrawal: number;
+    payoutHoldHours: number;
+    downloadExpiryHours: number;
+    maxDownloadsPerPhoto: number;
+    watermarkText: string;
+    requireIdVerification: boolean;
+    updatedAt?: string;
+}
 
+export type PhotographerVerificationStatus = 'pending' | 'verified' | 'rejected' | 'suspended';
+
+export interface Photographer {
+    id: string;
+    userId: string;
+    displayName: string;
+    businessName?: string | null;
+    phoneNumber: string;
+    email?: string | null;
+    mpesaPhoneNumber?: string | null;
+    idNumber?: string | null;
+    verificationStatus: PhotographerVerificationStatus;
+    commissionOverridePct?: number | null;
+    availableBalance: number;
+    pendingBalance: number;
+    totalEarned: number;
+    totalWithdrawn: number;
+    createdAt?: string;
+}
+
+export type PhotoEventVisibility = 'public' | 'code' | 'private';
+export type PhotoEventStatus = 'draft' | 'published' | 'closed' | 'taken_down';
+
+export interface PhotoEvent {
+    id: string;
+    photographerId: string;
+    title: string;
+    eventType: string;
+    description?: string | null;
+    eventDate?: string | null;
+    venue?: string | null;
+    slug: string;
+    visibility: PhotoEventVisibility;
+    accessCode?: string | null;
+    status: PhotoEventStatus;
+    pricePerPhoto: number;
+    bundleSize?: number | null;
+    bundlePrice?: number | null;
+    fullAlbumPrice?: number | null;
+    commissionOverridePct?: number | null;
+    coverPhotoUrl?: string | null;
+    institutionId?: string | null;
+    createdAt?: string;
+}
+
+export interface PhotoItem {
+    id: string;
+    eventId: string;
+    photographerId: string;
+    album?: string | null;
+    caption?: string | null;
+    previewUrl: string;
+    thumbUrl?: string | null;
+    originalPath: string;
+    width?: number | null;
+    height?: number | null;
+    isHidden: boolean;
+    createdAt?: string;
+}
+
+export type PhotoOrderStatus = 'pending' | 'paid' | 'failed' | 'refunded';
+export type PhotoPricingMode = 'per_photo' | 'bundle' | 'full_album';
+
+export interface PhotoOrder {
+    id: string;
+    orderRef: string;
+    eventId: string;
+    photographerId: string;
+    buyerPhone: string;
+    buyerName?: string | null;
+    pricingMode: PhotoPricingMode;
+    photoCount: number;
+    grossAmount: number;
+    commissionPctApplied: number;
+    platformCommission: number;
+    photographerEarning: number;
+    status: PhotoOrderStatus;
+    mpesaReceipt?: string | null;
+    paidAt?: string | null;
+    createdAt?: string;
+}
+
+export type PhotoWithdrawalStatus = 'requested' | 'approved' | 'processing' | 'completed' | 'failed' | 'rejected';
+
+export interface PhotoWithdrawal {
+    id: string;
+    photographerId: string;
+    grossAmount: number;
+    transferFee: number;
+    netAmount: number;
+    mpesaPhoneNumber: string;
+    status: PhotoWithdrawalStatus;
+    providerReference?: string | null;
+    failureReason?: string | null;
+    requestedAt?: string;
+    processedAt?: string | null;
+}

@@ -1,0 +1,662 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+    Camera, Check, Download, Flag, Lock, Phone, Search, ShoppingBag,
+    Sparkles, X, ArrowLeft, Loader2, CheckCircle2, AlertCircle
+} from 'lucide-react';
+import { apiService } from '../../services/apiService';
+import { priceCart } from '../../services/photoMarketplaceService';
+import type { CompanyDetails, User } from '../../types';
+import { PhotographerDashboard } from '../photos/PhotographerDashboard';
+
+interface Props {
+    initialSlug?: string | null;
+    currentUser?: User | null;
+    companyDetails?: CompanyDetails;
+    onOpenLogin?: () => void;
+}
+
+interface PublicEvent {
+    id: string;
+    photographer_id?: string;
+    title: string;
+    event_type: string;
+    description?: string | null;
+    event_date?: string | null;
+    venue?: string | null;
+    slug: string;
+    visibility: 'public' | 'code' | 'private';
+    price_per_photo: number;
+    bundle_size?: number | null;
+    bundle_price?: number | null;
+    full_album_price?: number | null;
+    cover_photo_url?: string | null;
+    photo_photographers?: { display_name?: string; business_name?: string } | Array<{ display_name?: string; business_name?: string }>;
+}
+
+interface PublicPhoto {
+    id: string;
+    event_id: string;
+    album?: string | null;
+    caption?: string | null;
+    preview_url: string;
+    thumb_url?: string | null;
+}
+
+interface DownloadItem {
+    photoId: string;
+    token: string;
+    url: string;
+    expiresAt?: string | null;
+}
+
+const fmt = (n: number) => `KES ${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+
+const photographerLabel = (ev: PublicEvent) => {
+    const p = Array.isArray(ev.photo_photographers) ? ev.photo_photographers[0] : ev.photo_photographers;
+    return p?.business_name || p?.display_name || 'Event Photographer';
+};
+
+export const PublicPhotoGalleryView: React.FC<Props> = ({
+    initialSlug,
+    currentUser,
+    companyDetails,
+    onOpenLogin,
+}) => {
+    const [mode, setMode] = useState<'gallery' | 'studio'>(() => {
+        const params = new URLSearchParams(window.location.search);
+        return params.get('studio') === '1' && currentUser ? 'studio' : 'gallery';
+    });
+    const [slug, setSlug] = useState<string | null>(initialSlug || null);
+    const [directory, setDirectory] = useState<PublicEvent[]>([]);
+    const [dirSearch, setDirSearch] = useState('');
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+
+    // Active event state
+    const [event, setEvent] = useState<PublicEvent | null>(null);
+    const [photos, setPhotos] = useState<PublicPhoto[]>([]);
+    const [requiresCode, setRequiresCode] = useState(false);
+    const [accessCode, setAccessCode] = useState('');
+    const [invalidCode, setInvalidCode] = useState(false);
+    const [selectedAlbum, setSelectedAlbum] = useState<string>('ALL');
+    const [cartIds, setCartIds] = useState<string[]>([]);
+    const [lightbox, setLightbox] = useState<PublicPhoto | null>(null);
+
+    // Checkout state
+    const [showCheckout, setShowCheckout] = useState(false);
+    const [buyerPhone, setBuyerPhone] = useState('');
+    const [buyerName, setBuyerName] = useState('');
+    const [payState, setPayState] = useState<'idle' | 'creating' | 'stk_sent' | 'polling' | 'paid' | 'failed'>('idle');
+    const [payMessage, setPayMessage] = useState('');
+    const [orderId, setOrderId] = useState<string | null>(null);
+    const [orderRef, setOrderRef] = useState<string | null>(null);
+    const [checkoutRequestId, setCheckoutRequestId] = useState<string | null>(null);
+    const [stkProvider, setStkProvider] = useState<'kcb' | 'mpesa'>('kcb');
+    const [downloads, setDownloads] = useState<DownloadItem[]>([]);
+
+    // Recover downloads modal
+    const [showRecover, setShowRecover] = useState(false);
+    const [recoverPhone, setRecoverPhone] = useState('');
+    const [recovering, setRecovering] = useState(false);
+    const [recoveredOrders, setRecoveredOrders] = useState<any[] | null>(null);
+
+    const loadDirectory = useCallback(async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            const resp = await fetch('/api/photo-marketplace?action=events');
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.error || 'Could not load events.');
+            setDirectory(data.events || []);
+        } catch (e: any) {
+            setError(e?.message || 'Could not load events.');
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    const loadEvent = useCallback(async (targetSlug: string, code?: string) => {
+        setLoading(true);
+        setError(null);
+        try {
+            const url = `/api/photo-marketplace?action=event&slug=${encodeURIComponent(targetSlug)}${code ? `&code=${encodeURIComponent(code)}` : ''}`;
+            const resp = await fetch(url);
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.error || 'Event not found.');
+            setEvent(data.event);
+            setRequiresCode(Boolean(data.requiresCode));
+            setInvalidCode(Boolean(data.invalidCode));
+            setPhotos(data.photos || []);
+        } catch (e: any) {
+            setError(e?.message || 'Could not load event.');
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        if (mode === 'studio') return;
+        if (slug) {
+            loadEvent(slug);
+        } else {
+            setEvent(null);
+            setPhotos([]);
+            setCartIds([]);
+            loadDirectory();
+        }
+    }, [slug, mode, loadDirectory, loadEvent]);
+
+    const openEvent = (targetSlug: string) => {
+        setSlug(targetSlug);
+        const url = new URL(window.location.href);
+        url.searchParams.set('view', 'photos');
+        url.searchParams.set('slug', targetSlug);
+        window.history.replaceState({}, '', url.toString());
+    };
+
+    const backToDirectory = () => {
+        setSlug(null);
+        const url = new URL(window.location.href);
+        url.searchParams.set('view', 'photos');
+        url.searchParams.delete('slug');
+        window.history.replaceState({}, '', url.toString());
+    };
+
+    const albums = useMemo(() => {
+        const set = new Set<string>();
+        photos.forEach(p => { if (p.album) set.add(p.album); });
+        return Array.from(set);
+    }, [photos]);
+
+    const visiblePhotos = useMemo(() => {
+        if (selectedAlbum === 'ALL') return photos;
+        return photos.filter(p => p.album === selectedAlbum);
+    }, [photos, selectedAlbum]);
+
+    const cartPricing = useMemo(() => {
+        if (!event) return { amount: 0, mode: 'per_photo' as const };
+        return priceCart(
+            {
+                pricePerPhoto: Number(event.price_per_photo || 0),
+                bundleSize: event.bundle_size,
+                bundlePrice: event.bundle_price,
+                fullAlbumPrice: event.full_album_price,
+            },
+            cartIds.length,
+            photos.length
+        );
+    }, [event, cartIds.length, photos.length]);
+
+    const toggleCart = (photoId: string) => {
+        setCartIds(prev => (prev.includes(photoId) ? prev.filter(id => id !== photoId) : [...prev, photoId]));
+    };
+
+    const confirmPaidOrder = useCallback(async (ordId: string, reqId?: string | null, receipt?: string | null) => {
+        const resp = await fetch('/api/photo-marketplace?action=confirm_payment', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ orderId: ordId, checkoutRequestId: reqId, mpesaReceipt: receipt }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || 'Could not unlock downloads.');
+        setDownloads(data.downloads || []);
+        setPayState('paid');
+        setPayMessage('Payment confirmed! Your clean, unwatermarked photos are ready below.');
+        setCartIds([]);
+    }, []);
+
+    // Poll M-Pesa STK status while waiting
+    useEffect(() => {
+        if (payState !== 'polling' || !checkoutRequestId || !orderId) return;
+        let stopped = false;
+        const startedAt = Date.now();
+        const interval = window.setInterval(async () => {
+            if (stopped) return;
+            if (Date.now() - startedAt > 95_000) {
+                window.clearInterval(interval);
+                setPayState('failed');
+                setPayMessage('Payment confirmation timed out. If you completed M-Pesa, use "My Downloads" with your phone number.');
+                return;
+            }
+            try {
+                const statusRes = await apiService.checkMpesaStkStatus(checkoutRequestId, companyDetails?.mpesaConfig, undefined, stkProvider);
+                const code = statusRes?.ResultCode ?? statusRes?.resultCode;
+                const status = String(statusRes?.status || '').toLowerCase();
+                if (code === 0 || code === '0' || status === 'completed' || status === 'paid' || status === 'success') {
+                    window.clearInterval(interval);
+                    await confirmPaidOrder(orderId, checkoutRequestId, statusRes?.mpesaReceiptNumber || statusRes?.MpesaReceiptNumber || null);
+                } else if (code != null && String(code) !== '' && String(code) !== '0' && status !== 'pending') {
+                    window.clearInterval(interval);
+                    setPayState('failed');
+                    setPayMessage(statusRes?.ResultDesc || statusRes?.message || 'Payment was cancelled or failed.');
+                }
+            } catch {
+                // keep polling until timeout
+            }
+        }, 3500);
+        return () => { stopped = true; window.clearInterval(interval); };
+    }, [payState, checkoutRequestId, orderId, stkProvider, companyDetails?.mpesaConfig, confirmPaidOrder]);
+
+    const handleStartCheckout = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!event || cartIds.length === 0) return;
+        setPayState('creating');
+        setPayMessage('Creating your photo order...');
+        try {
+            const resp = await fetch('/api/photo-marketplace?action=checkout', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    eventId: event.id,
+                    photoIds: cartIds,
+                    buyerPhone,
+                    buyerName,
+                    accessCode: accessCode || undefined,
+                }),
+            });
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.error || 'Checkout failed.');
+
+            setOrderId(data.orderId);
+            setOrderRef(data.orderRef);
+
+            if (data.status === 'paid' || Number(data.grossAmount) === 0) {
+                setDownloads(data.downloads || []);
+                setPayState('paid');
+                setPayMessage('Your photos are ready to download.');
+                setCartIds([]);
+                return;
+            }
+
+            setPayState('stk_sent');
+            setPayMessage(`Sending M-Pesa prompt for ${fmt(data.grossAmount)} to ${buyerPhone}...`);
+
+            const stk = await apiService.initiateMpesaStkPush({
+                phoneNumber: buyerPhone,
+                amount: Number(data.grossAmount),
+                accountReference: data.orderRef,
+                transactionDesc: `Event Photos ${data.orderRef}`,
+                payerName: buyerName || 'Photo Buyer',
+                config: companyDetails?.mpesaConfig,
+                metadata: { type: 'photo_marketplace', orderId: data.orderId, orderRef: data.orderRef },
+            });
+            const reqId = stk?.CheckoutRequestID || stk?.checkoutRequestId || stk?.requestId || stk?.MerchantRequestID;
+            if (!reqId) throw new Error(stk?.message || stk?.errorMessage || 'Could not send M-Pesa STK prompt.');
+            setCheckoutRequestId(reqId);
+            setStkProvider(stk?.provider === 'mpesa' ? 'mpesa' : 'kcb');
+            setPayState('polling');
+            setPayMessage('Enter your M-Pesa PIN on your phone. Waiting for confirmation...');
+        } catch (err: any) {
+            setPayState('failed');
+            setPayMessage(err?.message || 'Payment could not be started.');
+        }
+    };
+
+    const handleRecover = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setRecovering(true);
+        try {
+            const resp = await fetch('/api/photo-marketplace?action=recover_links', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ buyerPhone: recoverPhone }),
+            });
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.error || 'Lookup failed.');
+            setRecoveredOrders(data.orders || []);
+        } catch (err: any) {
+            alert(err?.message || 'Lookup failed.');
+        } finally {
+            setRecovering(false);
+        }
+    };
+
+    const handleReportPhoto = async (photo: PublicPhoto) => {
+        const reason = window.prompt('Why are you reporting this photo? (e.g. privacy / minor / wrong person)');
+        if (!reason) return;
+        await fetch('/api/photo-marketplace?action=report', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ eventId: photo.event_id, photoId: photo.id, reason: 'privacy', details: reason }),
+        });
+        alert('Thank you. Your takedown request has been sent to our team.');
+    };
+
+    if (mode === 'studio' && currentUser) {
+        return <PhotographerDashboard currentUser={currentUser} onBack={() => setMode('gallery')} />;
+    }
+
+    return (
+        <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+            {/* Top Bar */}
+            <header className="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200 dark:border-slate-800">
+                <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow">
+                            <Camera className="w-5 h-5" />
+                        </div>
+                        <div>
+                            <h1 className="text-sm sm:text-base font-black tracking-tight">EduAI Event Photos</h1>
+                            <p className="text-[11px] text-slate-500">Find & download your clean event photos via M-Pesa</p>
+                        </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <button onClick={() => setShowRecover(true)}
+                            className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold hover:bg-slate-200">
+                            My Downloads
+                        </button>
+                        {currentUser ? (
+                            <button onClick={() => setMode('studio')}
+                                className="px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black uppercase tracking-wider">
+                                Photographer Studio
+                            </button>
+                        ) : onOpenLogin ? (
+                            <button onClick={onOpenLogin}
+                                className="px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black uppercase tracking-wider">
+                                Sell Photos
+                            </button>
+                        ) : null}
+                    </div>
+                </div>
+            </header>
+
+            <main className="max-w-6xl mx-auto px-4 py-6 pb-28">
+                {loading && (
+                    <div className="p-16 text-center text-sm font-bold text-slate-400">Loading event gallery...</div>
+                )}
+
+                {!loading && error && (
+                    <div className="p-6 rounded-2xl bg-rose-50 text-rose-700 text-sm font-bold text-center">{error}</div>
+                )}
+
+                {/* PUBLIC EVENT DIRECTORY */}
+                {!loading && !error && !slug && (
+                    <div className="space-y-6">
+                        <div className="flex flex-wrap items-center justify-between gap-4">
+                            <div>
+                                <h2 className="text-2xl font-black">Live Event Galleries</h2>
+                                <p className="text-xs text-slate-500">Select an event to preview watermarked photos and buy clean copies.</p>
+                            </div>
+                            <div className="relative w-full sm:w-72">
+                                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                                <input className="form-input w-full pl-9 rounded-xl text-sm" placeholder="Search events or venue..."
+                                    value={dirSearch} onChange={e => setDirSearch(e.target.value)} />
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                            {directory
+                                .filter(e => !dirSearch.trim() || `${e.title} ${e.venue || ''} ${e.event_type}`.toLowerCase().includes(dirSearch.toLowerCase()))
+                                .map(ev => (
+                                    <button key={ev.id} onClick={() => openEvent(ev.slug)}
+                                        className="text-left bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm hover:shadow-lg transition-all group">
+                                        <div className="h-44 bg-slate-100 dark:bg-slate-800 overflow-hidden relative">
+                                            {ev.cover_photo_url ? (
+                                                <img src={ev.cover_photo_url} alt={ev.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                                            ) : (
+                                                <div className="w-full h-full flex items-center justify-center text-slate-300"><Camera className="w-10 h-10" /></div>
+                                            )}
+                                            <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-black/65 text-white text-[10px] font-black uppercase">{ev.event_type}</span>
+                                        </div>
+                                        <div className="p-4 space-y-1">
+                                            <h3 className="font-black text-slate-900 dark:text-white">{ev.title}</h3>
+                                            <p className="text-xs text-slate-500">{photographerLabel(ev)} {ev.event_date ? `· ${ev.event_date}` : ''}</p>
+                                            <p className="text-xs font-black text-indigo-600 pt-1">
+                                                From {fmt(ev.price_per_photo)} / photo
+                                            </p>
+                                        </div>
+                                    </button>
+                                ))}
+                            {directory.length === 0 && (
+                                <div className="col-span-full p-14 text-center rounded-3xl border border-dashed border-slate-300 dark:border-slate-700">
+                                    <Camera className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+                                    <p className="text-sm font-bold text-slate-500">No public event galleries yet.</p>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                )}
+
+                {/* ACCESS CODE GATE */}
+                {!loading && !error && event && requiresCode && (
+                    <div className="max-w-md mx-auto mt-10 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-8 text-center space-y-4 shadow-lg">
+                        <Lock className="w-10 h-10 text-indigo-600 mx-auto" />
+                        <h2 className="text-xl font-black">{event.title}</h2>
+                        <p className="text-xs text-slate-500">This event gallery is protected. Enter the event code shared by the organizer.</p>
+                        {invalidCode && <p className="text-xs font-bold text-rose-600">That code did not match. Please check and try again.</p>}
+                        <form onSubmit={e => { e.preventDefault(); loadEvent(event.slug, accessCode); }} className="space-y-3">
+                            <input required className="form-input w-full rounded-xl text-center font-mono text-base tracking-widest uppercase"
+                                placeholder="ENTER CODE" value={accessCode} onChange={e => setAccessCode(e.target.value.toUpperCase())} />
+                            <button type="submit" className="w-full py-3 rounded-xl bg-indigo-600 text-white text-xs font-black uppercase tracking-widest">
+                                Unlock Gallery
+                            </button>
+                        </form>
+                    </div>
+                )}
+
+                {/* EVENT GALLERY */}
+                {!loading && !error && event && !requiresCode && (
+                    <div className="space-y-5">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex items-center gap-3">
+                                <button onClick={backToDirectory} className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                                    <ArrowLeft className="w-4 h-4" />
+                                </button>
+                                <div>
+                                    <h2 className="text-xl font-black">{event.title}</h2>
+                                    <p className="text-xs text-slate-500">
+                                        By {photographerLabel(event)} {event.venue ? `· ${event.venue}` : ''} · {fmt(event.price_per_photo)} / photo
+                                        {event.bundle_size && event.bundle_price != null ? ` · ${event.bundle_size} for ${fmt(event.bundle_price)}` : ''}
+                                        {event.full_album_price != null ? ` · Full album ${fmt(event.full_album_price)}` : ''}
+                                    </p>
+                                </div>
+                            </div>
+                            {photos.length > 0 && (
+                                <button
+                                    onClick={() => setCartIds(cartIds.length === photos.length ? [] : photos.map(p => p.id))}
+                                    className="px-3.5 py-2 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-black uppercase">
+                                    {cartIds.length === photos.length ? 'Clear Selection' : `Select All (${photos.length})`}
+                                </button>
+                            )}
+                        </div>
+
+                        {albums.length > 0 && (
+                            <div className="flex flex-wrap gap-2">
+                                <button onClick={() => setSelectedAlbum('ALL')}
+                                    className={`px-3 py-1.5 rounded-full text-xs font-bold ${selectedAlbum === 'ALL' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>
+                                    All ({photos.length})
+                                </button>
+                                {albums.map(alb => (
+                                    <button key={alb} onClick={() => setSelectedAlbum(alb)}
+                                        className={`px-3 py-1.5 rounded-full text-xs font-bold ${selectedAlbum === alb ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>
+                                        {alb}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4 select-none" onContextMenu={e => e.preventDefault()}>
+                            {visiblePhotos.map(ph => {
+                                const selected = cartIds.includes(ph.id);
+                                return (
+                                    <div key={ph.id}
+                                        className={`rounded-2xl overflow-hidden bg-white dark:bg-slate-900 border-2 transition-all ${
+                                            selected ? 'border-indigo-600 shadow-lg shadow-indigo-500/20' : 'border-transparent shadow-sm'
+                                        }`}>
+                                        <div className="aspect-square bg-slate-100 relative cursor-pointer" onClick={() => setLightbox(ph)}>
+                                            <img src={ph.preview_url} alt={ph.caption || 'Event photo'} draggable={false}
+                                                className="w-full h-full object-cover" />
+                                            <button
+                                                type="button"
+                                                onClick={e => { e.stopPropagation(); toggleCart(ph.id); }}
+                                                className={`absolute top-2.5 right-2.5 w-8 h-8 rounded-full flex items-center justify-center shadow ${
+                                                    selected ? 'bg-indigo-600 text-white' : 'bg-white/90 text-slate-700'
+                                                }`}>
+                                                {selected ? <Check className="w-4 h-4" /> : <ShoppingBag className="w-4 h-4" />}
+                                            </button>
+                                        </div>
+                                        <div className="p-2.5 flex items-center justify-between gap-2">
+                                            <button onClick={() => toggleCart(ph.id)}
+                                                className={`flex-1 py-1.5 rounded-lg text-[11px] font-black uppercase ${
+                                                    selected ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                                                }`}>
+                                                {selected ? 'Selected' : `Add · ${fmt(event.price_per_photo)}`}
+                                            </button>
+                                            <button onClick={() => handleReportPhoto(ph)} title="Report / request takedown"
+                                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600">
+                                                <Flag className="w-3.5 h-3.5" />
+                                            </button>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </div>
+                )}
+            </main>
+
+            {/* STICKY CART BAR */}
+            {event && cartIds.length > 0 && (
+                <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[92%] max-w-xl bg-slate-900 text-white rounded-2xl px-5 py-3.5 shadow-2xl flex items-center justify-between gap-4">
+                    <div>
+                        <p className="text-xs font-black">{cartIds.length} photo{cartIds.length > 1 ? 's' : ''} selected</p>
+                        <p className="text-sm font-black text-emerald-400">
+                            {fmt(cartPricing.amount)}
+                            {cartPricing.mode !== 'per_photo' && <span className="ml-2 text-[10px] uppercase bg-emerald-500/20 px-2 py-0.5 rounded-full">{cartPricing.mode.replace('_', ' ')} discount</span>}
+                        </p>
+                    </div>
+                    <button onClick={() => { setPayState('idle'); setPayMessage(''); setDownloads([]); setShowCheckout(true); }}
+                        className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 text-xs font-black uppercase tracking-wider">
+                        Pay with M-Pesa
+                    </button>
+                </div>
+            )}
+
+            {/* LIGHTBOX */}
+            {lightbox && (
+                <div className="fixed inset-0 bg-black/85 z-50 flex items-center justify-center p-4" onClick={() => setLightbox(null)}>
+                    <div className="max-w-3xl w-full space-y-3" onClick={e => e.stopPropagation()} onContextMenu={e => e.preventDefault()}>
+                        <div className="flex justify-end">
+                            <button onClick={() => setLightbox(null)} className="p-2 rounded-full bg-white/10 text-white"><X className="w-5 h-5" /></button>
+                        </div>
+                        <img src={lightbox.preview_url} alt="Preview" draggable={false} className="max-h-[75vh] mx-auto rounded-2xl shadow-2xl" />
+                        <div className="flex justify-center">
+                            <button onClick={() => toggleCart(lightbox.id)}
+                                className="px-6 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-black uppercase">
+                                {cartIds.includes(lightbox.id) ? 'Remove from Cart' : 'Select for Download'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* CHECKOUT MODAL */}
+            {showCheckout && event && (
+                <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => payState !== 'polling' && setShowCheckout(false)}>
+                    <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+                        <div className="flex items-center justify-between">
+                            <h3 className="text-lg font-black">M-Pesa Checkout</h3>
+                            {payState !== 'polling' && <button onClick={() => setShowCheckout(false)}><X className="w-5 h-5" /></button>}
+                        </div>
+
+                        {payState === 'paid' ? (
+                            <div className="space-y-4">
+                                <div className="p-4 rounded-2xl bg-emerald-50 text-emerald-800 text-xs font-bold flex items-center gap-2">
+                                    <CheckCircle2 className="w-5 h-5 shrink-0" />
+                                    <span>{payMessage} {orderRef ? `(${orderRef})` : ''}</span>
+                                </div>
+                                <div className="space-y-2">
+                                    {downloads.map((d, idx) => (
+                                        <a key={d.token} href={d.url} target="_blank" rel="noreferrer"
+                                            className="flex items-center justify-between p-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-black">
+                                            <span>Clean Original Photo #{idx + 1}</span>
+                                            <span className="inline-flex items-center gap-1"><Download className="w-4 h-4" /> Download</span>
+                                        </a>
+                                    ))}
+                                </div>
+                                <p className="text-[11px] text-slate-500">Lost your links later? Tap "My Downloads" and enter your M-Pesa phone number.</p>
+                            </div>
+                        ) : (
+                            <form onSubmit={handleStartCheckout} className="space-y-4">
+                                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800 flex items-center justify-between">
+                                    <div>
+                                        <p className="text-xs font-bold">{cartIds.length} clean photo{cartIds.length > 1 ? 's' : ''}</p>
+                                        <p className="text-[11px] text-slate-500">{event.title}</p>
+                                    </div>
+                                    <p className="text-lg font-black text-indigo-600">{fmt(cartPricing.amount)}</p>
+                                </div>
+                                <div>
+                                    <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">M-Pesa Phone Number *</label>
+                                    <input required className="form-input w-full rounded-xl text-sm" placeholder="07XX XXX XXX"
+                                        value={buyerPhone} onChange={e => setBuyerPhone(e.target.value)}
+                                        disabled={payState === 'creating' || payState === 'stk_sent' || payState === 'polling'} />
+                                </div>
+                                <div>
+                                    <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Your Name (optional)</label>
+                                    <input className="form-input w-full rounded-xl text-sm" placeholder="e.g. Jane Wanjiku"
+                                        value={buyerName} onChange={e => setBuyerName(e.target.value)}
+                                        disabled={payState === 'creating' || payState === 'stk_sent' || payState === 'polling'} />
+                                </div>
+
+                                {payMessage && (
+                                    <div className={`p-3 rounded-xl text-xs font-bold flex items-center gap-2 ${
+                                        payState === 'failed' ? 'bg-rose-50 text-rose-700' : 'bg-indigo-50 text-indigo-700'
+                                    }`}>
+                                        {payState === 'failed' ? <AlertCircle className="w-4 h-4 shrink-0" /> : <Loader2 className="w-4 h-4 animate-spin shrink-0" />}
+                                        <span>{payMessage}</span>
+                                    </div>
+                                )}
+
+                                <button type="submit" disabled={payState === 'creating' || payState === 'stk_sent' || payState === 'polling'}
+                                    className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-widest disabled:opacity-60">
+                                    {payState === 'polling' ? 'Waiting for M-Pesa PIN...' : `Pay ${fmt(cartPricing.amount)} via M-Pesa`}
+                                </button>
+                            </form>
+                        )}
+                    </div>
+                </div>
+            )}
+
+            {/* RECOVER DOWNLOADS MODAL */}
+            {showRecover && (
+                <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setShowRecover(false)}>
+                    <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 space-y-4 max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+                        <div className="flex items-center justify-between">
+                            <h3 className="text-lg font-black">My Paid Downloads</h3>
+                            <button onClick={() => setShowRecover(false)}><X className="w-5 h-5" /></button>
+                        </div>
+                        <form onSubmit={handleRecover} className="flex gap-2">
+                            <input required className="form-input flex-1 rounded-xl text-sm" placeholder="M-Pesa phone (07XX...)"
+                                value={recoverPhone} onChange={e => setRecoverPhone(e.target.value)} />
+                            <button type="submit" disabled={recovering} className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black uppercase">
+                                {recovering ? '...' : 'Find'}
+                            </button>
+                        </form>
+                        {recoveredOrders && (
+                            recoveredOrders.length === 0 ? (
+                                <p className="text-xs text-slate-400">No paid photo orders found for that phone number.</p>
+                            ) : (
+                                <div className="space-y-3">
+                                    {recoveredOrders.map((o: any) => (
+                                        <div key={o.orderRef} className="p-3 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2">
+                                            <p className="text-xs font-black">{o.eventTitle} <span className="font-mono text-slate-400">({o.orderRef})</span></p>
+                                            {(o.downloads || []).map((d: any, idx: number) => (
+                                                <a key={d.token} href={d.url} target="_blank" rel="noreferrer"
+                                                    className="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800 text-xs font-bold text-indigo-600">
+                                                    <span>Photo #{idx + 1}</span>
+                                                    <Download className="w-3.5 h-3.5" />
+                                                </a>
+                                            ))}
+                                        </div>
+                                    ))}
+                                </div>
+                            )
+                        )}
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+};
+
+export default PublicPhotoGalleryView;

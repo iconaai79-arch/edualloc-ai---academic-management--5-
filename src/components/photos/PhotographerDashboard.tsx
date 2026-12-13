@@ -1,0 +1,743 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+    Camera, Copy, Check, Plus, Upload, Wallet, QrCode, Eye, EyeOff,
+    Trash2, ExternalLink, ArrowLeft, ShieldCheck, Clock, RefreshCw
+} from 'lucide-react';
+import {
+    photoMarketplaceService,
+    DEFAULT_PHOTO_SETTINGS,
+    resolveCommissionPct,
+} from '../../services/photoMarketplaceService';
+import type {
+    Photographer,
+    PhotoEvent,
+    PhotoItem,
+    PhotoMarketplaceSettings,
+    PhotoOrder,
+    PhotoWithdrawal,
+    User,
+} from '../../types';
+
+interface Props {
+    currentUser: User;
+    onBack?: () => void;
+}
+
+const EVENT_TYPES = [
+    { value: 'graduation', label: 'Graduation' },
+    { value: 'wedding', label: 'Wedding' },
+    { value: 'sports', label: 'Sports Day' },
+    { value: 'corporate', label: 'Corporate / Conference' },
+    { value: 'church', label: 'Church / Fellowship' },
+    { value: 'concert', label: 'Concert / Festival' },
+    { value: 'party', label: 'Birthday / Party' },
+    { value: 'other', label: 'Other Event' },
+];
+
+const fmt = (n: number) => `KES ${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack }) => {
+    const [settings, setSettings] = useState<PhotoMarketplaceSettings>(DEFAULT_PHOTO_SETTINGS);
+    const [photographer, setPhotographer] = useState<Photographer | null>(null);
+    const [events, setEvents] = useState<PhotoEvent[]>([]);
+    const [orders, setOrders] = useState<PhotoOrder[]>([]);
+    const [withdrawals, setWithdrawals] = useState<PhotoWithdrawal[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [tab, setTab] = useState<'events' | 'sales' | 'withdrawals'>('events');
+    const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+    // Registration form
+    const [regForm, setRegForm] = useState({
+        displayName: currentUser?.name || '',
+        businessName: '',
+        phoneNumber: currentUser?.phoneNumber || '',
+        mpesaPhoneNumber: currentUser?.phoneNumber || '',
+        idNumber: '',
+    });
+    const [registering, setRegistering] = useState(false);
+
+    // New event form
+    const [showCreateEvent, setShowCreateEvent] = useState(false);
+    const [evForm, setEvForm] = useState({
+        title: '',
+        eventType: 'graduation',
+        eventDate: new Date().toISOString().split('T')[0],
+        venue: '',
+        description: '',
+        visibility: 'public' as PhotoEvent['visibility'],
+        pricePerPhoto: 100,
+        bundleSize: 5,
+        bundlePrice: 400,
+        useBundle: true,
+        fullAlbumPrice: '',
+    });
+    const [creatingEvent, setCreatingEvent] = useState(false);
+
+    // Selected event + photos
+    const [selectedEvent, setSelectedEvent] = useState<PhotoEvent | null>(null);
+    const [eventPhotos, setEventPhotos] = useState<PhotoItem[]>([]);
+    const [albumInput, setAlbumInput] = useState('');
+    const [uploadProgress, setUploadProgress] = useState<string | null>(null);
+    const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
+    const [qrEvent, setQrEvent] = useState<PhotoEvent | null>(null);
+
+    // Withdrawal modal
+    const [showWithdraw, setShowWithdraw] = useState(false);
+    const [withdrawAmount, setWithdrawAmount] = useState(500);
+    const [withdrawPreview, setWithdrawPreview] = useState<{ grossAmount: number; transferFee: number; netAmount: number } | null>(null);
+    const [requestingWithdraw, setRequestingWithdraw] = useState(false);
+
+    const flash = (type: 'ok' | 'err', text: string) => {
+        setNotice({ type, text });
+        window.setTimeout(() => setNotice(null), 5000);
+    };
+
+    const loadAll = useCallback(async () => {
+        setLoading(true);
+        try {
+            const [s, ph] = await Promise.all([
+                photoMarketplaceService.getSettings(),
+                photoMarketplaceService.getMyPhotographer(currentUser.id),
+            ]);
+            setSettings(s);
+            setPhotographer(ph);
+            if (ph) {
+                const [evs, ords, wds] = await Promise.all([
+                    photoMarketplaceService.listMyEvents(ph.id),
+                    photoMarketplaceService.listMyOrders(ph.id),
+                    photoMarketplaceService.listMyWithdrawals(ph.id),
+                ]);
+                setEvents(evs);
+                setOrders(ords);
+                setWithdrawals(wds);
+            }
+        } catch (e: any) {
+            flash('err', e?.message || 'Failed to load photographer portal.');
+        } finally {
+            setLoading(false);
+        }
+    }, [currentUser.id]);
+
+    useEffect(() => { loadAll(); }, [loadAll]);
+
+    useEffect(() => {
+        if (!selectedEvent) return;
+        photoMarketplaceService.listEventPhotos(selectedEvent.id, { includeHidden: true })
+            .then(setEventPhotos)
+            .catch(() => setEventPhotos([]));
+    }, [selectedEvent]);
+
+    useEffect(() => {
+        if (!showWithdraw) return;
+        let cancelled = false;
+        photoMarketplaceService.previewWithdrawal(withdrawAmount)
+            .then(p => { if (!cancelled) setWithdrawPreview(p); })
+            .catch(() => { if (!cancelled) setWithdrawPreview(null); });
+        return () => { cancelled = true; };
+    }, [showWithdraw, withdrawAmount]);
+
+    const getShareUrl = (slug: string) => `${window.location.origin}/?view=photos&slug=${encodeURIComponent(slug)}`;
+
+    const handleRegister = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setRegistering(true);
+        try {
+            const ph = await photoMarketplaceService.registerPhotographer({
+                userId: currentUser.id,
+                displayName: regForm.displayName,
+                businessName: regForm.businessName,
+                phoneNumber: regForm.phoneNumber,
+                email: currentUser.email,
+                mpesaPhoneNumber: regForm.mpesaPhoneNumber || regForm.phoneNumber,
+                idNumber: regForm.idNumber,
+            });
+            setPhotographer(ph);
+            flash('ok', 'Photographer profile created! You can now create events and upload photos.');
+        } catch (err: any) {
+            flash('err', err?.message || 'Registration failed.');
+        } finally {
+            setRegistering(false);
+        }
+    };
+
+    const handleCreateEvent = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!photographer) return;
+        setCreatingEvent(true);
+        try {
+            const created = await photoMarketplaceService.createEvent(photographer.id, {
+                title: evForm.title,
+                eventType: evForm.eventType,
+                eventDate: evForm.eventDate || undefined,
+                venue: evForm.venue || undefined,
+                description: evForm.description || undefined,
+                visibility: evForm.visibility,
+                pricePerPhoto: Number(evForm.pricePerPhoto) || 0,
+                bundleSize: evForm.useBundle ? Number(evForm.bundleSize) || null : null,
+                bundlePrice: evForm.useBundle ? Number(evForm.bundlePrice) || null : null,
+                fullAlbumPrice: evForm.fullAlbumPrice.trim() ? Number(evForm.fullAlbumPrice) : null,
+            });
+            setEvents(prev => [created, ...prev]);
+            setShowCreateEvent(false);
+            setSelectedEvent(created);
+            setEvForm(f => ({ ...f, title: '', venue: '', description: '' }));
+            flash('ok', 'Event created! Upload photos and publish when ready.');
+        } catch (err: any) {
+            flash('err', err?.message || 'Could not create event.');
+        } finally {
+            setCreatingEvent(false);
+        }
+    };
+
+    const handlePhotoFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const files = Array.from(e.target.files || []);
+        e.target.value = '';
+        if (!files.length || !selectedEvent || !photographer) return;
+        const watermark = settings.watermarkText || DEFAULT_PHOTO_SETTINGS.watermarkText;
+        let uploaded = 0;
+        let failed = 0;
+        for (let i = 0; i < files.length; i++) {
+            setUploadProgress(`Watermarking & uploading ${i + 1} of ${files.length}...`);
+            try {
+                const item = await photoMarketplaceService.uploadEventPhoto(
+                    selectedEvent,
+                    photographer.id,
+                    files[i],
+                    watermark,
+                    { album: albumInput }
+                );
+                setEventPhotos(prev => [...prev, item]);
+                uploaded++;
+            } catch (err) {
+                console.error('Upload failed for', files[i].name, err);
+                failed++;
+            }
+        }
+        setUploadProgress(null);
+        flash(failed ? 'err' : 'ok', `Uploaded ${uploaded} photo(s)${failed ? `, ${failed} failed` : ''}.`);
+    };
+
+    const handleTogglePublish = async (ev: PhotoEvent) => {
+        const nextStatus: PhotoEvent['status'] = ev.status === 'published' ? 'closed' : 'published';
+        try {
+            await photoMarketplaceService.setEventStatus(ev.id, nextStatus);
+            setEvents(prev => prev.map(x => (x.id === ev.id ? { ...x, status: nextStatus } : x)));
+            if (selectedEvent?.id === ev.id) setSelectedEvent({ ...ev, status: nextStatus });
+            flash('ok', nextStatus === 'published' ? 'Event is now live for guests!' : 'Event gallery closed.');
+        } catch (err: any) {
+            flash('err', err?.message || 'Could not update event status.');
+        }
+    };
+
+    const handleRequestWithdrawal = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setRequestingWithdraw(true);
+        try {
+            await photoMarketplaceService.requestWithdrawal(Number(withdrawAmount));
+            setShowWithdraw(false);
+            flash('ok', 'Withdrawal requested! Funds will be sent to your M-Pesa once approved.');
+            await loadAll();
+        } catch (err: any) {
+            flash('err', err?.message || 'Withdrawal request failed.');
+        } finally {
+            setRequestingWithdraw(false);
+        }
+    };
+
+    const copyLink = (slug: string) => {
+        navigator.clipboard.writeText(getShareUrl(slug));
+        setCopiedSlug(slug);
+        window.setTimeout(() => setCopiedSlug(null), 2000);
+    };
+
+    if (loading) {
+        return <div className="p-12 text-center text-sm font-bold text-slate-400">Loading Photographer Studio...</div>;
+    }
+
+    if (!photographer) {
+        return (
+            <div className="max-w-xl mx-auto p-6 space-y-6">
+                {onBack && (
+                    <button onClick={onBack} className="inline-flex items-center gap-2 text-xs font-black uppercase tracking-widest text-slate-500 hover:text-indigo-600">
+                        <ArrowLeft className="w-4 h-4" /> Back
+                    </button>
+                )}
+                <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-8 shadow-xl space-y-6">
+                    <div className="flex items-center gap-4">
+                        <div className="w-14 h-14 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-lg shadow-indigo-500/30">
+                            <Camera className="w-7 h-7" />
+                        </div>
+                        <div>
+                            <h1 className="text-xl font-black text-slate-900 dark:text-white">Become an Event Photographer</h1>
+                            <p className="text-xs text-slate-500">Upload watermarked event photos, share a QR code, and get paid via M-Pesa.</p>
+                        </div>
+                    </div>
+
+                    {notice && (
+                        <div className={`p-3 rounded-xl text-xs font-bold ${notice.type === 'ok' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
+                            {notice.text}
+                        </div>
+                    )}
+
+                    <form onSubmit={handleRegister} className="space-y-4">
+                        <div>
+                            <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Full Name / Photographer Name *</label>
+                            <input required className="form-input w-full rounded-xl text-sm" value={regForm.displayName}
+                                onChange={e => setRegForm({ ...regForm, displayName: e.target.value })} />
+                        </div>
+                        <div>
+                            <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Studio / Business Name (optional)</label>
+                            <input className="form-input w-full rounded-xl text-sm" placeholder="e.g. Rift Valley Lens Studio" value={regForm.businessName}
+                                onChange={e => setRegForm({ ...regForm, businessName: e.target.value })} />
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Phone Number *</label>
+                                <input required className="form-input w-full rounded-xl text-sm" placeholder="07XX XXX XXX" value={regForm.phoneNumber}
+                                    onChange={e => setRegForm({ ...regForm, phoneNumber: e.target.value })} />
+                            </div>
+                            <div>
+                                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">M-Pesa Payout Number *</label>
+                                <input required className="form-input w-full rounded-xl text-sm" placeholder="07XX XXX XXX" value={regForm.mpesaPhoneNumber}
+                                    onChange={e => setRegForm({ ...regForm, mpesaPhoneNumber: e.target.value })} />
+                            </div>
+                        </div>
+                        <div>
+                            <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">National ID / Passport Number</label>
+                            <input className="form-input w-full rounded-xl text-sm" placeholder="Used for payout verification" value={regForm.idNumber}
+                                onChange={e => setRegForm({ ...regForm, idNumber: e.target.value })} />
+                        </div>
+                        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800 text-xs text-slate-600 dark:text-slate-300">
+                            Platform commission is <b>{settings.commissionPct}%</b> per sale. Withdrawals use the standard NCBA M-Pesa payout tariff (minimum {fmt(settings.minWithdrawal)}).
+                        </div>
+                        <button type="submit" disabled={registering}
+                            className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-black text-xs uppercase tracking-widest shadow-lg disabled:opacity-60">
+                            {registering ? 'Creating Profile...' : 'Create Photographer Profile'}
+                        </button>
+                    </form>
+                </div>
+            </div>
+        );
+    }
+
+    const effectiveCommission = resolveCommissionPct(settings, photographer, selectedEvent);
+
+    return (
+        <div className="max-w-6xl mx-auto p-4 sm:p-6 space-y-6">
+            {/* Top bar */}
+            <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                    {onBack && (
+                        <button onClick={onBack} className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200">
+                            <ArrowLeft className="w-4 h-4" />
+                        </button>
+                    )}
+                    <div>
+                        <div className="flex items-center gap-2">
+                            <h1 className="text-xl font-black text-slate-900 dark:text-white">{photographer.businessName || photographer.displayName}</h1>
+                            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                                photographer.verificationStatus === 'verified' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
+                            }`}>
+                                {photographer.verificationStatus === 'verified' ? 'Verified' : photographer.verificationStatus}
+                            </span>
+                        </div>
+                        <p className="text-xs text-slate-500">Event Photo Studio · Platform commission {effectiveCommission}%</p>
+                    </div>
+                </div>
+                <div className="flex items-center gap-2">
+                    <button onClick={() => loadAll()} className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50">
+                        <RefreshCw className="w-4 h-4 text-slate-500" />
+                    </button>
+                    <button onClick={() => setShowWithdraw(true)}
+                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-wider">
+                        <Wallet className="w-4 h-4" /> Withdraw
+                    </button>
+                    <button onClick={() => setShowCreateEvent(true)}
+                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider">
+                        <Plus className="w-4 h-4" /> New Event
+                    </button>
+                </div>
+            </div>
+
+            {notice && (
+                <div className={`p-3 rounded-xl text-xs font-bold ${notice.type === 'ok' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
+                    {notice.text}
+                </div>
+            )}
+
+            {/* Wallet Summary Cards */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Available to Withdraw</p>
+                    <p className="text-xl font-black text-emerald-600 mt-1">{fmt(photographer.availableBalance)}</p>
+                </div>
+                <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Pending Hold ({settings.payoutHoldHours}h)</p>
+                    <p className="text-xl font-black text-amber-600 mt-1">{fmt(photographer.pendingBalance)}</p>
+                </div>
+                <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Total Earned</p>
+                    <p className="text-xl font-black text-slate-900 dark:text-white mt-1">{fmt(photographer.totalEarned)}</p>
+                </div>
+                <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Total Withdrawn</p>
+                    <p className="text-xl font-black text-indigo-600 mt-1">{fmt(photographer.totalWithdrawn)}</p>
+                </div>
+            </div>
+
+            {/* Tabs */}
+            <div className="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+                {(['events', 'sales', 'withdrawals'] as const).map(k => (
+                    <button key={k} onClick={() => { setTab(k); if (k !== 'events') setSelectedEvent(null); }}
+                        className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider ${
+                            tab === k ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        }`}>
+                        {k === 'events' ? `My Events (${events.length})` : k === 'sales' ? `Sales (${orders.length})` : `Withdrawals (${withdrawals.length})`}
+                    </button>
+                ))}
+            </div>
+
+            {/* EVENTS TAB */}
+            {tab === 'events' && !selectedEvent && (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                    {events.length === 0 ? (
+                        <div className="col-span-full p-12 text-center rounded-3xl border border-dashed border-slate-300 dark:border-slate-700">
+                            <Camera className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+                            <p className="text-sm font-bold text-slate-600 dark:text-slate-300">No events yet</p>
+                            <p className="text-xs text-slate-400 mt-1">Create your first event to start uploading watermarked photos.</p>
+                            <button onClick={() => setShowCreateEvent(true)}
+                                className="mt-4 px-5 py-2.5 bg-indigo-600 text-white rounded-xl text-xs font-black uppercase tracking-wider">
+                                Create Event
+                            </button>
+                        </div>
+                    ) : events.map(ev => (
+                        <div key={ev.id} className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm flex flex-col">
+                            <div className="h-40 bg-slate-100 dark:bg-slate-800 relative">
+                                {ev.coverPhotoUrl ? (
+                                    <img src={ev.coverPhotoUrl} alt={ev.title} className="w-full h-full object-cover" />
+                                ) : (
+                                    <div className="w-full h-full flex items-center justify-center text-slate-300"><Camera className="w-10 h-10" /></div>
+                                )}
+                                <span className={`absolute top-3 left-3 px-2.5 py-1 rounded-full text-[10px] font-black uppercase ${
+                                    ev.status === 'published' ? 'bg-emerald-600 text-white' : 'bg-slate-800/80 text-white'
+                                }`}>{ev.status}</span>
+                                <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-white/90 text-slate-800">
+                                    {ev.visibility === 'code' ? `Code: ${ev.accessCode}` : ev.visibility}
+                                </span>
+                            </div>
+                            <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
+                                <div>
+                                    <h3 className="font-black text-slate-900 dark:text-white">{ev.title}</h3>
+                                    <p className="text-xs text-slate-500">{ev.eventDate || 'No date'} {ev.venue ? `· ${ev.venue}` : ''}</p>
+                                    <p className="text-xs font-bold text-indigo-600 mt-1">
+                                        {fmt(ev.pricePerPhoto)} / photo
+                                        {ev.bundleSize && ev.bundlePrice != null ? ` · ${ev.bundleSize} for ${fmt(ev.bundlePrice)}` : ''}
+                                    </p>
+                                </div>
+                                <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                                    <button onClick={() => setSelectedEvent(ev)}
+                                        className="flex-1 py-2 rounded-xl bg-indigo-600 text-white text-[11px] font-black uppercase">
+                                        Manage Photos
+                                    </button>
+                                    <button onClick={() => copyLink(ev.slug)} title="Copy gallery link"
+                                        className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+                                        {copiedSlug === ev.slug ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                                    </button>
+                                    <button onClick={() => setQrEvent(ev)} title="Show QR Code"
+                                        className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+                                        <QrCode className="w-4 h-4" />
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
+
+            {/* SELECTED EVENT MANAGER */}
+            {tab === 'events' && selectedEvent && (
+                <div className="space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800">
+                        <div className="flex items-center gap-3">
+                            <button onClick={() => setSelectedEvent(null)} className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800">
+                                <ArrowLeft className="w-4 h-4" />
+                            </button>
+                            <div>
+                                <h2 className="text-lg font-black text-slate-900 dark:text-white">{selectedEvent.title}</h2>
+                                <p className="text-xs text-slate-500">
+                                    {fmt(selectedEvent.pricePerPhoto)} / photo
+                                    {selectedEvent.visibility === 'code' && selectedEvent.accessCode ? ` · Event Code: ${selectedEvent.accessCode}` : ''}
+                                </p>
+                            </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <button onClick={() => copyLink(selectedEvent.slug)}
+                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">
+                                {copiedSlug === selectedEvent.slug ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                                {copiedSlug === selectedEvent.slug ? 'Copied' : 'Copy Link'}
+                            </button>
+                            <button onClick={() => setQrEvent(selectedEvent)}
+                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">
+                                <QrCode className="w-4 h-4" /> QR Code
+                            </button>
+                            <a href={getShareUrl(selectedEvent.slug)} target="_blank" rel="noreferrer"
+                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">
+                                <ExternalLink className="w-4 h-4" /> Preview
+                            </a>
+                            <button onClick={() => handleTogglePublish(selectedEvent)}
+                                className={`px-4 py-2 rounded-xl text-xs font-black uppercase text-white ${
+                                    selectedEvent.status === 'published' ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-600 hover:bg-emerald-700'
+                                }`}>
+                                {selectedEvent.status === 'published' ? 'Close Gallery' : 'Publish Gallery'}
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Upload Bar */}
+                    <div className="p-5 rounded-3xl bg-indigo-50/70 dark:bg-slate-900 border border-indigo-200 dark:border-slate-800 flex flex-wrap items-center gap-4">
+                        <div className="flex-1 min-w-[200px]">
+                            <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Album / Group Label (optional)</label>
+                            <input className="form-input w-full rounded-xl text-sm" placeholder="e.g. Grade 8, Cake Cutting, VIP Table"
+                                value={albumInput} onChange={e => setAlbumInput(e.target.value)} />
+                        </div>
+                        <label className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider cursor-pointer shadow-lg">
+                            <Upload className="w-4 h-4" />
+                            {uploadProgress || 'Upload Photos'}
+                            <input type="file" multiple accept="image/*" className="hidden" disabled={Boolean(uploadProgress)} onChange={handlePhotoFiles} />
+                        </label>
+                    </div>
+
+                    {/* Photos Grid */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                        {eventPhotos.map(ph => (
+                            <div key={ph.id} className={`rounded-2xl overflow-hidden border bg-white dark:bg-slate-900 ${ph.isHidden ? 'opacity-50 border-rose-300' : 'border-slate-200 dark:border-slate-800'}`}>
+                                <div className="aspect-square bg-slate-100 relative">
+                                    <img src={ph.previewUrl} alt={ph.caption || 'Event photo'} className="w-full h-full object-cover" />
+                                    {ph.album && (
+                                        <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-black/60 text-white text-[10px] font-bold">{ph.album}</span>
+                                    )}
+                                </div>
+                                <div className="p-2 flex items-center justify-between">
+                                    <button onClick={async () => {
+                                        await photoMarketplaceService.setPhotoHidden(ph.id, !ph.isHidden);
+                                        setEventPhotos(prev => prev.map(x => (x.id === ph.id ? { ...x, isHidden: !ph.isHidden } : x)));
+                                    }} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600" title={ph.isHidden ? 'Show photo' : 'Hide photo'}>
+                                        {ph.isHidden ? <EyeOff className="w-4 h-4 text-rose-500" /> : <Eye className="w-4 h-4" />}
+                                    </button>
+                                    <button onClick={async () => {
+                                        if (!window.confirm('Delete this photo permanently?')) return;
+                                        await photoMarketplaceService.deletePhoto(ph);
+                                        setEventPhotos(prev => prev.filter(x => x.id !== ph.id));
+                                    }} className="p-1.5 rounded-lg hover:bg-rose-50 text-rose-600" title="Delete photo">
+                                        <Trash2 className="w-4 h-4" />
+                                    </button>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            {/* SALES TAB */}
+            {tab === 'sales' && (
+                <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 overflow-x-auto">
+                    {orders.length === 0 ? (
+                        <p className="text-sm text-slate-400">No photo sales yet.</p>
+                    ) : (
+                        <table className="w-full text-sm">
+                            <thead><tr className="text-left text-[10px] uppercase tracking-widest text-slate-400">
+                                <th className="py-2">Order Ref</th><th>Buyer</th><th>Photos</th><th>Gross</th><th>Commission</th><th>Your Earning</th><th>Status</th><th>Date</th>
+                            </tr></thead>
+                            <tbody>
+                                {orders.map(o => (
+                                    <tr key={o.id} className="border-t border-slate-100 dark:border-slate-800">
+                                        <td className="py-2.5 font-mono text-xs font-bold">{o.orderRef}</td>
+                                        <td>{o.buyerPhone}</td>
+                                        <td>{o.photoCount} ({o.pricingMode})</td>
+                                        <td>{fmt(o.grossAmount)}</td>
+                                        <td className="text-slate-500">{fmt(o.platformCommission)} ({o.commissionPctApplied}%)</td>
+                                        <td className="font-black text-emerald-600">{fmt(o.photographerEarning)}</td>
+                                        <td><span className="px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-black uppercase">{o.status}</span></td>
+                                        <td className="text-xs text-slate-400">{o.createdAt ? new Date(o.createdAt).toLocaleString() : ''}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    )}
+                </div>
+            )}
+
+            {/* WITHDRAWALS TAB */}
+            {tab === 'withdrawals' && (
+                <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 overflow-x-auto">
+                    {withdrawals.length === 0 ? (
+                        <p className="text-sm text-slate-400">No withdrawals requested yet.</p>
+                    ) : (
+                        <table className="w-full text-sm">
+                            <thead><tr className="text-left text-[10px] uppercase tracking-widest text-slate-400">
+                                <th className="py-2">Date</th><th>Gross</th><th>Transfer Charge</th><th>Net to M-Pesa</th><th>Phone</th><th>Status</th><th>Ref</th>
+                            </tr></thead>
+                            <tbody>
+                                {withdrawals.map(w => (
+                                    <tr key={w.id} className="border-t border-slate-100 dark:border-slate-800">
+                                        <td className="py-2.5 text-xs">{w.requestedAt ? new Date(w.requestedAt).toLocaleString() : ''}</td>
+                                        <td>{fmt(w.grossAmount)}</td>
+                                        <td className="text-slate-500">{fmt(w.transferFee)}</td>
+                                        <td className="font-black text-emerald-600">{fmt(w.netAmount)}</td>
+                                        <td>{w.mpesaPhoneNumber}</td>
+                                        <td><span className="px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-black uppercase">{w.status}</span></td>
+                                        <td className="text-xs font-mono text-slate-400">{w.providerReference || w.failureReason || '—'}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    )}
+                </div>
+            )}
+
+            {/* CREATE EVENT MODAL */}
+            {showCreateEvent && (
+                <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setShowCreateEvent(false)}>
+                    <form onSubmit={handleCreateEvent} onClick={e => e.stopPropagation()}
+                        className="bg-white dark:bg-slate-900 rounded-3xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+                        <h2 className="text-lg font-black">Create Photo Event</h2>
+                        <div>
+                            <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Event Title *</label>
+                            <input required className="form-input w-full rounded-xl text-sm" placeholder="e.g. St. Mary's Graduation 2026"
+                                value={evForm.title} onChange={e => setEvForm({ ...evForm, title: e.target.value })} />
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                            <div>
+                                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Event Type</label>
+                                <select className="form-select w-full rounded-xl text-sm" value={evForm.eventType}
+                                    onChange={e => setEvForm({ ...evForm, eventType: e.target.value })}>
+                                    {EVENT_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Event Date</label>
+                                <input type="date" className="form-input w-full rounded-xl text-sm" value={evForm.eventDate}
+                                    onChange={e => setEvForm({ ...evForm, eventDate: e.target.value })} />
+                            </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                            <div>
+                                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Venue</label>
+                                <input className="form-input w-full rounded-xl text-sm" placeholder="Nairobi / Nakuru"
+                                    value={evForm.venue} onChange={e => setEvForm({ ...evForm, venue: e.target.value })} />
+                            </div>
+                            <div>
+                                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Privacy Mode</label>
+                                <select className="form-select w-full rounded-xl text-sm" value={evForm.visibility}
+                                    onChange={e => setEvForm({ ...evForm, visibility: e.target.value as PhotoEvent['visibility'] })}>
+                                    <option value="public">Public (anyone with link)</option>
+                                    <option value="code">Event Code (guests enter code)</option>
+                                    <option value="private">Private (hidden)</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                            <div>
+                                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Price per Photo (KES) *</label>
+                                <input type="number" min={0} required className="form-input w-full rounded-xl text-sm"
+                                    value={evForm.pricePerPhoto} onChange={e => setEvForm({ ...evForm, pricePerPhoto: Number(e.target.value) })} />
+                            </div>
+                            <div>
+                                <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Full Album Price (optional)</label>
+                                <input type="number" min={0} className="form-input w-full rounded-xl text-sm" placeholder="e.g. 2000"
+                                    value={evForm.fullAlbumPrice} onChange={e => setEvForm({ ...evForm, fullAlbumPrice: e.target.value })} />
+                            </div>
+                        </div>
+                        <label className="flex items-center gap-2 text-xs font-bold">
+                            <input type="checkbox" checked={evForm.useBundle} onChange={e => setEvForm({ ...evForm, useBundle: e.target.checked })} />
+                            Offer a bundle discount
+                        </label>
+                        {evForm.useBundle && (
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Bundle Size (photos)</label>
+                                    <input type="number" min={2} className="form-input w-full rounded-xl text-sm"
+                                        value={evForm.bundleSize} onChange={e => setEvForm({ ...evForm, bundleSize: Number(e.target.value) })} />
+                                </div>
+                                <div>
+                                    <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Bundle Price (KES)</label>
+                                    <input type="number" min={0} className="form-input w-full rounded-xl text-sm"
+                                        value={evForm.bundlePrice} onChange={e => setEvForm({ ...evForm, bundlePrice: Number(e.target.value) })} />
+                                </div>
+                            </div>
+                        )}
+                        <div className="flex justify-end gap-2 pt-2">
+                            <button type="button" onClick={() => setShowCreateEvent(false)} className="px-4 py-2 rounded-xl bg-slate-100 text-xs font-bold">Cancel</button>
+                            <button type="submit" disabled={creatingEvent} className="px-5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black uppercase">
+                                {creatingEvent ? 'Creating...' : 'Create Event'}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
+
+            {/* QR CODE MODAL */}
+            {qrEvent && (
+                <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setQrEvent(null)}>
+                    <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-sm w-full p-6 text-center space-y-4" onClick={e => e.stopPropagation()}>
+                        <h3 className="text-lg font-black">{qrEvent.title}</h3>
+                        <p className="text-xs text-slate-500">Guests scan this QR code to browse and buy their photos.</p>
+                        <img
+                            src={`https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(getShareUrl(qrEvent.slug))}`}
+                            alt="Event QR Code"
+                            className="mx-auto rounded-2xl border p-2 bg-white"
+                        />
+                        {qrEvent.visibility === 'code' && qrEvent.accessCode && (
+                            <div className="p-3 rounded-xl bg-amber-50 text-amber-900 text-xs font-black">
+                                Event Code: <span className="text-base tracking-widest ml-1">{qrEvent.accessCode}</span>
+                            </div>
+                        )}
+                        <p className="text-[11px] font-mono break-all text-slate-500">{getShareUrl(qrEvent.slug)}</p>
+                        <button onClick={() => setQrEvent(null)} className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-black uppercase">Done</button>
+                    </div>
+                </div>
+            )}
+
+            {/* WITHDRAWAL MODAL */}
+            {showWithdraw && (
+                <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setShowWithdraw(false)}>
+                    <form onSubmit={handleRequestWithdrawal} onClick={e => e.stopPropagation()}
+                        className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 space-y-4">
+                        <h3 className="text-lg font-black">Withdraw to M-Pesa</h3>
+                        <p className="text-xs text-slate-500">
+                            Available: <b>{fmt(photographer.availableBalance)}</b> · Destination: <b>{photographer.mpesaPhoneNumber || photographer.phoneNumber}</b>
+                        </p>
+                        <div>
+                            <label className="block text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Amount (KES)</label>
+                            <input type="number" min={settings.minWithdrawal} max={photographer.availableBalance || undefined}
+                                className="form-input w-full rounded-xl text-sm" value={withdrawAmount}
+                                onChange={e => setWithdrawAmount(Number(e.target.value))} />
+                        </div>
+                        {withdrawPreview && (
+                            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800 space-y-1 text-xs">
+                                <div className="flex justify-between"><span>Withdrawal amount</span><b>{fmt(withdrawPreview.grossAmount)}</b></div>
+                                <div className="flex justify-between text-rose-600"><span>NCBA transfer charge</span><b>-{fmt(withdrawPreview.transferFee)}</b></div>
+                                <div className="flex justify-between text-sm font-black pt-1 border-t border-slate-200 dark:border-slate-700">
+                                    <span>You receive on M-Pesa</span><span className="text-emerald-600">{fmt(withdrawPreview.netAmount)}</span>
+                                </div>
+                            </div>
+                        )}
+                        {photographer.verificationStatus !== 'verified' && settings.requireIdVerification && (
+                            <p className="text-xs text-amber-700 bg-amber-50 p-3 rounded-xl flex items-center gap-2">
+                                <Clock className="w-4 h-4 shrink-0" /> Your profile is awaiting Super Admin verification before withdrawals are enabled.
+                            </p>
+                        )}
+                        <div className="flex justify-end gap-2 pt-2">
+                            <button type="button" onClick={() => setShowWithdraw(false)} className="px-4 py-2 rounded-xl bg-slate-100 text-xs font-bold">Cancel</button>
+                            <button type="submit" disabled={requestingWithdraw} className="px-5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black uppercase disabled:opacity-60">
+                                {requestingWithdraw ? 'Requesting...' : 'Confirm Withdrawal'}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
+        </div>
+    );
+};
+
+export default PhotographerDashboard;
