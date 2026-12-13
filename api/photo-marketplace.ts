@@ -67,6 +67,8 @@ const ensureAuxTables = async (pool: any) => {
                 ADD COLUMN IF NOT EXISTS accent_color VARCHAR(20) DEFAULT '#4f46e5',
                 ADD COLUMN IF NOT EXISTS instagram_url TEXT,
                 ADD COLUMN IF NOT EXISTS portfolio_photos JSONB DEFAULT '[]'::jsonb;
+            ALTER TABLE public.photo_items
+                ADD COLUMN IF NOT EXISTS face_descriptors JSONB DEFAULT '[]'::jsonb;
         `).catch(() => {});
         await pool.query(`
             CREATE TABLE IF NOT EXISTS public.photo_service_packages (
@@ -327,7 +329,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             }
 
             const phRes = await pool.query(`
-                SELECT id, event_id, album, caption, preview_url, thumb_url, width, height, created_at
+                SELECT id, event_id, album, caption, preview_url, thumb_url, width, height, face_descriptors, created_at
                 FROM public.photo_items
                 WHERE event_id = $1 AND is_hidden = FALSE
                 ORDER BY created_at ASC
@@ -729,7 +731,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
 
         if (action === 'photo_upload' && req.method === 'POST') {
-            const { eventId, photographerId, album, caption, previewUrl, originalBase64, originalContentType, originalExt, width, height, fileSizeBytes } = req.body || {};
+            const { eventId, photographerId, album, caption, previewUrl, originalBase64, originalContentType, originalExt, width, height, fileSizeBytes, faceDescriptors } = req.body || {};
             if (!eventId || !photographerId || !previewUrl || !originalBase64) return res.status(400).json({ error: 'Missing required photo upload fields.' });
 
             const settingsRow = await getSettingsRow(pool);
@@ -746,14 +748,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const originalPath = `${photographerId}/${eventId}/${uid}.${ext}`;
             await saveOriginalFile(pool, originalPath, originalContentType || 'image/jpeg', originalBase64, incomingBytes);
 
+            const descriptorsJson = JSON.stringify(Array.isArray(faceDescriptors) ? faceDescriptors.slice(0, 30) : []);
             const r = await pool.query(`
-                INSERT INTO public.photo_items (event_id, photographer_id, album, caption, preview_url, thumb_url, original_path, width, height, file_size_bytes)
-                VALUES ($1,$2,$3,$4,$5,$5,$6,$7,$8,$9)
+                INSERT INTO public.photo_items (event_id, photographer_id, album, caption, preview_url, thumb_url, original_path, width, height, file_size_bytes, face_descriptors)
+                VALUES ($1,$2,$3,$4,$5,$5,$6,$7,$8,$9,$10::jsonb)
                 RETURNING *
-            `, [eventId, photographerId, album?.trim() || null, caption?.trim() || null, previewUrl, originalPath, width || null, height || null, incomingBytes]);
+            `, [eventId, photographerId, album?.trim() || null, caption?.trim() || null, previewUrl, originalPath, width || null, height || null, incomingBytes, descriptorsJson]);
 
             await pool.query(`UPDATE public.photo_events SET cover_photo_url = COALESCE(cover_photo_url, $2) WHERE id = $1`, [eventId, previewUrl]);
             return res.status(200).json({ photo: r.rows[0] });
+        }
+
+        if (action === 'photo_index_faces' && req.method === 'POST') {
+            const { photoId, faceDescriptors } = req.body || {};
+            if (!photoId) return res.status(400).json({ error: 'photoId is required.' });
+            const descriptorsJson = JSON.stringify(Array.isArray(faceDescriptors) ? faceDescriptors.slice(0, 30) : []);
+            await pool.query(`UPDATE public.photo_items SET face_descriptors = $2::jsonb WHERE id = $1`, [photoId, descriptorsJson]);
+            return res.status(200).json({ ok: true });
         }
 
         if (action === 'photo_hide' && req.method === 'POST') {

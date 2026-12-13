@@ -2,8 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
     Camera, Copy, Check, Plus, Upload, Wallet, QrCode, Eye, EyeOff,
     Trash2, ExternalLink, ArrowLeft, ShieldCheck, Clock, RefreshCw,
-    Calendar, Users, Palette, Download, LogOut, Smartphone, X
+    Calendar, Users, Palette, Download, LogOut, Smartphone, X, ScanFace
 } from 'lucide-react';
+import { faceSearchService } from '../../services/faceSearchService';
 import {
     photoMarketplaceService,
     DEFAULT_PHOTO_SETTINGS,
@@ -116,6 +117,7 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
     const [eventPhotos, setEventPhotos] = useState<PhotoItem[]>([]);
     const [albumInput, setAlbumInput] = useState('');
     const [uploadProgress, setUploadProgress] = useState<string | null>(null);
+    const [indexingProgress, setIndexingProgress] = useState<string | null>(null);
     const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
     const [qrEvent, setQrEvent] = useState<PhotoEvent | null>(null);
 
@@ -586,6 +588,30 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">
                                 <ExternalLink className="w-4 h-4" /> Preview
                             </a>
+                            <button
+                                disabled={Boolean(indexingProgress) || eventPhotos.length === 0}
+                                onClick={async () => {
+                                    setIndexingProgress('Loading face AI...');
+                                    let indexed = 0;
+                                    try {
+                                        await faceSearchService.warmup();
+                                        for (let i = 0; i < eventPhotos.length; i++) {
+                                            setIndexingProgress(`Indexing faces ${i + 1}/${eventPhotos.length}...`);
+                                            const descs = await faceSearchService.extractFaceDescriptors(eventPhotos[i].previewUrl).catch(() => []);
+                                            await photoMarketplaceService.savePhotoFaceDescriptors(eventPhotos[i].id, descs);
+                                            if (descs.length > 0) indexed++;
+                                        }
+                                        flash('ok', `Face indexing complete! Detected faces in ${indexed} of ${eventPhotos.length} photos for Selfie Search.`);
+                                    } catch (err: any) {
+                                        flash('err', err?.message || 'Face indexing failed.');
+                                    } finally {
+                                        setIndexingProgress(null);
+                                    }
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-violet-50 hover:bg-violet-100 text-violet-700 text-xs font-black disabled:opacity-50"
+                            >
+                                <ScanFace className="w-4 h-4" /> {indexingProgress || 'Index Faces'}
+                            </button>
                             <button onClick={() => handleTogglePublish(selectedEvent)}
                                 className={`px-4 py-2 rounded-xl text-xs font-black uppercase text-white ${
                                     selectedEvent.status === 'published' ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-600 hover:bg-emerald-700'

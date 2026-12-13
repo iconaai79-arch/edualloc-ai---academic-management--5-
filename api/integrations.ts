@@ -7248,7 +7248,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const institutionId = paramsMap.institutionId || paramsMap.institution_id || paramsMap.metadata?.institutionId || paramsMap.metadata?.institution_id || 'GLOBAL';
             const phone = paramsMap.phone || paramsMap.phoneNumber || paramsMap.phone_number || paramsMap.recipient || paramsMap.metadata?.payerPhoneNumber;
             const targetAmount = Number(paramsMap.amount ?? paramsMap.metadata?.amount ?? amount ?? 0);
-            const isPlatformService = ['sms', 'sms_topup', 'subscription', 'license', 'one-off', 'student_admission'].includes(paramsMap.metadata?.type);
+            const isPlatformService = ['sms', 'sms_topup', 'subscription', 'license', 'one-off', 'student_admission', 'photo_marketplace', 'photo_booking_deposit'].includes(paramsMap.metadata?.type);
 
             const { config: ncbaConfig, targetInstId: resolvedInstId } = await resolveNcbaConfig(
                 bodyConfig,
@@ -7376,7 +7376,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
         if (action === 'ncbaGenerateQr') {
             const { institutionId } = paramsMap;
-            const isPlatformService = ['sms', 'sms_topup', 'subscription', 'license'].includes(paramsMap.metadata?.type);
+            const isPlatformService = ['sms', 'sms_topup', 'subscription', 'license', 'photo_marketplace', 'photo_booking_deposit'].includes(paramsMap.metadata?.type);
 
             const { config: ncbaConfig } = await resolveNcbaConfig(bodyConfig, institutionId, isPlatformService);
 

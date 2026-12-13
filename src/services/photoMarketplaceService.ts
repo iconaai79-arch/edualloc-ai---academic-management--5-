@@ -1,5 +1,6 @@
 import { apiService } from './apiService';
 import { walletService } from './walletService';
+import { faceSearchService } from './faceSearchService';
 import type {
     ConvenienceFeeConfig, Photographer, PhotoBooking, PhotoBookingStatus, PhotoClient,
     PhotoEvent, PhotoItem, PhotoMarketplaceSettings, PhotoOrder, PhotoPricingMode,
@@ -396,6 +397,7 @@ class PhotoMarketplaceService {
 
         const originalBase64 = await fileToBase64(uploadFile);
         const ext = (uploadFile.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+        const faceDescriptors = await faceSearchService.extractFaceDescriptors(uploadFile).catch(() => []);
 
         const data = await callApi<{ photo: any }>('photo_upload', {
             method: 'POST',
@@ -411,9 +413,14 @@ class PhotoMarketplaceService {
                 width,
                 height,
                 fileSizeBytes: uploadFile.size,
+                faceDescriptors,
             },
         });
         return mapPhoto(data.photo);
+    }
+
+    async savePhotoFaceDescriptors(photoId: string, faceDescriptors: number[][]): Promise<void> {
+        await callApi('photo_index_faces', { method: 'POST', body: { photoId, faceDescriptors } });
     }
 
     async setPhotoHidden(photoId: string, isHidden: boolean): Promise<void> {

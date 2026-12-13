@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     Camera, Check, Download, Flag, Lock, Phone, Search, ShoppingBag,
-    Sparkles, X, ArrowLeft, Loader2, CheckCircle2, AlertCircle, Calendar
+    Sparkles, X, ArrowLeft, Loader2, CheckCircle2, AlertCircle, Calendar, ScanFace
 } from 'lucide-react';
 import { apiService } from '../../services/apiService';
 import { photoMarketplaceService, priceCart } from '../../services/photoMarketplaceService';
+import { faceSearchService } from '../../services/faceSearchService';
 import type { CompanyDetails, PhotoServicePackage, User } from '../../types';
 import { PhotographerDashboard } from '../photos/PhotographerDashboard';
 import { PublicPhotographerStudioView } from './PublicPhotographerStudioView';
@@ -42,6 +43,7 @@ interface PublicPhoto {
     caption?: string | null;
     preview_url: string;
     thumb_url?: string | null;
+    face_descriptors?: number[][] | null;
 }
 
 interface DownloadItem {
@@ -89,6 +91,48 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
     const [selectedAlbum, setSelectedAlbum] = useState<string>('ALL');
     const [cartIds, setCartIds] = useState<string[]>([]);
     const [lightbox, setLightbox] = useState<PublicPhoto | null>(null);
+
+    // Selfie Face Search state (100% local on user's device; selfie never leaves phone)
+    const [showSelfieModal, setShowSelfieModal] = useState(false);
+    const [selfieStatus, setSelfieStatus] = useState<string | null>(null);
+    const [selfieError, setSelfieError] = useState<string | null>(null);
+    const [selfieMatches, setSelfieMatches] = useState<Record<string, number> | null>(null);
+
+    const handleSelfieFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        setSelfieError(null);
+        setSelfieStatus('Loading face recognition (runs privately on your device)...');
+        try {
+            const selfieDesc = await faceSearchService.extractSelfieDescriptor(file);
+            // If photos haven't been pre-indexed yet, scan visible previews on the fly
+            const enriched: PublicPhoto[] = [];
+            for (let i = 0; i < photos.length; i++) {
+                const ph = photos[i];
+                if (Array.isArray(ph.face_descriptors) && ph.face_descriptors.length > 0) {
+                    enriched.push(ph);
+                } else {
+                    setSelfieStatus(`Scanning event photos ${i + 1} of ${photos.length}...`);
+                    const descs = await faceSearchService.extractFaceDescriptors(ph.preview_url).catch(() => []);
+                    enriched.push({ ...ph, face_descriptors: descs });
+                }
+            }
+            const found = faceSearchService.matchPhotos(selfieDesc, enriched);
+            const map: Record<string, number> = {};
+            found.forEach(m => { map[m.photo.id] = m.confidencePct; });
+            setSelfieMatches(map);
+            setShowSelfieModal(false);
+            if (found.length === 0) {
+                setSelfieError('No matching photos found in this gallery. Try a clearer front-facing selfie.');
+                setSelfieMatches(null);
+            }
+        } catch (err: any) {
+            setSelfieError(err?.message || 'Could not scan selfie.');
+        } finally {
+            setSelfieStatus(null);
+        }
+    };
 
     // Checkout state
     const [showCheckout, setShowCheckout] = useState(false);
@@ -311,9 +355,14 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
     }, [photos]);
 
     const visiblePhotos = useMemo(() => {
-        if (selectedAlbum === 'ALL') return photos;
-        return photos.filter(p => p.album === selectedAlbum);
-    }, [photos, selectedAlbum]);
+        let list = selectedAlbum === 'ALL' ? photos : photos.filter(p => p.album === selectedAlbum);
+        if (selfieMatches) {
+            list = list
+                .filter(p => selfieMatches[p.id] != null)
+                .sort((a, b) => (selfieMatches[b.id] || 0) - (selfieMatches[a.id] || 0));
+        }
+        return list;
+    }, [photos, selectedAlbum, selfieMatches]);
 
     const cartPricing = useMemo(() => {
         if (!event) return { amount: 0, mode: 'per_photo' as const };
@@ -693,6 +742,13 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                                 </div>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
+                                {photos.length > 0 && (
+                                    <button
+                                        onClick={() => { setSelfieError(null); setShowSelfieModal(true); }}
+                                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black uppercase shadow-sm">
+                                        <ScanFace className="w-4 h-4" /> Find My Photos (Selfie)
+                                    </button>
+                                )}
                                 {event.photographer_id && (
                                     <button
                                         onClick={openBookModal}
@@ -709,6 +765,24 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                                 )}
                             </div>
                         </div>
+
+                        {selfieMatches && (
+                            <div className="p-3.5 rounded-2xl bg-violet-50 border border-violet-200 text-violet-900 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+                                <span className="inline-flex items-center gap-2">
+                                    <ScanFace className="w-4 h-4 text-violet-600" />
+                                    Found {Object.keys(selfieMatches).length} photo{Object.keys(selfieMatches).length === 1 ? '' : 's'} matching your selfie!
+                                </span>
+                                <button onClick={() => setSelfieMatches(null)} className="px-3 py-1 rounded-lg bg-white border border-violet-200 text-violet-700 text-[11px] font-black uppercase">
+                                    Show All Photos
+                                </button>
+                            </div>
+                        )}
+                        {selfieError && !showSelfieModal && (
+                            <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold flex items-center justify-between">
+                                <span>{selfieError}</span>
+                                <button onClick={() => setSelfieError(null)}><X className="w-4 h-4" /></button>
+                            </div>
+                        )}
 
                         {albums.length > 0 && (
                             <div className="flex flex-wrap gap-2">
@@ -744,6 +818,11 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                                             )}
                                             {ph.album && (
                                                 <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-black/65 text-white text-[10px] font-bold">{ph.album}</span>
+                                            )}
+                                            {selfieMatches && selfieMatches[ph.id] != null && (
+                                                <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full bg-violet-600 text-white text-[10px] font-black shadow">
+                                                    {selfieMatches[ph.id]}% Match
+                                                </span>
                                             )}
                                             <button
                                                 type="button"
@@ -871,6 +950,44 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                                     {payState === 'polling' ? 'Waiting for M-Pesa PIN...' : `Pay ${fmt(cartPricing.amount)} via M-Pesa`}
                                 </button>
                             </form>
+                        )}
+                    </div>
+                </div>
+            )}
+
+            {/* SELFIE FACE SEARCH MODAL */}
+            {showSelfieModal && (
+                <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => !selfieStatus && setShowSelfieModal(false)}>
+                    <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 space-y-4 text-center" onClick={e => e.stopPropagation()}>
+                        <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                                <ScanFace className="w-5 h-5 text-violet-600" />
+                                <h3 className="text-lg font-black">Find My Photos by Selfie</h3>
+                            </div>
+                            {!selfieStatus && <button onClick={() => setShowSelfieModal(false)}><X className="w-5 h-5" /></button>}
+                        </div>
+                        <p className="text-xs text-slate-500">
+                            Take a quick selfie or pick a photo of yourself. Face matching runs <b>100% privately on your device</b> — your selfie is never uploaded or saved.
+                        </p>
+                        {selfieStatus ? (
+                            <div className="p-4 rounded-2xl bg-violet-50 text-violet-800 text-xs font-bold flex items-center justify-center gap-2">
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                                <span>{selfieStatus}</span>
+                            </div>
+                        ) : (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                                <label className="py-3.5 px-4 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-black uppercase tracking-wider cursor-pointer shadow-lg flex items-center justify-center gap-2">
+                                    <Camera className="w-4 h-4" /> Take Selfie
+                                    <input type="file" accept="image/*" capture="user" className="hidden" onChange={handleSelfieFile} />
+                                </label>
+                                <label className="py-3.5 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-800 dark:text-white text-xs font-black uppercase tracking-wider cursor-pointer flex items-center justify-center gap-2">
+                                    <Search className="w-4 h-4" /> Upload Photo
+                                    <input type="file" accept="image/*" className="hidden" onChange={handleSelfieFile} />
+                                </label>
+                            </div>
+                        )}
+                        {selfieError && (
+                            <p className="text-xs font-bold text-rose-600 bg-rose-50 p-3 rounded-xl">{selfieError}</p>
                         )}
                     </div>
                 </div>
