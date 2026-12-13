@@ -170,7 +170,10 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 'civil': { institutionType: 'Construction', category: 'Construction', businessSubType: 'Construction' },
                 'events': { institutionType: 'Education', category: 'Sports & Athletics', businessSubType: 'Sports & Athletics' },
                 'milling': { institutionType: 'Maize Miller', category: 'Commercial Maize Miller', businessSubType: 'Commercial Maize Miller' },
-                'maize_miller': { institutionType: 'Maize Miller', category: 'Commercial Maize Miller', businessSubType: 'Commercial Maize Miller' }
+                'maize_miller': { institutionType: 'Maize Miller', category: 'Commercial Maize Miller', businessSubType: 'Commercial Maize Miller' },
+                'event_photos': { institutionType: 'Event Photography', category: 'Wedding & Event Photography', businessSubType: 'Wedding & Event Photography' },
+                'event-photos': { institutionType: 'Event Photography', category: 'Wedding & Event Photography', businessSubType: 'Wedding & Event Photography' },
+                'photos': { institutionType: 'Event Photography', category: 'Wedding & Event Photography', businessSubType: 'Wedding & Event Photography' }
             };
 
             const prefill = MODULE_REG_MAPPING[prefillModuleId];
@@ -1222,10 +1225,12 @@ export const LoginView: React.FC<LoginViewProps> = ({
                                                     if (type === 'IELTS Academy') cat = 'IELTS & Language Academy';
                                                     if (type === 'Maize Miller' || type === 'Milling') cat = 'Commercial Maize Miller';
                                                     if (type === 'Invoicing' || type === 'Billing Services') cat = 'Commercial Invoicing & Billing';
+                                                    if (type === 'Event Photography') cat = 'Wedding & Event Photography';
                                                     setRegData({ ...regData, institutionType: type as any, category: cat, businessSubType: cat });
                                                 }}
                                             >
                                                 <option value="Invoicing">💼 Corporate Invoicing &amp; Billing Services</option>
+                                                <option value="Event Photography">📸 Event Photography &amp; Photo Marketplace</option>
                                                 <option value="Education">Education Sector</option>
                                                 <option value="IELTS Academy">IELTS & Language Training Academy</option>
                                                 <option value="Beauty College">Beauty & Cosmetology College</option>
@@ -1249,6 +1254,24 @@ export const LoginView: React.FC<LoginViewProps> = ({
                                                 <option value="Restaurant">Restaurant & Cafe POS</option>
                                                 <option value="Constituency">Constituency (NG-CDF)</option>
                                             </select>
+
+                                            {(regData.institutionType as any) === 'Event Photography' && (
+                                                <div className="mt-3 animate-fade-in">
+                                                    <label className={labelClasses}>Event Photography Category</label>
+                                                    <select
+                                                        className={inputClasses}
+                                                        value={regData.category || 'Wedding & Event Photography'}
+                                                        onChange={e => setRegData({ ...regData, category: e.target.value, businessSubType: e.target.value })}
+                                                        required
+                                                    >
+                                                        <option value="Wedding & Event Photography">Wedding &amp; Event Photography</option>
+                                                        <option value="School Graduation & Sports Photography">School Graduation &amp; Sports Photography</option>
+                                                        <option value="Beach, Holiday & Destination Photography">Beach, Holiday &amp; Destination Photography</option>
+                                                        <option value="Corporate, Church & Concert Photography">Corporate, Church &amp; Concert Photography</option>
+                                                        <option value="Independent Photographer / Studio">Independent Photographer / Studio</option>
+                                                    </select>
+                                                </div>
+                                            )}
 
                                             {(regData.institutionType === 'Invoicing' || (regData.institutionType as any) === 'Billing Services') && (
                                                 <div className="mt-3 animate-fade-in">

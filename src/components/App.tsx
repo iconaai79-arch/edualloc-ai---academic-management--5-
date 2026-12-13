@@ -244,7 +244,8 @@ const SIMULATOR_NAMES: Record<string, string> = {
     'eduvote': 'EduVote AI student elections',
     'private_security': 'Sentinel Private Security',
     'security': 'Sentinel Private Security',
-    'private-security': 'Sentinel Private Security'
+    'private-security': 'Sentinel Private Security',
+    'event_photos': 'Event Photo Marketplace'
 };
 
 export const cleanId = (id?: string): string => id ? String(id).replace(/^(br_inst_br_|br_inst_|br_|inst_br_|inst_)/gi, '').toLowerCase() : '';

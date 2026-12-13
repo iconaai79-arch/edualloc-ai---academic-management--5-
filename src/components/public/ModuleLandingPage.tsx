@@ -652,7 +652,7 @@ export const ModuleLandingPage: React.FC<ModuleLandingPageProps> = ({
                             </button>
                             {slug === 'event_photos' && (
                                 <a
-                                    href="/?view=photos"
+                                    href={typeof window !== 'undefined' && ['www.eduai.co.ke', 'eduai.co.ke', 'www.edual.co.ke', 'edual.co.ke'].includes(window.location.hostname.toLowerCase()) ? 'https://portal.eduai.co.ke/?view=photos' : '/?view=photos'}
                                     className="px-6 py-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black transition-all shadow-sm inline-flex items-center gap-2"
                                 >
                                     <Camera className="w-4 h-4 text-rose-400" />

@@ -588,7 +588,7 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
                 <ArrowRight className="w-4 h-4" />
               </button>
               <a
-                href="/?view=photos"
+                href={typeof window !== 'undefined' && ['www.eduai.co.ke', 'eduai.co.ke', 'www.edual.co.ke', 'edual.co.ke'].includes(window.location.hostname.toLowerCase()) ? 'https://portal.eduai.co.ke/?view=photos' : '/?view=photos'}
                 className="px-6 py-3.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs sm:text-sm font-black inline-flex items-center gap-2 transition-all"
               >
                 <Camera className="w-4 h-4 text-rose-300" />
