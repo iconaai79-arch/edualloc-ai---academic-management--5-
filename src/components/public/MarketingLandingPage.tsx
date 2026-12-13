@@ -603,9 +603,9 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
               const stage = liveTicker % 4;
               const isUnlocked = stage >= 2;
               const frames = [
-                { title: 'Graduation Toss', tag: 'Main Hall', bg: 'from-rose-500 via-pink-500 to-amber-400' },
-                { title: 'Bridal Portrait', tag: 'Garden VIP', bg: 'from-indigo-500 via-violet-500 to-fuchsia-500' },
-                { title: 'Finish Line Sprint', tag: 'Track Day', bg: 'from-emerald-500 via-teal-500 to-cyan-400' },
+                { title: 'African Wedding', tag: 'Garden Ceremony', img: '/showcase/photos/african-wedding.jpg', bg: 'from-rose-500 via-pink-500 to-amber-400' },
+                { title: 'Graduation Toss', tag: 'Campus Lawn', img: '/showcase/photos/african-graduation.jpg', bg: 'from-indigo-500 via-violet-500 to-fuchsia-500' },
+                { title: 'Beach Holiday', tag: 'Diani Sunset', img: '/showcase/photos/african-beach-holiday.jpg', bg: 'from-emerald-500 via-teal-500 to-cyan-400' },
               ];
               return (
                 <div className="rounded-[2rem] bg-white/10 backdrop-blur-xl border border-white/15 p-5 sm:p-6 shadow-2xl space-y-4">
@@ -623,10 +623,18 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
                     {frames.map((f, idx) => (
                       <div
                         key={f.title}
-                        className={`relative aspect-[4/5] rounded-2xl overflow-hidden bg-gradient-to-br ${f.bg} transition-all duration-700 ${
+                        className={`relative aspect-[3/4] rounded-2xl overflow-hidden bg-gradient-to-br ${f.bg} transition-all duration-700 ${
                           stage === 1 && idx < 2 ? 'ring-2 ring-amber-300 scale-[1.03]' : ''
                         }`}
                       >
+                        <img
+                          src={f.img}
+                          alt={f.title}
+                          loading="lazy"
+                          className={`w-full h-full object-cover transition-all duration-700 ${
+                            isUnlocked ? 'scale-105 brightness-105' : 'scale-100 brightness-90'
+                          }`}
+                        />
                         <div
                           className={`absolute inset-0 flex flex-col items-center justify-center gap-3 -rotate-24 pointer-events-none transition-opacity duration-700 ${
                             isUnlocked ? 'opacity-0' : 'opacity-100'

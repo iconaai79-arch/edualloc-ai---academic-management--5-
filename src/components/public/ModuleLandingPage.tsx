@@ -347,9 +347,9 @@ const AnimatedModuleHeroCard: React.FC<{ slug: Exclude<ModuleSlug, 'transport'> 
         ];
         const unlocked = tick >= 2;
         const samplePhotos = [
-            { title: 'Graduation Toss', album: 'Main Hall', gradient: 'from-rose-500 via-pink-500 to-amber-400', selected: true },
-            { title: 'Family Portrait', album: 'Stage VIP', gradient: 'from-indigo-500 via-violet-500 to-fuchsia-500', selected: true },
-            { title: 'Cake Cutting', album: 'Reception', gradient: 'from-emerald-500 via-teal-500 to-sky-500', selected: tick >= 1 },
+            { title: 'African Wedding', album: 'Garden Ceremony', img: '/showcase/photos/african-wedding.jpg', gradient: 'from-rose-500 via-pink-500 to-amber-400', selected: true },
+            { title: 'Graduation Toss', album: 'Campus Lawn', img: '/showcase/photos/african-graduation.jpg', gradient: 'from-indigo-500 via-violet-500 to-fuchsia-500', selected: true },
+            { title: 'Beach Holiday', album: 'Diani Sunset', img: '/showcase/photos/african-beach-holiday.jpg', gradient: 'from-emerald-500 via-teal-500 to-sky-500', selected: tick >= 1 },
         ];
         return (
             <div className="bg-white rounded-[2rem] border border-rose-200/80 shadow-xl shadow-rose-950/10 p-6 space-y-4 overflow-hidden">
@@ -368,10 +368,18 @@ const AnimatedModuleHeroCard: React.FC<{ slug: Exclude<ModuleSlug, 'transport'> 
                     {samplePhotos.map((ph, i) => (
                         <div
                             key={ph.title}
-                            className={`relative aspect-[4/5] rounded-2xl overflow-hidden bg-gradient-to-br ${ph.gradient} transition-all duration-500 ${
+                            className={`relative aspect-[3/4] rounded-2xl overflow-hidden bg-gradient-to-br ${ph.gradient} transition-all duration-500 ${
                                 tick === 1 && ph.selected ? 'ring-2 ring-rose-500 ring-offset-2 scale-[1.03]' : ''
                             }`}
                         >
+                            <img
+                                src={ph.img}
+                                alt={ph.title}
+                                loading="lazy"
+                                className={`w-full h-full object-cover transition-all duration-700 ${
+                                    unlocked ? 'scale-105 brightness-105' : 'scale-100 brightness-90'
+                                }`}
+                            />
                             {/* Diagonal tiled watermark that fades out smoothly once M-Pesa confirms */}
                             <div
                                 className={`absolute inset-0 flex flex-col items-center justify-center gap-3 -rotate-24 pointer-events-none transition-opacity duration-700 ${
