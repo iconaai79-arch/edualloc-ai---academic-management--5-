@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react';
 import { createPortal } from 'react-dom';
 import type { Invoice, Receipt, Expense, FinancialGoal, User, Institution, FeeStructure, AcademicYear, Semester, Requisition, VoteHead, Course, CompanyDetails, NGCdfBursary, FeePromise, StudentEnrollment } from '../../types';
 import { RevenueWarRoom } from './RevenueWarRoom';
@@ -1288,6 +1288,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
     }, [props.invoices, allBranchInvoices, props.institution?.id, branches, cleanId]);
 
     const detectedDuplicateReceipts = useMemo(() => {
+        if (!isSuperAdmin || activeTab !== 'receipts') return [];
         const allRaw = [...(props.receipts || []), ...(allBranchReceipts || [])];
         const primaryMap = new Map<string, any>();
         const seenNumMap = new Map<string, string>();
@@ -1355,7 +1356,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         });
 
         return duplicates;
-    }, [props.receipts, allBranchReceipts]);
+    }, [isSuperAdmin, activeTab, props.receipts, allBranchReceipts]);
 
     const mergedReceipts = useMemo(() => {
         const activeInstId = props.institution?.id || '';
@@ -5100,6 +5101,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
     }, [props.academicYears, currentCalendarYearStr]);
     const [isFinancePromotionOpen, setIsFinancePromotionOpen] = useState(false);
     const [searchBalances, setSearchBalances] = useState('');
+    const deferredSearchBalances = useDeferredValue(searchBalances);
     const [balanceClassFilter, setBalanceClassFilter] = useState('All');
     const [balanceStreamFilter, setBalanceStreamFilter] = useState('All');
     const [balanceStatusFilter, setBalanceStatusFilter] = useState('All');
@@ -5108,7 +5110,9 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
     const [balancesCurrentPage, setBalancesCurrentPage] = useState(1);
     const [balancesPerPage, setBalancesPerPage] = useState<number | 'All'>(25);
     const [balColAdmFilter, setBalColAdmFilter] = useState('');
+    const deferredBalColAdmFilter = useDeferredValue(balColAdmFilter);
     const [balColNameFilter, setBalColNameFilter] = useState('');
+    const deferredBalColNameFilter = useDeferredValue(balColNameFilter);
     const [balOpeningFilter, setBalOpeningFilter] = useState<'all' | 'arrears' | 'prepayment' | 'zero'>('all');
     const [balMinBalanceFilter, setBalMinBalanceFilter] = useState('');
     const [balanceYearFilter, setBalanceYearFilter] = useState<string>(defaultCalendarYearFilter);
@@ -6154,7 +6158,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
     }, [studentFinanceData, selectedBalanceYearMeta, mappedInvoices, mappedReceipts, cleanId]);
 
     const filteredFinanceStudents = useMemo(() => {
-        const query = (searchBalances || '').trim().toLowerCase();
+        const query = (deferredSearchBalances || '').trim().toLowerCase();
         const list = yearScopedFinanceStudents.filter(s => {
             // Students currently on the approval stage (not yet approved active)
             // must NOT be visible immediately on finance fee balances unless explicitly filtered
@@ -6210,7 +6214,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                 matchesGraduation = s.isGraduated !== true;
             }
 
-            const colAdmQ = (balColAdmFilter || '').trim().toLowerCase();
+            const colAdmQ = (deferredBalColAdmFilter || '').trim().toLowerCase();
             const matchesColAdm = !colAdmQ || (
                 (s.admissionNumber || '').toLowerCase().includes(colAdmQ) ||
                 ((s as any).admission_number || '').toLowerCase().includes(colAdmQ) ||
@@ -6218,7 +6222,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                 (adm && adm !== '—' && adm.toLowerCase().includes(colAdmQ))
             );
 
-            const colNameQ = (balColNameFilter || '').trim().toLowerCase();
+            const colNameQ = (deferredBalColNameFilter || '').trim().toLowerCase();
             const matchesColName = !colNameQ || (s.name || '').toLowerCase().includes(colNameQ);
 
             const opBal = s.totals.openingBalance || 0;
@@ -6253,7 +6257,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
             if (updDiff !== 0) return updDiff;
             return (a.name || '').localeCompare(b.name || '');
         });
-    }, [yearScopedFinanceStudents, searchBalances, balColAdmFilter, balColNameFilter, balanceClassFilter, balanceStreamFilter, balanceStatusFilter, balanceGraduationFilter, balOpeningFilter, balMinBalanceFilter, balanceSortOption]);
+    }, [yearScopedFinanceStudents, deferredSearchBalances, deferredBalColAdmFilter, deferredBalColNameFilter, balanceClassFilter, balanceStreamFilter, balanceStatusFilter, balanceGraduationFilter, balOpeningFilter, balMinBalanceFilter, balanceSortOption]);
 
     const paginatedFinanceStudents = useMemo(() => {
         if (balancesPerPage === 'All') return filteredFinanceStudents;
@@ -8400,11 +8404,13 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
 
     // Receipts states
     const [searchReceiptQuery, setSearchReceiptQuery] = useState('');
+    const deferredSearchReceiptQuery = useDeferredValue(searchReceiptQuery);
     const [receiptSourceFilter, setReceiptSourceFilter] = useState('All');
 
     // Invoices states
     const [showExcelInvoiceModal, setShowExcelInvoiceModal] = useState(false);
     const [searchInvoiceQuery, setSearchInvoiceQuery] = useState('');
+    const deferredSearchInvoiceQuery = useDeferredValue(searchInvoiceQuery);
     const [invoiceStatusFilter, setInvoiceStatusFilter] = useState('All');
     const [invoiceClassFilter, setInvoiceClassFilter] = useState('All');
     const [selectedInvoiceForDetails, setSelectedInvoiceForDetails] = useState<any | null>(null);
@@ -8699,7 +8705,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
     }, [mappedReceipts, selectedReceiptYearMeta]);
 
     const filteredReceipts = useMemo(() => {
-        const query = (searchReceiptQuery || '').trim().toLowerCase();
+        const query = (deferredSearchReceiptQuery || '').trim().toLowerCase();
         // Pre-index students for O(1) receipt-to-student lookup
         const studentByKeyMap = new Map<string, any>();
         for (const s of mergedStudents) {
@@ -8745,7 +8751,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
             const timeB = new Date(b.paymentDate || b.payment_date || b.date || b.createdAt || b.created_at || 0).getTime();
             return timeB - timeA;
         });
-    }, [yearScopedReceipts, searchReceiptQuery, receiptSourceFilter, mergedStudents, receiptsMainTab]);
+    }, [yearScopedReceipts, deferredSearchReceiptQuery, receiptSourceFilter, mergedStudents, receiptsMainTab]);
 
     const filteredReceiptsTotal = useMemo(() => {
         return filteredReceipts.reduce((sum, rec) => {
@@ -8992,8 +8998,8 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
             const invNo = inv.invoiceNumber || inv.invoice_number || '—';
 
             let matchesQuery = true;
-            if (searchInvoiceQuery) {
-                const query = searchInvoiceQuery.toLowerCase();
+            if (deferredSearchInvoiceQuery) {
+                const query = deferredSearchInvoiceQuery.toLowerCase();
                 matchesQuery = 
                     invNo.toLowerCase().includes(query) ||
                     sName.toLowerCase().includes(query) ||
@@ -9017,7 +9023,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
 
             return matchesQuery && matchesStatus && matchesClass;
         });
-    }, [yearScopedInvoices, studentFinanceData, mergedStudents, searchInvoiceQuery, invoiceStatusFilter, invoiceClassFilter, invoicePaidAmountMap, getStudentAdmNumber]);
+    }, [yearScopedInvoices, studentFinanceData, mergedStudents, deferredSearchInvoiceQuery, invoiceStatusFilter, invoiceClassFilter, invoicePaidAmountMap, getStudentAdmNumber]);
 
     const [invoiceCurrentPage, setInvoiceCurrentPage] = useState(1);
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ChartPieIcon } from '../icons/ChartPieIcon';
 import { DevicePhoneMobileIcon } from '../icons/DevicePhoneMobileIcon';
 import { FileTextIcon } from '../icons/FileTextIcon';
@@ -9,6 +9,67 @@ import { apiService } from '../../services/apiService';
 const StudentEnrollmentManager = React.lazy(() => import('../common/StudentEnrollmentManager').then(m => ({ default: m.StudentEnrollmentManager })));
 const CommunicationsManager = React.lazy(() => import('../CommunicationsManager').then(m => ({ default: m.CommunicationsManager })));
 const TransportSubscriptionsAdminTab = React.lazy(() => import('../TransportSubscriptionsAdminTab').then(m => ({ default: m.TransportSubscriptionsAdminTab })));
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+const MONTH_PATTERNS = MONTH_NAMES.map((label, idx) => {
+    const mNum = String(idx + 1).padStart(2, '0');
+    return { dash: `-${mNum}-`, slash: `/${mNum}/`, name: label.toLowerCase() };
+});
+
+const CHANNEL_DEFS = [
+    { name: 'M-Pesa / Mobile', keywords: ['mpesa', 'm-pesa', 'mobile', 'safaricom', 'till', 'paybill'], color: 'emerald' },
+    { name: 'Bank Deposits', keywords: ['bank', 'kcb', 'equity', 'coop', 'ncba', 'absa', 'dtb', 'stanbic', 'family'], color: 'indigo' },
+    { name: 'Cash Receipts', keywords: ['cash', 'over_the_counter'], color: 'amber' },
+    { name: 'Bursaries & CDF', keywords: ['bursary', 'grant', 'cdf', 'county', 'ministry', 'sponsorship'], color: 'purple' },
+    { name: 'Cheque & Transfers', keywords: ['cheque', 'check', 'wire', 'eft', 'rtgs'], color: 'teal' },
+] as const;
+
+// Robust multi-field date parser for receipts and invoices (module-scoped to avoid per-render allocation)
+function extractRecordDate(rec: any): Date | null {
+    if (!rec) return null;
+    const raw = rec.paymentDate || rec.payment_date || rec.transactionDate || rec.transaction_date ||
+                rec.receiptDate || rec.receipt_date || rec.issueDate || rec.issue_date || rec.dueDate || rec.due_date ||
+                rec.date || rec.createdAt || rec.created_at || rec.timestamp || rec.paidAt || rec.paid_at ||
+                rec.metadata?.paymentDate || rec.metadata?.date || rec.metadata?.createdAt;
+    if (!raw) return null;
+    if (raw instanceof Date && !isNaN(raw.getTime())) return raw;
+    const str = String(raw).trim();
+    if (/^\d{1,2}[\/\-]\d{1,2}[\/\-]\d{4}/.test(str)) {
+        const parts = str.split(/[\/\-]/);
+        const day = parseInt(parts[0], 10);
+        const month = parseInt(parts[1], 10) - 1;
+        const year = parseInt(parts[2], 10);
+        const d = new Date(year, month, day);
+        if (!isNaN(d.getTime())) return d;
+    }
+    const d = new Date(str);
+    return !isNaN(d.getTime()) ? d : null;
+}
+
+function getInvoiceItems(inv: any): any[] {
+    let items = inv.voteHeads || inv.voteheads || inv.items || inv.feeItems || inv.fee_items || inv.metadata?.voteHeads || inv.metadata?.items;
+    if (!items) return [];
+    if (typeof items === 'string') {
+        try { items = JSON.parse(items); } catch { return []; }
+    }
+    return Array.isArray(items) ? items : [];
+}
+
+function getTopRecentReceipts(receipts: any[], limit = 6): any[] {
+    const top: { r: any; ts: number }[] = [];
+    for (let i = 0; i < receipts.length; i++) {
+        const r = receipts[i];
+        const raw = r.createdAt || r.date || 0;
+        const ts = raw ? new Date(raw).getTime() || 0 : 0;
+        if (top.length < limit || ts > top[top.length - 1].ts) {
+            let pos = top.length;
+            while (pos > 0 && top[pos - 1].ts < ts) pos--;
+            top.splice(pos, 0, { r, ts });
+            if (top.length > limit) top.pop();
+        }
+    }
+    return top.map(x => x.r);
+}
 
 export interface FinanceHomeOverviewViewProps {
     companyDetails: any;
@@ -37,7 +98,7 @@ export interface FinanceHomeOverviewViewProps {
     themeMode: 'futuristic' | 'classic';
 }
 
-export const FinanceHomeOverviewView: React.FC<FinanceHomeOverviewViewProps> = ({
+export const FinanceHomeOverviewView: React.FC<FinanceHomeOverviewViewProps> = React.memo(({
     companyDetails,
     courses,
     currentUser,
@@ -65,189 +126,275 @@ export const FinanceHomeOverviewView: React.FC<FinanceHomeOverviewViewProps> = (
 }) => {
     const [homeSubTab, setHomeSubTab] = useState<'registry' | 'dashboard' | 'communication' | 'subscriptions' | 'reports'>('registry');
 
-    const totalBilled = mappedInvoices.reduce((s: number, i: any) => s + parseMoneyAmount(i.totalAmount || (i as any).total_amount || (i as any).amount || 0), 0);
-    const totalCollected = mappedReceipts.reduce((s: number, r: any) => s + parseMoneyAmount(r.amountPaid || (r as any).amount_paid || (r as any).amount || 0), 0);
-    const totalExpenses = mappedExpenses.reduce((s: number, e: any) => s + parseMoneyAmount(e.amount || (e as any).total_amount || 0), 0);
-    const outstanding = Math.max(0, totalBilled - totalCollected);
-    const collectionRate = totalBilled > 0 ? (totalCollected / totalBilled) * 100 : 0;
-    const netCashFlow = totalCollected - totalExpenses;
-    const pendingInvoices = mappedInvoices.filter((i: any) => i.status === 'pending' || i.status === 'overdue').length;
-    const recentReceipts = [...mappedReceipts].sort((a: any, b: any) => new Date(b.createdAt || b.date || 0).getTime() - new Date(a.createdAt || a.date || 0).getTime()).slice(0, 6);
-    const totalDebtors = studentFinanceData.filter((s: any) => s.totals.balance > 0).length;
-    const clearedCount = studentFinanceData.filter((s: any) => s.totals.balance <= 0 && s.totals.invoiced > 0).length;
+    // Compute heavy dashboard analytics ONLY when the user opens 'dashboard', in O(N) single-pass loops
+    const analytics = useMemo(() => {
+        if (homeSubTab !== 'dashboard') return null;
 
-    // Robust multi-field date parser for receipts and invoices
-    const extractRecordDate = (rec: any): Date | null => {
-        if (!rec) return null;
-        const raw = rec.paymentDate || rec.payment_date || rec.transactionDate || rec.transaction_date ||
-                    rec.receiptDate || rec.receipt_date || rec.issueDate || rec.issue_date || rec.dueDate || rec.due_date ||
-                    rec.date || rec.createdAt || rec.created_at || rec.timestamp || rec.paidAt || rec.paid_at ||
-                    rec.metadata?.paymentDate || rec.metadata?.date || rec.metadata?.createdAt;
-        if (!raw) return null;
-        if (raw instanceof Date && !isNaN(raw.getTime())) return raw;
-        const str = String(raw).trim();
-        if (/^\d{1,2}[\/\-]\d{1,2}[\/\-]\d{4}/.test(str)) {
-            const parts = str.split(/[\/\-]/);
-            const day = parseInt(parts[0], 10);
-            const month = parseInt(parts[1], 10) - 1;
-            const year = parseInt(parts[2], 10);
-            const d = new Date(year, month, day);
-            if (!isNaN(d.getTime())) return d;
+        let totalBilled = 0;
+        for (let i = 0; i < mappedInvoices.length; i++) {
+            const inv = mappedInvoices[i];
+            totalBilled += parseMoneyAmount(inv.totalAmount || inv.total_amount || inv.amount || 0);
         }
-        const d = new Date(str);
-        return !isNaN(d.getTime()) ? d : null;
-    };
 
-    // Detect active year from records or fallback to current calendar year
-    const detectedYears = [...mappedReceipts, ...mappedInvoices]
-        .map(extractRecordDate)
-        .filter((d): d is Date => d !== null)
-        .map(d => d.getFullYear());
-    const activeYear = detectedYears.length > 0
-        ? detectedYears.sort((a,b) => detectedYears.filter(v => v===b).length - detectedYears.filter(v => v===a).length)[0]
-        : new Date().getFullYear();
+        let totalCollected = 0;
+        for (let i = 0; i < mappedReceipts.length; i++) {
+            const r = mappedReceipts[i];
+            totalCollected += parseMoneyAmount(r.amountPaid || r.amount_paid || r.amount || 0);
+        }
 
-    // Monthly collected & billed telemetry across 12 months (Jan to Dec)
-    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const monthlyData = monthNames.map((label, monthIdx) => {
-        const monthReceipts = mappedReceipts.filter(r => {
-            const d = extractRecordDate(r);
+        let totalExpenses = 0;
+        const expenseMap: Record<string, number> = {};
+        for (let i = 0; i < mappedExpenses.length; i++) {
+            const e = mappedExpenses[i];
+            const amt = parseMoneyAmount(e.amount || e.total_amount || 0);
+            totalExpenses += amt;
+            const cat = String(e.category || e.expense_category || 'Operating Expenses').trim();
+            expenseMap[cat] = (expenseMap[cat] || 0) + (e.amount || 0);
+        }
+
+        const outstanding = Math.max(0, totalBilled - totalCollected);
+        const collectionRate = totalBilled > 0 ? (totalCollected / totalBilled) * 100 : 0;
+        const netCashFlow = totalCollected - totalExpenses;
+        const recentReceipts = getTopRecentReceipts(mappedReceipts, 6);
+
+        let totalDebtors = 0;
+        let clearedCount = 0;
+        for (let i = 0; i < studentFinanceData.length; i++) {
+            const bal = studentFinanceData[i].totals.balance;
+            if (bal > 0) totalDebtors++;
+            else if (studentFinanceData[i].totals.invoiced > 0) clearedCount++;
+        }
+
+        // Parse each record's date ONCE and count year frequencies in O(N) (replaces O(N² log N) sort+filter)
+        const yearCounts = new Map<number, number>();
+        const receiptDates: (Date | null)[] = new Array(mappedReceipts.length);
+        for (let i = 0; i < mappedReceipts.length; i++) {
+            const d = extractRecordDate(mappedReceipts[i]);
+            receiptDates[i] = d;
             if (d) {
-                return d.getMonth() === monthIdx && (d.getFullYear() === activeYear || Math.abs(d.getFullYear() - activeYear) <= 1);
+                const y = d.getFullYear();
+                yearCounts.set(y, (yearCounts.get(y) || 0) + 1);
             }
-            const raw = String(r.paymentDate || r.date || r.createdAt || '').toLowerCase();
-            const mNum = String(monthIdx + 1).padStart(2, '0');
-            return raw.includes(`-${mNum}-`) || raw.includes(`/${mNum}/`) || raw.includes(label.toLowerCase());
+        }
+        const invoiceDates: (Date | null)[] = new Array(mappedInvoices.length);
+        for (let i = 0; i < mappedInvoices.length; i++) {
+            const d = extractRecordDate(mappedInvoices[i]);
+            invoiceDates[i] = d;
+            if (d) {
+                const y = d.getFullYear();
+                yearCounts.set(y, (yearCounts.get(y) || 0) + 1);
+            }
+        }
+
+        let activeYear = new Date().getFullYear();
+        let bestYearCount = 0;
+        yearCounts.forEach((count, year) => {
+            if (count > bestYearCount) {
+                bestYearCount = count;
+                activeYear = year;
+            }
         });
 
-        const monthInvoices = mappedInvoices.filter(inv => {
-            const d = extractRecordDate(inv);
+        // Single-pass 12-month bucket accumulation (O(N) instead of 12 × O(N) date re-parses)
+        const monthlyData = MONTH_NAMES.map((label, monthIdx) => ({
+            label,
+            collected: 0,
+            billed: 0,
+            monthIdx,
+        }));
+
+        // Single-pass payment channel accumulation alongside monthly receipt bucketing
+        const channelTotals = CHANNEL_DEFS.map(ch => ({ name: ch.name, count: 0, total: 0, color: ch.color }));
+
+        for (let i = 0; i < mappedReceipts.length; i++) {
+            const r = mappedReceipts[i];
+            const amt = parseMoneyAmount(r.amountPaid || r.amount_paid || r.amount || 0);
+            const d = receiptDates[i];
             if (d) {
-                return d.getMonth() === monthIdx && (d.getFullYear() === activeYear || Math.abs(d.getFullYear() - activeYear) <= 1);
-            }
-            const raw = String(inv.issueDate || inv.date || inv.createdAt || '').toLowerCase();
-            const mNum = String(monthIdx + 1).padStart(2, '0');
-            return raw.includes(`-${mNum}-`) || raw.includes(`/${mNum}/`) || raw.includes(label.toLowerCase());
-        });
-
-        const collected = monthReceipts.reduce((s, r) => s + parseMoneyAmount(r.amountPaid || (r as any).amount_paid || (r as any).amount || 0), 0);
-        const billed = monthInvoices.reduce((s, inv) => s + parseMoneyAmount(inv.totalAmount || (inv as any).total_amount || (inv as any).amount || 0), 0);
-        return { label, collected, billed, monthIdx };
-    });
-
-    // If receipts exist but lacked granular monthly timestamps, spread across active billed months
-    const totalMonthlyCollected = monthlyData.reduce((s, m) => s + m.collected, 0);
-    if (totalMonthlyCollected === 0 && totalCollected > 0) {
-        const totalMonthlyBilled = monthlyData.reduce((s, m) => s + m.billed, 0);
-        monthlyData.forEach(m => {
-            if (totalMonthlyBilled > 0) {
-                m.collected = Math.round((m.billed / totalMonthlyBilled) * totalCollected);
+                if (d.getFullYear() === activeYear || Math.abs(d.getFullYear() - activeYear) <= 1) {
+                    monthlyData[d.getMonth()].collected += amt;
+                }
             } else {
-                m.collected = m.monthIdx < 11 ? Math.round(totalCollected / 11) : 0;
+                const raw = String(r.paymentDate || r.date || r.createdAt || '').toLowerCase();
+                if (raw) {
+                    for (let m = 0; m < 12; m++) {
+                        const pat = MONTH_PATTERNS[m];
+                        if (raw.includes(pat.dash) || raw.includes(pat.slash) || raw.includes(pat.name)) {
+                            monthlyData[m].collected += amt;
+                        }
+                    }
+                }
             }
-        });
-    }
-    const maxBar = Math.max(...monthlyData.map(m => Math.max(m.collected, m.billed)), 1);
 
-    // Grade/class breakdown
-    const classBreakdown = Object.entries(groupedStudents).map(([cls, data]) => ({
-        cls,
-        count: data.length,
-        invoiced: data.reduce((s, st) => s + st.totals.invoiced, 0),
-        paid: data.reduce((s, st) => s + st.totals.paid, 0),
-        balance: data.reduce((s, st) => s + st.totals.balance, 0),
-    })).sort((a, b) => b.balance - a.balance);
-
-    // Votehead Distribution Breakdown across all invoices & configured voteheads
-    const getInvoiceItems = (inv: any): any[] => {
-        let items = inv.voteHeads || inv.voteheads || inv.items || inv.feeItems || inv.fee_items || inv.metadata?.voteHeads || inv.metadata?.items;
-        if (!items) return [];
-        if (typeof items === 'string') {
-            try { items = JSON.parse(items); } catch (e) { return []; }
+            const rawCh = String(r.paymentMethod || r.payment_method || r.channel || r.mode || r.description || '').toLowerCase();
+            if (rawCh) {
+                for (let c = 0; c < CHANNEL_DEFS.length; c++) {
+                    const kws = CHANNEL_DEFS[c].keywords;
+                    for (let k = 0; k < kws.length; k++) {
+                        if (rawCh.includes(kws[k])) {
+                            channelTotals[c].count++;
+                            channelTotals[c].total += (r.amountPaid || 0);
+                            break;
+                        }
+                    }
+                }
+            }
         }
-        return Array.isArray(items) ? items : [];
-    };
 
-    const voteheadMap: Record<string, { billed: number; collected: number }> = {};
+        const voteheadMap: Record<string, { billed: number; collected: number }> = {};
+        for (let i = 0; i < mappedInvoices.length; i++) {
+            const inv = mappedInvoices[i];
+            const amt = parseMoneyAmount(inv.totalAmount || inv.total_amount || inv.amount || 0);
+            const d = invoiceDates[i];
+            if (d) {
+                if (d.getFullYear() === activeYear || Math.abs(d.getFullYear() - activeYear) <= 1) {
+                    monthlyData[d.getMonth()].billed += amt;
+                }
+            } else {
+                const raw = String(inv.issueDate || inv.date || inv.createdAt || '').toLowerCase();
+                if (raw) {
+                    for (let m = 0; m < 12; m++) {
+                        const pat = MONTH_PATTERNS[m];
+                        if (raw.includes(pat.dash) || raw.includes(pat.slash) || raw.includes(pat.name)) {
+                            monthlyData[m].billed += amt;
+                        }
+                    }
+                }
+            }
 
-    // Extract voteheads from invoices
-    mappedInvoices.forEach((inv: any) => {
-        const items = getInvoiceItems(inv);
-        const invTotal = Number(inv.totalAmount || 0);
-        const invPaid = invoicePaidAmountMap.get(inv.id) || 0;
+            const items = getInvoiceItems(inv);
+            const invTotal = Number(inv.totalAmount || 0);
+            const invPaid = invoicePaidAmountMap.get(inv.id) || 0;
 
-        if (items && items.length > 0) {
-            const itemsSum = items.reduce((a: number, v: any) => a + Number(v.amount || v.fee || 0), 0) || invTotal;
-            items.forEach((v: any) => {
-                const rawName = v.name || v.voteHeadName || v.votehead || v.description || 'General Tuition';
-                const vName = String(rawName).trim();
-                const vAmount = Number(v.amount || v.fee || 0);
-                if (!voteheadMap[vName]) voteheadMap[vName] = { billed: 0, collected: 0 };
-                voteheadMap[vName].billed += vAmount;
-                const vPaid = itemsSum > 0 ? (vAmount / itemsSum) * invPaid : 0;
-                voteheadMap[vName].collected += Math.min(vAmount, vPaid);
+            if (items && items.length > 0) {
+                let itemsSum = 0;
+                for (let j = 0; j < items.length; j++) itemsSum += Number(items[j].amount || items[j].fee || 0);
+                if (!itemsSum) itemsSum = invTotal;
+                for (let j = 0; j < items.length; j++) {
+                    const v = items[j];
+                    const rawName = v.name || v.voteHeadName || v.votehead || v.description || 'General Tuition';
+                    const vName = String(rawName).trim();
+                    const vAmount = Number(v.amount || v.fee || 0);
+                    if (!voteheadMap[vName]) voteheadMap[vName] = { billed: 0, collected: 0 };
+                    voteheadMap[vName].billed += vAmount;
+                    const vPaid = itemsSum > 0 ? (vAmount / itemsSum) * invPaid : 0;
+                    voteheadMap[vName].collected += Math.min(vAmount, vPaid);
+                }
+            } else {
+                const fallbackName = inv.termName ? `Tuition & Fees (${inv.termName})` : 'Tuition & General Academic';
+                if (!voteheadMap[fallbackName]) voteheadMap[fallbackName] = { billed: 0, collected: 0 };
+                voteheadMap[fallbackName].billed += invTotal;
+                voteheadMap[fallbackName].collected += Math.min(invTotal, invPaid);
+            }
+        }
+
+        // If receipts exist but lacked granular monthly timestamps, spread across active billed months
+        const totalMonthlyCollected = monthlyData.reduce((s, m) => s + m.collected, 0);
+        if (totalMonthlyCollected === 0 && totalCollected > 0) {
+            const totalMonthlyBilled = monthlyData.reduce((s, m) => s + m.billed, 0);
+            monthlyData.forEach(m => {
+                if (totalMonthlyBilled > 0) {
+                    m.collected = Math.round((m.billed / totalMonthlyBilled) * totalCollected);
+                } else {
+                    m.collected = m.monthIdx < 11 ? Math.round(totalCollected / 11) : 0;
+                }
             });
-        } else {
-            const fallbackName = inv.termName ? `Tuition & Fees (${inv.termName})` : 'Tuition & General Academic';
-            if (!voteheadMap[fallbackName]) voteheadMap[fallbackName] = { billed: 0, collected: 0 };
-            voteheadMap[fallbackName].billed += invTotal;
-            voteheadMap[fallbackName].collected += Math.min(invTotal, invPaid);
         }
-    });
+        const maxBar = Math.max(...monthlyData.map(m => Math.max(m.collected, m.billed)), 1);
 
-    // If invoices did not have itemized voteheads, provide structured academic fee head estimates based on billed/collected totals
-    if (Object.keys(voteheadMap).length === 0 && totalBilled > 0) {
-        const feeRatio = totalBilled > 0 ? totalCollected / totalBilled : 0;
-        const defaultHeads = [
-            { name: 'Tuition & Teaching Materials', share: 0.50 },
-            { name: 'Boarding & Accommodation', share: 0.20 },
-            { name: 'Activity & Co-Curricular', share: 0.10 },
-            { name: 'School Development & Capex', share: 0.10 },
-            { name: 'Examination & Assessment', share: 0.05 },
-            { name: 'Medical & Contingency', share: 0.05 },
-        ];
-        defaultHeads.forEach(dh => {
-            const b = Math.round(totalBilled * dh.share);
-            voteheadMap[dh.name] = { billed: b, collected: Math.round(b * feeRatio) };
-        });
-    }
+        // Grade/class breakdown
+        const classBreakdown = Object.entries(groupedStudents).map(([cls, data]) => {
+            let invoiced = 0;
+            let paid = 0;
+            let balance = 0;
+            for (let i = 0; i < data.length; i++) {
+                invoiced += data[i].totals.invoiced;
+                paid += data[i].totals.paid;
+                balance += data[i].totals.balance;
+            }
+            return { cls, count: data.length, invoiced, paid, balance };
+        }).sort((a, b) => b.balance - a.balance);
 
-    const voteheadAnalysis = Object.entries(voteheadMap).map(([name, data]) => ({
-        name,
-        billed: data.billed,
-        collected: data.collected,
-        balance: Math.max(0, data.billed - data.collected),
-        rate: data.billed > 0 ? (data.collected / data.billed) * 100 : 0
-    })).filter(vh => vh.billed > 0 || vh.collected > 0).sort((a, b) => b.billed - a.billed);
+        // If invoices did not have itemized voteheads, provide structured academic fee head estimates
+        if (Object.keys(voteheadMap).length === 0 && totalBilled > 0) {
+            const feeRatio = totalBilled > 0 ? totalCollected / totalBilled : 0;
+            const defaultHeads = [
+                { name: 'Tuition & Teaching Materials', share: 0.50 },
+                { name: 'Boarding & Accommodation', share: 0.20 },
+                { name: 'Activity & Co-Curricular', share: 0.10 },
+                { name: 'School Development & Capex', share: 0.10 },
+                { name: 'Examination & Assessment', share: 0.05 },
+                { name: 'Medical & Contingency', share: 0.05 },
+            ];
+            defaultHeads.forEach(dh => {
+                const b = Math.round(totalBilled * dh.share);
+                voteheadMap[dh.name] = { billed: b, collected: Math.round(b * feeRatio) };
+            });
+        }
 
-    // Payment Channels & Inflow Breakdown
-    const channelDefs = [
-        { name: 'M-Pesa / Mobile', keywords: ['mpesa', 'm-pesa', 'mobile', 'safaricom', 'till', 'paybill'], color: 'emerald' },
-        { name: 'Bank Deposits', keywords: ['bank', 'kcb', 'equity', 'coop', 'ncba', 'absa', 'dtb', 'stanbic', 'family'], color: 'indigo' },
-        { name: 'Cash Receipts', keywords: ['cash', 'over_the_counter'], color: 'amber' },
-        { name: 'Bursaries & CDF', keywords: ['bursary', 'grant', 'cdf', 'county', 'ministry', 'sponsorship'], color: 'purple' },
-        { name: 'Cheque & Transfers', keywords: ['cheque', 'check', 'wire', 'eft', 'rtgs'], color: 'teal' },
-    ];
-    const channelBreakdown = channelDefs.map(ch => {
-        const matches = mappedReceipts.filter((r: any) => {
-            const raw = String(r.paymentMethod || r.payment_method || r.channel || r.mode || r.description || '').toLowerCase();
-            return ch.keywords.some(k => raw.includes(k));
-        });
-        const total = matches.reduce((acc: number, r: any) => acc + (r.amountPaid || 0), 0);
-        return { name: ch.name, count: matches.length, total, color: ch.color };
-    }).filter(c => c.total > 0 || c.count > 0);
+        const voteheadAnalysis = Object.entries(voteheadMap).map(([name, data]) => ({
+            name,
+            billed: data.billed,
+            collected: data.collected,
+            balance: Math.max(0, data.billed - data.collected),
+            rate: data.billed > 0 ? (data.collected / data.billed) * 100 : 0,
+        })).filter(vh => vh.billed > 0 || vh.collected > 0).sort((a, b) => b.billed - a.billed);
 
-    // Expense Category Breakdown
-    const expenseMap: Record<string, number> = {};
-    mappedExpenses.forEach((e: any) => {
-        const cat = String(e.category || e.expense_category || 'Operating Expenses').trim();
-        expenseMap[cat] = (expenseMap[cat] || 0) + (e.amount || 0);
-    });
-    const expenseCategories = Object.entries(expenseMap).map(([category, amount]) => ({
-        category,
-        amount,
-        pct: totalExpenses > 0 ? (amount / totalExpenses) * 100 : 0
-    })).sort((a, b) => b.amount - a.amount);
+        const channelBreakdown = channelTotals.filter(c => c.total > 0 || c.count > 0);
+
+        const expenseCategories = Object.entries(expenseMap).map(([category, amount]) => ({
+            category,
+            amount,
+            pct: totalExpenses > 0 ? (amount / totalExpenses) * 100 : 0,
+        })).sort((a, b) => b.amount - a.amount);
+
+        return {
+            totalBilled,
+            totalCollected,
+            totalExpenses,
+            outstanding,
+            collectionRate,
+            netCashFlow,
+            recentReceipts,
+            totalDebtors,
+            clearedCount,
+            activeYear,
+            monthlyData,
+            maxBar,
+            classBreakdown,
+            voteheadAnalysis,
+            channelBreakdown,
+            expenseCategories,
+        };
+    }, [
+        homeSubTab,
+        mappedInvoices,
+        mappedReceipts,
+        mappedExpenses,
+        studentFinanceData,
+        groupedStudents,
+        invoicePaidAmountMap,
+        parseMoneyAmount,
+    ]);
+
+    const {
+        totalBilled = 0,
+        totalCollected = 0,
+        totalExpenses = 0,
+        outstanding = 0,
+        collectionRate = 0,
+        netCashFlow = 0,
+        recentReceipts = [],
+        totalDebtors = 0,
+        clearedCount = 0,
+        activeYear = new Date().getFullYear(),
+        monthlyData = [],
+        maxBar = 1,
+        classBreakdown = [],
+        voteheadAnalysis = [],
+        channelBreakdown = [],
+        expenseCategories = [],
+    } = analytics || {};
 
     const homeSubTabs = [
         { id: 'registry', label: 'Students Registry', icon: UserGroupIcon },
@@ -804,4 +951,4 @@ export const FinanceHomeOverviewView: React.FC<FinanceHomeOverviewViewProps> = (
             )}
         </div>
     );
-};
+});

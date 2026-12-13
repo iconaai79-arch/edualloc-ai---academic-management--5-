@@ -76,8 +76,12 @@ const ensureFinanceSqlIndexes = async (pool: any): Promise<void> => {
   _financeIndexesEnsured = true;
   const stmts = [
     `CREATE INDEX IF NOT EXISTS idx_receipts_inst_paydate ON public.receipts (institution_id, payment_date)`,
+    `CREATE INDEX IF NOT EXISTS idx_receipts_inst_student ON public.receipts (institution_id, student_id)`,
     `CREATE INDEX IF NOT EXISTS idx_invoices_inst_issuedate ON public.invoices (institution_id, issue_date)`,
+    `CREATE INDEX IF NOT EXISTS idx_invoices_inst_student ON public.invoices (institution_id, student_id)`,
     `CREATE INDEX IF NOT EXISTS idx_expenses_inst_date ON public.expenses (institution_id, date)`,
+    `CREATE INDEX IF NOT EXISTS idx_users_inst_role ON public.users (institution_id, role)`,
+    `CREATE INDEX IF NOT EXISTS idx_student_enrollments_inst_student ON public.student_enrollments (institution_id, student_id)`,
   ];
   for (const sql of stmts) {
     try { await pool.query(sql); } catch {}
