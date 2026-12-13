@@ -37,6 +37,17 @@ const MODULE_BANNER_IMAGES: Partial<Record<ModuleSlug, string>> = {
   parent_portal: '/showcase/modules/parent_portal.jpg',
   alumni: '/showcase/modules/alumni.jpg',
   retail: '/showcase/modules/retail.jpg',
+  ds: '/showcase/modules/ds.jpg',
+  his: '/showcase/modules/his.jpg',
+  property: '/showcase/modules/property.jpg',
+  coop: '/showcase/modules/coop.jpg',
+  fuel: '/showcase/modules/fuel.jpg',
+  autoservice: '/showcase/modules/autoservice.jpg',
+  showroom: '/showcase/modules/showroom.jpg',
+  legal: '/showcase/modules/legal.jpg',
+  civil: '/showcase/modules/civil.jpg',
+  logistics: '/showcase/modules/logistics.jpg',
+  tourism: '/showcase/modules/tourism.jpg',
 };
 
 const BANNER_GRADIENTS: Record<string, string> = {
