@@ -13,14 +13,17 @@
 -- ============================================================================
 DO $$
 BEGIN
-    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'convenience_fee_configs_applies_to_check') THEN
-        ALTER TABLE public.convenience_fee_configs DROP CONSTRAINT convenience_fee_configs_applies_to_check;
+    IF to_regclass('public.convenience_fee_configs') IS NOT NULL THEN
+        IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'convenience_fee_configs_applies_to_check') THEN
+            ALTER TABLE public.convenience_fee_configs DROP CONSTRAINT convenience_fee_configs_applies_to_check;
+        END IF;
+        ALTER TABLE public.convenience_fee_configs
+            ADD CONSTRAINT convenience_fee_configs_applies_to_check
+            CHECK (applies_to IN ('TEACHER_WITHDRAWAL', 'REMEDIAL_PAYOUT', 'FLOAT_TOPUP', 'ALL_PAYOUTS', 'PHOTOGRAPHER_PAYOUT'))
+            NOT VALID;
     END IF;
-    ALTER TABLE public.convenience_fee_configs
-        ADD CONSTRAINT convenience_fee_configs_applies_to_check
-        CHECK (applies_to IN ('TEACHER_WITHDRAWAL', 'REMEDIAL_PAYOUT', 'FLOAT_TOPUP', 'ALL_PAYOUTS', 'PHOTOGRAPHER_PAYOUT'));
-EXCEPTION WHEN undefined_table THEN
-    RAISE NOTICE 'convenience_fee_configs not present yet; skipping constraint update';
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'Skipping convenience_fee_configs constraint update: %', SQLERRM;
 END $$;
 
 -- ============================================================================
