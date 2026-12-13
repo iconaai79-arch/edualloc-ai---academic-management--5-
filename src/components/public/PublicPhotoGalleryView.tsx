@@ -813,11 +813,11 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                                 </div>
 
                                 {payMessage && (
-                                    <div className={`p-3 rounded-xl text-xs font-bold flex items-center gap-2 ${
+                                    <div className={`p-3 rounded-xl text-xs font-bold flex items-start gap-2 break-all overflow-hidden ${
                                         payState === 'failed' ? 'bg-rose-50 text-rose-700' : 'bg-indigo-50 text-indigo-700'
                                     }`}>
-                                        {payState === 'failed' ? <AlertCircle className="w-4 h-4 shrink-0" /> : <Loader2 className="w-4 h-4 animate-spin shrink-0" />}
-                                        <span>{payMessage}</span>
+                                        {payState === 'failed' ? <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" /> : <Loader2 className="w-4 h-4 animate-spin shrink-0 mt-0.5" />}
+                                        <span className="min-w-0 break-words">{payMessage}</span>
                                     </div>
                                 )}
 
