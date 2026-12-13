@@ -26,6 +26,26 @@ export interface MarketingLandingPageProps {
   onOpenModule?: (slug: ModuleSlug) => void;
 }
 
+const MODULE_BANNER_IMAGES: Partial<Record<ModuleSlug, string>> = {
+  finance: '/showcase/modules/finance.jpg',
+  transport: '/showcase/modules/transport.jpg',
+  academics: '/showcase/modules/academics.jpg',
+  library: '/showcase/modules/library.jpg',
+  inventory: '/showcase/modules/inventory.jpg',
+  attendance: '/showcase/modules/attendance.jpg',
+  hr_payroll: '/showcase/modules/hr_payroll.jpg',
+  parent_portal: '/showcase/modules/parent_portal.jpg',
+};
+
+const BANNER_GRADIENTS: Record<string, string> = {
+  indigo: 'from-indigo-100 via-violet-50 to-sky-100',
+  amber: 'from-amber-100 via-orange-50 to-yellow-100',
+  emerald: 'from-emerald-100 via-teal-50 to-mint-50',
+  sky: 'from-sky-100 via-cyan-50 to-indigo-100',
+  violet: 'from-violet-100 via-purple-50 to-fuchsia-100',
+  rose: 'from-rose-100 via-pink-50 to-amber-100',
+};
+
 const MODULE_CARD_STYLES: Record<string, { badge: string; icon: string; hover: string }> = {
   indigo: {
     badge: 'bg-indigo-50 text-indigo-700 border-indigo-200',
@@ -494,6 +514,8 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
             {visibleModuleSlugs.map((slug) => {
               const mod = MODULE_LANDING_CATALOG[slug];
               const st = MODULE_CARD_STYLES[mod.accentColor];
+              const bannerUrl = MODULE_BANNER_IMAGES[slug];
+              const bannerGrad = BANNER_GRADIENTS[mod.accentColor] || BANNER_GRADIENTS.indigo;
               return (
                 <div
                   key={slug}
@@ -501,43 +523,73 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
                   role="button"
                   tabIndex={0}
                   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') handleModuleClick(slug); }}
-                  className={`bg-white rounded-[2rem] p-7 border border-slate-200/90 shadow-sm hover:shadow-xl transition-all duration-300 cursor-pointer flex flex-col justify-between space-y-6 group ${st.hover}`}
+                  className={`bg-white rounded-[2rem] overflow-hidden border border-slate-200/90 shadow-sm hover:shadow-xl transition-all duration-300 cursor-pointer flex flex-col justify-between group ${st.hover}`}
                 >
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-sm ${st.icon}`}>
-                        {getModuleIcon(slug, 'w-6 h-6')}
-                      </span>
-                      <span className={`px-3 py-1 rounded-full border text-[10px] font-black uppercase tracking-wider ${st.badge}`}>
-                        {mod.badge}
-                      </span>
-                    </div>
-
-                    <div>
-                      <h3 className="text-lg font-black text-slate-950 group-hover:text-indigo-600 transition-colors">
-                        {mod.name}
-                      </h3>
-                      <p className="text-xs sm:text-sm text-slate-600 mt-1.5 leading-relaxed">
-                        {mod.heroDescription}
-                      </p>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 pt-1">
-                      {mod.stats.slice(0, 2).map((s) => (
-                        <div key={s.label} className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                          <p className="text-xs font-black text-slate-900">{s.value}</p>
-                          <p className="text-[10px] font-semibold text-slate-500 truncate">{s.label}</p>
+                  {/* 3D Isometric / Editorial Banner Header */}
+                  <div className={`relative h-44 w-full overflow-hidden bg-gradient-to-br ${bannerGrad}`}>
+                    {bannerUrl ? (
+                      <img
+                        src={bannerUrl}
+                        alt={mod.name}
+                        loading="lazy"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      />
+                    ) : slug === 'event_photos' ? (
+                      <div className="w-full h-full grid grid-cols-3 gap-1 p-1.5 bg-slate-900">
+                        <img src="/showcase/photos/african-wedding.jpg" alt="African Wedding" loading="lazy" className="w-full h-full object-cover rounded-lg group-hover:scale-105 transition-transform duration-500" />
+                        <img src="/showcase/photos/african-graduation.jpg" alt="African Graduation" loading="lazy" className="w-full h-full object-cover rounded-lg group-hover:scale-105 transition-transform duration-500" />
+                        <img src="/showcase/photos/african-beach-holiday.jpg" alt="Beach Holiday" loading="lazy" className="w-full h-full object-cover rounded-lg group-hover:scale-105 transition-transform duration-500" />
+                      </div>
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center relative">
+                        <div className="absolute -top-8 -right-8 w-36 h-36 rounded-full bg-white/50 blur-2xl" />
+                        <div className="absolute -bottom-8 -left-8 w-36 h-36 rounded-full bg-white/60 blur-2xl" />
+                        <div className="relative flex items-center justify-center">
+                          <div className="w-24 h-24 rounded-3xl bg-white/70 backdrop-blur-md border border-white shadow-xl -rotate-6 group-hover:rotate-0 group-hover:scale-110 transition-all duration-500 flex items-center justify-center">
+                            <span className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-md ${st.icon}`}>
+                              {getModuleIcon(slug, 'w-7 h-7')}
+                            </span>
+                          </div>
                         </div>
-                      ))}
-                    </div>
+                      </div>
+                    )}
+                    <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/35 via-black/10 to-transparent pointer-events-none" />
+                    <span className={`absolute top-3 left-3 w-9 h-9 rounded-xl flex items-center justify-center shadow-md backdrop-blur ${st.icon}`}>
+                      {getModuleIcon(slug, 'w-4 h-4')}
+                    </span>
+                    <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-white/90 backdrop-blur border border-white/60 text-slate-900 text-[9px] font-black uppercase tracking-wider shadow-sm">
+                      {mod.badge}
+                    </span>
                   </div>
 
-                  <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
-                    <span className="text-[11px] font-mono font-bold text-slate-400">{mod.subdomain}</span>
-                    <span className="inline-flex items-center gap-1.5 text-xs font-black text-indigo-600 group-hover:translate-x-1 transition-transform">
-                      <span>Explore Module</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </span>
+                  <div className="p-6 flex-1 flex flex-col justify-between space-y-5">
+                    <div className="space-y-4">
+                      <div>
+                        <h3 className="text-lg font-black text-slate-950 group-hover:text-indigo-600 transition-colors">
+                          {mod.name}
+                        </h3>
+                        <p className="text-xs sm:text-sm text-slate-600 mt-1.5 leading-relaxed line-clamp-3">
+                          {mod.heroDescription}
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 pt-1">
+                        {mod.stats.slice(0, 2).map((s) => (
+                          <div key={s.label} className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                            <p className="text-xs font-black text-slate-900">{s.value}</p>
+                            <p className="text-[10px] font-semibold text-slate-500 truncate">{s.label}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="pt-4 border-t border-slate-100 flex items-center justify-between">
+                      <span className="text-[11px] font-mono font-bold text-slate-400">{mod.subdomain}</span>
+                      <span className="inline-flex items-center gap-1.5 text-xs font-black text-indigo-600 group-hover:translate-x-1 transition-transform">
+                        <span>Explore Module</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </span>
+                    </div>
                   </div>
                 </div>
               );
