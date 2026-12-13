@@ -557,20 +557,20 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
               <span>New Open Marketplace • All Events</span>
             </div>
             <h2 className="text-3xl sm:text-4xl font-black tracking-tight leading-tight">
-              Event Photo Marketplace:{' '}
+              Event Photo Studio &amp; Marketplace:{' '}
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-rose-400 via-amber-300 to-emerald-300">
-                Sell Soft Copies Automatically.
+                Branded Portfolio, Bookings &amp; Soft-Copy Sales.
               </span>
             </h2>
             <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
-              Open for weddings, graduations, sports days, concerts, church events, and corporate galas. Photographers upload once — EduAI applies a tiled watermark to public previews, locks clean originals in private storage, accepts M-Pesa STK payments with bundle discounts, and settles payouts via NCBA.
+              Built for African wedding, graduation, beach holiday, and corporate photographers. Launch your own branded studio page with logo, cover banner &amp; portfolio, accept M-Pesa booking deposits, issue official letterhead quotes/invoices/receipts, and sell auto-watermarked event photos with instant HD downloads and NCBA payouts.
             </p>
             <div className="grid grid-cols-2 gap-3 pt-1">
               {[
-                { title: 'Auto-Watermark Vault', sub: 'Previews protected; originals private' },
-                { title: 'QR + Event Code Gate', sub: 'Public, Code-locked, or Private' },
-                { title: 'Bundle & Album Pricing', sub: 'Per photo, 5-pack, or full album' },
-                { title: 'Super Admin + NCBA', sub: 'Configurable % & shared payout tariff' },
+                { title: 'Branded Studio & Portfolio', sub: 'Custom page, logo, cover & featured work' },
+                { title: 'Bookings & M-Pesa Deposits', sub: 'Service packages + instant date lock' },
+                { title: 'Client CRM & Letterheads', sub: 'Branded Quotes, Invoices & Receipts' },
+                { title: 'Auto-Watermark HD Vault', sub: 'QR galleries, bundles & NCBA payouts' },
               ].map((item) => (
                 <div key={item.title} className="p-3.5 rounded-2xl bg-white/5 border border-white/10 backdrop-blur">
                   <p className="text-xs font-black text-white">{item.title}</p>
