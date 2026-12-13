@@ -278,11 +278,14 @@ CREATE POLICY "photo_reports_admin" ON public.photo_reports FOR ALL TO authentic
 -- photo_order_items intentionally has NO client policies (download tokens never leave the server).
 
 -- ============================================================================
--- 9. PRIVATE bucket for clean originals (previews live in the existing public bucket under photo-previews/)
+-- 9. PRIVATE bucket for clean originals (only when Supabase Storage schema exists)
 -- ============================================================================
-INSERT INTO storage.buckets (id, name, public)
-VALUES ('photo-originals', 'photo-originals', FALSE)
-ON CONFLICT (id) DO NOTHING;
+DO $$
+BEGIN
+    IF to_regclass('storage.buckets') IS NOT NULL THEN
+        EXECUTE 'INSERT INTO storage.buckets (id, name, public) VALUES (''photo-originals'', ''photo-originals'', FALSE) ON CONFLICT (id) DO NOTHING';
+    END IF;
+END $$;
 
 -- ============================================================================
 -- 10. WITHDRAWAL FUNCTIONS (atomic balance lock + server-side NCBA/convenience fee)
