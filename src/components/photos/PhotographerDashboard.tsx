@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
     Camera, Copy, Check, Plus, Upload, Wallet, QrCode, Eye, EyeOff,
-    Trash2, ExternalLink, ArrowLeft, ShieldCheck, Clock, RefreshCw
+    Trash2, ExternalLink, ArrowLeft, ShieldCheck, Clock, RefreshCw,
+    Calendar, Users, Palette, Download, LogOut, Smartphone, X
 } from 'lucide-react';
 import {
     photoMarketplaceService,
@@ -23,6 +24,7 @@ import { PhotographerBrandingTab } from './PhotographerBrandingTab';
 interface Props {
     currentUser: User;
     onBack?: () => void;
+    onLogout?: () => void;
 }
 
 const EVENT_TYPES = [
@@ -38,7 +40,7 @@ const EVENT_TYPES = [
 
 const fmt = (n: number) => `KES ${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack }) => {
+export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, onLogout }) => {
     const [settings, setSettings] = useState<PhotoMarketplaceSettings>(DEFAULT_PHOTO_SETTINGS);
     const [photographer, setPhotographer] = useState<Photographer | null>(null);
     const [events, setEvents] = useState<PhotoEvent[]>([]);
@@ -47,6 +49,40 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack }) 
     const [loading, setLoading] = useState(true);
     const [tab, setTab] = useState<'events' | 'bookings' | 'clients' | 'packages' | 'branding' | 'sales' | 'withdrawals'>('events');
     const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+    // Android / PWA Install Prompt state
+    const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<any>(null);
+    const [isStandaloneApp, setIsStandaloneApp] = useState<boolean>(() =>
+        typeof window !== 'undefined' && (window.matchMedia?.('(display-mode: standalone)').matches || (window.navigator as any)?.standalone === true)
+    );
+    const [showInstallHelp, setShowInstallHelp] = useState(false);
+
+    useEffect(() => {
+        const onBeforeInstall = (e: Event) => {
+            e.preventDefault();
+            setDeferredInstallPrompt(e);
+        };
+        const onAppInstalled = () => {
+            setDeferredInstallPrompt(null);
+            setIsStandaloneApp(true);
+        };
+        window.addEventListener('beforeinstallprompt', onBeforeInstall);
+        window.addEventListener('appinstalled', onAppInstalled);
+        return () => {
+            window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+            window.removeEventListener('appinstalled', onAppInstalled);
+        };
+    }, []);
+
+    const handleInstallApp = async () => {
+        if (deferredInstallPrompt) {
+            deferredInstallPrompt.prompt();
+            const choice = await deferredInstallPrompt.userChoice.catch(() => null);
+            if (choice?.outcome === 'accepted') setDeferredInstallPrompt(null);
+        } else {
+            setShowInstallHelp(true);
+        }
+    };
 
     // Registration form
     const [regForm, setRegForm] = useState({
@@ -326,41 +362,64 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack }) 
     const effectiveCommission = resolveCommissionPct(settings, photographer, selectedEvent);
 
     return (
-        <div className="max-w-6xl mx-auto p-4 sm:p-6 space-y-6">
-            {/* Top bar */}
-            <div className="flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                    {onBack && (
-                        <button onClick={onBack} className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200">
-                            <ArrowLeft className="w-4 h-4" />
-                        </button>
-                    )}
-                    <div>
-                        <div className="flex items-center gap-2">
-                            <h1 className="text-xl font-black text-slate-900 dark:text-white">{photographer.businessName || photographer.displayName}</h1>
-                            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                                photographer.verificationStatus === 'verified' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
-                            }`}>
-                                {photographer.verificationStatus === 'verified' ? 'Verified' : photographer.verificationStatus}
-                            </span>
+        <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-24 sm:pb-10">
+            {/* Android / Mobile-Friendly Sticky App Header */}
+            <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800">
+                <div className="max-w-6xl mx-auto px-3 sm:px-6 py-3 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                        {onBack && (
+                            <button onClick={onBack} className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 shrink-0">
+                                <ArrowLeft className="w-4 h-4" />
+                            </button>
+                        )}
+                        <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white overflow-hidden flex items-center justify-center shrink-0 shadow">
+                            {photographer.logoUrl ? (
+                                <img src={photographer.logoUrl} alt="Logo" className="w-full h-full object-cover" />
+                            ) : (
+                                <Camera className="w-5 h-5" />
+                            )}
                         </div>
-                        <p className="text-xs text-slate-500">Event Photo Studio · Platform commission {effectiveCommission}%</p>
+                        <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                                <h1 className="text-sm sm:text-lg font-black text-slate-900 dark:text-white truncate">{photographer.businessName || photographer.displayName}</h1>
+                                <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase shrink-0 ${
+                                    photographer.verificationStatus === 'verified' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
+                                }`}>
+                                    {photographer.verificationStatus === 'verified' ? 'Verified' : photographer.verificationStatus}
+                                </span>
+                            </div>
+                            <p className="text-[11px] text-slate-500 truncate">Photo Studio · Commission {effectiveCommission}%</p>
+                        </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                        {!isStandaloneApp && (
+                            <button onClick={handleInstallApp}
+                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-black uppercase tracking-wider shadow-sm">
+                                <Download className="w-3.5 h-3.5" />
+                                <span className="hidden xs:inline sm:inline">Install App</span>
+                            </button>
+                        )}
+                        <button onClick={() => setShowWithdraw(true)}
+                            className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-wider">
+                            <Wallet className="w-4 h-4" /> Withdraw
+                        </button>
+                        <button onClick={() => setShowCreateEvent(true)}
+                            className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] sm:text-xs font-black uppercase tracking-wider">
+                            <Plus className="w-4 h-4" /> <span className="hidden sm:inline">New Event</span>
+                        </button>
+                        <button onClick={() => loadAll()} title="Refresh" className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50">
+                            <RefreshCw className="w-4 h-4 text-slate-500" />
+                        </button>
+                        {onLogout && (
+                            <button onClick={onLogout} title="Sign Out" className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 hover:text-rose-600 text-slate-600">
+                                <LogOut className="w-4 h-4" />
+                            </button>
+                        )}
                     </div>
                 </div>
-                <div className="flex items-center gap-2">
-                    <button onClick={() => loadAll()} className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50">
-                        <RefreshCw className="w-4 h-4 text-slate-500" />
-                    </button>
-                    <button onClick={() => setShowWithdraw(true)}
-                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-wider">
-                        <Wallet className="w-4 h-4" /> Withdraw
-                    </button>
-                    <button onClick={() => setShowCreateEvent(true)}
-                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider">
-                        <Plus className="w-4 h-4" /> New Event
-                    </button>
-                </div>
-            </div>
+            </header>
+
+            <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-5 space-y-5">
 
             {notice && (
                 <div className={`p-3 rounded-xl text-xs font-bold ${notice.type === 'ok' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
@@ -369,27 +428,30 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack }) 
             )}
 
             {/* Wallet Summary Cards */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Available to Withdraw</p>
-                    <p className="text-xl font-black text-emerald-600 mt-1">{fmt(photographer.availableBalance)}</p>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Available</p>
+                    <p className="text-base sm:text-xl font-black text-emerald-600 mt-1">{fmt(photographer.availableBalance)}</p>
+                    <button onClick={() => setShowWithdraw(true)} className="sm:hidden mt-2 w-full py-1.5 rounded-lg bg-emerald-600 text-white text-[10px] font-black uppercase">
+                        Withdraw M-Pesa
+                    </button>
                 </div>
-                <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
                     <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Pending Hold ({settings.payoutHoldHours}h)</p>
-                    <p className="text-xl font-black text-amber-600 mt-1">{fmt(photographer.pendingBalance)}</p>
+                    <p className="text-base sm:text-xl font-black text-amber-600 mt-1">{fmt(photographer.pendingBalance)}</p>
                 </div>
-                <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
                     <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Total Earned</p>
-                    <p className="text-xl font-black text-slate-900 dark:text-white mt-1">{fmt(photographer.totalEarned)}</p>
+                    <p className="text-base sm:text-xl font-black text-slate-900 dark:text-white mt-1">{fmt(photographer.totalEarned)}</p>
                 </div>
-                <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Total Withdrawn</p>
-                    <p className="text-xl font-black text-indigo-600 mt-1">{fmt(photographer.totalWithdrawn)}</p>
+                <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Withdrawn</p>
+                    <p className="text-base sm:text-xl font-black text-indigo-600 mt-1">{fmt(photographer.totalWithdrawn)}</p>
                 </div>
             </div>
 
-            {/* Tabs */}
-            <div className="flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+            {/* Desktop Horizontal Tabs (mobile uses fixed Android bottom nav bar below) */}
+            <div className="hidden sm:flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
                 {(['events', 'bookings', 'clients', 'packages', 'branding', 'sales', 'withdrawals'] as const).map(k => (
                     <button key={k} onClick={() => { setTab(k); if (k !== 'events') setSelectedEvent(null); }}
                         className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider ${
@@ -405,6 +467,20 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack }) 
                     </button>
                 ))}
             </div>
+
+            {/* Mobile sub-tab switcher for Studio (Branding / Packages) and Wallet (Sales / Withdrawals) */}
+            {(tab === 'branding' || tab === 'packages') && (
+                <div className="sm:hidden flex gap-2">
+                    <button onClick={() => setTab('branding')} className={`flex-1 py-2 rounded-xl text-xs font-black uppercase ${tab === 'branding' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Branding &amp; Portfolio</button>
+                    <button onClick={() => setTab('packages')} className={`flex-1 py-2 rounded-xl text-xs font-black uppercase ${tab === 'packages' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Service Packages</button>
+                </div>
+            )}
+            {(tab === 'sales' || tab === 'withdrawals') && (
+                <div className="sm:hidden flex gap-2">
+                    <button onClick={() => setTab('sales')} className={`flex-1 py-2 rounded-xl text-xs font-black uppercase ${tab === 'sales' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Photo Sales ({orders.length})</button>
+                    <button onClick={() => setTab('withdrawals')} className={`flex-1 py-2 rounded-xl text-xs font-black uppercase ${tab === 'withdrawals' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Withdrawals ({withdrawals.length})</button>
+                </div>
+            )}
 
             {tab === 'branding' && (
                 <PhotographerBrandingTab
@@ -762,6 +838,55 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack }) 
                     </form>
                 </div>
             )}
+
+            {/* INSTALL APP GUIDE MODAL (fallback when browser doesn't fire beforeinstallprompt) */}
+            {showInstallHelp && (
+                <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setShowInstallHelp(false)}>
+                    <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-sm w-full p-6 space-y-4" onClick={e => e.stopPropagation()}>
+                        <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                                <Smartphone className="w-5 h-5 text-indigo-600" />
+                                <h3 className="text-base font-black">Install Photo Studio App</h3>
+                            </div>
+                            <button onClick={() => setShowInstallHelp(false)}><X className="w-5 h-5" /></button>
+                        </div>
+                        <ol className="text-xs text-slate-600 dark:text-slate-300 space-y-2 list-decimal pl-4">
+                            <li><b>Android (Chrome):</b> Tap the <b>⋮</b> menu at the top-right and select <b>Install app</b> or <b>Add to Home screen</b>.</li>
+                            <li><b>iPhone (Safari):</b> Tap the <b>Share</b> button at the bottom, then choose <b>Add to Home Screen</b>.</li>
+                        </ol>
+                        <button onClick={() => setShowInstallHelp(false)} className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-black uppercase">Got It</button>
+                    </div>
+                </div>
+            )}
+
+            </div>
+
+            {/* Android-Style Fixed Bottom Navigation Bar (Mobile) */}
+            <nav className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 grid grid-cols-5 gap-1 shadow-2xl">
+                {([
+                    { key: 'events', label: 'Events', icon: Camera },
+                    { key: 'bookings', label: 'Bookings', icon: Calendar },
+                    { key: 'clients', label: 'Clients', icon: Users },
+                    { key: 'branding', label: 'Studio', icon: Palette },
+                    { key: 'sales', label: 'Wallet', icon: Wallet },
+                ] as const).map(item => {
+                    const Icon = item.icon;
+                    const active = tab === item.key || (item.key === 'branding' && tab === 'packages') || (item.key === 'sales' && tab === 'withdrawals');
+                    return (
+                        <button
+                            key={item.key}
+                            type="button"
+                            onClick={() => { setTab(item.key); if (item.key !== 'events') setSelectedEvent(null); }}
+                            className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all ${
+                                active ? 'text-indigo-600 bg-indigo-50 dark:bg-indigo-950/60 font-black' : 'text-slate-500 font-semibold'
+                            }`}
+                        >
+                            <Icon className="w-5 h-5" />
+                            <span className="text-[10px] mt-0.5">{item.label}</span>
+                        </button>
+                    );
+                })}
+            </nav>
         </div>
     );
 };

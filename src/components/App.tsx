@@ -9517,6 +9517,31 @@ NOTIFY pgrst, 'reload schema';
 
 
 
+    // Dedicated standalone shell for Event Photography / Photo Marketplace studios (zero unrelated ERP/school tabs)
+    const isPhotoStudioUser = Boolean(
+        currentUser &&
+        activeRole !== 'super_admin' &&
+        activeRole !== 'reseller' &&
+        (
+            (activeInstitution?.institutionType as string) === 'Event Photography' ||
+            (activeInstitution?.category || '').toLowerCase().includes('photography') ||
+            (activeInstitution?.businessSubType || '').toLowerCase().includes('photography') ||
+            (activeInstitution?.businessSubType || '').toLowerCase().includes('photo marketplace')
+        )
+    );
+    if (isPhotoStudioUser && currentUser) {
+        return (
+            <AppErrorBoundary>
+                <Suspense fallback={<SystemPulseLoader message="Opening Photographer Studio..." />}>
+                    <PhotographerDashboard
+                        currentUser={currentUser}
+                        onLogout={handleLogout}
+                    />
+                </Suspense>
+            </AppErrorBoundary>
+        );
+    }
+
     return (
         <AppErrorBoundary>
             {targetManageLessonId ? (
