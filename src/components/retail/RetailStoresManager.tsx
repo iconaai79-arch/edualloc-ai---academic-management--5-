@@ -25,10 +25,20 @@ export function RetailStoresManager({ institutionId, isEducation, currentUser: p
     const [isLoading, setIsLoading] = useState(true);
     const sessionUser = apiService.getSession();
     const user = propUser || sessionUser;
-    const isSuperAdmin = user?.role === 'super_admin';
-    // For education institutions, treat admin + super_admin + store-related admin roles as full admins
-    const adminRoles = ['admin', 'super_admin', 'store_manager', 'store_keeper', 'principal', 'director', 'bursar'];
-    const isAdmin = adminRoles.includes(user?.role || '') || isEducation;
+    const normalizedRole = String(user?.role || '').toLowerCase().trim();
+    const isSuperAdmin = normalizedRole === 'super_admin' || normalizedRole === 'super admin' || normalizedRole === 'superadmin';
+    // Match all institution/agency/store admin & manager roles case-insensitively
+    const adminRoles = [
+        'admin', 'super_admin', 'super admin', 'superadmin', 'institution_admin', 'agency_admin', 'retail_admin',
+        'store_manager', 'store_keeper', 'store', 'branch_manager', 'manager', 'owner', 'proprietor',
+        'principal', 'director', 'bursar', 'head_teacher', 'finance_officer'
+    ];
+    const isAdmin =
+        isSuperAdmin ||
+        adminRoles.includes(normalizedRole) ||
+        normalizedRole.includes('admin') ||
+        normalizedRole.includes('manager') ||
+        Boolean(isEducation);
     const [searchQuery, setSearchQuery] = useState('');
     const [filterType, setFilterType] = useState<string>('all');
     const [selectedStore, setSelectedStore] = useState<RetailStore | null>(null);
@@ -257,7 +267,7 @@ export function RetailStoresManager({ institutionId, isEducation, currentUser: p
                         className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg shadow-sm hover:bg-blue-700 transition-colors text-sm font-medium"
                     >
                         <Plus className="w-4 h-4" />
-                        Add Location
+                        Add Store / Branch
                     </button>
                 )}
             </div>
