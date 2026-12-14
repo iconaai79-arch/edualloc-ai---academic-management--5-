@@ -14140,3 +14140,250 @@ export const downloadMontessoriAssessmentReportPdf = async (
     document.body.removeChild(link);
 };
 
+export interface FeeStructurePdfParams {
+    institution?: any;
+    courseName: string;
+    academicYearName: string;
+    audienceMode: 'combined' | 'day_scholar' | 'boarder';
+    semesters: Array<{ id: string; name: string }>;
+    rows: Array<{
+        name: string;
+        target: 'all' | 'boarder' | 'day_scholar';
+        termAmounts: Record<string, number>;
+        annualTotal: number;
+    }>;
+    dayTermTotals: Record<string, number>;
+    dayAnnualTotal: number;
+    boarderTermTotals: Record<string, number>;
+    boarderAnnualTotal: number;
+}
+
+export const generateFeeStructurePdf = async (
+    params: FeeStructurePdfParams
+): Promise<{ dataUri: string; filename: string; doc: any }> => {
+    const {
+        institution,
+        courseName,
+        academicYearName,
+        audienceMode,
+        semesters,
+        rows,
+        dayTermTotals,
+        dayAnnualTotal,
+        boarderTermTotals,
+        boarderAnnualTotal,
+    } = params;
+
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const pageW = doc.internal.pageSize.getWidth();
+    const margin = 14;
+
+    const letterConfig = institution?.letterheadConfig || (institution as any)?.letterhead_config;
+    const headerImgUrl =
+        letterConfig?.headerImageUrl ||
+        letterConfig?.header_image_url ||
+        institution?.headerImageUrl ||
+        institution?.header_image_url ||
+        institution?.letterheadImageUrl ||
+        institution?.letterhead_image_url ||
+        null;
+    const footerImgUrl =
+        letterConfig?.footerImageUrl ||
+        letterConfig?.footer_image_url ||
+        institution?.footerImageUrl ||
+        institution?.footer_image_url ||
+        null;
+    const footerText =
+        letterConfig?.footerText ||
+        letterConfig?.footer_text ||
+        institution?.footerText ||
+        '';
+    const logoImgUrl =
+        institution?.logoUrl ||
+        institution?.logo_url ||
+        letterConfig?.logoUrl ||
+        null;
+
+    const [headerImg, footerImg, logoImg] = await Promise.all([
+        headerImgUrl ? loadImage(headerImgUrl) : Promise.resolve(null),
+        footerImgUrl ? loadImage(footerImgUrl) : Promise.resolve(null),
+        logoImgUrl ? loadImage(logoImgUrl) : Promise.resolve(null),
+    ]);
+
+    const safeInst: any = {
+        name: institution?.name || 'Official School Fee Structure',
+        email: institution?.email || '',
+        phoneNumber: institution?.phoneNumber || institution?.phone || '',
+        address: institution?.address || '',
+        ...institution,
+    };
+
+    const modeTitle =
+        audienceMode === 'combined'
+            ? 'OFFICIAL FEE STRUCTURE (DAY & BOARDING)'
+            : audienceMode === 'day_scholar'
+                ? 'OFFICIAL FEE STRUCTURE — DAY SCHOLARS'
+                : 'OFFICIAL FEE STRUCTURE — BOARDERS';
+
+    let y = createPdfWithLetterhead(doc, '', {} as any, safeInst, logoImg, headerImg);
+    y = Math.max(y, headerImg ? y + 2 : 34);
+
+    // Sub-header pill banner with Course & Academic Year
+    doc.setFillColor(30, 41, 59);
+    doc.roundedRect(margin, y, pageW - margin * 2, 13, 2, 2, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.text(modeTitle, pageW / 2, y + 5.5, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.text(`${courseName || 'All Classes'}   •   ${academicYearName || ''}`, pageW / 2, y + 10.5, { align: 'center' });
+    y += 19;
+
+    const targetLabel = (t: 'all' | 'boarder' | 'day_scholar') =>
+        t === 'boarder' ? 'Boarders Only' : t === 'day_scholar' ? 'Day Scholars Only' : 'All Students';
+
+    // Section 1: Detailed Votehead Breakdown
+    doc.setTextColor(15, 23, 42);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.text('1. DETAILED VOTEHEAD BREAKDOWN (KES)', margin, y);
+    y += 3;
+
+    const headCols = [
+        'Votehead',
+        ...(audienceMode === 'combined' ? ['Applies To'] : []),
+        ...semesters.map(s => s.name),
+        'Annual Total',
+    ];
+
+    const bodyRows: any[][] = rows.map(r => [
+        r.name,
+        ...(audienceMode === 'combined' ? [targetLabel(r.target)] : []),
+        ...semesters.map(s => (r.termAmounts[s.id] || 0).toLocaleString()),
+        r.annualTotal.toLocaleString(),
+    ]);
+
+    if (audienceMode !== 'combined') {
+        const totalsMap = audienceMode === 'day_scholar' ? dayTermTotals : boarderTermTotals;
+        const annual = audienceMode === 'day_scholar' ? dayAnnualTotal : boarderAnnualTotal;
+        bodyRows.push([
+            audienceMode === 'day_scholar' ? 'TOTAL DAY SCHOLAR FEES' : 'TOTAL BOARDER FEES',
+            ...semesters.map(s => (totalsMap[s.id] || 0).toLocaleString()),
+            annual.toLocaleString(),
+        ]);
+    }
+
+    autoTable(doc, {
+        startY: y,
+        head: [headCols],
+        body: bodyRows,
+        theme: 'grid',
+        margin: { left: margin, right: margin, bottom: 28 },
+        headStyles: { fillColor: [79, 70, 229], textColor: 255, fontSize: 8.5, fontStyle: 'bold' },
+        styles: { fontSize: 8.5, cellPadding: 2.6, textColor: [30, 41, 59] },
+        columnStyles: { 0: { fontStyle: 'bold' } },
+        didParseCell: (data: any) => {
+            if (audienceMode !== 'combined' && data.row.index === bodyRows.length - 1 && data.section === 'body') {
+                data.cell.styles.fillColor = [238, 242, 255];
+                data.cell.styles.fontStyle = 'bold';
+            }
+            const numericStart = audienceMode === 'combined' ? 2 : 1;
+            if (data.column.index >= numericStart) {
+                data.cell.styles.halign = 'right';
+            }
+        },
+    });
+
+    y = (doc as any).lastAutoTable.finalY + 8;
+
+    // Section 2: Mixed School Day vs Boarder Summary
+    if (audienceMode === 'combined') {
+        if (y > 230) {
+            doc.addPage();
+            y = 20;
+        }
+        doc.setTextColor(15, 23, 42);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9.5);
+        doc.text('2. MIXED SCHOOL SUMMARY — DAY SCHOLARS VS. BOARDERS (KES)', margin, y);
+        y += 3;
+
+        const diffAnnual = Math.max(0, boarderAnnualTotal - dayAnnualTotal);
+        autoTable(doc, {
+            startY: y,
+            head: [['Student Category', ...semesters.map(s => s.name), 'Annual Total']],
+            body: [
+                ['Day Scholars (All + Day Items)', ...semesters.map(s => (dayTermTotals[s.id] || 0).toLocaleString()), dayAnnualTotal.toLocaleString()],
+                ['Boarders (All + Boarding Items)', ...semesters.map(s => (boarderTermTotals[s.id] || 0).toLocaleString()), boarderAnnualTotal.toLocaleString()],
+                ...(diffAnnual > 0
+                    ? [['Boarding Differential (Boarder - Day)', ...semesters.map(s => Math.max(0, (boarderTermTotals[s.id] || 0) - (dayTermTotals[s.id] || 0)).toLocaleString()), diffAnnual.toLocaleString()]]
+                    : []),
+            ],
+            theme: 'grid',
+            margin: { left: margin, right: margin, bottom: 28 },
+            headStyles: { fillColor: [15, 118, 110], textColor: 255, fontSize: 8.5, fontStyle: 'bold' },
+            styles: { fontSize: 8.5, cellPadding: 2.8 },
+            didParseCell: (data: any) => {
+                if (data.column.index >= 1) data.cell.styles.halign = 'right';
+                if (data.section === 'body' && data.row.index === 0) {
+                    data.cell.styles.fillColor = [240, 253, 250];
+                    data.cell.styles.fontStyle = 'bold';
+                }
+                if (data.section === 'body' && data.row.index === 1) {
+                    data.cell.styles.fillColor = [238, 242, 255];
+                    data.cell.styles.fontStyle = 'bold';
+                }
+            },
+        });
+        y = (doc as any).lastAutoTable.finalY + 8;
+    }
+
+    // Payment Channels Box
+    const paybill = institution?.mpesaPaybill || institution?.paybillNumber || institution?.metadata?.mpesaPaybill;
+    const bankName = institution?.bankName || institution?.metadata?.bankName;
+    const bankAcc = institution?.bankAccountNumber || institution?.metadata?.bankAccountNumber;
+    if (paybill || bankName || bankAcc) {
+        if (y > 245) {
+            doc.addPage();
+            y = 20;
+        }
+        doc.setFillColor(248, 250, 252);
+        doc.roundedRect(margin, y, pageW - margin * 2, 15, 2, 2, 'F');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8.5);
+        doc.setTextColor(30, 41, 59);
+        doc.text('OFFICIAL PAYMENT CHANNELS:', margin + 4, y + 5.5);
+        doc.setFont('helvetica', 'normal');
+        const payText = [
+            paybill ? `M-Pesa Paybill: ${paybill} (A/C: Student Admission No.)` : null,
+            bankName ? `Bank: ${bankName}${bankAcc ? ` • A/C: ${bankAcc}` : ''}` : null,
+        ].filter(Boolean).join('   |   ');
+        doc.text(payText, margin + 4, y + 11.5);
+        y += 20;
+    }
+
+    // Sign-off lines (positioned safely above footer image)
+    const sigY = Math.min(258, Math.max(y + 12, 232));
+    doc.setDrawColor(180, 180, 180);
+    doc.line(margin, sigY, margin + 58, sigY);
+    doc.line(pageW - margin - 58, sigY, pageW - margin, sigY);
+    doc.setFontSize(8);
+    doc.setTextColor(100, 116, 139);
+    doc.text('Principal / Head Teacher Signature & Stamp', margin, sigY + 4.5);
+    doc.text('Bursar / Finance Officer', pageW - margin, sigY + 4.5, { align: 'right' });
+
+    // Official Letterhead Footer on all pages
+    setupPdfFooter(doc, footerImg, footerText || `${safeInst.name} — Official Fee Structure`);
+
+    const safeCourse = String(courseName || 'Cohort').replace(/[^a-zA-Z0-9_-]+/g, '_');
+    const safeYear = String(academicYearName || 'Year').replace(/[^a-zA-Z0-9_-]+/g, '_');
+    const filename = `Fee_Structure_${safeCourse}_${safeYear}_${audienceMode}.pdf`;
+
+    return {
+        dataUri: doc.output('datauristring'),
+        filename,
+        doc,
+    };
+};
+

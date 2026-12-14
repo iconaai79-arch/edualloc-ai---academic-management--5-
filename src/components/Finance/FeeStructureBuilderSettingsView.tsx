@@ -1,6 +1,6 @@
-import React, { useState, useMemo } from 'react';
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import React, { useState, useMemo, useEffect } from 'react';
+import { generateFeeStructurePdf } from '../../services/pdfService';
+import { apiService } from '../../services/apiService';
 import { ArrowUpTrayIcon } from '../icons/ArrowUpTrayIcon';
 import { DownloadIcon } from '../icons/DownloadIcon';
 import { PencilIcon } from '../icons/PencilIcon';
@@ -68,6 +68,50 @@ export const FeeStructureBuilderSettingsView: React.FC<FeeStructureBuilderSettin
     const [showPdfPreviewModal, setShowPdfPreviewModal] = useState(false);
     const [pdfAudienceMode, setPdfAudienceMode] = useState<'combined' | 'day_scholar' | 'boarder'>('combined');
     const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+    const [hydratedInstitution, setHydratedInstitution] = useState<any>(institution || null);
+
+    useEffect(() => {
+        setHydratedInstitution(institution || null);
+    }, [institution]);
+
+    // Fetch fresh institution letterheadConfig when preview modal opens so uploaded letterhead always loads
+    useEffect(() => {
+        if (!showPdfPreviewModal || !institution?.id) return;
+        apiService.fetchInstitutions(institution.id)
+            .then((list) => {
+                if (Array.isArray(list) && list.length > 0) {
+                    setHydratedInstitution((prev: any) => ({ ...(prev || {}), ...list[0] }));
+                }
+            })
+            .catch(() => {});
+    }, [showPdfPreviewModal, institution?.id]);
+
+    const effectiveInst = hydratedInstitution || institution;
+    const instLetterheadConfig = effectiveInst?.letterheadConfig || effectiveInst?.letterhead_config || {};
+    const letterheadHeaderUrl: string | null =
+        instLetterheadConfig?.headerImageUrl ||
+        instLetterheadConfig?.header_image_url ||
+        effectiveInst?.headerImageUrl ||
+        effectiveInst?.header_image_url ||
+        effectiveInst?.letterheadImageUrl ||
+        effectiveInst?.letterhead_image_url ||
+        null;
+    const letterheadFooterUrl: string | null =
+        instLetterheadConfig?.footerImageUrl ||
+        instLetterheadConfig?.footer_image_url ||
+        effectiveInst?.footerImageUrl ||
+        effectiveInst?.footer_image_url ||
+        null;
+    const letterheadFooterText: string =
+        instLetterheadConfig?.footerText ||
+        instLetterheadConfig?.footer_text ||
+        effectiveInst?.footerText ||
+        '';
+    const instLogoUrl: string | null =
+        effectiveInst?.logoUrl ||
+        effectiveInst?.logo_url ||
+        instLetterheadConfig?.logoUrl ||
+        null;
 
     // ─── Mixed School (Day vs Boarder) Real-Time Computation ───
     const selectedCourse = useMemo(() => (courses || []).find(c => c.id === builderCourseId), [courses, builderCourseId]);
@@ -118,163 +162,32 @@ export const FeeStructureBuilderSettingsView: React.FC<FeeStructureBuilderSettin
     const handleDownloadFeeStructurePdf = async () => {
         setIsDownloadingPdf(true);
         try {
-            const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-            const pageW = doc.internal.pageSize.getWidth();
-            const margin = 14;
-            let y = 16;
-
-            // Header Banner
-            doc.setFillColor(30, 41, 59);
-            doc.roundedRect(margin, y - 6, pageW - margin * 2, 26, 3, 3, 'F');
-            doc.setTextColor(255, 255, 255);
-            doc.setFont('helvetica', 'bold');
-            doc.setFontSize(14);
-            doc.text(String(institution?.name || 'OFFICIAL SCHOOL FEE STRUCTURE').toUpperCase(), pageW / 2, y + 3, { align: 'center' });
-            doc.setFont('helvetica', 'normal');
-            doc.setFontSize(8.5);
-            const contactLine = [institution?.address, institution?.phone || institution?.phoneNumber, institution?.email].filter(Boolean).join('  •  ');
-            if (contactLine) {
-                doc.text(contactLine, pageW / 2, y + 9, { align: 'center' });
-            }
-            const modeTitle = pdfAudienceMode === 'combined'
-                ? 'FEE STRUCTURE — COMBINED (DAY & BOARDING)'
-                : pdfAudienceMode === 'day_scholar'
-                    ? 'FEE STRUCTURE — DAY SCHOLARS'
-                    : 'FEE STRUCTURE — BOARDERS';
-            doc.setFont('helvetica', 'bold');
-            doc.setFontSize(10);
-            doc.text(`${modeTitle}  |  ${selectedCourse?.name || 'All Classes'}  |  ${selectedAY?.name || ''}`, pageW / 2, y + 16, { align: 'center' });
-            y += 28;
-
-            // Detailed Itemized Breakdown Table
-            doc.setTextColor(15, 23, 42);
-            doc.setFontSize(10);
-            doc.setFont('helvetica', 'bold');
-            doc.text('1. DETAILED VOTEHEAD FEE BREAKDOWN (KES)', margin, y);
-            y += 3;
-
             const semList = semesters || [];
-            const headCols = [
-                'Votehead',
-                ...(pdfAudienceMode === 'combined' ? ['Applies To'] : []),
-                ...semList.map(s => s.name),
-                'Annual Total'
-            ];
-
-            const bodyRows = previewRows.map(r => [
-                r.vh.name,
-                ...(pdfAudienceMode === 'combined' ? [targetBadgeLabel(r.target)] : []),
-                ...semList.map(s => (r.termAmounts[s.id] || 0).toLocaleString()),
-                r.annualTotal.toLocaleString()
-            ]);
-
-            if (pdfAudienceMode !== 'combined') {
-                const cat = pdfAudienceMode;
-                bodyRows.push([
-                    cat === 'day_scholar' ? 'TOTAL DAY SCHOLAR FEES' : 'TOTAL BOARDER FEES',
-                    ...semList.map(s => getCategoryTermTotal(cat, s.id).toLocaleString()),
-                    getCategoryAnnualTotal(cat).toLocaleString()
-                ]);
-            }
-
-            autoTable(doc, {
-                startY: y,
-                head: [headCols],
-                body: bodyRows,
-                theme: 'grid',
-                margin: { left: margin, right: margin },
-                headStyles: { fillColor: [79, 70, 229], textColor: 255, fontSize: 8.5, fontStyle: 'bold' },
-                styles: { fontSize: 8.5, cellPadding: 2.8, textColor: [30, 41, 59] },
-                columnStyles: {
-                    0: { fontStyle: 'bold' },
-                },
-                didParseCell: (data: any) => {
-                    if (pdfAudienceMode !== 'combined' && data.row.index === bodyRows.length - 1 && data.section === 'body') {
-                        data.cell.styles.fillColor = [238, 242, 255];
-                        data.cell.styles.fontStyle = 'bold';
-                    }
-                    const numericStart = pdfAudienceMode === 'combined' ? 2 : 1;
-                    if (data.column.index >= numericStart) {
-                        data.cell.styles.halign = 'right';
-                    }
-                }
+            const dayTermTotals: Record<string, number> = {};
+            const boarderTermTotals: Record<string, number> = {};
+            semList.forEach(s => {
+                dayTermTotals[s.id] = getCategoryTermTotal('day_scholar', s.id);
+                boarderTermTotals[s.id] = getCategoryTermTotal('boarder', s.id);
             });
 
-            y = (doc as any).lastAutoTable.finalY + 9;
-
-            // Detailed Day vs Boarder Executive Summary (for Combined / Mixed School)
-            if (pdfAudienceMode === 'combined') {
-                doc.setTextColor(15, 23, 42);
-                doc.setFont('helvetica', 'bold');
-                doc.setFontSize(10);
-                doc.text('2. MIXED SCHOOL SUMMARY — DAY SCHOLARS VS. BOARDERS (KES)', margin, y);
-                y += 3;
-
-                const diffPerTerm = semList.map(s => Math.max(0, getCategoryTermTotal('boarder', s.id) - getCategoryTermTotal('day_scholar', s.id)));
-                const annualDiff = Math.max(0, boarderAnnualTotal - dayAnnualTotal);
-
-                autoTable(doc, {
-                    startY: y,
-                    head: [['Student Category', ...semList.map(s => s.name), 'Annual Total']],
-                    body: [
-                        ['Day Scholars (All + Day Items)', ...semList.map(s => getCategoryTermTotal('day_scholar', s.id).toLocaleString()), dayAnnualTotal.toLocaleString()],
-                        ['Boarders (All + Boarding Items)', ...semList.map(s => getCategoryTermTotal('boarder', s.id).toLocaleString()), boarderAnnualTotal.toLocaleString()],
-                        ...(annualDiff > 0 ? [['Boarding Differential (Boarder - Day)', ...diffPerTerm.map(d => d.toLocaleString()), annualDiff.toLocaleString()]] : [])
-                    ],
-                    theme: 'grid',
-                    margin: { left: margin, right: margin },
-                    headStyles: { fillColor: [15, 118, 110], textColor: 255, fontSize: 8.5, fontStyle: 'bold' },
-                    styles: { fontSize: 8.5, cellPadding: 3 },
-                    didParseCell: (data: any) => {
-                        if (data.column.index >= 1) data.cell.styles.halign = 'right';
-                        if (data.section === 'body' && data.row.index === 0) {
-                            data.cell.styles.fillColor = [240, 253, 250];
-                            data.cell.styles.fontStyle = 'bold';
-                        }
-                        if (data.section === 'body' && data.row.index === 1) {
-                            data.cell.styles.fillColor = [238, 242, 255];
-                            data.cell.styles.fontStyle = 'bold';
-                        }
-                    }
-                });
-
-                y = (doc as any).lastAutoTable.finalY + 9;
-            }
-
-            // Payment Notes & Sign-Off
-            const paybill = institution?.mpesaPaybill || institution?.paybillNumber || institution?.metadata?.mpesaPaybill;
-            const bankName = institution?.bankName || institution?.metadata?.bankName;
-            const bankAcc = institution?.bankAccountNumber || institution?.metadata?.bankAccountNumber;
-            if (paybill || bankName || bankAcc) {
-                doc.setFillColor(248, 250, 252);
-                doc.roundedRect(margin, y, pageW - margin * 2, 16, 2, 2, 'F');
-                doc.setFont('helvetica', 'bold');
-                doc.setFontSize(8.5);
-                doc.setTextColor(30, 41, 59);
-                doc.text('OFFICIAL PAYMENT CHANNELS:', margin + 4, y + 6);
-                doc.setFont('helvetica', 'normal');
-                const payText = [
-                    paybill ? `M-Pesa Paybill: ${paybill} (Account: Student Admission No.)` : null,
-                    bankName ? `Bank: ${bankName}${bankAcc ? ` • A/C: ${bankAcc}` : ''}` : null
-                ].filter(Boolean).join('   |   ');
-                doc.text(payText, margin + 4, y + 12);
-                y += 22;
-            }
-
-            const footerY = Math.min(276, Math.max(y + 10, 245));
-            doc.setDrawColor(203, 213, 225);
-            doc.line(margin, footerY, margin + 55, footerY);
-            doc.line(pageW - margin - 55, footerY, pageW - margin, footerY);
-            doc.setFontSize(8);
-            doc.setTextColor(100, 116, 139);
-            doc.text('School Principal / Head Teacher', margin, footerY + 5);
-            doc.text('Bursar / Finance Officer', pageW - margin, footerY + 5, { align: 'right' });
-            doc.setFontSize(7.5);
-            doc.text(`Generated on ${new Date().toLocaleDateString()} • Official Fee Structure`, pageW / 2, 288, { align: 'center' });
-
-            const safeCourse = String(selectedCourse?.name || 'Cohort').replace(/[^a-zA-Z0-9_-]+/g, '_');
-            const safeYear = String(selectedAY?.name || 'Year').replace(/[^a-zA-Z0-9_-]+/g, '_');
-            doc.save(`Fee_Structure_${safeCourse}_${safeYear}_${pdfAudienceMode}.pdf`);
+            const { doc, filename } = await generateFeeStructurePdf({
+                institution: effectiveInst,
+                courseName: selectedCourse?.name || 'All Classes',
+                academicYearName: selectedAY?.name || '',
+                audienceMode: pdfAudienceMode,
+                semesters: semList,
+                rows: previewRows.map(r => ({
+                    name: r.vh.name,
+                    target: r.target,
+                    termAmounts: r.termAmounts,
+                    annualTotal: r.annualTotal,
+                })),
+                dayTermTotals,
+                dayAnnualTotal,
+                boarderTermTotals,
+                boarderAnnualTotal,
+            });
+            doc.save(filename);
         } catch (err) {
             console.error('Failed to generate Fee Structure PDF:', err);
             alert('Failed to generate PDF. You can use the Print button instead.');
@@ -291,22 +204,36 @@ export const FeeStructureBuilderSettingsView: React.FC<FeeStructureBuilderSettin
             return;
         }
         const modeTitle = pdfAudienceMode === 'combined'
-            ? 'Combined Fee Structure (Day Scholars & Boarders)'
+            ? 'Official Fee Structure — Combined (Day Scholars & Boarders)'
             : pdfAudienceMode === 'day_scholar'
-                ? 'Day Scholars Fee Structure'
-                : 'Boarders Fee Structure';
-        const paybill = institution?.mpesaPaybill || institution?.paybillNumber || institution?.metadata?.mpesaPaybill;
-        const bankName = institution?.bankName || institution?.metadata?.bankName;
-        const bankAcc = institution?.bankAccountNumber || institution?.metadata?.bankAccountNumber;
+                ? 'Official Fee Structure — Day Scholars'
+                : 'Official Fee Structure — Boarders';
+        const paybill = effectiveInst?.mpesaPaybill || effectiveInst?.paybillNumber || effectiveInst?.metadata?.mpesaPaybill;
+        const bankName = effectiveInst?.bankName || effectiveInst?.metadata?.bankName;
+        const bankAcc = effectiveInst?.bankAccountNumber || effectiveInst?.metadata?.bankAccountNumber;
+        const contactLine = [effectiveInst?.address, effectiveInst?.phone || effectiveInst?.phoneNumber, effectiveInst?.email].filter(Boolean).join(' • ');
+
+        const letterheadHtml = letterheadHeaderUrl
+            ? `<div class="lh-wrap"><img src="${letterheadHeaderUrl}" alt="School Letterhead" class="lh-img" /></div>`
+            : `<div class="banner">
+                ${instLogoUrl ? `<img src="${instLogoUrl}" alt="Logo" class="logo-img" />` : ''}
+                <h1>${effectiveInst?.name || 'Official School Fee Structure'}</h1>
+                ${contactLine ? `<p>${contactLine}</p>` : ''}
+               </div>`;
 
         win.document.write(`<!doctype html><html><head><title>${modeTitle} - ${selectedCourse?.name || ''}</title><style>
-            @page { size: A4; margin: 14mm; }
-            body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; padding: 16px; }
-            .banner { background: #1e293b; color: #fff; padding: 18px 22px; border-radius: 12px; text-align: center; margin-bottom: 18px; }
+            @page { size: A4; margin: 12mm; }
+            body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; padding: 14px; }
+            .lh-wrap { text-align: center; border-bottom: 2px solid #cbd5e1; padding-bottom: 10px; margin-bottom: 14px; }
+            .lh-img { max-width: 100%; max-height: 150px; object-fit: contain; display: block; margin: 0 auto; }
+            .logo-img { width: 54px; height: 54px; object-fit: contain; background: #fff; border-radius: 10px; padding: 4px; margin-bottom: 6px; }
+            .banner { background: #1e293b; color: #fff; padding: 16px 20px; border-radius: 12px; text-align: center; margin-bottom: 14px; }
             .banner h1 { margin: 0; font-size: 20px; text-transform: uppercase; letter-spacing: 0.5px; }
             .banner p { margin: 4px 0 0; font-size: 11px; color: #cbd5e1; }
-            .pill { display: inline-block; margin-top: 8px; padding: 4px 12px; border-radius: 999px; background: #4f46e5; font-size: 11px; font-weight: 800; text-transform: uppercase; }
-            h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.8px; color: #334155; margin: 18px 0 8px; }
+            .sub-bar { background: #1e293b; color: #fff; text-align: center; padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; }
+            .sub-bar .t1 { font-size: 13px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.5px; }
+            .sub-bar .t2 { font-size: 11px; color: #cbd5e1; margin-top: 2px; }
+            h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.8px; color: #334155; margin: 16px 0 8px; }
             table { width: 100%; border-collapse: collapse; font-size: 12px; }
             th, td { border: 1px solid #cbd5e1; padding: 8px 10px; }
             th { background: #f1f5f9; text-transform: uppercase; font-size: 10px; letter-spacing: 0.6px; text-align: left; }
@@ -314,14 +241,17 @@ export const FeeStructureBuilderSettingsView: React.FC<FeeStructureBuilderSettin
             .day-row { background: #f0fdfa; font-weight: 800; }
             .brd-row { background: #eef2ff; font-weight: 800; }
             .badge { display: inline-block; padding: 2px 7px; border-radius: 6px; font-size: 10px; font-weight: 700; background: #f1f5f9; }
-            .pay { margin-top: 16px; padding: 12px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 11px; }
-            .sigs { display: flex; justify-content: space-between; margin-top: 44px; font-size: 11px; color: #475569; }
-            .sig-line { width: 210px; border-top: 1px solid #94a3b8; padding-top: 6px; text-align: center; }
+            .pay { margin-top: 14px; padding: 10px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 11px; }
+            .sigs { display: flex; justify-content: space-between; margin-top: 40px; font-size: 11px; color: #475569; }
+            .sig-line { width: 220px; border-top: 1px solid #94a3b8; padding-top: 6px; text-align: center; }
+            .ft-wrap { margin-top: 24px; text-align: center; border-top: 1px solid #e2e8f0; padding-top: 8px; }
+            .ft-img { max-width: 100%; max-height: 70px; object-fit: contain; display: block; margin: 0 auto 4px; }
+            .ft-txt { font-size: 10px; color: #64748b; }
         </style></head><body>
-            <div class="banner">
-                <h1>${institution?.name || 'Official School Fee Structure'}</h1>
-                <p>${[institution?.address, institution?.phone || institution?.phoneNumber, institution?.email].filter(Boolean).join(' • ')}</p>
-                <div class="pill">${modeTitle} — ${selectedCourse?.name || 'Cohort'} (${selectedAY?.name || ''})</div>
+            ${letterheadHtml}
+            <div class="sub-bar">
+                <div class="t1">${modeTitle}</div>
+                <div class="t2">${selectedCourse?.name || 'Cohort'} • ${selectedAY?.name || ''}</div>
             </div>
             <h2>1. Detailed Votehead Breakdown (KES)</h2>
             <table>
@@ -381,7 +311,34 @@ export const FeeStructureBuilderSettingsView: React.FC<FeeStructureBuilderSettin
                 <div class="sig-line">Principal / Head Teacher Signature &amp; Stamp</div>
                 <div class="sig-line">Bursar / Finance Officer</div>
             </div>
-            <script>window.onload=function(){window.print();}</script>
+            ${(letterheadFooterUrl || letterheadFooterText) ? `<div class="ft-wrap">
+                ${letterheadFooterUrl ? `<img src="${letterheadFooterUrl}" alt="Footer" class="ft-img" />` : ''}
+                ${letterheadFooterText ? `<div class="ft-txt">${letterheadFooterText}</div>` : ''}
+            </div>` : ''}
+            <script>
+                (function() {
+                    var imgs = Array.prototype.slice.call(document.images || []);
+                    var pending = imgs.filter(function(i) { return !i.complete; });
+                    var done = false;
+                    function triggerPrint() {
+                        if (done) return;
+                        done = true;
+                        setTimeout(function() { window.print(); }, 250);
+                    }
+                    if (pending.length === 0) {
+                        triggerPrint();
+                    } else {
+                        var left = pending.length;
+                        pending.forEach(function(img) {
+                            img.onload = img.onerror = function() {
+                                left--;
+                                if (left <= 0) triggerPrint();
+                            };
+                        });
+                        setTimeout(triggerPrint, 3500);
+                    }
+                })();
+            </script>
         </body></html>`);
         win.document.close();
     };
@@ -885,25 +842,49 @@ export const FeeStructureBuilderSettingsView: React.FC<FeeStructureBuilderSettin
                         {/* Simulated A4 Paper Preview */}
                         <div className="p-6 sm:p-8 overflow-y-auto bg-slate-100 dark:bg-slate-950 flex-1">
                             <div className="bg-white text-slate-900 rounded-2xl shadow-lg border border-slate-200 p-6 sm:p-8 max-w-3xl mx-auto space-y-6">
-                                {/* School Letterhead */}
-                                <div className="bg-slate-900 text-white rounded-2xl p-5 text-center space-y-1">
-                                    {institution?.logoUrl && (
-                                        <img src={institution.logoUrl} alt="Logo" className="w-12 h-12 rounded-xl object-contain mx-auto mb-2 bg-white p-1" />
-                                    )}
-                                    <h2 className="text-lg font-black uppercase tracking-wide">
-                                        {institution?.name || 'Official School Fee Structure'}
-                                    </h2>
-                                    <p className="text-[11px] text-slate-300">
-                                        {[institution?.address, institution?.phone || institution?.phoneNumber, institution?.email].filter(Boolean).join(' • ') || 'Official Academic Fee Schedule'}
-                                    </p>
-                                    <div className="inline-block mt-2 px-3 py-1 rounded-full bg-indigo-600 text-[10px] font-black uppercase tracking-widest">
-                                        {pdfAudienceMode === 'combined'
-                                            ? 'Combined Fee Structure (Day & Boarding)'
-                                            : pdfAudienceMode === 'day_scholar'
-                                                ? 'Day Scholars Fee Structure'
-                                                : 'Boarders Fee Structure'} — {selectedCourse?.name} ({selectedAY?.name})
+                                {/* Official School Letterhead (uses uploaded letterhead headerImageUrl when configured) */}
+                                {letterheadHeaderUrl ? (
+                                    <div className="space-y-3">
+                                        <div className="border-b-2 border-slate-200 pb-3 text-center">
+                                            <img
+                                                src={letterheadHeaderUrl}
+                                                alt="Official School Letterhead"
+                                                className="max-h-40 w-full object-contain mx-auto"
+                                            />
+                                        </div>
+                                        <div className="bg-slate-900 text-white rounded-xl py-2.5 px-4 text-center">
+                                            <p className="text-xs font-black uppercase tracking-widest">
+                                                {pdfAudienceMode === 'combined'
+                                                    ? 'Official Fee Structure — Combined (Day & Boarding)'
+                                                    : pdfAudienceMode === 'day_scholar'
+                                                        ? 'Official Fee Structure — Day Scholars'
+                                                        : 'Official Fee Structure — Boarders'}
+                                            </p>
+                                            <p className="text-[11px] text-slate-300 font-semibold mt-0.5">
+                                                {selectedCourse?.name} • {selectedAY?.name}
+                                            </p>
+                                        </div>
                                     </div>
-                                </div>
+                                ) : (
+                                    <div className="bg-slate-900 text-white rounded-2xl p-5 text-center space-y-1">
+                                        {instLogoUrl && (
+                                            <img src={instLogoUrl} alt="Logo" className="w-14 h-14 rounded-xl object-contain mx-auto mb-2 bg-white p-1" />
+                                        )}
+                                        <h2 className="text-lg font-black uppercase tracking-wide">
+                                            {effectiveInst?.name || 'Official School Fee Structure'}
+                                        </h2>
+                                        <p className="text-[11px] text-slate-300">
+                                            {[effectiveInst?.address, effectiveInst?.phone || effectiveInst?.phoneNumber, effectiveInst?.email].filter(Boolean).join(' • ') || 'Official Academic Fee Schedule'}
+                                        </p>
+                                        <div className="inline-block mt-2 px-3 py-1 rounded-full bg-indigo-600 text-[10px] font-black uppercase tracking-widest">
+                                            {pdfAudienceMode === 'combined'
+                                                ? 'Combined Fee Structure (Day & Boarding)'
+                                                : pdfAudienceMode === 'day_scholar'
+                                                    ? 'Day Scholars Fee Structure'
+                                                    : 'Boarders Fee Structure'} — {selectedCourse?.name} ({selectedAY?.name})
+                                        </div>
+                                    </div>
+                                )}
 
                                 {/* Section 1: Detailed Votehead Breakdown */}
                                 <div className="space-y-2">
@@ -1037,6 +1018,17 @@ export const FeeStructureBuilderSettingsView: React.FC<FeeStructureBuilderSettin
                                         Bursar / Finance Officer
                                     </div>
                                 </div>
+
+                                {(letterheadFooterUrl || letterheadFooterText) && (
+                                    <div className="pt-4 border-t border-slate-200 text-center space-y-1">
+                                        {letterheadFooterUrl && (
+                                            <img src={letterheadFooterUrl} alt="Official Footer" className="max-h-16 w-full object-contain mx-auto" />
+                                        )}
+                                        {letterheadFooterText && (
+                                            <p className="text-[10px] text-slate-500 font-medium">{letterheadFooterText}</p>
+                                        )}
+                                    </div>
+                                )}
                             </div>
                         </div>
                     </div>
