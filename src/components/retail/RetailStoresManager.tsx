@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { apiService } from '../../services/apiService';
-import { RetailStore, MpesaConfig } from '../../types';
+import { RetailStore, MpesaConfig, RetailStoreKcbOverride } from '../../types';
+import { extractStoreKcbOverride } from '../../utils/retailKcbUtils';
 import { StoreIcon as Store } from '../icons/StoreIcon';
 import { TruckIcon as Truck } from '../icons/TruckIcon';
 import { PlusIcon as Plus } from '../icons/PlusIcon';
@@ -32,12 +33,25 @@ export function RetailStoresManager({ institutionId, isEducation, currentUser: p
     const [filterType, setFilterType] = useState<string>('all');
     const [selectedStore, setSelectedStore] = useState<RetailStore | null>(null);
     const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
+    const [configModalTab, setConfigModalTab] = useState<'kcb' | 'mpesa'>('kcb');
     const [config, setConfig] = useState<MpesaConfig>({
         paybillNumber: '',
         accountNumber: '',
         consumerKey: '',
         consumerSecret: '',
         passkey: ''
+    });
+    const [kcbOverride, setKcbOverride] = useState<RetailStoreKcbOverride>({
+        mode: 'inherit',
+        creditAccountIdentifier: '',
+        tillNumber: '',
+        shortCode: '',
+        organizationShortCode: '',
+        sharedShortCode: true,
+        referencePrefix: '',
+        appKey: '',
+        appSecret: '',
+        environment: 'production',
     });
 
     const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -60,10 +74,15 @@ export function RetailStoresManager({ institutionId, isEducation, currentUser: p
         try {
             const data = await apiService.fetchModuleRecords<RetailStore>('retail_stores', institutionId);
             if (data) {
-                const mapped = data.map((s: RetailStore) => ({
-                    ...s,
-                    mpesaConfig: (s as any).mpesa_config || s.mpesaConfig // Handle potential snake_case from DB
-                }));
+                const mapped = data.map((s: RetailStore) => {
+                    const mpesa = (s as any).mpesa_config || s.mpesaConfig;
+                    const kcb = extractStoreKcbOverride({ ...s, mpesaConfig: mpesa });
+                    return {
+                        ...s,
+                        mpesaConfig: mpesa,
+                        kcbConfig: kcb || undefined,
+                    };
+                });
                 const filtered = isAdmin
                     ? mapped
                     : mapped.filter((s: RetailStore) => s.id === user?.departmentId);
@@ -80,15 +99,19 @@ export function RetailStoresManager({ institutionId, isEducation, currentUser: p
         if (!selectedStore) return;
 
         try {
+            const mergedMpesaConfig: any = {
+                ...config,
+                kcbConfig: kcbOverride,
+            };
             await apiService.saveModuleRecord('retail_stores', {
                 id: selectedStore.id,
-                mpesa_config: config
+                mpesa_config: mergedMpesaConfig
             });
 
-            setStores(prev => prev.map(s => s.id === selectedStore.id ? { ...s, mpesaConfig: config } : s));
+            setStores(prev => prev.map(s => s.id === selectedStore.id ? { ...s, mpesaConfig: mergedMpesaConfig, kcbConfig: kcbOverride } : s));
             setIsConfigModalOpen(false);
             setSelectedStore(null);
-            alert('Configuration saved successfully!');
+            alert('Store payment & KCB account configuration saved successfully!');
         } catch (err) {
             console.error("Save error:", err);
             alert('Failed to save configuration');
@@ -97,13 +120,28 @@ export function RetailStoresManager({ institutionId, isEducation, currentUser: p
 
     const openConfig = (store: RetailStore) => {
         setSelectedStore(store);
-        setConfig(store.mpesaConfig || {
-            paybillNumber: '',
-            accountNumber: '',
-            consumerKey: '',
-            consumerSecret: '',
-            passkey: ''
+        const rawMpesa: any = store.mpesaConfig || {};
+        setConfig({
+            paybillNumber: rawMpesa.paybillNumber || '',
+            accountNumber: rawMpesa.accountNumber || '',
+            consumerKey: rawMpesa.consumerKey || '',
+            consumerSecret: rawMpesa.consumerSecret || '',
+            passkey: rawMpesa.passkey || ''
         });
+        const existingKcb = extractStoreKcbOverride(store);
+        setKcbOverride({
+            mode: existingKcb?.mode || 'inherit',
+            creditAccountIdentifier: existingKcb?.creditAccountIdentifier || '',
+            tillNumber: existingKcb?.tillNumber || '',
+            shortCode: existingKcb?.shortCode || '',
+            organizationShortCode: existingKcb?.organizationShortCode || '',
+            sharedShortCode: existingKcb?.sharedShortCode !== false,
+            referencePrefix: existingKcb?.referencePrefix || '',
+            appKey: existingKcb?.appKey || '',
+            appSecret: existingKcb?.appSecret || '',
+            environment: existingKcb?.environment || 'production',
+        });
+        setConfigModalTab('kcb');
         setIsConfigModalOpen(true);
     };
 
@@ -311,6 +349,17 @@ export function RetailStoresManager({ institutionId, isEducation, currentUser: p
                                             <><XCircle className="w-4 h-4 text-red-500 flex-shrink-0" /><span>Inactive</span></>
                                         )}
                                     </div>
+                                    {(() => {
+                                        const kcb = extractStoreKcbOverride(store);
+                                        if (!kcb || !kcb.mode || kcb.mode === 'inherit') return null;
+                                        return (
+                                            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-black uppercase tracking-wider">
+                                                <CreditCard className="w-3 h-3" />
+                                                {kcb.mode === 'dedicated' ? 'Dedicated KCB API' : 'Custom KCB Acct'}
+                                                {kcb.creditAccountIdentifier ? ` · ${kcb.creditAccountIdentifier}` : kcb.tillNumber ? ` · Till ${kcb.tillNumber}` : ''}
+                                            </div>
+                                        );
+                                    })()}
                                 </div>
                             </div>
 
@@ -319,13 +368,13 @@ export function RetailStoresManager({ institutionId, isEducation, currentUser: p
                                     <span className="text-xs font-bold text-slate-500 uppercase tracking-widest">View Transactions</span>
                                     <span className="text-slate-400 group-hover:text-blue-600 transition-colors">›</span>
                                 </div>
-                                {isSuperAdmin && (
+                                {(isSuperAdmin || isAdmin) && (
                                     <button
                                         onClick={() => openConfig(store)}
                                         className="mt-2 flex items-center gap-2 w-full py-1.5 px-3 bg-white border border-slate-200 rounded-lg text-[10px] font-black uppercase tracking-widest text-slate-600 hover:border-indigo-500 hover:text-indigo-600 transition-all"
                                     >
                                         <CreditCard className="w-3 h-3" />
-                                        {store.mpesaConfig ? 'Update MPESA Config' : 'Setup Payments'}
+                                        {store.kcbConfig?.mode && store.kcbConfig.mode !== 'inherit' ? 'KCB / M-Pesa Configured' : 'Setup KCB & M-Pesa'}
                                     </button>
                                 )}
                             </div>
@@ -341,21 +390,164 @@ export function RetailStoresManager({ institutionId, isEducation, currentUser: p
                     )}
                 </div>
             )}
-            {/* MPESA Config Modal */}
+            {/* Store KCB & MPESA Config Modal */}
             {isConfigModalOpen && (
                 <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[300] flex items-center justify-center p-4">
-                    <div className="bg-white rounded-[2.5rem] w-full max-w-lg overflow-hidden shadow-2xl animate-in fade-in zoom-in duration-300">
-                        <div className="p-8 bg-slate-900 text-white flex justify-between items-center">
+                    <div className="bg-white rounded-[2.5rem] w-full max-w-xl max-h-[92vh] overflow-hidden flex flex-col shadow-2xl animate-in fade-in zoom-in duration-300">
+                        <div className="p-6 sm:p-8 bg-slate-900 text-white flex justify-between items-center shrink-0">
                             <div>
-                                <h3 className="text-xl font-black uppercase tracking-tight">MPESA Integration</h3>
-                                <p className="text-indigo-400 text-[10px] font-black uppercase tracking-[0.2em] mt-1">{selectedStore?.name}</p>
+                                <h3 className="text-xl font-black uppercase tracking-tight">Branch Payment Integration</h3>
+                                <p className="text-emerald-400 text-[10px] font-black uppercase tracking-[0.2em] mt-1">{selectedStore?.name}</p>
                             </div>
                             <button onClick={() => setIsConfigModalOpen(false)} className="p-2 hover:bg-white/10 rounded-full transition-colors">
                                 <XCircle className="w-6 h-6" />
                             </button>
                         </div>
 
-                        <div className="p-8 space-y-4">
+                        <div className="px-6 sm:px-8 pt-4 flex gap-2 border-b border-slate-100 pb-3 shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => setConfigModalTab('kcb')}
+                                className={`flex-1 py-2.5 rounded-xl text-[11px] font-black uppercase tracking-wider transition ${
+                                    configModalTab === 'kcb' ? 'bg-emerald-600 text-white shadow' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                }`}
+                            >
+                                KCB Bank Account
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setConfigModalTab('mpesa')}
+                                className={`flex-1 py-2.5 rounded-xl text-[11px] font-black uppercase tracking-wider transition ${
+                                    configModalTab === 'mpesa' ? 'bg-indigo-600 text-white shadow' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                }`}
+                            >
+                                M-Pesa Daraja
+                            </button>
+                        </div>
+
+                        <div className="p-6 sm:p-8 space-y-4 overflow-y-auto flex-1">
+                            {configModalTab === 'kcb' ? (
+                                <div className="space-y-4">
+                                    <div className="space-y-1.5">
+                                        <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">KCB Settlement Mode for This Branch</label>
+                                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                            {([
+                                                { id: 'inherit', title: 'Head Office KCB', desc: 'Use main institution account' },
+                                                { id: 'account_only', title: 'Branch Account / Till', desc: 'Same KCB API, custom account' },
+                                                { id: 'dedicated', title: 'Dedicated KCB API', desc: 'Separate KCB Buni keys' },
+                                            ] as const).map(opt => (
+                                                <button
+                                                    key={opt.id}
+                                                    type="button"
+                                                    onClick={() => setKcbOverride(prev => ({ ...prev, mode: opt.id }))}
+                                                    className={`p-3 rounded-2xl border text-left transition ${
+                                                        kcbOverride.mode === opt.id
+                                                            ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
+                                                            : 'border-slate-200 hover:border-slate-300 text-slate-700'
+                                                    }`}
+                                                >
+                                                    <span className="block text-xs font-black">{opt.title}</span>
+                                                    <span className="block text-[10px] text-slate-500 mt-0.5">{opt.desc}</span>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    {kcbOverride.mode !== 'inherit' && (
+                                        <>
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                                <div className="space-y-1">
+                                                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Branch KCB Account / Identifier</label>
+                                                    <input
+                                                        type="text"
+                                                        value={kcbOverride.creditAccountIdentifier || ''}
+                                                        onChange={e => setKcbOverride(prev => ({ ...prev, creditAccountIdentifier: e.target.value }))}
+                                                        className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold outline-none focus:ring-2 focus:ring-emerald-500"
+                                                        placeholder="e.g. 1290011223"
+                                                    />
+                                                </div>
+                                                <div className="space-y-1">
+                                                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Branch Till / Paybill No.</label>
+                                                    <input
+                                                        type="text"
+                                                        value={kcbOverride.tillNumber || ''}
+                                                        onChange={e => setKcbOverride(prev => ({ ...prev, tillNumber: e.target.value }))}
+                                                        className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold outline-none focus:ring-2 focus:ring-emerald-500"
+                                                        placeholder="e.g. 522533 or Till No."
+                                                    />
+                                                </div>
+                                                <div className="space-y-1">
+                                                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Organization ShortCode</label>
+                                                    <input
+                                                        type="text"
+                                                        value={kcbOverride.shortCode || ''}
+                                                        onChange={e => setKcbOverride(prev => ({ ...prev, shortCode: e.target.value }))}
+                                                        className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold outline-none focus:ring-2 focus:ring-emerald-500"
+                                                        placeholder="Optional (default 522533)"
+                                                    />
+                                                </div>
+                                                <div className="space-y-1">
+                                                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Branch Ref Prefix</label>
+                                                    <input
+                                                        type="text"
+                                                        maxLength={5}
+                                                        value={kcbOverride.referencePrefix || ''}
+                                                        onChange={e => setKcbOverride(prev => ({ ...prev, referencePrefix: e.target.value.toUpperCase() }))}
+                                                        className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono font-bold outline-none focus:ring-2 focus:ring-emerald-500"
+                                                        placeholder="e.g. ELD, NKR"
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={kcbOverride.sharedShortCode !== false}
+                                                    onChange={e => setKcbOverride(prev => ({ ...prev, sharedShortCode: e.target.checked }))}
+                                                    className="rounded text-emerald-600"
+                                                />
+                                                Uses KCB Shared ShortCode (522533 + Till prefix)
+                                            </label>
+                                        </>
+                                    )}
+
+                                    {kcbOverride.mode === 'dedicated' && (
+                                        <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                                            <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700">Dedicated Branch KCB Buni API Credentials</p>
+                                            <div className="space-y-1">
+                                                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">KCB Consumer / App Key</label>
+                                                <input
+                                                    type="text"
+                                                    value={kcbOverride.appKey || ''}
+                                                    onChange={e => setKcbOverride(prev => ({ ...prev, appKey: e.target.value }))}
+                                                    className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-xs font-mono"
+                                                />
+                                            </div>
+                                            <div className="space-y-1">
+                                                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">KCB Consumer / App Secret</label>
+                                                <input
+                                                    type="password"
+                                                    value={kcbOverride.appSecret || ''}
+                                                    onChange={e => setKcbOverride(prev => ({ ...prev, appSecret: e.target.value }))}
+                                                    className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-xs font-mono"
+                                                />
+                                            </div>
+                                            <div className="space-y-1">
+                                                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Environment</label>
+                                                <select
+                                                    value={kcbOverride.environment || 'production'}
+                                                    onChange={e => setKcbOverride(prev => ({ ...prev, environment: e.target.value as any }))}
+                                                    className="w-full p-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold"
+                                                >
+                                                    <option value="production">Production (Live)</option>
+                                                    <option value="sandbox">Sandbox (UAT)</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            ) : (
+                                <>
                             <div className="grid grid-cols-2 gap-4">
                                 <div className="space-y-1">
                                     <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Till/Paybill Number</label>
@@ -408,6 +600,8 @@ export function RetailStoresManager({ institutionId, isEducation, currentUser: p
                                     className="w-full p-3 bg-slate-50 border border-slate-100 rounded-xl text-sm font-mono focus:ring-2 focus:ring-indigo-500 outline-none"
                                 />
                             </div>
+                                </>
+                            )}
 
                             <div className="flex gap-3 pt-4">
                                 <button
@@ -420,7 +614,7 @@ export function RetailStoresManager({ institutionId, isEducation, currentUser: p
                                     onClick={handleSaveConfig}
                                     className="flex-[2] py-3 bg-indigo-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-indigo-100 hover:bg-indigo-700 transition-all active:scale-95"
                                 >
-                                    Save Configuration
+                                    Save Payment Configuration
                                 </button>
                             </div>
                         </div>

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { apiService } from '../../services/apiService';
 import { generateLayawayPlanNumber, parseLayawayNum } from '../../utils/retailLayawayUtils';
+import { resolveRetailStoreKcbConfig } from '../../utils/retailKcbUtils';
 import { generateRetailReceiptPdf } from '../../services/pdfService';
 import { RetailInventoryItem, RetailStore, User, CafeMenuItem, RetailCustomer } from '../../types';
 import { CheckCircleIcon } from '../icons/CheckCircleIcon';
@@ -623,7 +624,14 @@ export function DualModePOS({ institutionId, currentUser, isEducation, preSelect
 
     const checkKcbStatusOnce = async (checkoutRequestId: string): Promise<boolean> => {
         try {
-            const statusRes = await apiService.checkPaymentStatus('kcb', checkoutRequestId, { institutionId });
+            const targetStoreForPoll = activeMode === 'field'
+                ? (allStores.find(s => s.agentId === currentUser.id && s.storeType === 'van_stock') || activeStore || allStores[0])
+                : (activeStore || allStores[0]);
+            const resolvedKcb = resolveRetailStoreKcbConfig(institution?.kcbConfig, targetStoreForPoll, institutionId);
+            const statusRes = await apiService.checkPaymentStatus('kcb', checkoutRequestId, {
+                institutionId,
+                ...(resolvedKcb.isStoreOverride ? resolvedKcb.effectiveConfig : {}),
+            });
             const statusStr = String(statusRes?.status || '').toLowerCase();
             const resCode = String(statusRes?.resultCode || statusRes?.ResultCode || '');
 
@@ -722,13 +730,15 @@ export function DualModePOS({ institutionId, currentUser, isEducation, preSelect
             return;
         }
 
+        const resolvedKcb = resolveRetailStoreKcbConfig(institution?.kcbConfig, targetStore, institutionId);
+
         setStkState('initiating');
         setStkErrorMessage(null);
-        setStkStatusMessage(`Connecting to KCB Open Banking Gateway for ${cleanPhone}...`);
+        setStkStatusMessage(`Connecting to ${resolvedKcb.displayLabel} for ${cleanPhone}...`);
         setStkCountdown(120);
 
         try {
-            const orderRef = `POS-${Date.now().toString().slice(-6)}`;
+            const orderRef = resolvedKcb.formatOrderRef(`POS-${Date.now().toString().slice(-6)}`);
             const res = await apiService.post('/api/payments/kcb-stk-push', {
                 customerMobileNumber: cleanPhone,
                 phoneNumber: cleanPhone,
@@ -736,12 +746,16 @@ export function DualModePOS({ institutionId, currentUser, isEducation, preSelect
                 amount: finalPayableAmount,
                 customerReference: orderRef,
                 customerName: customerInfo.name || 'Retail Customer',
-                narration: `Retail POS Order`,
-                creditAccountIdentifier: institutionId,
+                narration: `Retail POS Order (${targetStore?.name || 'Store'})`,
+                creditAccountIdentifier: resolvedKcb.creditAccountIdentifier || institutionId,
                 institutionId: institutionId,
+                config: resolvedKcb.isStoreOverride ? resolvedKcb.effectiveConfig : undefined,
                 metadata: {
                     type: 'retail_pos_sale',
                     storeId: targetStoreId,
+                    storeName: targetStore?.name,
+                    kcbMode: resolvedKcb.mode,
+                    kcbAccount: resolvedKcb.creditAccountIdentifier,
                     agentId: currentUser?.id,
                     customerId: selectedCustomer?.id,
                     customerName: customerInfo.name || selectedCustomer?.name || 'Retail Customer',

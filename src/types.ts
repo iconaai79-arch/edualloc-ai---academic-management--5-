@@ -4068,6 +4068,13 @@ export type RetailItemStatus = 'in_stock' | 'sold' | 'reserved' | 'in_transit' |
 export type RetailTransferStatus = 'pending' | 'approved' | 'completed' | 'rejected' | 'cancelled';
 export type RetailWishlistUrgency = 'urgent' | 'casual';
 
+export type RetailStoreKcbMode = 'inherit' | 'account_only' | 'dedicated';
+
+export interface RetailStoreKcbOverride extends Partial<KcbConfig> {
+    mode?: RetailStoreKcbMode;
+    referencePrefix?: string;
+}
+
 export interface RetailStore {
     id: string;
     institutionId: string;
@@ -4079,7 +4086,8 @@ export interface RetailStore {
     storeManagerId?: string; // Optional: user ID of the manager
     agentId?: string;        // If type='van_stock', the user ID of the field agent
     isActive: boolean;
-    mpesaConfig?: MpesaConfig; // Store-specific MPESA credentials
+    mpesaConfig?: MpesaConfig & { kcbConfig?: RetailStoreKcbOverride }; // Store-specific MPESA & optional KCB override
+    kcbConfig?: RetailStoreKcbOverride;
     createdAt: string;
 }
 
