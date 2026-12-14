@@ -1026,7 +1026,8 @@ export function RetailManager(props: RetailManagerProps) {
                                 <RetailStoresManager 
                                     institutionId={institutionId} 
                                     isEducation={isEducation} 
-                                    currentUser={currentUser} 
+                                    currentUser={currentUser}
+                                    canManageStores={isManagerRole}
                                 />
                             ) : (
                                 <div className="p-12 bg-rose-50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900 rounded-[2.5rem] text-rose-800 dark:text-rose-400 font-black text-sm uppercase tracking-widest text-center shadow-lg">

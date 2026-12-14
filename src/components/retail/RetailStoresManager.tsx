@@ -18,22 +18,25 @@ interface RetailStoresManagerProps {
     institutionId: string;
     isEducation?: boolean;
     currentUser?: any;
+    canManageStores?: boolean;
 }
 
-export function RetailStoresManager({ institutionId, isEducation, currentUser: propUser }: RetailStoresManagerProps) {
+export function RetailStoresManager({ institutionId, isEducation, currentUser: propUser, canManageStores }: RetailStoresManagerProps) {
     const [stores, setStores] = useState<RetailStore[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const sessionUser = apiService.getSession();
     const user = propUser || sessionUser;
     const normalizedRole = String(user?.role || '').toLowerCase().trim();
-    const isSuperAdmin = normalizedRole === 'super_admin' || normalizedRole === 'super admin' || normalizedRole === 'superadmin';
+    const hasSuperAdminImpersonation = typeof window !== 'undefined' && Boolean(localStorage.getItem('eduai_super_admin_session'));
+    const isSuperAdmin = hasSuperAdminImpersonation || normalizedRole === 'super_admin' || normalizedRole === 'super admin' || normalizedRole === 'superadmin';
     // Match all institution/agency/store admin & manager roles case-insensitively
     const adminRoles = [
         'admin', 'super_admin', 'super admin', 'superadmin', 'institution_admin', 'agency_admin', 'retail_admin',
-        'store_manager', 'store_keeper', 'store', 'branch_manager', 'manager', 'owner', 'proprietor',
-        'principal', 'director', 'bursar', 'head_teacher', 'finance_officer'
+        'retail_agent', 'store_manager', 'store_keeper', 'store', 'branch_manager', 'manager', 'operations_manager',
+        'managing_director', 'owner', 'proprietor', 'principal', 'director', 'bursar', 'head_teacher', 'finance_officer'
     ];
     const isAdmin =
+        Boolean(canManageStores) ||
         isSuperAdmin ||
         adminRoles.includes(normalizedRole) ||
         normalizedRole.includes('admin') ||
@@ -392,10 +395,24 @@ export function RetailStoresManager({ institutionId, isEducation, currentUser: p
                     ))}
 
                     {filteredStores.length === 0 && (
-                        <div className="col-span-full py-12 text-center bg-white rounded-xl border border-dashed border-slate-300">
-                            <Store className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                            <h3 className="text-lg font-medium text-slate-800">No locations found</h3>
-                            <p className="text-slate-500 mt-1">Try adjusting your search or add a new location.</p>
+                        <div className="col-span-full py-12 text-center bg-white rounded-xl border border-dashed border-slate-300 space-y-3">
+                            <Store className="w-12 h-12 text-slate-300 mx-auto" />
+                            <div>
+                                <h3 className="text-lg font-medium text-slate-800">No locations found</h3>
+                                <p className="text-slate-500 mt-1 text-sm">Try adjusting your search or add a new branch/store.</p>
+                            </div>
+                            {isAdmin && (
+                                <button
+                                    onClick={() => {
+                                        setCurrentLocation({ name: '', storeType: 'branch_store', location: '', isActive: true, latitude: undefined, longitude: undefined });
+                                        setIsAddModalOpen(true);
+                                    }}
+                                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white rounded-xl shadow-sm hover:bg-blue-700 transition-colors text-xs font-black uppercase tracking-wider"
+                                >
+                                    <Plus className="w-4 h-4" />
+                                    Add Your First Store / Branch
+                                </button>
+                            )}
                         </div>
                     )}
                 </div>
