@@ -2419,6 +2419,162 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                                 </div>
                             </div>
 
+                            {/* Per-Product Discount Rate Controls (disabled by default — no automatic default discounts) */}
+                            {!isEducation && (() => {
+                                const dc = ((formData as any).metadata?.discountConfig || {}) as {
+                                    enabled?: boolean;
+                                    directPercent?: number;
+                                    tier1MinQty?: number;
+                                    tier1Percent?: number;
+                                    tier2MinQty?: number;
+                                    tier2Percent?: number;
+                                };
+                                const isEnabled = Boolean(dc.enabled);
+                                const directPct = Number(dc.directPercent || 0);
+                                const tier1MinQty = Number(dc.tier1MinQty || 10);
+                                const tier1Pct = Number(dc.tier1Percent || 0);
+                                const tier2MinQty = Number(dc.tier2MinQty || 50);
+                                const tier2Pct = Number(dc.tier2Percent || 0);
+                                const srp = Number(formData.srpPrice || 0);
+
+                                const updateDiscount = (patch: Partial<typeof dc>) => {
+                                    setFormData(prev => ({
+                                        ...prev,
+                                        metadata: {
+                                            ...((prev as any).metadata || {}),
+                                            discountConfig: {
+                                                enabled: isEnabled,
+                                                directPercent: directPct,
+                                                tier1MinQty,
+                                                tier1Percent: tier1Pct,
+                                                tier2MinQty,
+                                                tier2Percent: tier2Pct,
+                                                ...patch,
+                                            }
+                                        }
+                                    }));
+                                };
+
+                                return (
+                                    <div className="pt-4 border-t border-slate-100 dark:border-slate-700 space-y-3">
+                                        <div className="flex items-center justify-between gap-3">
+                                            <div>
+                                                <label className="text-[10px] font-black uppercase tracking-widest text-orange-600 dark:text-orange-400 flex items-center gap-1.5">
+                                                    🏷️ Product Discount Rate
+                                                </label>
+                                                <p className="text-[10px] text-slate-400 font-medium mt-0.5">
+                                                    Off by default. Enable to set custom discount or bulk rates for this item only.
+                                                </p>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => updateDiscount({ enabled: !isEnabled })}
+                                                className={`px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all shrink-0 ${
+                                                    isEnabled
+                                                        ? 'bg-orange-500 text-white border-orange-500 shadow-sm'
+                                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'
+                                                }`}
+                                            >
+                                                {isEnabled ? '✓ Discount Enabled' : 'No Discount'}
+                                            </button>
+                                        </div>
+
+                                        {isEnabled && (
+                                            <div className="p-4 rounded-2xl bg-orange-50/60 dark:bg-orange-950/20 border border-orange-200/70 dark:border-orange-900/40 space-y-3">
+                                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                                    <div className="space-y-1">
+                                                        <label className="text-[9px] font-black uppercase tracking-widest text-slate-500">
+                                                            Single Unit Discount (%)
+                                                        </label>
+                                                        <input
+                                                            type="number"
+                                                            min={0}
+                                                            max={90}
+                                                            step="0.5"
+                                                            value={directPct}
+                                                            onChange={e => updateDiscount({ directPercent: Math.max(0, Math.min(90, Number(e.target.value) || 0)) })}
+                                                            placeholder="0"
+                                                            className="w-full px-3 py-2.5 bg-white dark:bg-slate-900 border border-orange-200 dark:border-slate-700 rounded-xl text-xs font-black"
+                                                        />
+                                                        {srp > 0 && directPct > 0 && (
+                                                            <p className="text-[10px] font-bold text-orange-600">
+                                                                → KES {Math.round(srp * (1 - directPct / 100)).toLocaleString()} / unit
+                                                            </p>
+                                                        )}
+                                                    </div>
+
+                                                    <div className="space-y-1">
+                                                        <label className="text-[9px] font-black uppercase tracking-widest text-slate-500">
+                                                            Bulk Tier 1 (Qty &amp; %)
+                                                        </label>
+                                                        <div className="grid grid-cols-2 gap-1.5">
+                                                            <input
+                                                                type="number"
+                                                                min={2}
+                                                                value={tier1MinQty}
+                                                                onChange={e => updateDiscount({ tier1MinQty: Math.max(2, Number(e.target.value) || 2) })}
+                                                                placeholder="Qty"
+                                                                title="Minimum units for Tier 1"
+                                                                className="w-full px-2.5 py-2.5 bg-white dark:bg-slate-900 border border-orange-200 dark:border-slate-700 rounded-xl text-xs font-black"
+                                                            />
+                                                            <input
+                                                                type="number"
+                                                                min={0}
+                                                                max={90}
+                                                                step="0.5"
+                                                                value={tier1Pct}
+                                                                onChange={e => updateDiscount({ tier1Percent: Math.max(0, Math.min(90, Number(e.target.value) || 0)) })}
+                                                                placeholder="%"
+                                                                title="Discount % for Tier 1"
+                                                                className="w-full px-2.5 py-2.5 bg-white dark:bg-slate-900 border border-orange-200 dark:border-slate-700 rounded-xl text-xs font-black"
+                                                            />
+                                                        </div>
+                                                        {srp > 0 && tier1Pct > 0 && (
+                                                            <p className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                                                                {tier1MinQty}+ units → KES {Math.round(srp * (1 - tier1Pct / 100)).toLocaleString()} (-{tier1Pct}%)
+                                                            </p>
+                                                        )}
+                                                    </div>
+
+                                                    <div className="space-y-1">
+                                                        <label className="text-[9px] font-black uppercase tracking-widest text-slate-500">
+                                                            Bulk Tier 2 (Qty &amp; %)
+                                                        </label>
+                                                        <div className="grid grid-cols-2 gap-1.5">
+                                                            <input
+                                                                type="number"
+                                                                min={2}
+                                                                value={tier2MinQty}
+                                                                onChange={e => updateDiscount({ tier2MinQty: Math.max(2, Number(e.target.value) || 2) })}
+                                                                placeholder="Qty"
+                                                                title="Minimum units for Tier 2"
+                                                                className="w-full px-2.5 py-2.5 bg-white dark:bg-slate-900 border border-orange-200 dark:border-slate-700 rounded-xl text-xs font-black"
+                                                            />
+                                                            <input
+                                                                type="number"
+                                                                min={0}
+                                                                max={90}
+                                                                step="0.5"
+                                                                value={tier2Pct}
+                                                                onChange={e => updateDiscount({ tier2Percent: Math.max(0, Math.min(90, Number(e.target.value) || 0)) })}
+                                                                placeholder="%"
+                                                                title="Discount % for Tier 2"
+                                                                className="w-full px-2.5 py-2.5 bg-white dark:bg-slate-900 border border-orange-200 dark:border-slate-700 rounded-xl text-xs font-black"
+                                                            />
+                                                        </div>
+                                                        {srp > 0 && tier2Pct > 0 && (
+                                                            <p className="text-[10px] font-bold text-emerald-600">
+                                                                {tier2MinQty}+ units → KES {Math.round(srp * (1 - tier2Pct / 100)).toLocaleString()} (-{tier2Pct}%)
+                                                            </p>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            })()}
+
                             {/* Procurement Account Section */}
                             <div className="pt-4 border-t border-slate-100 dark:border-slate-700">
                                 <label className="text-[10px] font-black uppercase tracking-widest text-amber-500 flex items-center gap-1.5 mb-3">

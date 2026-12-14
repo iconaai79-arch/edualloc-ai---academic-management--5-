@@ -267,11 +267,33 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
         }
     }, [loading, listings, retailProducts]);
 
-    // Calculate B2B Wholesale Tiered Pricing
-    const getWholesaleUnitPrice = (basePrice: number, qty: number): number => {
+    // Per-Product Discount Helper (NO default discounts — only applied when explicitly enabled on the product)
+    const getProductDiscountConfig = (product?: RetailInventoryItem | null) => {
+        const raw = (product as any)?.metadata?.discountConfig || {};
+        const enabled = Boolean(raw.enabled);
+        const directPercent = enabled ? Math.max(0, Math.min(90, Number(raw.directPercent || 0))) : 0;
+        const tier1MinQty = Math.max(2, Number(raw.tier1MinQty || 10));
+        const tier1Percent = enabled ? Math.max(0, Math.min(90, Number(raw.tier1Percent || 0))) : 0;
+        const tier2MinQty = Math.max(2, Number(raw.tier2MinQty || 50));
+        const tier2Percent = enabled ? Math.max(0, Math.min(90, Number(raw.tier2Percent || 0))) : 0;
+        const hasAnyDiscount = enabled && (directPercent > 0 || tier1Percent > 0 || tier2Percent > 0);
+        const hasBulkDiscount = enabled && (tier1Percent > 0 || tier2Percent > 0);
+        return { enabled, directPercent, tier1MinQty, tier1Percent, tier2MinQty, tier2Percent, hasAnyDiscount, hasBulkDiscount };
+    };
+
+    const getWholesaleUnitPrice = (basePrice: number, qty: number, product?: RetailInventoryItem | null): number => {
         if (!basePrice) return 0;
-        if (qty >= 50) return Math.round(basePrice * 0.80); // 20% bulk wholesale discount
-        if (qty >= 10) return Math.round(basePrice * 0.90); // 10% volume discount
+        const dc = getProductDiscountConfig(product);
+        if (!dc.enabled) return basePrice;
+        if (dc.tier2Percent > 0 && qty >= dc.tier2MinQty) {
+            return Math.round(basePrice * (1 - dc.tier2Percent / 100));
+        }
+        if (dc.tier1Percent > 0 && qty >= dc.tier1MinQty) {
+            return Math.round(basePrice * (1 - dc.tier1Percent / 100));
+        }
+        if (dc.directPercent > 0) {
+            return Math.round(basePrice * (1 - dc.directPercent / 100));
+        }
         return basePrice;
     };
 
@@ -336,7 +358,7 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
         setMpesaProcessing(true);
         try {
             const baseUnitPrice = Number(inquiryProduct.srpPrice || inquiryProduct.costPrice || 0);
-            const unitPrice = getWholesaleUnitPrice(baseUnitPrice, orderQuantity);
+            const unitPrice = getWholesaleUnitPrice(baseUnitPrice, orderQuantity, inquiryProduct);
             const deliveryFee = Number(selectedRate.rate || 0);
             const itemsTotal = unitPrice * orderQuantity;
             const amount = itemsTotal + deliveryFee;
@@ -597,7 +619,7 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
         }
 
         if (searchCategory === 'in_stock') return matchesSearch && Number(p.quantity || 0) > 0;
-        if (searchCategory === 'bulk_discount') return matchesSearch && Number(p.srpPrice || p.costPrice || 0) > 0;
+        if (searchCategory === 'bulk_discount') return matchesSearch && getProductDiscountConfig(p).hasAnyDiscount;
 
         return matchesSearch;
     });
@@ -621,7 +643,7 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
     });
 
     const baseUnitPrice = Number(inquiryProduct?.srpPrice || inquiryProduct?.costPrice || 0);
-    const activeUnitPrice = getWholesaleUnitPrice(baseUnitPrice, orderQuantity);
+    const activeUnitPrice = getWholesaleUnitPrice(baseUnitPrice, orderQuantity, inquiryProduct);
     const activeItemsSubtotal = activeUnitPrice * orderQuantity;
     const activeDeliveryFee = Number(selectedRate?.rate || 0);
     const activeTotalAmount = activeItemsSubtotal + activeDeliveryFee;
@@ -1134,8 +1156,10 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
                         {filteredProducts.map(product => {
                             const basePrice = Number(product.srpPrice || product.costPrice || product.basePrice || 0);
-                            const tier10Price = getWholesaleUnitPrice(basePrice, 10);
-                            const tier50Price = getWholesaleUnitPrice(basePrice, 50);
+                            const dc = getProductDiscountConfig(product);
+                            const singleUnitPrice = getWholesaleUnitPrice(basePrice, 1, product);
+                            const tier1Price = dc.tier1Percent > 0 ? getWholesaleUnitPrice(basePrice, dc.tier1MinQty, product) : basePrice;
+                            const tier2Price = dc.tier2Percent > 0 ? getWholesaleUnitPrice(basePrice, dc.tier2MinQty, product) : basePrice;
                             const inStock = Number(product.quantity || 0) > 0;
                             const productGallery = getProductGallery(product);
                             const coverPhoto = productGallery[0] || product.imageUrl;
@@ -1181,9 +1205,14 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                                                     {getProductSubCategory(product)}
                                                 </span>
                                             )}
-                                            {tier50Price < basePrice && (
+                                            {dc.directPercent > 0 && (
+                                                <span className="bg-rose-600 px-2 py-0.5 rounded-md text-[8px] font-black uppercase tracking-widest text-white shadow-sm">
+                                                    -{dc.directPercent}% OFF
+                                                </span>
+                                            )}
+                                            {dc.hasBulkDiscount && (
                                                 <span className="bg-[#FF6000] px-2 py-0.5 rounded-md text-[8px] font-black uppercase tracking-widest text-white shadow-sm">
-                                                    Wholesale Bulk
+                                                    Bulk Discount
                                                 </span>
                                             )}
                                         </div>
@@ -1233,11 +1262,16 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                                             <div className="mt-3 bg-[#FFF9F5] dark:bg-orange-950/20 p-2.5 rounded-2xl border border-orange-200/60 dark:border-orange-900/40">
                                                 <div className="flex items-baseline justify-between">
                                                     <span className="text-[10px] font-black uppercase text-[#FF6000] tracking-wider">
-                                                        Wholesale Price:
+                                                        {dc.directPercent > 0 ? 'Sale Price:' : 'Unit Price:'}
                                                     </span>
                                                     <div className="text-right">
+                                                        {dc.directPercent > 0 && singleUnitPrice < basePrice && (
+                                                            <span className="text-[11px] font-bold text-slate-400 line-through mr-1.5">
+                                                                KES {basePrice.toLocaleString()}
+                                                            </span>
+                                                        )}
                                                         <span className="text-lg font-black text-slate-900 dark:text-white">
-                                                            KES {basePrice.toLocaleString()}
+                                                            KES {singleUnitPrice.toLocaleString()}
                                                         </span>
                                                         <span className="text-[10px] text-slate-400 font-bold ml-1">
                                                             /{product.unit || 'unit'}
@@ -1245,10 +1279,14 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                                                     </div>
                                                 </div>
 
-                                                {tier10Price < basePrice && (
-                                                    <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400 font-semibold mt-1 pt-1 border-t border-orange-200/40 dark:border-orange-900/30">
-                                                        <span>10+ units: <strong className="text-slate-800 dark:text-slate-200">KES {tier10Price.toLocaleString()}</strong> (-10%)</span>
-                                                        <span>50+ units: <strong className="text-[#FF6000]">KES {tier50Price.toLocaleString()}</strong> (-20%)</span>
+                                                {dc.hasBulkDiscount && (
+                                                    <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-500 dark:text-slate-400 font-semibold mt-1 pt-1 border-t border-orange-200/40 dark:border-orange-900/30">
+                                                        {dc.tier1Percent > 0 && (
+                                                            <span>{dc.tier1MinQty}+ units: <strong className="text-slate-800 dark:text-slate-200">KES {tier1Price.toLocaleString()}</strong> (-{dc.tier1Percent}%)</span>
+                                                        )}
+                                                        {dc.tier2Percent > 0 && (
+                                                            <span>{dc.tier2MinQty}+ units: <strong className="text-[#FF6000]">KES {tier2Price.toLocaleString()}</strong> (-{dc.tier2Percent}%)</span>
+                                                        )}
                                                     </div>
                                                 )}
                                             </div>
@@ -1507,27 +1545,58 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                                     </p>
                                 </div>
 
-                                {/* Wholesale Tiers Table */}
-                                <div className="bg-[#FFF9F5] dark:bg-orange-950/20 p-5 rounded-3xl border border-orange-200/60 dark:border-orange-900/40">
-                                    <h4 className="text-xs font-black uppercase tracking-wider text-[#FF6000] mb-3 flex items-center gap-1.5">
-                                        <TagIcon className="w-4 h-4" />
-                                        <span>Wholesale Tiered Pricing</span>
-                                    </h4>
-                                    <div className="grid grid-cols-3 gap-2 text-center">
-                                        <div className="bg-white dark:bg-slate-900 p-2.5 rounded-2xl border border-orange-200/40">
-                                            <span className="text-[10px] font-bold text-slate-400 block">1 - 9 Units</span>
-                                            <span className="text-sm font-black text-slate-900 dark:text-white">KES {Number(selectedProduct.srpPrice || selectedProduct.costPrice || 0).toLocaleString()}</span>
+                                {/* Per-Product Pricing / Discount Box */}
+                                {(() => {
+                                    const spBase = Number(selectedProduct.srpPrice || selectedProduct.costPrice || 0);
+                                    const spDc = getProductDiscountConfig(selectedProduct);
+                                    const spSingle = getWholesaleUnitPrice(spBase, 1, selectedProduct);
+                                    return (
+                                        <div className="bg-[#FFF9F5] dark:bg-orange-950/20 p-5 rounded-3xl border border-orange-200/60 dark:border-orange-900/40">
+                                            <h4 className="text-xs font-black uppercase tracking-wider text-[#FF6000] mb-3 flex items-center gap-1.5">
+                                                <TagIcon className="w-4 h-4" />
+                                                <span>{spDc.hasAnyDiscount ? 'Product Discount & Tiered Pricing' : 'Unit Pricing'}</span>
+                                            </h4>
+                                            {!spDc.hasBulkDiscount ? (
+                                                <div className="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-orange-200/40 flex items-center justify-between">
+                                                    <span className="text-xs font-bold text-slate-500">
+                                                        {spDc.directPercent > 0 ? `Special Offer (-${spDc.directPercent}% OFF)` : 'Standard Unit Price'}
+                                                    </span>
+                                                    <div className="text-right">
+                                                        {spDc.directPercent > 0 && spSingle < spBase && (
+                                                            <span className="text-xs font-bold text-slate-400 line-through mr-2">
+                                                                KES {spBase.toLocaleString()}
+                                                            </span>
+                                                        )}
+                                                        <span className="text-lg font-black text-slate-900 dark:text-white">
+                                                            KES {spSingle.toLocaleString()}
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
+                                                    <div className="bg-white dark:bg-slate-900 p-2.5 rounded-2xl border border-orange-200/40">
+                                                        <span className="text-[10px] font-bold text-slate-400 block">
+                                                            1+ Units {spDc.directPercent > 0 ? `(-${spDc.directPercent}%)` : ''}
+                                                        </span>
+                                                        <span className="text-sm font-black text-slate-900 dark:text-white">KES {spSingle.toLocaleString()}</span>
+                                                    </div>
+                                                    {spDc.tier1Percent > 0 && (
+                                                        <div className="bg-white dark:bg-slate-900 p-2.5 rounded-2xl border border-orange-200/40">
+                                                            <span className="text-[10px] font-bold text-slate-400 block">{spDc.tier1MinQty}+ Units (-{spDc.tier1Percent}%)</span>
+                                                            <span className="text-sm font-black text-[#FF6000]">KES {getWholesaleUnitPrice(spBase, spDc.tier1MinQty, selectedProduct).toLocaleString()}</span>
+                                                        </div>
+                                                    )}
+                                                    {spDc.tier2Percent > 0 && (
+                                                        <div className="bg-white dark:bg-slate-900 p-2.5 rounded-2xl border border-orange-200/40">
+                                                            <span className="text-[10px] font-bold text-slate-400 block">{spDc.tier2MinQty}+ Units (-{spDc.tier2Percent}%)</span>
+                                                            <span className="text-sm font-black text-emerald-600">KES {getWholesaleUnitPrice(spBase, spDc.tier2MinQty, selectedProduct).toLocaleString()}</span>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
                                         </div>
-                                        <div className="bg-white dark:bg-slate-900 p-2.5 rounded-2xl border border-orange-200/40">
-                                            <span className="text-[10px] font-bold text-slate-400 block">10 - 49 Units (-10%)</span>
-                                            <span className="text-sm font-black text-[#FF6000]">KES {getWholesaleUnitPrice(Number(selectedProduct.srpPrice || selectedProduct.costPrice || 0), 10).toLocaleString()}</span>
-                                        </div>
-                                        <div className="bg-white dark:bg-slate-900 p-2.5 rounded-2xl border border-orange-200/40">
-                                            <span className="text-[10px] font-bold text-slate-400 block">50+ Units (-20%)</span>
-                                            <span className="text-sm font-black text-emerald-600">KES {getWholesaleUnitPrice(Number(selectedProduct.srpPrice || selectedProduct.costPrice || 0), 50).toLocaleString()}</span>
-                                        </div>
-                                    </div>
-                                </div>
+                                    );
+                                })()}
 
                                 <div className="grid grid-cols-2 gap-4 text-xs">
                                     <div className="p-4 bg-slate-50 dark:bg-slate-900 rounded-2xl">
