@@ -14174,7 +14174,11 @@ export const generateFeeStructurePdf = async (
         boarderAnnualTotal,
     } = params;
 
-    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const jspdfLib = getJsPdf();
+    if (!jspdfLib?.jsPDF) {
+        throw new Error('PDF generation library is still loading. Please try again in a moment.');
+    }
+    const doc = new jspdfLib.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
     const pageW = doc.internal.pageSize.getWidth();
     const margin = 14;
 
@@ -14274,7 +14278,7 @@ export const generateFeeStructurePdf = async (
         ]);
     }
 
-    autoTable(doc, {
+    (doc as any).autoTable({
         startY: y,
         head: [headCols],
         body: bodyRows,
@@ -14310,7 +14314,7 @@ export const generateFeeStructurePdf = async (
         y += 3;
 
         const diffAnnual = Math.max(0, boarderAnnualTotal - dayAnnualTotal);
-        autoTable(doc, {
+        (doc as any).autoTable({
             startY: y,
             head: [['Student Category', ...semesters.map(s => s.name), 'Annual Total']],
             body: [
