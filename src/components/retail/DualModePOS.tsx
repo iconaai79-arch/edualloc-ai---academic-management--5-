@@ -60,6 +60,182 @@ export function DualModePOS({ institutionId, currentUser, isEducation, lockedSto
     const [activeMode, setActiveMode] = useState<'shop' | 'field'>('shop');
     const [mobileActiveView, setMobileActiveView] = useState<'products' | 'cart'>('products');
 
+    // ─── Shared Desktop Kiosk Mode, Inactivity Auto-Lock & Quick Cashier Switch ───
+    const [activeCashier, setActiveCashier] = useState<User>(currentUser);
+    useEffect(() => {
+        setActiveCashier(currentUser);
+    }, [currentUser?.id]);
+
+    const roleLowPos = String(activeCashier?.role || '').toLowerCase();
+    const isRetailCounterAgent = !isEducation && !['admin', 'super_admin', 'director', 'managing_director', 'owner'].includes(roleLowPos);
+
+    const [isKioskMaximized, setIsKioskMaximized] = useState<boolean>(() => {
+        if (typeof window === 'undefined') return false;
+        const saved = localStorage.getItem(`eduai_pos_kiosk_${institutionId}`);
+        if (saved !== null) return saved === '1';
+        return isRetailCounterAgent && window.innerWidth >= 1024;
+    });
+
+    const [idleTimeoutSeconds, setIdleTimeoutSeconds] = useState<number>(() => {
+        if (typeof window === 'undefined') return 180;
+        const saved = Number(localStorage.getItem(`eduai_pos_idle_sec_${institutionId}`));
+        return Number.isFinite(saved) && saved >= 0 ? saved : (isEducation ? 0 : 180); // Default 3 mins for retail POS
+    });
+    const [remainingIdleSec, setRemainingIdleSec] = useState<number>(idleTimeoutSeconds || 180);
+    const [isPosLocked, setIsPosLocked] = useState<boolean>(false);
+    const [posStaffList, setPosStaffList] = useState<User[]>([]);
+    const [selectedSwitchUser, setSelectedSwitchUser] = useState<User | null>(null);
+    const [unlockSecret, setUnlockSecret] = useState<string>('');
+    const [unlockMode, setUnlockMode] = useState<'pin' | 'password'>('pin');
+    const [unlockError, setUnlockError] = useState<string>('');
+    const [isUnlocking, setIsUnlocking] = useState<boolean>(false);
+    const [showSetPinModal, setShowSetPinModal] = useState<boolean>(false);
+    const [newPosPin, setNewPosPin] = useState<string>('');
+    const lastActivityRef = React.useRef<number>(Date.now());
+
+    useEffect(() => {
+        if (isEducation || !institutionId) return;
+        apiService.fetchUsers(institutionId).then((allUsers) => {
+            const staff = (allUsers || []).filter((u: any) => {
+                const r = String(u?.role || '').toLowerCase();
+                if (['student', 'parent', 'customer', 'client', 'guardian', 'alumni'].includes(r)) return false;
+                if (lockedStoreId) {
+                    const uStore = String(u.departmentId || u.department_id || '').trim();
+                    const isDir = ['admin', 'super_admin', 'director', 'managing_director', 'owner', 'manager'].includes(r);
+                    return isDir || !uStore || uStore === lockedStoreId;
+                }
+                return true;
+            });
+            setPosStaffList(staff);
+        }).catch(() => {});
+    }, [institutionId, lockedStoreId, isEducation]);
+
+    const toggleKioskMaximized = () => {
+        const next = !isKioskMaximized;
+        setIsKioskMaximized(next);
+        try { localStorage.setItem(`eduai_pos_kiosk_${institutionId}`, next ? '1' : '0'); } catch {}
+        if (typeof document !== 'undefined') {
+            if (next && document.documentElement.requestFullscreen && !document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(() => {});
+            } else if (!next && document.fullscreenElement && document.exitFullscreen) {
+                document.exitFullscreen().catch(() => {});
+            }
+        }
+    };
+
+    const handleChangeIdleTimeout = (sec: number) => {
+        setIdleTimeoutSeconds(sec);
+        setRemainingIdleSec(sec);
+        lastActivityRef.current = Date.now();
+        try { localStorage.setItem(`eduai_pos_idle_sec_${institutionId}`, String(sec)); } catch {}
+    };
+
+    const lockPosTerminal = React.useCallback((clearActiveCart = true) => {
+        if (clearActiveCart) {
+            setCart([]);
+            setCustomerInfo({ name: '', phone: '', email: '' });
+            setShowCheckoutModal(false);
+        }
+        setSelectedSwitchUser(null);
+        setUnlockSecret('');
+        setUnlockError('');
+        setIsPosLocked(true);
+    }, []);
+
+    const handleFullPosLogout = () => {
+        if (typeof document !== 'undefined' && document.fullscreenElement && document.exitFullscreen) {
+            document.exitFullscreen().catch(() => {});
+        }
+        apiService.clearSession?.();
+        try {
+            localStorage.removeItem('eduai_session');
+            localStorage.removeItem('eduai_user');
+            localStorage.removeItem('eduai_token');
+        } catch {}
+        window.location.reload();
+    };
+
+    const handleSaveMyPosPin = async () => {
+        const cleanPin = newPosPin.replace(/\D/g, '').slice(0, 4);
+        if (cleanPin.length !== 4) {
+            alert('Please enter a 4-digit numeric PIN.');
+            return;
+        }
+        try {
+            const updatedUser: any = {
+                ...activeCashier,
+                metadata: {
+                    ...((activeCashier as any).metadata || {}),
+                    posPin: cleanPin
+                }
+            };
+            await apiService.saveModuleRecord('users', updatedUser);
+            setActiveCashier(updatedUser);
+            setPosStaffList(prev => prev.map(u => u.id === updatedUser.id ? updatedUser : u));
+            setShowSetPinModal(false);
+            setNewPosPin('');
+            alert('Your 4-digit Quick POS PIN has been saved!');
+        } catch (err: any) {
+            alert(err?.message || 'Failed to save POS PIN.');
+        }
+    };
+
+    const handleUnlockCashier = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!selectedSwitchUser) {
+            setUnlockError('Select your name first.');
+            return;
+        }
+        if (!unlockSecret.trim()) {
+            setUnlockError(unlockMode === 'pin' ? 'Enter your 4-digit PIN.' : 'Enter your password.');
+            return;
+        }
+        setIsUnlocking(true);
+        setUnlockError('');
+        try {
+            const savedPin = String((selectedSwitchUser as any)?.metadata?.posPin || '').trim();
+            if (unlockMode === 'pin') {
+                if (!savedPin) {
+                    setUnlockError('No 4-digit PIN set for this user yet. Switch to "Password" tab to sign in.');
+                    setIsUnlocking(false);
+                    return;
+                }
+                if (unlockSecret.trim() !== savedPin) {
+                    setUnlockError('Incorrect 4-digit PIN. Try again.');
+                    setIsUnlocking(false);
+                    return;
+                }
+                setActiveCashier(selectedSwitchUser);
+                setIsPosLocked(false);
+                setUnlockSecret('');
+                lastActivityRef.current = Date.now();
+                setRemainingIdleSec(idleTimeoutSeconds || 180);
+            } else {
+                const email = selectedSwitchUser.email;
+                if (!email) {
+                    setUnlockError('This user has no email configured.');
+                    setIsUnlocking(false);
+                    return;
+                }
+                const loggedIn = await apiService.login(email, unlockSecret);
+                if (!loggedIn) {
+                    setUnlockError('Invalid password. Try again.');
+                    setIsUnlocking(false);
+                    return;
+                }
+                setActiveCashier(loggedIn as User);
+                setIsPosLocked(false);
+                setUnlockSecret('');
+                lastActivityRef.current = Date.now();
+                setRemainingIdleSec(idleTimeoutSeconds || 180);
+            }
+        } catch (err: any) {
+            setUnlockError(err?.message || 'Authentication failed. Check your PIN or password.');
+        } finally {
+            setIsUnlocking(false);
+        }
+    };
+
     // Printer State Configuration
     const [printerConfig, setPrinterConfig] = useState<PrinterConfig | null>(null);
     const [pairedPrinters, setPairedPrinters] = useState<{ name: string; address: string }[]>([]);
@@ -880,7 +1056,7 @@ export function DualModePOS({ institutionId, currentUser, isEducation, lockedSto
             const saleData = {
                 institutionId,
                 storeId: targetStoreId,
-                agentId: isVanSale ? currentUser.id : undefined,
+                agentId: activeCashier.id,
                 customerId: finalCustomerId || null,
                 totalAmount: finalPayableAmount,
                 paymentMethod: isEducation ? 'issuance' : method,
@@ -901,6 +1077,8 @@ export function DualModePOS({ institutionId, currentUser, isEducation, lockedSto
                         admissionNumber: getStudentId(selectedStudent),
                         isEducationIssuance: true
                     } : {}),
+                    cashierId: activeCashier.id,
+                    cashierName: activeCashier.name,
                     carrier: includeCarrierCharges ? resolvedCarrierDetails : undefined,
                     carrierFee: carrierCharge,
                     carrierName: resolvedCarrierDetails?.carrierName,
@@ -1295,6 +1473,41 @@ export function DualModePOS({ institutionId, currentUser, isEducation, lockedSto
         return matchesSearch && matchesCategory;
     });
 
+    // ─── Inactivity Auto-Lock Countdown (pauses during live M-Pesa STK Push or checkout processing) ───
+    useEffect(() => {
+        if (isEducation || idleTimeoutSeconds <= 0 || isPosLocked) return;
+
+        const resetActivity = () => {
+            lastActivityRef.current = Date.now();
+        };
+
+        const events: Array<keyof WindowEventMap> = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'wheel'];
+        events.forEach(ev => window.addEventListener(ev, resetActivity, { passive: true }));
+
+        const timer = window.setInterval(() => {
+            // Pause timer while waiting for M-Pesa STK confirmation or active checkout processing
+            if (isProcessing || stkState === 'initiating' || stkState === 'waiting') {
+                lastActivityRef.current = Date.now();
+                setRemainingIdleSec(idleTimeoutSeconds);
+                return;
+            }
+            const elapsed = Math.floor((Date.now() - lastActivityRef.current) / 1000);
+            const left = Math.max(0, idleTimeoutSeconds - elapsed);
+            setRemainingIdleSec(left);
+            if (left <= 0) {
+                lockPosTerminal(true);
+            }
+        }, 1000);
+
+        return () => {
+            events.forEach(ev => window.removeEventListener(ev, resetActivity));
+            window.clearInterval(timer);
+        };
+    }, [isEducation, idleTimeoutSeconds, isPosLocked, isProcessing, stkState, lockPosTerminal]);
+
+    const showIdleWarning = !isEducation && !isPosLocked && idleTimeoutSeconds > 0 && remainingIdleSec > 0 && remainingIdleSec <= 30;
+    const formatIdleClock = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+
     if (isLoading) {
         return (
             <div className="flex flex-col items-center justify-center h-64 bg-white rounded-xl border border-slate-200">
@@ -1305,7 +1518,83 @@ export function DualModePOS({ institutionId, currentUser, isEducation, lockedSto
     }
 
     return (
-        <div className="flex flex-col gap-6 w-full lg:h-[calc(100vh-11rem)] lg:min-h-[600px] xl:min-h-[650px] lg:overflow-hidden animate-in fade-in slide-in-from-bottom-8 duration-700">
+        <div className={
+            isKioskMaximized
+                ? 'fixed inset-0 z-[200] bg-slate-100 dark:bg-slate-950 p-3 sm:p-5 flex flex-col gap-3 overflow-hidden'
+                : 'flex flex-col gap-4 w-full lg:h-[calc(100vh-11rem)] lg:min-h-[600px] xl:min-h-[650px] lg:overflow-hidden animate-in fade-in slide-in-from-bottom-8 duration-700'
+        }>
+
+            {/* Shared-Desktop POS Counter Bar: Cashier Badge, Auto-Lock Timer, Quick Switch & Fullscreen Kiosk */}
+            {!isEducation && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-900 text-white rounded-2xl shadow-lg shrink-0">
+                    <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-8 h-8 rounded-xl bg-indigo-600 flex items-center justify-center font-black text-xs uppercase shrink-0">
+                            {(activeCashier?.name || 'C').slice(0, 2)}
+                        </div>
+                        <div className="min-w-0">
+                            <p className="text-xs font-black uppercase tracking-tight truncate">
+                                {activeCashier?.name || 'Cashier'}
+                                <span className="ml-2 text-[9px] font-bold text-indigo-300 uppercase">
+                                    • {activeStore?.name || 'Counter POS'}
+                                </span>
+                            </p>
+                            <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">
+                                Active Sales Agent {isKioskMaximized ? '• Kiosk Maximized' : ''}
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                        {/* Inactivity Timer Control */}
+                        <div className="flex items-center gap-1.5 bg-slate-800 px-2.5 py-1.5 rounded-xl border border-slate-700">
+                            <span className={`text-[10px] font-mono font-black ${idleTimeoutSeconds > 0 && remainingIdleSec <= 30 ? 'text-amber-400 animate-pulse' : 'text-emerald-400'}`}>
+                                {idleTimeoutSeconds > 0 ? `⏱ ${formatIdleClock(remainingIdleSec)}` : '⏱ OFF'}
+                            </span>
+                            <select
+                                value={idleTimeoutSeconds}
+                                onChange={(e) => handleChangeIdleTimeout(Number(e.target.value))}
+                                title="Inactivity Auto-Lock Timer"
+                                className="bg-transparent text-[10px] font-black uppercase text-slate-300 outline-none cursor-pointer"
+                            >
+                                <option value={60} className="bg-slate-900">1 min</option>
+                                <option value={120} className="bg-slate-900">2 min</option>
+                                <option value={180} className="bg-slate-900">3 min</option>
+                                <option value={300} className="bg-slate-900">5 min</option>
+                                <option value={600} className="bg-slate-900">10 min</option>
+                                <option value={0} className="bg-slate-900">Off</option>
+                            </select>
+                        </div>
+
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setNewPosPin(String((activeCashier as any)?.metadata?.posPin || ''));
+                                setShowSetPinModal(true);
+                            }}
+                            className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-black uppercase tracking-wider text-slate-200 transition-all"
+                            title="Set your 4-digit quick switch PIN"
+                        >
+                            🔑 PIN
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={() => lockPosTerminal(false)}
+                            className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-black uppercase tracking-wider shadow transition-all"
+                        >
+                            🔒 Switch / Lock
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={toggleKioskMaximized}
+                            className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-black uppercase tracking-wider shadow transition-all"
+                        >
+                            {isKioskMaximized ? '✕ Exit Fullscreen' : '⛶ Maximize POS'}
+                        </button>
+                    </div>
+                </div>
+            )}
 
             {/* Mobile Tab Switcher (Visible on mobile/tablet, hidden on desktop) */}
             <div className="lg:hidden flex bg-slate-100/80 dark:bg-slate-800/80 backdrop-blur-md p-1.5 rounded-2xl w-full border border-slate-200/50 dark:border-slate-700/50">
@@ -3065,6 +3354,207 @@ export function DualModePOS({ institutionId, currentUser, isEducation, lockedSto
                                 )}
                             </div>
                         )}
+                    </div>
+                </div>
+            )}
+
+            {/* ─── 30-Second Inactivity Auto-Lock Warning Modal ─── */}
+            {showIdleWarning && (
+                <div className="fixed inset-0 z-[550] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-8 text-center shadow-2xl border-2 border-amber-400 space-y-5">
+                        <div className="w-16 h-16 rounded-2xl bg-amber-100 text-amber-600 mx-auto flex items-center justify-center text-3xl font-black animate-pulse">
+                            {remainingIdleSec}s
+                        </div>
+                        <div>
+                            <h3 className="text-xl font-black uppercase tracking-tight text-slate-900 dark:text-white">POS Inactivity Lock</h3>
+                            <p className="text-xs font-medium text-slate-500 mt-1">
+                                Counter screen will automatically lock in <strong>{remainingIdleSec} seconds</strong> so the next sales agent can sign in cleanly.
+                            </p>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    lastActivityRef.current = Date.now();
+                                    setRemainingIdleSec(idleTimeoutSeconds);
+                                }}
+                                className="py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider shadow-lg"
+                            >
+                                Stay Logged In
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => lockPosTerminal(true)}
+                                className="py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black uppercase tracking-wider"
+                            >
+                                Lock Now
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* ─── Set My 4-Digit Quick POS PIN Modal ─── */}
+            {showSetPinModal && (
+                <div className="fixed inset-0 z-[560] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 dark:border-slate-700 space-y-4">
+                        <h3 className="text-base font-black uppercase tracking-tight text-slate-900 dark:text-white">Set 4-Digit POS Switch PIN</h3>
+                        <p className="text-xs text-slate-500">
+                            Allows <strong>{activeCashier?.name}</strong> to unlock this shared POS counter in 2 seconds without re-typing email &amp; password.
+                        </p>
+                        <input
+                            type="password"
+                            inputMode="numeric"
+                            maxLength={4}
+                            value={newPosPin}
+                            onChange={(e) => setNewPosPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                            placeholder="••••"
+                            className="w-full text-center tracking-[0.8em] text-2xl font-black py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                        <div className="flex justify-end gap-2">
+                            <button type="button" onClick={() => setShowSetPinModal(false)} className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-black uppercase text-slate-600">Cancel</button>
+                            <button type="button" onClick={handleSaveMyPosPin} className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase shadow">Save PIN</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* ─── Fullscreen Quick Cashier Switch Lock Screen (Option B) ─── */}
+            {isPosLocked && (
+                <div className="fixed inset-0 z-[600] bg-slate-950/95 backdrop-blur-xl flex items-center justify-center p-4 overflow-y-auto">
+                    <div className="w-full max-w-3xl bg-slate-900 border border-slate-800 rounded-[2.5rem] shadow-2xl overflow-hidden">
+                        <div className="p-6 sm:p-8 bg-gradient-to-r from-indigo-700 to-violet-700 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div>
+                                <p className="text-[10px] font-black uppercase tracking-[0.25em] text-indigo-200">
+                                    Shared POS Terminal Locked • {activeStore?.name || 'Counter POS'}
+                                </p>
+                                <h2 className="text-2xl font-black uppercase tracking-tight mt-1">
+                                    Select Sales Agent to Continue
+                                </h2>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={handleFullPosLogout}
+                                className="px-4 py-2.5 rounded-2xl bg-white/15 hover:bg-rose-600 text-white text-[10px] font-black uppercase tracking-widest border border-white/20 transition-all shrink-0"
+                            >
+                                ⎋ Full Sign Out
+                            </button>
+                        </div>
+
+                        <div className="p-6 sm:p-8 grid grid-cols-1 md:grid-cols-12 gap-6">
+                            {/* Left: Cashier / Agent Cards */}
+                            <div className="md:col-span-7 space-y-3">
+                                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                                    Tap Your Name ({posStaffList.length || 1})
+                                </p>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto pr-1">
+                                    {(posStaffList.length > 0 ? posStaffList : [activeCashier]).map((u) => {
+                                        const isSelected = selectedSwitchUser?.id === u.id;
+                                        const hasPin = Boolean((u as any)?.metadata?.posPin);
+                                        return (
+                                            <button
+                                                key={u.id}
+                                                type="button"
+                                                onClick={() => {
+                                                    setSelectedSwitchUser(u);
+                                                    setUnlockSecret('');
+                                                    setUnlockError('');
+                                                    setUnlockMode(hasPin ? 'pin' : 'password');
+                                                }}
+                                                className={`p-3.5 rounded-2xl border text-left transition-all flex items-center gap-3 ${
+                                                    isSelected
+                                                        ? 'bg-indigo-600 border-indigo-400 text-white shadow-lg scale-[1.01]'
+                                                        : 'bg-slate-800/80 border-slate-700 text-slate-200 hover:border-indigo-500'
+                                                }`}
+                                            >
+                                                <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black text-xs uppercase shrink-0 ${isSelected ? 'bg-white/20 text-white' : 'bg-slate-700 text-indigo-300'}`}>
+                                                    {(u.name || 'U').slice(0, 2)}
+                                                </div>
+                                                <div className="min-w-0">
+                                                    <p className="text-xs font-black truncate">{u.name}</p>
+                                                    <p className={`text-[9px] font-bold uppercase truncate ${isSelected ? 'text-indigo-200' : 'text-slate-400'}`}>
+                                                        {u.role} {hasPin ? '• PIN Ready' : ''}
+                                                    </p>
+                                                </div>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            {/* Right: PIN Pad or Password Unlock */}
+                            <form onSubmit={handleUnlockCashier} className="md:col-span-5 bg-slate-800/70 rounded-3xl p-5 border border-slate-700 flex flex-col justify-between space-y-4">
+                                <div className="space-y-4">
+                                    <div className="grid grid-cols-2 gap-1.5 bg-slate-900 p-1 rounded-xl">
+                                        <button
+                                            type="button"
+                                            onClick={() => { setUnlockMode('pin'); setUnlockSecret(''); setUnlockError(''); }}
+                                            className={`py-2 rounded-lg text-[10px] font-black uppercase ${unlockMode === 'pin' ? 'bg-indigo-600 text-white' : 'text-slate-400'}`}
+                                        >
+                                            4-Digit PIN
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => { setUnlockMode('password'); setUnlockSecret(''); setUnlockError(''); }}
+                                            className={`py-2 rounded-lg text-[10px] font-black uppercase ${unlockMode === 'password' ? 'bg-indigo-600 text-white' : 'text-slate-400'}`}
+                                        >
+                                            Password
+                                        </button>
+                                    </div>
+
+                                    {selectedSwitchUser ? (
+                                        <p className="text-xs font-bold text-slate-300 text-center">
+                                            Unlocking as <span className="text-white font-black">{selectedSwitchUser.name}</span>
+                                        </p>
+                                    ) : (
+                                        <p className="text-xs font-bold text-amber-400 text-center">
+                                            Select your name on the left
+                                        </p>
+                                    )}
+
+                                    <input
+                                        type="password"
+                                        inputMode={unlockMode === 'pin' ? 'numeric' : 'text'}
+                                        maxLength={unlockMode === 'pin' ? 4 : 64}
+                                        value={unlockSecret}
+                                        onChange={(e) => setUnlockSecret(unlockMode === 'pin' ? e.target.value.replace(/\D/g, '').slice(0, 4) : e.target.value)}
+                                        placeholder={unlockMode === 'pin' ? '••••' : 'Enter password...'}
+                                        className={`w-full px-4 py-3 rounded-2xl bg-slate-900 border border-slate-700 text-white font-black outline-none focus:ring-2 focus:ring-indigo-500 ${unlockMode === 'pin' ? 'text-center tracking-[0.8em] text-2xl' : 'text-sm'}`}
+                                    />
+
+                                    {unlockMode === 'pin' && (
+                                        <div className="grid grid-cols-3 gap-2">
+                                            {['1','2','3','4','5','6','7','8','9','C','0','⌫'].map(key => (
+                                                <button
+                                                    key={key}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        if (key === 'C') setUnlockSecret('');
+                                                        else if (key === '⌫') setUnlockSecret(prev => prev.slice(0, -1));
+                                                        else setUnlockSecret(prev => (prev + key).slice(0, 4));
+                                                    }}
+                                                    className="py-2.5 rounded-xl bg-slate-900 hover:bg-slate-700 text-white font-black text-sm border border-slate-700 active:scale-95 transition-all"
+                                                >
+                                                    {key}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    {unlockError && (
+                                        <p className="text-[11px] font-bold text-rose-400 text-center">{unlockError}</p>
+                                    )}
+                                </div>
+
+                                <button
+                                    type="submit"
+                                    disabled={isUnlocking || !selectedSwitchUser}
+                                    className="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-black uppercase tracking-widest shadow-lg transition-all"
+                                >
+                                    {isUnlocking ? 'Verifying...' : 'Unlock POS Terminal'}
+                                </button>
+                            </form>
+                        </div>
                     </div>
                 </div>
             )}
