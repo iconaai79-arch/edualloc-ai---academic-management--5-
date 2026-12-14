@@ -267,6 +267,31 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
         }
     }, [loading, listings, retailProducts]);
 
+    // Per-Product & Vendor Pay on Delivery (POD) Policy Helper
+    const getProductPodPolicy = (product?: RetailInventoryItem | null, orderTotal?: number) => {
+        const storePod = (tenant as any)?.metadata?.payOnDelivery || {};
+        const podMode = String((product as any)?.metadata?.podMode || 'store_default');
+        const storeEnabled = Boolean(storePod.enabled);
+        const rule: 'full_pod' | 'delivery_fee_upfront' = storePod.rule === 'delivery_fee_upfront' ? 'delivery_fee_upfront' : 'full_pod';
+        const maxOrderAmount = Math.max(0, Number(storePod.maxOrderAmount || 0));
+        const coverageNote = String(storePod.coverageNote || 'Pay Cash or M-Pesa upon handover.');
+
+        let baseAllowed = false;
+        if (podMode === 'prepay_only') baseAllowed = false;
+        else if (podMode === 'allow') baseAllowed = true;
+        else baseAllowed = storeEnabled;
+
+        const exceededCap = baseAllowed && maxOrderAmount > 0 && typeof orderTotal === 'number' && orderTotal > maxOrderAmount;
+        return {
+            allowed: baseAllowed && !exceededCap,
+            baseAllowed,
+            exceededCap,
+            rule,
+            maxOrderAmount,
+            coverageNote
+        };
+    };
+
     // Per-Product Discount Helper (NO default discounts — only applied when explicitly enabled on the product)
     const getProductDiscountConfig = (product?: RetailInventoryItem | null) => {
         const raw = (product as any)?.metadata?.discountConfig || {};
@@ -350,8 +375,8 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
         }
     };
 
-    // M-Pesa STK Push Checkout
-    const handleTriggerMpesaPayment = async (e: React.FormEvent) => {
+    // M-Pesa STK Push Checkout (supports full payment OR delivery-fee-upfront for POD)
+    const handleTriggerMpesaPayment = async (e: React.FormEvent, deliveryFeeOnly = false) => {
         e.preventDefault();
         if (!inquiryProduct || !inquiryData.phone || !selectedRate) return;
 
@@ -361,7 +386,7 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
             const unitPrice = getWholesaleUnitPrice(baseUnitPrice, orderQuantity, inquiryProduct);
             const deliveryFee = Number(selectedRate.rate || 0);
             const itemsTotal = unitPrice * orderQuantity;
-            const amount = itemsTotal + deliveryFee;
+            const amount = deliveryFeeOnly ? deliveryFee : (itemsTotal + deliveryFee);
             const destinationName = isCustomDelivery ? (customDestination.trim() || 'Custom Destination') : (selectedRate.destination || 'Pickup');
             const fullAddress = specificAddress.trim() ? `${specificAddress.trim()} (${destinationName})` : destinationName;
 
@@ -370,8 +395,8 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
             const response = await apiService.triggerMpesaStkPush({
                 amount: payableAmount,
                 phoneNumber: inquiryData.phone.replace(/\+/g, '').trim(),
-                reference: `ORD-${orderId.slice(0, 8)}`,
-                description: `${orderQuantity}x ${inquiryProduct.name}`.slice(0, 30),
+                reference: `${deliveryFeeOnly ? 'POD' : 'ORD'}-${orderId.slice(0, 8)}`,
+                description: `${deliveryFeeOnly ? 'Delivery Fee: ' : ''}${orderQuantity}x ${inquiryProduct.name}`.slice(0, 30),
                 institutionId: inquiryProduct.institutionId
             });
 
@@ -1215,6 +1240,11 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                                                     Bulk Discount
                                                 </span>
                                             )}
+                                            {getProductPodPolicy(product).baseAllowed && (
+                                                <span className="bg-emerald-600 px-2 py-0.5 rounded-md text-[8px] font-black uppercase tracking-widest text-white shadow-sm">
+                                                    🚚 Pay on Delivery
+                                                </span>
+                                            )}
                                         </div>
 
                                         <button
@@ -2013,7 +2043,7 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                                             <button
                                                 type="button"
                                                 disabled={mpesaProcessing}
-                                                onClick={handleTriggerMpesaPayment}
+                                                onClick={(e) => handleTriggerMpesaPayment(e, false)}
                                                 className="w-full py-3.5 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 text-white rounded-xl text-xs font-black uppercase tracking-wider shadow-md hover:scale-102 transition-all flex items-center justify-center gap-2"
                                             >
                                                 {mpesaProcessing ? (
@@ -2021,19 +2051,56 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                                                 ) : (
                                                     <>
                                                         <CreditCardIcon className="w-4 h-4" />
-                                                        <span>Pay KES {activeTotalAmount.toLocaleString()} via M-Pesa</span>
+                                                        <span>Pay Full KES {activeTotalAmount.toLocaleString()} via M-Pesa</span>
                                                     </>
                                                 )}
                                             </button>
 
-                                            <button
-                                                type="button"
-                                                onClick={handleSubmitInquiry}
-                                                disabled={inquirySubmitting}
-                                                className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl text-[11px] font-black uppercase tracking-wider"
-                                            >
-                                                Book Order (Pay on Delivery / Invoice)
-                                            </button>
+                                            {(() => {
+                                                const pod = getProductPodPolicy(inquiryProduct, activeTotalAmount);
+                                                if (!pod.baseAllowed) {
+                                                    return (
+                                                        <p className="text-[11px] font-bold text-slate-400 text-center py-1.5">
+                                                            🔒 Prepayment via M-Pesa is required by this vendor for this product.
+                                                        </p>
+                                                    );
+                                                }
+                                                if (pod.exceededCap) {
+                                                    return (
+                                                        <p className="text-[11px] font-bold text-amber-600 text-center py-1.5 bg-amber-50 dark:bg-amber-950/20 rounded-xl px-3">
+                                                            Pay on Delivery is available for orders up to KES {pod.maxOrderAmount.toLocaleString()}. Please pay via M-Pesa for this order.
+                                                        </p>
+                                                    );
+                                                }
+                                                if (pod.rule === 'delivery_fee_upfront' && activeDeliveryFee > 0) {
+                                                    return (
+                                                        <div className="space-y-1.5">
+                                                            <button
+                                                                type="button"
+                                                                disabled={mpesaProcessing}
+                                                                onClick={(e) => handleTriggerMpesaPayment(e, true)}
+                                                                className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[11px] font-black uppercase tracking-wider shadow transition-all"
+                                                            >
+                                                                🚚 Pay Delivery Fee (KES {activeDeliveryFee.toLocaleString()}) Now + KES {activeItemsSubtotal.toLocaleString()} on Delivery
+                                                            </button>
+                                                            <p className="text-[10px] text-slate-500 text-center">{pod.coverageNote}</p>
+                                                        </div>
+                                                    );
+                                                }
+                                                return (
+                                                    <div className="space-y-1.5">
+                                                        <button
+                                                            type="button"
+                                                            onClick={handleSubmitInquiry}
+                                                            disabled={inquirySubmitting}
+                                                            className="w-full py-3 bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white rounded-xl text-[11px] font-black uppercase tracking-wider shadow transition-all"
+                                                        >
+                                                            {inquirySubmitting ? 'Booking Order...' : '🚚 Confirm Pay on Delivery Order (KES 0 Upfront)'}
+                                                        </button>
+                                                        <p className="text-[10px] text-slate-500 text-center">{pod.coverageNote}</p>
+                                                    </div>
+                                                );
+                                            })()}
 
                                             <button
                                                 type="button"

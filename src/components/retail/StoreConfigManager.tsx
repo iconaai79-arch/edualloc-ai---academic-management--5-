@@ -862,10 +862,160 @@ function StoreStaffPanel({ institutionId, currentUser, isPrincipal }: {
     );
 }
 
+// ─── Pay on Delivery (POD) Sub-panel ────────────────────────────────────────
+
+function PayOnDeliveryPanel({ institutionId, currentInstitution, isPrincipal }: {
+    institutionId: string; currentInstitution?: any; isPrincipal: boolean;
+}) {
+    const initialPod = currentInstitution?.metadata?.payOnDelivery || {};
+    const [enabled, setEnabled] = useState<boolean>(Boolean(initialPod.enabled));
+    const [rule, setRule] = useState<'full_pod' | 'delivery_fee_upfront'>(initialPod.rule === 'delivery_fee_upfront' ? 'delivery_fee_upfront' : 'full_pod');
+    const [maxOrderAmount, setMaxOrderAmount] = useState<number>(Number(initialPod.maxOrderAmount || 0));
+    const [coverageNote, setCoverageNote] = useState<string>(initialPod.coverageNote || 'Cash or M-Pesa on delivery within supported delivery zones.');
+    const [isSaving, setIsSaving] = useState(false);
+    const [savedAt, setSavedAt] = useState<string | null>(null);
+
+    const handleSavePod = async () => {
+        setIsSaving(true);
+        try {
+            const nextMeta = {
+                ...(currentInstitution?.metadata || {}),
+                payOnDelivery: {
+                    enabled,
+                    rule,
+                    maxOrderAmount: Math.max(0, Number(maxOrderAmount || 0)),
+                    coverageNote: coverageNote.trim(),
+                    updatedAt: new Date().toISOString()
+                }
+            };
+            await apiService.saveModuleRecord('institutions', {
+                id: institutionId,
+                metadata: nextMeta
+            });
+            setSavedAt(new Date().toLocaleTimeString());
+        } catch (err: any) {
+            alert(err?.message || 'Failed to save Pay on Delivery settings.');
+        } finally {
+            setIsSaving(false);
+        }
+    };
+
+    return (
+        <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 p-6 space-y-6 shadow-sm">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-700">
+                <div>
+                    <h3 className="text-base font-black text-slate-900 dark:text-white uppercase tracking-tight">
+                        🚚 Marketplace Pay on Delivery (POD)
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                        Control whether buyers on your Marketplace storefront can pay upon delivery. You can also override this per product in Product Catalog.
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    disabled={!isPrincipal}
+                    onClick={() => setEnabled(!enabled)}
+                    className={`px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all shrink-0 ${
+                        enabled
+                            ? 'bg-emerald-600 text-white border-emerald-600 shadow'
+                            : 'bg-slate-100 dark:bg-slate-900 text-slate-500 border-slate-200 dark:border-slate-700'
+                    }`}
+                >
+                    {enabled ? '✓ POD Enabled for Store' : 'POD Disabled (Prepay Only)'}
+                </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div className="space-y-2">
+                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                        Pay on Delivery Rule
+                    </label>
+                    <div className="space-y-2">
+                        <button
+                            type="button"
+                            disabled={!isPrincipal}
+                            onClick={() => setRule('full_pod')}
+                            className={`w-full p-3.5 rounded-2xl border text-left transition-all ${
+                                rule === 'full_pod'
+                                    ? 'bg-indigo-50 dark:bg-indigo-950/30 border-indigo-400 text-indigo-900 dark:text-indigo-200'
+                                    : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                            }`}
+                        >
+                            <p className="text-xs font-black uppercase">Full Pay on Delivery (KES 0 Upfront)</p>
+                            <p className="text-[11px] opacity-80 mt-0.5">Customer pays both item price and delivery fee upon handover.</p>
+                        </button>
+                        <button
+                            type="button"
+                            disabled={!isPrincipal}
+                            onClick={() => setRule('delivery_fee_upfront')}
+                            className={`w-full p-3.5 rounded-2xl border text-left transition-all ${
+                                rule === 'delivery_fee_upfront'
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-400 text-emerald-900 dark:text-emerald-200'
+                                    : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                            }`}
+                        >
+                            <p className="text-xs font-black uppercase">Delivery Fee Upfront + Item Balance on Delivery (Recommended)</p>
+                            <p className="text-[11px] opacity-80 mt-0.5">Customer pays delivery fee via M-Pesa upfront to prevent prank orders, and pays item balance at handover.</p>
+                        </button>
+                    </div>
+                </div>
+
+                <div className="space-y-4">
+                    <div className="space-y-1.5">
+                        <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                            Max Order Value Eligible for POD (KES)
+                        </label>
+                        <input
+                            type="number"
+                            min={0}
+                            disabled={!isPrincipal}
+                            value={maxOrderAmount}
+                            onChange={e => setMaxOrderAmount(Math.max(0, Number(e.target.value) || 0))}
+                            placeholder="0 = No limit"
+                            className="w-full px-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm font-black"
+                        />
+                        <p className="text-[10px] text-slate-400 font-medium">Set to 0 for no maximum limit, or e.g. 50000 to require prepayment on high-value orders.</p>
+                    </div>
+
+                    <div className="space-y-1.5">
+                        <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                            Buyer POD Notice / Eligible Areas
+                        </label>
+                        <textarea
+                            rows={2}
+                            disabled={!isPrincipal}
+                            value={coverageNote}
+                            onChange={e => setCoverageNote(e.target.value)}
+                            placeholder="e.g. Pay Cash or M-Pesa on delivery within Eldoret & Nairobi CBD"
+                            className="w-full px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                        />
+                    </div>
+                </div>
+            </div>
+
+            {isPrincipal && (
+                <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-700">
+                    <span className="text-[11px] font-bold text-emerald-600">
+                        {savedAt ? `✓ Saved at ${savedAt}` : ''}
+                    </span>
+                    <button
+                        type="button"
+                        disabled={isSaving}
+                        onClick={handleSavePod}
+                        className="px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-widest shadow-md"
+                    >
+                        {isSaving ? 'Saving...' : 'Save Pay on Delivery Settings'}
+                    </button>
+                </div>
+            )}
+        </div>
+    );
+}
+
 // ─── Main StoreConfigManager ────────────────────────────────────────────────
 
 export function StoreConfigManager({ institutionId, currentUser, currentInstitution }: Props) {
-    const [activeTab, setActiveTab] = useState<'hours' | 'categories' | 'prefixes' | 'staff'>('hours');
+    const [activeTab, setActiveTab] = useState<'hours' | 'categories' | 'prefixes' | 'staff' | 'pod'>('hours');
 
     const userRoleNorm = String(currentUser?.role || '').toLowerCase().trim();
     const isPrincipal = PRINCIPAL_ROLES.includes(userRoleNorm) ||
@@ -877,6 +1027,7 @@ export function StoreConfigManager({ institutionId, currentUser, currentInstitut
     const tabs = [
         { id: 'hours', label: 'Operation Hours', icon: <ClockIcon className="w-4 h-4" /> },
         { id: 'categories', label: 'Item Categories', icon: <TagIcon className="w-4 h-4" /> },
+        { id: 'pod', label: 'Pay on Delivery', icon: <CheckCircleIcon className="w-4 h-4" /> },
         { id: 'prefixes', label: 'Document Prefixes', icon: <DocumentTextIcon className="w-4 h-4" /> },
         { id: 'staff', label: 'Store Staff', icon: <UserIcon className="w-4 h-4" /> },
     ];
@@ -937,6 +1088,13 @@ export function StoreConfigManager({ institutionId, currentUser, currentInstitut
                     <StoreStaffPanel
                         institutionId={institutionId}
                         currentUser={currentUser}
+                        isPrincipal={isPrincipal}
+                    />
+                )}
+                {activeTab === 'pod' && (
+                    <PayOnDeliveryPanel
+                        institutionId={institutionId}
+                        currentInstitution={currentInstitution}
                         isPrincipal={isPrincipal}
                     />
                 )}

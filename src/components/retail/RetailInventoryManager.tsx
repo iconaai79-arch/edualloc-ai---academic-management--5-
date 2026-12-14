@@ -2417,6 +2417,26 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                                         {formData.marketplaceEnabled ? '🌐 Public (Visible on Marketplace)' : '🔒 Private (Internal Only)'}
                                     </button>
                                 </div>
+                                {!isEducation && (
+                                    <div className="space-y-2 col-span-2 sm:col-span-1">
+                                        <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">🚚 Pay on Delivery (POD)</label>
+                                        <select
+                                            value={((formData as any).metadata?.podMode as string) || 'store_default'}
+                                            onChange={(e) => setFormData(prev => ({
+                                                ...prev,
+                                                metadata: {
+                                                    ...((prev as any).metadata || {}),
+                                                    podMode: e.target.value as 'store_default' | 'allow' | 'prepay_only'
+                                                }
+                                            }))}
+                                            className="w-full p-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-black text-slate-700 dark:text-slate-200 outline-none focus:ring-2 focus:ring-emerald-500"
+                                        >
+                                            <option value="store_default">Use Store Default Policy</option>
+                                            <option value="allow">✓ Allow Pay on Delivery</option>
+                                            <option value="prepay_only">🔒 Prepay Only (No POD)</option>
+                                        </select>
+                                    </div>
+                                )}
                             </div>
 
                             {/* Per-Product Discount Rate Controls (disabled by default — no automatic default discounts) */}
