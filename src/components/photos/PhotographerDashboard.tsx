@@ -22,6 +22,7 @@ import type {
 import { PhotographerBusinessTabs } from './PhotographerBusinessTabs';
 import { PhotographerBrandingTab } from './PhotographerBrandingTab';
 import { PhotographerPrintsTab } from './PhotographerPrintsTab';
+import { PrintStudioDashboard } from './PrintStudioDashboard';
 
 interface Props {
     currentUser: User;
@@ -50,6 +51,11 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
     const [withdrawals, setWithdrawals] = useState<PhotoWithdrawal[]>([]);
     const [loading, setLoading] = useState(true);
     const [tab, setTab] = useState<'events' | 'prints' | 'bookings' | 'clients' | 'packages' | 'branding' | 'sales' | 'withdrawals'>('events');
+    const [showPrintStudioPortal, setShowPrintStudioPortal] = useState<boolean>(() => {
+        if (typeof window === 'undefined') return false;
+        const p = new URLSearchParams(window.location.search);
+        return p.get('lab') === '1' || p.get('view') === 'print_studio';
+    });
     const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
     // Android / PWA Install Prompt state
@@ -292,6 +298,10 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
         window.setTimeout(() => setCopiedSlug(null), 2000);
     };
 
+    if (showPrintStudioPortal) {
+        return <PrintStudioDashboard currentUser={currentUser} onBack={() => setShowPrintStudioPortal(false)} />;
+    }
+
     if (loading) {
         return <div className="p-12 text-center text-sm font-bold text-slate-400">Loading Photographer Studio...</div>;
     }
@@ -402,6 +412,11 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                                 <span className="hidden xs:inline sm:inline">Install App</span>
                             </button>
                         )}
+                        <button onClick={() => setShowPrintStudioPortal(true)}
+                            className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black uppercase tracking-wider"
+                            title="Open Print Studio / Photo Lab Partner Portal">
+                            Print Lab
+                        </button>
                         <button onClick={() => setShowWithdraw(true)}
                             className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-wider">
                             <Wallet className="w-4 h-4" /> Withdraw
@@ -491,6 +506,7 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                 <PhotographerPrintsTab
                     photographer={photographer}
                     onPhotographerUpdated={setPhotographer}
+                    onOpenPrintStudioPortal={() => setShowPrintStudioPortal(true)}
                     onFlash={flash}
                 />
             )}

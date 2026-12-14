@@ -223,6 +223,10 @@ export const PhotoMarketplaceSettingsPanel: React.FC<Props> = ({ currentUserId, 
                         <input type="number" min={0} max={100} step={0.5} className={inputCls}
                             value={settings.printCommissionPct ?? 5} onChange={e => update('printCommissionPct', Number(e.target.value))} />
                     </Field>
+                    <Field label="Print Studio Lab Fee (%)" hint="Platform fee on wholesale jobs sent by photographers to partner Print Studios. Default 3%.">
+                        <input type="number" min={0} max={100} step={0.5} className={inputCls}
+                            value={settings.labCommissionPct ?? 3} onChange={e => update('labCommissionPct', Number(e.target.value))} />
+                    </Field>
                     <Field label="Booking deposit fee (%)" hint="Platform fee on service bookings/deposits (set 0% for free). Default 3%.">
                         <input type="number" min={0} max={100} step={0.5} className={inputCls}
                             value={settings.bookingCommissionPct ?? 3} onChange={e => update('bookingCommissionPct', Number(e.target.value))} />

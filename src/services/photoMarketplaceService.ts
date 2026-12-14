@@ -3,8 +3,10 @@ import { walletService } from './walletService';
 import { faceSearchService } from './faceSearchService';
 import type {
     ConvenienceFeeConfig, Photographer, PhotoBooking, PhotoBookingStatus, PhotoClient,
-    PhotoEvent, PhotoItem, PhotoMarketplaceSettings, PhotoOrder, PhotoPricingMode,
+    PhotoEvent, PhotoItem, PhotoLabJob, PhotoLabJobItem, PhotoLabJobStatus,
+    PhotoMarketplaceSettings, PhotoOrder, PhotoPricingMode,
     PhotoPrintFulfillmentStatus, PhotoPrintOrderItem, PhotoPrintProduct,
+    PhotoPrintStudio, PhotoPrintStudioRate,
     PhotoServicePackage, PhotoWithdrawal
 } from '../types';
 
@@ -24,6 +26,7 @@ export const DEFAULT_PHOTO_SETTINGS: PhotoMarketplaceSettings = {
     smartHdCompression: true,
     bookingCommissionPct: 3,
     printCommissionPct: 5,
+    labCommissionPct: 3,
 };
 
 export const resolveCommissionPct = (
@@ -80,6 +83,7 @@ const mapSettings = (r: any): PhotoMarketplaceSettings => ({
     smartHdCompression: r.smart_hd_compression !== false,
     bookingCommissionPct: Number(r.booking_commission_pct ?? 3),
     printCommissionPct: Number(r.print_commission_pct ?? 5),
+    labCommissionPct: Number(r.lab_commission_pct ?? 3),
     updatedAt: r.updated_at,
 });
 
@@ -726,6 +730,242 @@ class PhotoMarketplaceService {
 
     getLabDownloadUrl(photoId: string, photographerId: string): string {
         return `/api/photo-marketplace?action=photographer_download_original&photoId=${encodeURIComponent(photoId)}&photographerId=${encodeURIComponent(photographerId)}`;
+    }
+
+    // -------------------------------------- Print Studio (Photo Lab) Network
+    private mapStudioRate(r: any): PhotoPrintStudioRate {
+        return {
+            id: r.id,
+            studioId: r.studio_id,
+            name: r.name,
+            category: r.category || 'print',
+            sizeLabel: r.size_label,
+            finish: r.finish || 'glossy',
+            wholesalePrice: Number(r.wholesale_price || 0),
+            turnaroundHours: Number(r.turnaround_hours || 24),
+            isActive: r.is_active !== false,
+            sortOrder: Number(r.sort_order || 0),
+        };
+    }
+
+    private mapPrintStudio(r: any): PhotoPrintStudio {
+        return {
+            id: r.id,
+            userId: r.user_id,
+            studioName: r.studio_name,
+            ownerName: r.owner_name,
+            phoneNumber: r.phone_number,
+            mpesaPhoneNumber: r.mpesa_phone_number,
+            email: r.email,
+            town: r.town || 'Nairobi',
+            address: r.address,
+            workingHours: r.working_hours,
+            expressFee: Number(r.express_fee || 0),
+            deliveryFee: Number(r.delivery_fee || 0),
+            isVerified: r.is_verified !== false,
+            isActive: r.is_active !== false,
+            availableBalance: Number(r.available_balance || 0),
+            totalEarned: Number(r.total_earned || 0),
+            rates: Array.isArray(r.rates) ? r.rates.map((x: any) => this.mapStudioRate(x)) : undefined,
+            createdAt: r.created_at,
+        };
+    }
+
+    private mapLabJobItem(r: any): PhotoLabJobItem {
+        return {
+            id: r.id,
+            jobId: r.job_id,
+            photoId: r.photo_id,
+            originalPath: r.original_path,
+            thumbUrl: r.thumb_url,
+            fileName: r.file_name,
+            rateId: r.rate_id,
+            productName: r.product_name,
+            sizeLabel: r.size_label,
+            finish: r.finish || 'glossy',
+            frameColor: r.frame_color,
+            quantity: Number(r.quantity || 1),
+            unitPrice: Number(r.unit_price || 0),
+            lineTotal: Number(r.line_total || 0),
+            notes: r.notes,
+        };
+    }
+
+    private mapLabJob(r: any): PhotoLabJob {
+        return {
+            id: r.id,
+            jobRef: r.job_ref,
+            studioId: r.studio_id,
+            studioName: r.studio_name,
+            studioTown: r.studio_town,
+            studioPhone: r.studio_phone,
+            photographerId: r.photographer_id,
+            sourceOrderId: r.source_order_id,
+            photographerName: r.photographer_name,
+            photographerPhone: r.photographer_phone,
+            urgency: r.urgency === 'express' ? 'express' : 'standard',
+            fulfillmentMethod: r.fulfillment_method === 'delivery' ? 'delivery' : 'pickup',
+            deliveryAddress: r.delivery_address,
+            notes: r.notes,
+            subtotal: Number(r.subtotal || 0),
+            expressFee: Number(r.express_fee || 0),
+            deliveryFee: Number(r.delivery_fee || 0),
+            grossAmount: Number(r.gross_amount || 0),
+            labCommissionPct: Number(r.lab_commission_pct || 3),
+            platformCommission: Number(r.platform_commission || 0),
+            studioEarning: Number(r.studio_earning || 0),
+            paymentMethod: r.payment_method || 'pay_on_pickup',
+            paymentStatus: r.payment_status === 'paid' ? 'paid' : 'pending',
+            status: (r.status || 'submitted') as PhotoLabJobStatus,
+            items: Array.isArray(r.items) ? r.items.map((x: any) => this.mapLabJobItem(x)) : [],
+            createdAt: r.created_at,
+        };
+    }
+
+    async getMyPrintStudio(userId: string): Promise<{ studio: PhotoPrintStudio | null; rates: PhotoPrintStudioRate[] }> {
+        const data = await callApi<{ studio: any; rates: any[] }>('print_studio_me', { query: { userId } });
+        return {
+            studio: data.studio ? this.mapPrintStudio(data.studio) : null,
+            rates: (data.rates || []).map(r => this.mapStudioRate(r)),
+        };
+    }
+
+    async registerPrintStudio(input: {
+        userId: string;
+        studioName: string;
+        ownerName?: string;
+        phoneNumber: string;
+        mpesaPhoneNumber?: string;
+        email?: string;
+        town: string;
+        address?: string;
+        workingHours?: string;
+        expressFee?: number;
+        deliveryFee?: number;
+    }): Promise<{ studio: PhotoPrintStudio; rates: PhotoPrintStudioRate[] }> {
+        const data = await callApi<{ studio: any; rates: any[] }>('print_studio_register', { method: 'POST', body: input });
+        return {
+            studio: this.mapPrintStudio(data.studio),
+            rates: (data.rates || []).map(r => this.mapStudioRate(r)),
+        };
+    }
+
+    async listPrintStudios(town?: string): Promise<PhotoPrintStudio[]> {
+        const data = await callApi<{ studios: any[] }>('print_studios_list', {
+            query: town ? { town } : undefined,
+        });
+        return (data.studios || []).map(s => this.mapPrintStudio(s));
+    }
+
+    async savePrintStudioRate(input: Partial<PhotoPrintStudioRate> & { studioId: string; name: string; sizeLabel: string }): Promise<PhotoPrintStudioRate> {
+        const data = await callApi<{ rate: any }>('print_studio_rate_save', { method: 'POST', body: input });
+        return this.mapStudioRate(data.rate);
+    }
+
+    async deletePrintStudioRate(id: string, studioId: string): Promise<void> {
+        await callApi('print_studio_rate_delete', { method: 'POST', body: { id, studioId } });
+    }
+
+    async submitLabJob(input: {
+        studioId: string;
+        photographerId: string;
+        sourceOrderId?: string;
+        urgency?: 'standard' | 'express';
+        fulfillmentMethod?: 'pickup' | 'delivery';
+        deliveryAddress?: string;
+        paymentMethod?: 'wallet' | 'mpesa' | 'pay_on_pickup';
+        notes?: string;
+        items: Array<{
+            photoId?: string;
+            file?: File;
+            thumbUrl?: string;
+            fileName?: string;
+            rateId?: string;
+            productName?: string;
+            sizeLabel?: string;
+            finish?: string;
+            frameColor?: string;
+            quantity: number;
+            unitPrice?: number;
+            notes?: string;
+        }>;
+    }): Promise<PhotoLabJob> {
+        const preparedItems = [];
+        for (const it of input.items) {
+            let originalBase64: string | undefined;
+            let originalContentType: string | undefined;
+            let originalExt: string | undefined;
+            let thumbUrl = it.thumbUrl;
+            let fileName = it.fileName;
+            if (it.file) {
+                originalBase64 = await fileToBase64(it.file);
+                originalContentType = it.file.type || 'image/jpeg';
+                originalExt = (it.file.name.split('.').pop() || 'jpg').toLowerCase();
+                fileName = fileName || it.file.name;
+                // Generate tiny client-side thumbnail data URL for the lab queue preview
+                thumbUrl = thumbUrl || await new Promise<string | undefined>((resolve) => {
+                    const img = new Image();
+                    const objUrl = URL.createObjectURL(it.file!);
+                    img.onload = () => {
+                        try {
+                            const max = 240;
+                            const scale = Math.min(1, max / Math.max(img.width, img.height));
+                            const c = document.createElement('canvas');
+                            c.width = Math.max(1, Math.round(img.width * scale));
+                            c.height = Math.max(1, Math.round(img.height * scale));
+                            c.getContext('2d')?.drawImage(img, 0, 0, c.width, c.height);
+                            resolve(c.toDataURL('image/jpeg', 0.72));
+                        } catch { resolve(undefined); }
+                        finally { URL.revokeObjectURL(objUrl); }
+                    };
+                    img.onerror = () => { URL.revokeObjectURL(objUrl); resolve(undefined); };
+                    img.src = objUrl;
+                });
+            }
+            preparedItems.push({
+                photoId: it.photoId,
+                originalBase64,
+                originalContentType,
+                originalExt,
+                thumbUrl,
+                fileName,
+                rateId: it.rateId,
+                productName: it.productName,
+                sizeLabel: it.sizeLabel,
+                finish: it.finish,
+                frameColor: it.frameColor,
+                quantity: it.quantity,
+                unitPrice: it.unitPrice,
+                notes: it.notes,
+            });
+        }
+        const data = await callApi<{ job: any }>('lab_job_create', {
+            method: 'POST',
+            body: { ...input, items: preparedItems },
+        });
+        return this.mapLabJob(data.job);
+    }
+
+    async listLabJobsForStudio(studioId: string): Promise<PhotoLabJob[]> {
+        const data = await callApi<{ jobs: any[] }>('lab_jobs_list', { query: { studioId } });
+        return (data.jobs || []).map(j => this.mapLabJob(j));
+    }
+
+    async listLabJobsForPhotographer(photographerId: string): Promise<PhotoLabJob[]> {
+        const data = await callApi<{ jobs: any[] }>('lab_jobs_list', { query: { photographerId } });
+        return (data.jobs || []).map(j => this.mapLabJob(j));
+    }
+
+    async updateLabJobStatus(jobId: string, studioId: string, status: PhotoLabJobStatus): Promise<void> {
+        await callApi('lab_job_status', { method: 'POST', body: { jobId, studioId, status } });
+    }
+
+    async markLabJobPaid(jobId: string, studioId: string): Promise<void> {
+        await callApi('lab_job_mark_paid', { method: 'POST', body: { jobId, studioId } });
+    }
+
+    getLabJobItemDownloadUrl(itemId: string, studioId: string): string {
+        return `/api/photo-marketplace?action=lab_item_download&itemId=${encodeURIComponent(itemId)}&studioId=${encodeURIComponent(studioId)}`;
     }
 
     /** Opens a branded printable / Save-as-PDF Quotation, Invoice, or Receipt with the studio's letterhead, logo & footer. */

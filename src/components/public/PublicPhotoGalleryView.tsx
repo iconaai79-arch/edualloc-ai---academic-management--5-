@@ -99,7 +99,7 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
 }) => {
     const [mode, setMode] = useState<'gallery' | 'studio'>(() => {
         const params = new URLSearchParams(window.location.search);
-        return params.get('studio') === '1' && currentUser ? 'studio' : 'gallery';
+        return (params.get('studio') === '1' || params.get('lab') === '1') && currentUser ? 'studio' : 'gallery';
     });
     const [publicStudioSlug, setPublicStudioSlug] = useState<string | null>(() => {
         const params = new URLSearchParams(window.location.search);

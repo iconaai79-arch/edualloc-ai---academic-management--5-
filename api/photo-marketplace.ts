@@ -55,7 +55,8 @@ const ensureAuxTables = async (pool: any) => {
                 ADD COLUMN IF NOT EXISTS retention_days INTEGER NOT NULL DEFAULT 90,
                 ADD COLUMN IF NOT EXISTS smart_hd_compression BOOLEAN NOT NULL DEFAULT TRUE,
                 ADD COLUMN IF NOT EXISTS booking_commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 3.00,
-                ADD COLUMN IF NOT EXISTS print_commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 5.00;
+                ADD COLUMN IF NOT EXISTS print_commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 5.00,
+                ADD COLUMN IF NOT EXISTS lab_commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 3.00;
             ALTER TABLE public.photo_photographers
                 ADD COLUMN IF NOT EXISTS studio_slug VARCHAR(80),
                 ADD COLUMN IF NOT EXISTS bio TEXT,
@@ -171,6 +172,83 @@ const ensureAuxTables = async (pool: any) => {
                 line_total NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             );
+            CREATE TABLE IF NOT EXISTS public.photo_print_studios (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                user_id VARCHAR(120) NOT NULL UNIQUE,
+                studio_name VARCHAR(160) NOT NULL,
+                owner_name VARCHAR(160),
+                phone_number VARCHAR(30) NOT NULL,
+                mpesa_phone_number VARCHAR(30),
+                email VARCHAR(160),
+                town VARCHAR(120) NOT NULL DEFAULT 'Nairobi',
+                address TEXT,
+                working_hours VARCHAR(120) DEFAULT 'Mon–Sat 8:00 AM – 7:00 PM',
+                express_fee NUMERIC(10, 2) NOT NULL DEFAULT 150.00,
+                delivery_fee NUMERIC(10, 2) NOT NULL DEFAULT 250.00,
+                is_verified BOOLEAN NOT NULL DEFAULT TRUE,
+                is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                available_balance NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                total_earned NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE TABLE IF NOT EXISTS public.photo_print_studio_rates (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                studio_id UUID NOT NULL REFERENCES public.photo_print_studios(id) ON DELETE CASCADE,
+                name VARCHAR(120) NOT NULL,
+                category VARCHAR(30) NOT NULL DEFAULT 'print',
+                size_label VARCHAR(60) NOT NULL,
+                finish VARCHAR(40) NOT NULL DEFAULT 'glossy',
+                wholesale_price NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                turnaround_hours INTEGER NOT NULL DEFAULT 24,
+                is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE TABLE IF NOT EXISTS public.photo_lab_jobs (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                job_ref VARCHAR(24) NOT NULL UNIQUE,
+                studio_id UUID NOT NULL REFERENCES public.photo_print_studios(id) ON DELETE CASCADE,
+                photographer_id UUID NOT NULL REFERENCES public.photo_photographers(id) ON DELETE CASCADE,
+                source_order_id UUID REFERENCES public.photo_orders(id) ON DELETE SET NULL,
+                photographer_name VARCHAR(160),
+                photographer_phone VARCHAR(30),
+                urgency VARCHAR(20) NOT NULL DEFAULT 'standard',
+                fulfillment_method VARCHAR(20) NOT NULL DEFAULT 'pickup',
+                delivery_address TEXT,
+                notes TEXT,
+                subtotal NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                express_fee NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                delivery_fee NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                gross_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                lab_commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 3.00,
+                platform_commission NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                studio_earning NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                payment_method VARCHAR(25) NOT NULL DEFAULT 'pay_on_pickup',
+                payment_status VARCHAR(20) NOT NULL DEFAULT 'pending',
+                status VARCHAR(25) NOT NULL DEFAULT 'submitted',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE TABLE IF NOT EXISTS public.photo_lab_job_items (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                job_id UUID NOT NULL REFERENCES public.photo_lab_jobs(id) ON DELETE CASCADE,
+                photo_id UUID REFERENCES public.photo_items(id) ON DELETE SET NULL,
+                original_path TEXT,
+                thumb_url TEXT,
+                file_name VARCHAR(180),
+                rate_id UUID REFERENCES public.photo_print_studio_rates(id) ON DELETE SET NULL,
+                product_name VARCHAR(120) NOT NULL,
+                size_label VARCHAR(60) NOT NULL,
+                finish VARCHAR(40) NOT NULL DEFAULT 'glossy',
+                frame_color VARCHAR(40),
+                quantity INTEGER NOT NULL DEFAULT 1,
+                unit_price NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                line_total NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                notes TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
         `).catch(() => {});
         _schemaChecked = true;
     } catch (e) {
@@ -245,6 +323,7 @@ const getSettingsRow = async (pool: any) => {
         smart_hd_compression: true,
         booking_commission_pct: 3,
         print_commission_pct: 5,
+        lab_commission_pct: 3,
     };
 };
 
@@ -748,13 +827,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             if (!isFinite(pct) || pct < 0 || pct > 100) return res.status(400).json({ error: 'Commission must be between 0 and 100%.' });
             const bookingPct = Math.min(100, Math.max(0, Number(s.bookingCommissionPct ?? 3) || 0));
             const printPct = Math.min(100, Math.max(0, Number(s.printCommissionPct ?? 5) || 0));
+            const labPct = Math.min(100, Math.max(0, Number(s.labCommissionPct ?? 3) || 0));
             await pool.query(`
                 INSERT INTO public.photo_marketplace_settings (
                     id, is_enabled, commission_pct, min_withdrawal, payout_hold_hours,
                     download_expiry_hours, max_downloads_per_photo, watermark_text,
                     require_id_verification, storage_quota_gb, retention_days, smart_hd_compression,
-                    booking_commission_pct, print_commission_pct, updated_by, updated_at
-                ) VALUES (1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,NOW())
+                    booking_commission_pct, print_commission_pct, lab_commission_pct, updated_by, updated_at
+                ) VALUES (1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NOW())
                 ON CONFLICT (id) DO UPDATE SET
                     is_enabled = EXCLUDED.is_enabled,
                     commission_pct = EXCLUDED.commission_pct,
@@ -769,6 +849,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     smart_hd_compression = EXCLUDED.smart_hd_compression,
                     booking_commission_pct = EXCLUDED.booking_commission_pct,
                     print_commission_pct = EXCLUDED.print_commission_pct,
+                    lab_commission_pct = EXCLUDED.lab_commission_pct,
                     updated_by = EXCLUDED.updated_by,
                     updated_at = NOW()
             `, [
@@ -783,6 +864,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 s.smartHdCompression !== false,
                 bookingPct,
                 printPct,
+                labPct,
                 req.body?.updatedBy || null,
             ]);
             return res.status(200).json({ ok: true });
@@ -1536,6 +1618,405 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const safeName = `${String(row.caption || 'lab-print').replace(/[^a-z0-9_-]+/gi, '_').slice(0, 40)}_${photoId.slice(0, 6)}.jpg`;
             res.setHeader('Content-Type', file.contentType);
             res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+            return res.status(200).send(file.buffer);
+        }
+
+        // =====================================================================
+        // PRINT STUDIO (PHOTO LAB) PARTNER NETWORK ENDPOINTS
+        // =====================================================================
+        if (action === 'print_studio_me') {
+            const { userId } = await resolveSessionUser(req);
+            if (!userId) return res.status(400).json({ error: 'userId is required.' });
+            const r = await pool.query(`SELECT * FROM public.photo_print_studios WHERE user_id = $1 LIMIT 1`, [userId]);
+            const studio = r.rows[0] || null;
+            if (!studio) return res.status(200).json({ studio: null, rates: [] });
+            const ratesRes = await pool.query(
+                `SELECT * FROM public.photo_print_studio_rates WHERE studio_id = $1 ORDER BY sort_order ASC, wholesale_price ASC`,
+                [studio.id]
+            );
+            return res.status(200).json({ studio, rates: ratesRes.rows });
+        }
+
+        if (action === 'print_studio_register' && req.method === 'POST') {
+            const { userId } = await resolveSessionUser(req);
+            const { studioName, ownerName, phoneNumber, mpesaPhoneNumber, email, town, address, workingHours, expressFee, deliveryFee } = req.body || {};
+            if (!userId || !studioName || !phoneNumber) {
+                return res.status(400).json({ error: 'userId, studioName, and phoneNumber are required.' });
+            }
+            const cleanPhone = normalizePhone(phoneNumber);
+            const cleanMpesa = mpesaPhoneNumber ? normalizePhone(mpesaPhoneNumber) : cleanPhone;
+            const r = await pool.query(`
+                INSERT INTO public.photo_print_studios (
+                    user_id, studio_name, owner_name, phone_number, mpesa_phone_number, email,
+                    town, address, working_hours, express_fee, delivery_fee, is_verified, is_active
+                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,TRUE,TRUE)
+                ON CONFLICT (user_id) DO UPDATE SET
+                    studio_name = EXCLUDED.studio_name,
+                    owner_name = EXCLUDED.owner_name,
+                    phone_number = EXCLUDED.phone_number,
+                    mpesa_phone_number = EXCLUDED.mpesa_phone_number,
+                    email = EXCLUDED.email,
+                    town = EXCLUDED.town,
+                    address = EXCLUDED.address,
+                    working_hours = EXCLUDED.working_hours,
+                    express_fee = EXCLUDED.express_fee,
+                    delivery_fee = EXCLUDED.delivery_fee,
+                    updated_at = NOW()
+                RETURNING *
+            `, [
+                userId, String(studioName).trim().slice(0, 160), ownerName ? String(ownerName).trim().slice(0, 160) : null,
+                cleanPhone, cleanMpesa, email || null,
+                String(town || 'Nairobi').trim().slice(0, 120), address || null,
+                String(workingHours || 'Mon–Sat 8:00 AM – 7:00 PM').slice(0, 120),
+                round2(Math.max(0, Number(expressFee ?? 150))),
+                round2(Math.max(0, Number(deliveryFee ?? 250))),
+            ]);
+            const studio = r.rows[0];
+            // Auto-seed wholesale lab rates if brand new studio
+            const cnt = await pool.query(`SELECT COUNT(*)::int AS cnt FROM public.photo_print_studio_rates WHERE studio_id = $1`, [studio.id]);
+            if (Number(cnt.rows[0]?.cnt || 0) === 0) {
+                const defaultRates = [
+                    { name: '4×6" Glossy Lab Print', category: 'print', size_label: '4×6"', finish: 'glossy', wholesale_price: 30, turnaround_hours: 4, sort_order: 1 },
+                    { name: '5×7" Matte Event Print', category: 'print', size_label: '5×7"', finish: 'matte', wholesale_price: 60, turnaround_hours: 4, sort_order: 2 },
+                    { name: '8×10" / A4 Lab Print', category: 'print', size_label: 'A4 (8×10")', finish: 'luster', wholesale_price: 150, turnaround_hours: 6, sort_order: 3 },
+                    { name: 'Passport Sheet (Set of 4)', category: 'passport', size_label: '4 Passports', finish: 'glossy', wholesale_price: 80, turnaround_hours: 2, sort_order: 4 },
+                    { name: 'A4 Glass & Wood Frame', category: 'frame', size_label: 'A4 Frame', finish: 'framed', wholesale_price: 450, turnaround_hours: 24, sort_order: 5 },
+                    { name: 'A3 Laminated Wall Mount', category: 'mount', size_label: 'A3 Mount', finish: 'matte', wholesale_price: 950, turnaround_hours: 24, sort_order: 6 },
+                    { name: 'A2 Gallery Wall Canvas', category: 'canvas', size_label: 'A2 Canvas', finish: 'canvas', wholesale_price: 2200, turnaround_hours: 48, sort_order: 7 },
+                ];
+                for (const dr of defaultRates) {
+                    await pool.query(
+                        `INSERT INTO public.photo_print_studio_rates (studio_id, name, category, size_label, finish, wholesale_price, turnaround_hours, is_active, sort_order)
+                         VALUES ($1,$2,$3,$4,$5,$6,$7,TRUE,$8)`,
+                        [studio.id, dr.name, dr.category, dr.size_label, dr.finish, dr.wholesale_price, dr.turnaround_hours, dr.sort_order]
+                    );
+                }
+            }
+            const ratesRes = await pool.query(`SELECT * FROM public.photo_print_studio_rates WHERE studio_id = $1 ORDER BY sort_order ASC, wholesale_price ASC`, [studio.id]);
+            return res.status(200).json({ studio, rates: ratesRes.rows });
+        }
+
+        if (action === 'print_studios_list') {
+            const town = String(req.query.town || '').trim().toLowerCase();
+            const r = await pool.query(
+                `SELECT * FROM public.photo_print_studios WHERE is_active = TRUE ORDER BY is_verified DESC, studio_name ASC LIMIT 100`
+            );
+            const studios = town
+                ? r.rows.filter((s: any) => String(s.town || '').toLowerCase().includes(town) || String(s.studio_name || '').toLowerCase().includes(town))
+                : r.rows;
+            const ids = studios.map((s: any) => s.id);
+            const ratesMap = new Map<string, any[]>();
+            if (ids.length > 0) {
+                const rr = await pool.query(
+                    `SELECT * FROM public.photo_print_studio_rates WHERE studio_id = ANY($1::uuid[]) AND is_active = TRUE ORDER BY sort_order ASC, wholesale_price ASC`,
+                    [ids]
+                );
+                for (const row of rr.rows) {
+                    const arr = ratesMap.get(row.studio_id) || [];
+                    arr.push(row);
+                    ratesMap.set(row.studio_id, arr);
+                }
+            }
+            return res.status(200).json({
+                studios: studios.map((s: any) => ({ ...s, rates: ratesMap.get(s.id) || [] })),
+            });
+        }
+
+        if (action === 'print_studio_rate_save' && req.method === 'POST') {
+            const { id, studioId, name, category, sizeLabel, finish, wholesalePrice, turnaroundHours, isActive, sortOrder } = req.body || {};
+            if (!studioId || !name || !sizeLabel) return res.status(400).json({ error: 'studioId, name, and sizeLabel are required.' });
+            const cleanPrice = round2(Math.max(0, Number(wholesalePrice || 0)));
+            if (id) {
+                const r = await pool.query(`
+                    UPDATE public.photo_print_studio_rates
+                       SET name = $2, category = $3, size_label = $4, finish = $5,
+                           wholesale_price = $6, turnaround_hours = $7, is_active = $8,
+                           sort_order = $9, updated_at = NOW()
+                     WHERE id = $1 AND studio_id = $10
+                     RETURNING *
+                `, [id, String(name).trim().slice(0, 120), String(category || 'print'), String(sizeLabel).trim().slice(0, 60), String(finish || 'glossy'), cleanPrice, Math.max(1, Number(turnaroundHours || 24)), isActive !== false, Number(sortOrder || 0), studioId]);
+                return res.status(200).json({ rate: r.rows[0] });
+            }
+            const r = await pool.query(`
+                INSERT INTO public.photo_print_studio_rates (studio_id, name, category, size_label, finish, wholesale_price, turnaround_hours, is_active, sort_order)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+                RETURNING *
+            `, [studioId, String(name).trim().slice(0, 120), String(category || 'print'), String(sizeLabel).trim().slice(0, 60), String(finish || 'glossy'), cleanPrice, Math.max(1, Number(turnaroundHours || 24)), isActive !== false, Number(sortOrder || 0)]);
+            return res.status(200).json({ rate: r.rows[0] });
+        }
+
+        if (action === 'print_studio_rate_delete' && req.method === 'POST') {
+            const { id, studioId } = req.body || {};
+            if (!id || !studioId) return res.status(400).json({ error: 'id and studioId are required.' });
+            await pool.query(`DELETE FROM public.photo_print_studio_rates WHERE id = $1 AND studio_id = $2`, [id, studioId]);
+            return res.status(200).json({ ok: true });
+        }
+
+        if (action === 'lab_job_create' && req.method === 'POST') {
+            const {
+                studioId,
+                photographerId,
+                sourceOrderId,
+                urgency = 'standard',
+                fulfillmentMethod = 'pickup',
+                deliveryAddress = '',
+                paymentMethod = 'pay_on_pickup',
+                notes = '',
+                items = [],
+            } = req.body || {};
+            if (!studioId || !photographerId || !Array.isArray(items) || items.length === 0) {
+                return res.status(400).json({ error: 'studioId, photographerId, and at least one print item are required.' });
+            }
+
+            const [studioRes, phRes, settingsRow] = await Promise.all([
+                pool.query(`SELECT * FROM public.photo_print_studios WHERE id = $1 LIMIT 1`, [studioId]),
+                pool.query(`SELECT * FROM public.photo_photographers WHERE id = $1 LIMIT 1`, [photographerId]),
+                getSettingsRow(pool),
+            ]);
+            const studio = studioRes.rows[0];
+            const photographer = phRes.rows[0];
+            if (!studio || !studio.is_active) return res.status(404).json({ error: 'Print Studio not found or inactive.' });
+            if (!photographer) return res.status(404).json({ error: 'Photographer profile not found.' });
+
+            const ratesRes = await pool.query(`SELECT * FROM public.photo_print_studio_rates WHERE studio_id = $1`, [studio.id]);
+            const rateMap = new Map<string, any>(ratesRes.rows.map((r: any) => [String(r.id), r]));
+
+            const resolvedItems: Array<{
+                photoId: string | null;
+                originalPath: string | null;
+                thumbUrl: string | null;
+                fileName: string;
+                rateId: string | null;
+                productName: string;
+                sizeLabel: string;
+                finish: string;
+                frameColor: string | null;
+                quantity: number;
+                unitPrice: number;
+                lineTotal: number;
+                notes: string | null;
+            }> = [];
+
+            for (let idx = 0; idx < items.length; idx++) {
+                const it = items[idx];
+                const qty = Math.min(500, Math.max(1, Math.floor(Number(it.quantity) || 1)));
+                const rate = it.rateId ? rateMap.get(String(it.rateId)) : null;
+                const unitPrice = round2(rate ? Number(rate.wholesale_price || 0) : Math.max(0, Number(it.unitPrice || 0)));
+                const productName = rate ? String(rate.name) : String(it.productName || 'Lab Print').slice(0, 120);
+                const sizeLabel = rate ? String(rate.size_label) : String(it.sizeLabel || '5×7"').slice(0, 60);
+                const finish = String(it.finish || rate?.finish || 'glossy').slice(0, 40);
+
+                let originalPath: string | null = null;
+                let thumbUrl: string | null = it.thumbUrl || null;
+                let fileName = String(it.fileName || `photo_${idx + 1}.jpg`).slice(0, 180);
+
+                if (it.photoId) {
+                    const pRow = (await pool.query(`SELECT original_path, thumb_url, preview_url, caption FROM public.photo_items WHERE id = $1 LIMIT 1`, [it.photoId])).rows[0];
+                    if (pRow) {
+                        originalPath = pRow.original_path;
+                        thumbUrl = thumbUrl || pRow.thumb_url || pRow.preview_url;
+                        if (pRow.caption) fileName = String(pRow.caption).slice(0, 180);
+                    }
+                } else if (it.originalBase64) {
+                    const ext = String(it.originalExt || 'jpg').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'jpg';
+                    originalPath = `lab-uploads/${studio.id}/${photographer.id}/${Date.now()}_${idx}_${crypto.randomBytes(3).toString('hex')}.${ext}`;
+                    const contentType = String(it.originalContentType || 'image/jpeg');
+                    const sizeBytes = Buffer.byteLength(String(it.originalBase64), 'base64');
+                    await saveOriginalFile(pool, originalPath, contentType, String(it.originalBase64), sizeBytes);
+                }
+
+                resolvedItems.push({
+                    photoId: it.photoId || null,
+                    originalPath,
+                    thumbUrl,
+                    fileName,
+                    rateId: rate ? String(rate.id) : null,
+                    productName,
+                    sizeLabel,
+                    finish,
+                    frameColor: it.frameColor ? String(it.frameColor).slice(0, 40) : null,
+                    quantity: qty,
+                    unitPrice,
+                    lineTotal: round2(unitPrice * qty),
+                    notes: it.notes ? String(it.notes).slice(0, 240) : null,
+                });
+            }
+
+            const subtotal = round2(resolvedItems.reduce((s, i) => s + i.lineTotal, 0));
+            const expressFee = urgency === 'express' ? round2(Number(studio.express_fee || 0)) : 0;
+            const deliveryFee = fulfillmentMethod === 'delivery' ? round2(Number(studio.delivery_fee || 0)) : 0;
+            const grossAmount = round2(subtotal + expressFee + deliveryFee);
+
+            const labCommissionPct = Math.min(100, Math.max(0, Number(settingsRow.lab_commission_pct ?? 3)));
+            const platformCommission = round2(grossAmount * (labCommissionPct / 100));
+            const studioEarning = round2(grossAmount - platformCommission);
+
+            const cleanPayMethod = paymentMethod === 'wallet' ? 'wallet' : paymentMethod === 'mpesa' ? 'mpesa' : 'pay_on_pickup';
+            let paymentStatus: 'pending' | 'paid' = 'pending';
+
+            if (cleanPayMethod === 'wallet') {
+                const avail = Number(photographer.available_balance || 0);
+                if (avail < grossAmount) {
+                    return res.status(400).json({
+                        error: `Insufficient photographer wallet balance (Available: KES ${avail.toLocaleString()}, Required: KES ${grossAmount.toLocaleString()}). Choose "Pay on Pickup" or top up via sales.`,
+                    });
+                }
+                await pool.query(
+                    `UPDATE public.photo_photographers SET available_balance = available_balance - $2, updated_at = NOW() WHERE id = $1`,
+                    [photographer.id, grossAmount]
+                );
+                await pool.query(
+                    `UPDATE public.photo_print_studios SET available_balance = available_balance + $2, total_earned = total_earned + $2, updated_at = NOW() WHERE id = $1`,
+                    [studio.id, studioEarning]
+                );
+                paymentStatus = 'paid';
+            }
+
+            const jobRef = `LAB-${Date.now().toString(36).toUpperCase().slice(-5)}${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+            const jobRes = await pool.query(`
+                INSERT INTO public.photo_lab_jobs (
+                    job_ref, studio_id, photographer_id, source_order_id,
+                    photographer_name, photographer_phone, urgency, fulfillment_method, delivery_address, notes,
+                    subtotal, express_fee, delivery_fee, gross_amount,
+                    lab_commission_pct, platform_commission, studio_earning,
+                    payment_method, payment_status, status
+                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,'submitted')
+                RETURNING *
+            `, [
+                jobRef, studio.id, photographer.id, sourceOrderId || null,
+                photographer.business_name || photographer.display_name, photographer.phone_number,
+                urgency === 'express' ? 'express' : 'standard',
+                fulfillmentMethod === 'delivery' ? 'delivery' : 'pickup',
+                deliveryAddress ? String(deliveryAddress).trim().slice(0, 300) : null,
+                notes ? String(notes).trim().slice(0, 400) : null,
+                subtotal, expressFee, deliveryFee, grossAmount,
+                labCommissionPct, platformCommission, studioEarning,
+                cleanPayMethod, paymentStatus,
+            ]);
+            const job = jobRes.rows[0];
+
+            for (const ri of resolvedItems) {
+                await pool.query(`
+                    INSERT INTO public.photo_lab_job_items (
+                        job_id, photo_id, original_path, thumb_url, file_name, rate_id,
+                        product_name, size_label, finish, frame_color, quantity, unit_price, line_total, notes
+                    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+                `, [
+                    job.id, ri.photoId, ri.originalPath, ri.thumbUrl, ri.fileName, ri.rateId,
+                    ri.productName, ri.sizeLabel, ri.finish, ri.frameColor, ri.quantity, ri.unitPrice, ri.lineTotal, ri.notes,
+                ]);
+            }
+
+            // If forwarded from a client print order, move client order to 'printing'
+            if (sourceOrderId) {
+                await pool.query(
+                    `UPDATE public.photo_orders SET fulfillment_status = 'printing', fulfillment_notes = $2, updated_at = NOW() WHERE id = $1`,
+                    [sourceOrderId, `Sent to ${studio.studio_name} (${jobRef})`]
+                ).catch(() => {});
+            }
+
+            return res.status(200).json({ job: { ...job, items: resolvedItems } });
+        }
+
+        if (action === 'lab_jobs_list') {
+            const studioId = String(req.query.studioId || '');
+            const photographerId = String(req.query.photographerId || '');
+            if (!studioId && !photographerId) return res.status(400).json({ error: 'studioId or photographerId is required.' });
+
+            const q = studioId
+                ? `SELECT j.*, s.studio_name, s.town AS studio_town, s.phone_number AS studio_phone
+                   FROM public.photo_lab_jobs j
+                   LEFT JOIN public.photo_print_studios s ON s.id = j.studio_id
+                   WHERE j.studio_id = $1 ORDER BY CASE WHEN j.urgency = 'express' AND j.status NOT IN ('collected') THEN 0 ELSE 1 END, j.created_at DESC LIMIT 200`
+                : `SELECT j.*, s.studio_name, s.town AS studio_town, s.phone_number AS studio_phone
+                   FROM public.photo_lab_jobs j
+                   LEFT JOIN public.photo_print_studios s ON s.id = j.studio_id
+                   WHERE j.photographer_id = $1 ORDER BY j.created_at DESC LIMIT 200`;
+            const jobsRes = await pool.query(q, [studioId || photographerId]);
+            const jobIds = jobsRes.rows.map((j: any) => j.id);
+            const itemsMap = new Map<string, any[]>();
+            if (jobIds.length > 0) {
+                const itRes = await pool.query(
+                    `SELECT * FROM public.photo_lab_job_items WHERE job_id = ANY($1::uuid[]) ORDER BY created_at ASC`,
+                    [jobIds]
+                );
+                for (const row of itRes.rows) {
+                    const arr = itemsMap.get(row.job_id) || [];
+                    arr.push(row);
+                    itemsMap.set(row.job_id, arr);
+                }
+            }
+            return res.status(200).json({
+                jobs: jobsRes.rows.map((j: any) => ({ ...j, items: itemsMap.get(j.id) || [] })),
+            });
+        }
+
+        if (action === 'lab_job_status' && req.method === 'POST') {
+            const { jobId, studioId, status } = req.body || {};
+            const allowed = new Set(['submitted', 'printing', 'framing', 'ready', 'dispatched', 'collected']);
+            if (!jobId || !studioId || !allowed.has(String(status))) {
+                return res.status(400).json({ error: 'Valid jobId, studioId, and status are required.' });
+            }
+            const r = await pool.query(
+                `UPDATE public.photo_lab_jobs SET status = $3, updated_at = NOW() WHERE id = $1 AND studio_id = $2 RETURNING *`,
+                [jobId, studioId, String(status)]
+            );
+            const job = r.rows[0];
+            // Sync back to originating client print order if linked
+            if (job?.source_order_id) {
+                const mappedClientStatus = status === 'ready' ? 'ready'
+                    : status === 'dispatched' ? 'dispatched'
+                    : status === 'collected' ? 'ready'
+                    : 'printing';
+                await pool.query(
+                    `UPDATE public.photo_orders SET fulfillment_status = $2, updated_at = NOW() WHERE id = $1`,
+                    [job.source_order_id, mappedClientStatus]
+                ).catch(() => {});
+            }
+            return res.status(200).json({ job });
+        }
+
+        if (action === 'lab_job_mark_paid' && req.method === 'POST') {
+            const { jobId, studioId } = req.body || {};
+            if (!jobId || !studioId) return res.status(400).json({ error: 'jobId and studioId are required.' });
+            const r = await pool.query(
+                `UPDATE public.photo_lab_jobs SET payment_status = 'paid', updated_at = NOW() WHERE id = $1 AND studio_id = $2 AND payment_status <> 'paid' RETURNING *`,
+                [jobId, studioId]
+            );
+            if (r.rows[0]) {
+                const earning = Number(r.rows[0].studio_earning || 0);
+                await pool.query(
+                    `UPDATE public.photo_print_studios SET available_balance = available_balance + $2, total_earned = total_earned + $2, updated_at = NOW() WHERE id = $1`,
+                    [studioId, earning]
+                );
+            }
+            return res.status(200).json({ ok: true });
+        }
+
+        if (action === 'lab_item_download' && req.method === 'GET') {
+            const itemId = String(req.query.itemId || '');
+            const studioId = String(req.query.studioId || '');
+            if (!itemId || !studioId) return res.status(400).json({ error: 'itemId and studioId are required.' });
+            const r = await pool.query(`
+                SELECT li.*, j.studio_id, pi.original_path AS photo_original_path
+                FROM public.photo_lab_job_items li
+                JOIN public.photo_lab_jobs j ON j.id = li.job_id
+                LEFT JOIN public.photo_items pi ON pi.id = li.photo_id
+                WHERE li.id = $1 AND j.studio_id = $2
+                LIMIT 1
+            `, [itemId, studioId]);
+            const row = r.rows[0];
+            if (!row) return res.status(404).json({ error: 'Lab print item not found.' });
+            const origPath = row.original_path || row.photo_original_path;
+            if (!origPath) return res.status(404).json({ error: 'Original high-res file not attached.' });
+            const file = await readOriginalFile(pool, origPath);
+            if (!file) return res.status(404).json({ error: 'Original file missing from storage.' });
+            const cleanSize = String(row.size_label || 'print').replace(/[^a-z0-9]+/gi, '_');
+            const cleanFinish = String(row.finish || 'glossy').replace(/[^a-z0-9]+/gi, '_');
+            const base = String(row.file_name || 'photo').replace(/\.[^.]+$/, '').replace(/[^a-z0-9_-]+/gi, '_').slice(0, 32);
+            const downloadName = `${cleanSize}_${cleanFinish}_x${row.quantity || 1}_${base}.jpg`;
+            res.setHeader('Content-Type', file.contentType);
+            res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
             return res.status(200).send(file.buffer);
         }
 

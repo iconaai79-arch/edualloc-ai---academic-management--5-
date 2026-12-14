@@ -8031,6 +8031,7 @@ export interface PhotoMarketplaceSettings {
     smartHdCompression?: boolean;
     bookingCommissionPct?: number;
     printCommissionPct?: number;
+    labCommissionPct?: number;
     updatedAt?: string;
 }
 
@@ -8140,6 +8141,89 @@ export interface PhotoPrintOrderItem {
     previewUrl?: string | null;
     caption?: string | null;
     album?: string | null;
+}
+
+export type PhotoLabJobStatus = 'submitted' | 'printing' | 'framing' | 'ready' | 'dispatched' | 'collected';
+
+export interface PhotoPrintStudioRate {
+    id: string;
+    studioId: string;
+    name: string;
+    category: PhotoPrintCategory;
+    sizeLabel: string;
+    finish: string;
+    wholesalePrice: number;
+    turnaroundHours: number;
+    isActive: boolean;
+    sortOrder?: number;
+}
+
+export interface PhotoPrintStudio {
+    id: string;
+    userId: string;
+    studioName: string;
+    ownerName?: string | null;
+    phoneNumber: string;
+    mpesaPhoneNumber?: string | null;
+    email?: string | null;
+    town: string;
+    address?: string | null;
+    workingHours?: string | null;
+    expressFee: number;
+    deliveryFee: number;
+    isVerified: boolean;
+    isActive: boolean;
+    availableBalance: number;
+    totalEarned: number;
+    rates?: PhotoPrintStudioRate[];
+    createdAt?: string;
+}
+
+export interface PhotoLabJobItem {
+    id: string;
+    jobId: string;
+    photoId?: string | null;
+    originalPath?: string | null;
+    thumbUrl?: string | null;
+    fileName?: string | null;
+    rateId?: string | null;
+    productName: string;
+    sizeLabel: string;
+    finish: string;
+    frameColor?: string | null;
+    quantity: number;
+    unitPrice: number;
+    lineTotal: number;
+    notes?: string | null;
+}
+
+export interface PhotoLabJob {
+    id: string;
+    jobRef: string;
+    studioId: string;
+    studioName?: string | null;
+    studioTown?: string | null;
+    studioPhone?: string | null;
+    photographerId: string;
+    sourceOrderId?: string | null;
+    photographerName?: string | null;
+    photographerPhone?: string | null;
+    urgency: 'standard' | 'express';
+    fulfillmentMethod: 'pickup' | 'delivery';
+    deliveryAddress?: string | null;
+    notes?: string | null;
+    subtotal: number;
+    expressFee: number;
+    deliveryFee: number;
+    grossAmount: number;
+    labCommissionPct: number;
+    platformCommission: number;
+    studioEarning: number;
+    paymentMethod: 'wallet' | 'mpesa' | 'pay_on_pickup';
+    paymentStatus: 'pending' | 'paid';
+    status: PhotoLabJobStatus;
+    items: PhotoLabJobItem[];
+    createdAt?: string;
 }
 
 export interface PhotoOrder {
