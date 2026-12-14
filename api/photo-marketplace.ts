@@ -189,8 +189,24 @@ const ensureAuxTables = async (pool: any) => {
                 is_active BOOLEAN NOT NULL DEFAULT TRUE,
                 available_balance NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
                 total_earned NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                total_withdrawn NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            ALTER TABLE public.photo_print_studios
+                ADD COLUMN IF NOT EXISTS total_withdrawn NUMERIC(12, 2) NOT NULL DEFAULT 0.00;
+            CREATE TABLE IF NOT EXISTS public.photo_print_studio_withdrawals (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                studio_id UUID NOT NULL REFERENCES public.photo_print_studios(id) ON DELETE CASCADE,
+                gross_amount NUMERIC(12, 2) NOT NULL,
+                transfer_fee NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                net_amount NUMERIC(12, 2) NOT NULL,
+                mpesa_phone_number VARCHAR(30) NOT NULL,
+                status VARCHAR(25) NOT NULL DEFAULT 'requested',
+                provider_reference VARCHAR(120),
+                failure_reason TEXT,
+                requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                processed_at TIMESTAMPTZ
             );
             CREATE TABLE IF NOT EXISTS public.photo_print_studio_rates (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -2018,6 +2034,113 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             res.setHeader('Content-Type', file.contentType);
             res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
             return res.status(200).send(file.buffer);
+        }
+
+        if (action === 'print_studio_admin_list') {
+            const r = await pool.query(`SELECT * FROM public.photo_print_studios ORDER BY created_at DESC LIMIT 200`);
+            return res.status(200).json({ studios: r.rows });
+        }
+
+        if (action === 'print_studio_admin_toggle' && req.method === 'POST') {
+            const { studioId, isVerified, isActive } = req.body || {};
+            if (!studioId) return res.status(400).json({ error: 'studioId is required.' });
+            await pool.query(
+                `UPDATE public.photo_print_studios
+                    SET is_verified = COALESCE($2, is_verified),
+                        is_active = COALESCE($3, is_active),
+                        updated_at = NOW()
+                  WHERE id = $1`,
+                [studioId, typeof isVerified === 'boolean' ? isVerified : null, typeof isActive === 'boolean' ? isActive : null]
+            );
+            return res.status(200).json({ ok: true });
+        }
+
+        if (action === 'print_studio_withdrawals_list') {
+            const studioId = String(req.query.studioId || '');
+            if (studioId) {
+                const r = await pool.query(
+                    `SELECT * FROM public.photo_print_studio_withdrawals WHERE studio_id = $1 ORDER BY requested_at DESC LIMIT 100`,
+                    [studioId]
+                );
+                return res.status(200).json({ withdrawals: r.rows });
+            }
+            const r = await pool.query(`
+                SELECT w.*, s.studio_name, s.town AS studio_town
+                FROM public.photo_print_studio_withdrawals w
+                LEFT JOIN public.photo_print_studios s ON s.id = w.studio_id
+                WHERE w.status IN ('requested', 'approved', 'processing')
+                ORDER BY w.requested_at ASC
+            `);
+            return res.status(200).json({ withdrawals: r.rows });
+        }
+
+        if (action === 'print_studio_withdraw_request' && req.method === 'POST') {
+            const { studioId, amount } = req.body || {};
+            const gross = round2(Number(amount || 0));
+            if (!studioId || !isFinite(gross) || gross <= 0) return res.status(400).json({ error: 'Enter a valid withdrawal amount.' });
+
+            const [settingsRow, stRes] = await Promise.all([
+                getSettingsRow(pool),
+                pool.query(`SELECT * FROM public.photo_print_studios WHERE id = $1 LIMIT 1`, [studioId]),
+            ]);
+            const studio = stRes.rows[0];
+            if (!studio) return res.status(404).json({ error: 'Print Studio not found.' });
+            const minW = Number(settingsRow.min_withdrawal ?? 200);
+            if (gross < minW) return res.status(400).json({ error: `Minimum withdrawal is KES ${minW}.` });
+            if (gross > Number(studio.available_balance || 0)) return res.status(400).json({ error: 'Insufficient available balance.' });
+
+            const transferFee = await computePayoutFee(pool, gross);
+            const net = round2(Math.max(0, gross - transferFee));
+            if (net <= 0) return res.status(400).json({ error: 'Amount must exceed the NCBA transfer fee.' });
+
+            const upd = await pool.query(
+                `UPDATE public.photo_print_studios SET available_balance = available_balance - $2, updated_at = NOW() WHERE id = $1 AND available_balance >= $2 RETURNING id`,
+                [studio.id, gross]
+            );
+            if (!upd.rows.length) return res.status(400).json({ error: 'Insufficient available balance.' });
+
+            const wRes = await pool.query(`
+                INSERT INTO public.photo_print_studio_withdrawals (studio_id, gross_amount, transfer_fee, net_amount, mpesa_phone_number, status)
+                VALUES ($1,$2,$3,$4,$5,'requested')
+                RETURNING *
+            `, [studio.id, gross, transferFee, net, studio.mpesa_phone_number || studio.phone_number]);
+            return res.status(200).json({ withdrawal: wRes.rows[0] });
+        }
+
+        if (action === 'print_studio_withdraw_complete' && req.method === 'POST') {
+            const { withdrawalId, providerReference } = req.body || {};
+            if (!withdrawalId) return res.status(400).json({ error: 'withdrawalId is required.' });
+            const r = await pool.query(`
+                UPDATE public.photo_print_studio_withdrawals
+                   SET status = 'completed', provider_reference = $2, processed_at = NOW()
+                 WHERE id = $1 AND status IN ('requested', 'approved', 'processing')
+                 RETURNING *
+            `, [withdrawalId, providerReference || null]);
+            if (r.rows[0]) {
+                await pool.query(
+                    `UPDATE public.photo_print_studios SET total_withdrawn = COALESCE(total_withdrawn, 0) + $2, updated_at = NOW() WHERE id = $1`,
+                    [r.rows[0].studio_id, Number(r.rows[0].gross_amount || 0)]
+                );
+            }
+            return res.status(200).json({ ok: true });
+        }
+
+        if (action === 'print_studio_withdraw_reject' && req.method === 'POST') {
+            const { withdrawalId, reason } = req.body || {};
+            if (!withdrawalId) return res.status(400).json({ error: 'withdrawalId is required.' });
+            const r = await pool.query(`
+                UPDATE public.photo_print_studio_withdrawals
+                   SET status = 'rejected', failure_reason = $2, processed_at = NOW()
+                 WHERE id = $1 AND status IN ('requested', 'approved', 'processing')
+                 RETURNING *
+            `, [withdrawalId, reason || 'Rejected by admin']);
+            if (r.rows[0]) {
+                await pool.query(
+                    `UPDATE public.photo_print_studios SET available_balance = available_balance + $2, updated_at = NOW() WHERE id = $1`,
+                    [r.rows[0].studio_id, Number(r.rows[0].gross_amount || 0)]
+                );
+            }
+            return res.status(200).json({ ok: true });
         }
 
         return res.status(400).json({ error: `Unknown action: ${action}` });

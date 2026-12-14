@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
     ArrowLeft, CheckCircle2, Clock, Download, Frame, Image as ImageIcon,
-    MapPin, MessageSquare, Plus, Printer, RefreshCw, Send, Settings, Trash2, Zap
+    MapPin, MessageSquare, Plus, Printer, RefreshCw, Send, Settings, Trash2, Wallet, X, Zap
 } from 'lucide-react';
 import { photoMarketplaceService } from '../../services/photoMarketplaceService';
 import { apiService } from '../../services/apiService';
 import type {
-    PhotoLabJob, PhotoLabJobStatus, PhotoPrintCategory, PhotoPrintStudio, PhotoPrintStudioRate, User
+    PhotoLabJob, PhotoLabJobStatus, PhotoPrintCategory, PhotoPrintStudio, PhotoPrintStudioRate,
+    PhotoPrintStudioWithdrawal, User
 } from '../../types';
 
 interface Props {
@@ -39,9 +40,16 @@ export const PrintStudioDashboard: React.FC<Props> = ({ currentUser, onBack }) =
     const [studio, setStudio] = useState<PhotoPrintStudio | null>(null);
     const [rates, setRates] = useState<PhotoPrintStudioRate[]>([]);
     const [jobs, setJobs] = useState<PhotoLabJob[]>([]);
+    const [withdrawals, setWithdrawals] = useState<PhotoPrintStudioWithdrawal[]>([]);
     const [loading, setLoading] = useState(true);
-    const [tab, setTab] = useState<'jobs' | 'rates' | 'profile'>('jobs');
+    const [tab, setTab] = useState<'jobs' | 'rates' | 'payouts' | 'profile'>('jobs');
     const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+    // Withdrawal modal
+    const [showWithdrawModal, setShowWithdrawModal] = useState(false);
+    const [withdrawAmt, setWithdrawAmt] = useState('');
+    const [withdrawPreview, setWithdrawPreview] = useState<{ transferFee: number; netAmount: number } | null>(null);
+    const [requestingWithdraw, setRequestingWithdraw] = useState(false);
 
     // Registration / Profile Form
     const [studioName, setStudioName] = useState('');
@@ -88,8 +96,12 @@ export const PrintStudioDashboard: React.FC<Props> = ({ currentUser, onBack }) =
                 setWorkingHours(st.workingHours || 'Mon–Sat 8:00 AM – 7:00 PM');
                 setExpressFee(st.expressFee);
                 setDeliveryFee(st.deliveryFee);
-                const jList = await photoMarketplaceService.listLabJobsForStudio(st.id).catch(() => []);
+                const [jList, wList] = await Promise.all([
+                    photoMarketplaceService.listLabJobsForStudio(st.id).catch(() => []),
+                    photoMarketplaceService.listPrintStudioWithdrawals(st.id).catch(() => []),
+                ]);
                 setJobs(jList);
+                setWithdrawals(wList);
             }
         } catch (err: any) {
             flash('err', err?.message || 'Failed to load Print Studio.');
@@ -99,6 +111,33 @@ export const PrintStudioDashboard: React.FC<Props> = ({ currentUser, onBack }) =
     }, [currentUser.id, currentUser.name]);
 
     useEffect(() => { loadAll(); }, [loadAll]);
+
+    useEffect(() => {
+        const amt = Number(withdrawAmt);
+        if (!amt || amt <= 0) { setWithdrawPreview(null); return; }
+        let cancelled = false;
+        photoMarketplaceService.previewWithdrawal(amt)
+            .then(p => { if (!cancelled) setWithdrawPreview(p); })
+            .catch(() => { if (!cancelled) setWithdrawPreview(null); });
+        return () => { cancelled = true; };
+    }, [withdrawAmt]);
+
+    const handleRequestWithdraw = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!studio) return;
+        setRequestingWithdraw(true);
+        try {
+            await photoMarketplaceService.requestPrintStudioWithdrawal(studio.id, Number(withdrawAmt));
+            setShowWithdrawModal(false);
+            setWithdrawAmt('');
+            flash('ok', 'Withdrawal request submitted! Super Admin will disburse via NCBA M-Pesa.');
+            await loadAll();
+        } catch (err: any) {
+            flash('err', err?.message || 'Withdrawal request failed.');
+        } finally {
+            setRequestingWithdraw(false);
+        }
+    };
 
     const handleSaveStudio = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -263,9 +302,15 @@ export const PrintStudioDashboard: React.FC<Props> = ({ currentUser, onBack }) =
                         </div>
                     </div>
                     {studio && (
-                        <button onClick={loadAll} className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200" title="Refresh queue">
-                            <RefreshCw className="w-4 h-4" />
-                        </button>
+                        <div className="flex items-center gap-2">
+                            <button onClick={() => { setWithdrawAmt(String(Math.floor(studio.availableBalance))); setShowWithdrawModal(true); }}
+                                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-wider inline-flex items-center gap-1.5">
+                                <Wallet className="w-4 h-4" /> Withdraw
+                            </button>
+                            <button onClick={loadAll} className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200" title="Refresh queue">
+                                <RefreshCw className="w-4 h-4" />
+                            </button>
+                        </div>
                     )}
                 </div>
             </header>
@@ -349,6 +394,9 @@ export const PrintStudioDashboard: React.FC<Props> = ({ currentUser, onBack }) =
                             </button>
                             <button onClick={() => setTab('rates')} className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 ${tab === 'rates' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800'}`}>
                                 <Frame className="w-4 h-4" /> Wholesale Rate Card ({rates.length})
+                            </button>
+                            <button onClick={() => setTab('payouts')} className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 ${tab === 'payouts' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800'}`}>
+                                <Wallet className="w-4 h-4" /> Payouts ({withdrawals.length})
                             </button>
                             <button onClick={() => setTab('profile')} className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 ${tab === 'profile' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800'}`}>
                                 <Settings className="w-4 h-4" /> Studio Profile
@@ -554,7 +602,40 @@ export const PrintStudioDashboard: React.FC<Props> = ({ currentUser, onBack }) =
                             </div>
                         )}
 
-                        {/* TAB 3: STUDIO PROFILE */}
+                        {/* TAB 3: PAYOUTS */}
+                        {tab === 'payouts' && (
+                            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 space-y-4">
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                    <div>
+                                        <h3 className="text-base font-black">M-Pesa Payouts (NCBA B2C)</h3>
+                                        <p className="text-xs text-slate-500">Available balance: <b className="text-emerald-600">{fmt(studio.availableBalance)}</b> · Total withdrawn: <b>{fmt(studio.totalWithdrawn || 0)}</b></p>
+                                    </div>
+                                    <button onClick={() => { setWithdrawAmt(String(Math.floor(studio.availableBalance))); setShowWithdrawModal(true); }}
+                                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase">
+                                        Request M-Pesa Withdrawal
+                                    </button>
+                                </div>
+                                {withdrawals.length === 0 ? (
+                                    <p className="text-xs text-slate-400 py-6 text-center">No withdrawal requests yet.</p>
+                                ) : (
+                                    <div className="space-y-2">
+                                        {withdrawals.map(w => (
+                                            <div key={w.id} className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                                <div>
+                                                    <p className="font-black">Net {fmt(w.netAmount)} <span className="text-slate-400 font-normal">(Gross {fmt(w.grossAmount)} · Fee {fmt(w.transferFee)})</span></p>
+                                                    <p className="text-[11px] text-slate-500">To {w.mpesaPhoneNumber}{w.providerReference ? ` · Ref: ${w.providerReference}` : ''}</p>
+                                                </div>
+                                                <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase ${
+                                                    w.status === 'completed' ? 'bg-emerald-100 text-emerald-700' : w.status === 'rejected' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'
+                                                }`}>{w.status}</span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {/* TAB 4: STUDIO PROFILE */}
                         {tab === 'profile' && (
                             <form onSubmit={handleSaveStudio} className="max-w-2xl bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 space-y-4">
                                 <h3 className="text-base font-black">Print Studio Details</h3>
@@ -596,6 +677,34 @@ export const PrintStudioDashboard: React.FC<Props> = ({ currentUser, onBack }) =
                     </>
                 )}
             </main>
+
+            {/* WITHDRAW MODAL */}
+            {showWithdrawModal && studio && (
+                <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => !requestingWithdraw && setShowWithdrawModal(false)}>
+                    <form onSubmit={handleRequestWithdraw} className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 space-y-4" onClick={e => e.stopPropagation()}>
+                        <div className="flex items-center justify-between">
+                            <h3 className="text-base font-black">Withdraw Lab Earnings to M-Pesa</h3>
+                            <button type="button" onClick={() => setShowWithdrawModal(false)}><X className="w-5 h-5" /></button>
+                        </div>
+                        <p className="text-xs text-slate-500">Available balance: <b className="text-emerald-600">{fmt(studio.availableBalance)}</b> · Payout M-Pesa: <b>{studio.mpesaPhoneNumber || studio.phoneNumber}</b></p>
+                        <label className="block space-y-1">
+                            <span className="text-[10px] font-black uppercase text-slate-500">Amount to Withdraw (KES)</span>
+                            <input required type="number" min={1} max={studio.availableBalance} className="form-input w-full rounded-xl text-sm font-black"
+                                value={withdrawAmt} onChange={e => setWithdrawAmt(e.target.value)} />
+                        </label>
+                        {withdrawPreview && (
+                            <div className="p-3 rounded-2xl bg-emerald-50 text-emerald-900 text-xs space-y-1">
+                                <div className="flex justify-between"><span>NCBA Transfer Fee</span><b>{fmt(withdrawPreview.transferFee)}</b></div>
+                                <div className="flex justify-between text-sm font-black border-t border-emerald-200 pt-1"><span>You Receive via M-Pesa</span><span>{fmt(withdrawPreview.netAmount)}</span></div>
+                            </div>
+                        )}
+                        <button type="submit" disabled={requestingWithdraw || Number(withdrawAmt) <= 0}
+                            className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-wider disabled:opacity-50">
+                            {requestingWithdraw ? 'Submitting...' : 'Confirm Withdrawal Request'}
+                        </button>
+                    </form>
+                </div>
+            )}
         </div>
     );
 };

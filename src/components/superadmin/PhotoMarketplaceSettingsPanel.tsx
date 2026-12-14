@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { photoMarketplaceService, splitSale, DEFAULT_PHOTO_SETTINGS } from '../../services/photoMarketplaceService';
 import { ncbaOpenBankingService } from '../../services/ncbaOpenBankingService';
 import { apiService } from '../../services/apiService';
-import type { NcbaConfig, Photographer, PhotoMarketplaceSettings, PhotoWithdrawal } from '../../types';
+import type { NcbaConfig, Photographer, PhotoMarketplaceSettings, PhotoPrintStudio, PhotoPrintStudioWithdrawal, PhotoWithdrawal } from '../../types';
 
 interface Props {
     currentUserId?: string;
@@ -26,6 +26,8 @@ export const PhotoMarketplaceSettingsPanel: React.FC<Props> = ({ currentUserId, 
     const [settings, setSettings] = useState<PhotoMarketplaceSettings>({ ...DEFAULT_PHOTO_SETTINGS });
     const [photographers, setPhotographers] = useState<Photographer[]>([]);
     const [withdrawals, setWithdrawals] = useState<Array<PhotoWithdrawal & { photographerName?: string }>>([]);
+    const [printStudios, setPrintStudios] = useState<PhotoPrintStudio[]>([]);
+    const [studioWithdrawals, setStudioWithdrawals] = useState<PhotoPrintStudioWithdrawal[]>([]);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -69,6 +71,40 @@ export const PhotoMarketplaceSettingsPanel: React.FC<Props> = ({ currentUserId, 
         }
     };
 
+    const handleStudioNcbaPayout = async (w: PhotoPrintStudioWithdrawal) => {
+        if (!window.confirm(`Send ${fmt(w.netAmount)} via NCBA M-Pesa B2C to Print Studio "${w.studioName || 'Photo Lab'}" (${w.mpesaPhoneNumber})?`)) return;
+        setDisbursingId(w.id);
+        try {
+            const digits = String(w.mpesaPhoneNumber || '').replace(/\D/g, '');
+            const mobileNumber = digits.startsWith('254') ? digits : digits.startsWith('0') ? `254${digits.slice(1)}` : `254${digits}`;
+            const uniqueRef = `LAB${Date.now().toString().slice(-8)}`;
+            const res = await ncbaOpenBankingService.sendB2cMpesaPayment({
+                beneficiaryName: w.studioName || 'Print Studio Lab',
+                mobileNumber,
+                amount: w.netAmount,
+                debitAmount: w.netAmount,
+                transactionNarration: `EduAI Print Lab Payout ${uniqueRef}`,
+                paymentReason: 'Print Studio Lab Earnings Withdrawal',
+                uniqueReferenceNumber: uniqueRef,
+                reference: uniqueRef,
+                currency: 'KES',
+            }, ncbaConfig);
+            const ncbaRef = (res as any)?.transactionId || (res as any)?.reference || (res as any)?.cbxReferenceNumber || uniqueRef;
+            await photoMarketplaceService.completePrintStudioWithdrawal(w.id, String(ncbaRef));
+            await onLogAction?.(`Disbursed Print Studio payout ${fmt(w.netAmount)} to ${w.studioName || w.mpesaPhoneNumber} via NCBA (${ncbaRef})`);
+            apiService.sendSms(
+                mobileNumber,
+                `Your EduAI Print Studio withdrawal of KES ${w.netAmount.toLocaleString()} has been sent to M-Pesa (Ref: ${ncbaRef}).`
+            ).catch(() => {});
+            flash('ok', `Sent ${fmt(w.netAmount)} to ${w.studioName || 'Print Studio'} via NCBA M-Pesa (Ref: ${ncbaRef}).`);
+            await load();
+        } catch (err: any) {
+            flash('err', `NCBA payout failed: ${err?.message || 'Check NCBA config or mark paid manually.'}`);
+        } finally {
+            setDisbursingId(null);
+        }
+    };
+
     const flash = (type: 'ok' | 'err', text: string) => {
         setMessage({ type, text });
         window.setTimeout(() => setMessage(null), 5000);
@@ -77,16 +113,20 @@ export const PhotoMarketplaceSettingsPanel: React.FC<Props> = ({ currentUserId, 
     const load = useCallback(async () => {
         setLoading(true);
         try {
-            const [s, p, w, u] = await Promise.all([
+            const [s, p, w, u, ps, sw] = await Promise.all([
                 photoMarketplaceService.getSettings(),
                 photoMarketplaceService.listPhotographers().catch(() => []),
                 photoMarketplaceService.listPendingWithdrawals().catch(() => []),
                 photoMarketplaceService.getStorageUsage().catch(() => ({ totalBytes: 0, photoCount: 0, expiredBytes: 0, expiredCount: 0 })),
+                photoMarketplaceService.listAllPrintStudiosAdmin().catch(() => []),
+                photoMarketplaceService.listPrintStudioWithdrawals().catch(() => []),
             ]);
             setSettings(s);
             setPhotographers(p);
             setWithdrawals(w);
             setStorageUsage(u);
+            setPrintStudios(ps);
+            setStudioWithdrawals(sw);
         } finally {
             setLoading(false);
         }
@@ -375,6 +415,86 @@ export const PhotoMarketplaceSettingsPanel: React.FC<Props> = ({ currentUserId, 
                                             )}
                                             <button className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-[10px] font-black uppercase"
                                                 onClick={() => setOverride(p)}>Rate</button>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </section>
+
+            {/* Partner Print Studios (Photo Labs) & Lab Payouts */}
+            <section className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 space-y-4">
+                <h3 className="text-sm font-black uppercase tracking-widest">Pending Print Studio Payouts ({studioWithdrawals.length})</h3>
+                {studioWithdrawals.length === 0 ? (
+                    <p className="text-sm text-slate-400">No pending print lab withdrawals.</p>
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-sm">
+                            <thead><tr className="text-left text-[10px] uppercase tracking-widest text-slate-400">
+                                <th className="py-2">Print Studio</th><th>M-Pesa</th><th>Gross</th><th>Transfer Fee</th><th>Net Payout</th><th></th>
+                            </tr></thead>
+                            <tbody>
+                                {studioWithdrawals.map(w => (
+                                    <tr key={w.id} className="border-t border-slate-100 dark:border-slate-800">
+                                        <td className="py-2 font-bold">{w.studioName || w.studioId.slice(0, 8)}{w.studioTown ? <span className="block text-[11px] font-normal text-slate-400">{w.studioTown}</span> : null}</td>
+                                        <td>{w.mpesaPhoneNumber}</td>
+                                        <td>{fmt(w.grossAmount)}</td>
+                                        <td>{fmt(w.transferFee)}</td>
+                                        <td className="font-black text-emerald-600">{fmt(w.netAmount)}</td>
+                                        <td className="text-right space-x-2 whitespace-nowrap">
+                                            <button disabled={disbursingId === w.id} onClick={() => handleStudioNcbaPayout(w)}
+                                                className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black uppercase disabled:opacity-50">
+                                                {disbursingId === w.id ? 'Sending...' : 'Send via NCBA'}
+                                            </button>
+                                            <button onClick={() => {
+                                                const ref = window.prompt('Enter NCBA / M-Pesa reference after paying out:');
+                                                if (ref === null) return;
+                                                act(() => photoMarketplaceService.completePrintStudioWithdrawal(w.id, ref), 'Print Studio payout marked paid.');
+                                            }} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[10px] font-black uppercase">Mark paid</button>
+                                            <button onClick={() => {
+                                                const reason = window.prompt('Reason for rejecting (returns amount to lab balance):');
+                                                if (reason === null) return;
+                                                act(() => photoMarketplaceService.rejectPrintStudioWithdrawal(w.id, reason), 'Payout rejected & balance restored.');
+                                            }} className="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 text-[10px] font-black uppercase">Reject</button>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </section>
+
+            <section className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 space-y-4">
+                <h3 className="text-sm font-black uppercase tracking-widest">Partner Print Studios / Photo Labs ({printStudios.length})</h3>
+                {printStudios.length === 0 ? (
+                    <p className="text-sm text-slate-400">No Print Studios have registered yet.</p>
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-sm">
+                            <thead><tr className="text-left text-[10px] uppercase tracking-widest text-slate-400">
+                                <th className="py-2">Studio</th><th>Town</th><th>Phone</th><th>Status</th><th>Earned</th><th>Available</th><th></th>
+                            </tr></thead>
+                            <tbody>
+                                {printStudios.map(s => (
+                                    <tr key={s.id} className="border-t border-slate-100 dark:border-slate-800">
+                                        <td className="py-2 font-bold">{s.studioName}{s.address ? <span className="block text-[11px] font-normal text-slate-400">{s.address}</span> : null}</td>
+                                        <td>{s.town}</td>
+                                        <td>{s.phoneNumber}</td>
+                                        <td>
+                                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${s.isActive ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
+                                                {s.isActive ? (s.isVerified ? 'Verified' : 'Active') : 'Paused'}
+                                            </span>
+                                        </td>
+                                        <td>{fmt(s.totalEarned)}</td>
+                                        <td>{fmt(s.availableBalance)}</td>
+                                        <td className="text-right space-x-2 whitespace-nowrap">
+                                            <button onClick={() => act(() => photoMarketplaceService.setPrintStudioAdminStatus(s.id, { isActive: !s.isActive }), s.isActive ? 'Print Studio paused.' : 'Print Studio activated.')}
+                                                className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase ${s.isActive ? 'bg-rose-50 text-rose-700' : 'bg-emerald-600 text-white'}`}>
+                                                {s.isActive ? 'Pause' : 'Activate'}
+                                            </button>
                                         </td>
                                     </tr>
                                 ))}

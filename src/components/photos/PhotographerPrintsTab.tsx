@@ -64,7 +64,7 @@ export const PhotographerPrintsTab: React.FC<Props> = ({ photographer, onPhotogr
     const [labPaymentMethod, setLabPaymentMethod] = useState<'wallet' | 'pay_on_pickup'>('pay_on_pickup');
     const [labNotes, setLabNotes] = useState('');
     const [submittingLab, setSubmittingLab] = useState(false);
-    const [batchFiles, setBatchFiles] = useState<Array<{ file: File; preview: string; rateId: string; quantity: number; finish: string }>>([]);
+    const [batchFiles, setBatchFiles] = useState<Array<{ file: File; preview: string; rateId: string; quantity: number; finish: string; width?: number; height?: number }>>([]);
 
     // Delivery & bonus settings
     const [deliveryFee, setDeliveryFee] = useState<number>(photographer.printDeliveryFee ?? 250);
@@ -240,14 +240,31 @@ export const PhotographerPrintsTab: React.FC<Props> = ({ photographer, onPhotogr
         e.target.value = '';
         if (!picked.length) return;
         const defaultRate = selectedStudio?.rates?.[0];
-        const next = picked.map(file => ({
-            file,
-            preview: URL.createObjectURL(file),
-            rateId: defaultRate?.id || '',
-            quantity: 1,
-            finish: defaultRate?.finish || 'glossy',
-        }));
-        setBatchFiles(prev => [...prev, ...next]);
+        picked.forEach(file => {
+            const preview = URL.createObjectURL(file);
+            const img = new Image();
+            img.onload = () => {
+                setBatchFiles(prev => [...prev, {
+                    file,
+                    preview,
+                    rateId: defaultRate?.id || '',
+                    quantity: 1,
+                    finish: defaultRate?.finish || 'glossy',
+                    width: img.naturalWidth,
+                    height: img.naturalHeight,
+                }]);
+            };
+            img.onerror = () => {
+                setBatchFiles(prev => [...prev, {
+                    file,
+                    preview,
+                    rateId: defaultRate?.id || '',
+                    quantity: 1,
+                    finish: defaultRate?.finish || 'glossy',
+                }]);
+            };
+            img.src = preview;
+        });
     };
 
     const handleSubmitDirectBatch = async (e: React.FormEvent) => {
@@ -779,7 +796,29 @@ export const PhotographerPrintsTab: React.FC<Props> = ({ photographer, onPhotogr
                                                 <img src={bf.preview} alt={bf.file.name} className="w-12 h-12 rounded-xl object-cover shrink-0" />
                                                 <div className="min-w-[120px] flex-1">
                                                     <p className="text-xs font-black truncate">{bf.file.name}</p>
-                                                    <p className="text-[10px] text-slate-400">{(bf.file.size / (1024 * 1024)).toFixed(2)} MB (Full-Res)</p>
+                                                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                                        <span className="text-[10px] text-slate-400">
+                                                            {(bf.file.size / (1024 * 1024)).toFixed(2)} MB
+                                                            {bf.width && bf.height ? ` · ${bf.width}×${bf.height}px` : ''}
+                                                        </span>
+                                                        {bf.width && bf.height && (() => {
+                                                            const rate = selectedStudio?.rates?.find(r => r.id === bf.rateId);
+                                                            const label = `${rate?.sizeLabel || ''} ${rate?.category || ''}`.toLowerCase();
+                                                            const isLarge = label.includes('a3') || label.includes('a2') || label.includes('canvas') || label.includes('mount');
+                                                            const minPx = Math.min(bf.width, bf.height);
+                                                            const maxPx = Math.max(bf.width, bf.height);
+                                                            const lowRes = isLarge ? (maxPx < 2400 || minPx < 1600) : (maxPx < 1200 || minPx < 800);
+                                                            return lowRes ? (
+                                                                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-black">
+                                                                    ⚠️ Low-Res for {rate?.sizeLabel || 'Large Print'}
+                                                                </span>
+                                                            ) : (
+                                                                <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[9px] font-black">
+                                                                    ✓ Print-Sharp
+                                                                </span>
+                                                            );
+                                                        })()}
+                                                    </div>
                                                 </div>
                                                 <select
                                                     value={bf.rateId}

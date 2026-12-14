@@ -6,7 +6,7 @@ import type {
     PhotoEvent, PhotoItem, PhotoLabJob, PhotoLabJobItem, PhotoLabJobStatus,
     PhotoMarketplaceSettings, PhotoOrder, PhotoPricingMode,
     PhotoPrintFulfillmentStatus, PhotoPrintOrderItem, PhotoPrintProduct,
-    PhotoPrintStudio, PhotoPrintStudioRate,
+    PhotoPrintStudio, PhotoPrintStudioRate, PhotoPrintStudioWithdrawal,
     PhotoServicePackage, PhotoWithdrawal
 } from '../types';
 
@@ -766,6 +766,7 @@ class PhotoMarketplaceService {
             isActive: r.is_active !== false,
             availableBalance: Number(r.available_balance || 0),
             totalEarned: Number(r.total_earned || 0),
+            totalWithdrawn: Number(r.total_withdrawn || 0),
             rates: Array.isArray(r.rates) ? r.rates.map((x: any) => this.mapStudioRate(x)) : undefined,
             createdAt: r.created_at,
         };
@@ -966,6 +967,112 @@ class PhotoMarketplaceService {
 
     getLabJobItemDownloadUrl(itemId: string, studioId: string): string {
         return `/api/photo-marketplace?action=lab_item_download&itemId=${encodeURIComponent(itemId)}&studioId=${encodeURIComponent(studioId)}`;
+    }
+
+    private mapStudioWithdrawal(r: any): PhotoPrintStudioWithdrawal {
+        return {
+            id: r.id,
+            studioId: r.studio_id,
+            studioName: r.studio_name,
+            studioTown: r.studio_town,
+            grossAmount: Number(r.gross_amount || 0),
+            transferFee: Number(r.transfer_fee || 0),
+            netAmount: Number(r.net_amount || 0),
+            mpesaPhoneNumber: r.mpesa_phone_number,
+            status: r.status,
+            providerReference: r.provider_reference,
+            failureReason: r.failure_reason,
+            requestedAt: r.requested_at,
+            processedAt: r.processed_at,
+        };
+    }
+
+    async listAllPrintStudiosAdmin(): Promise<PhotoPrintStudio[]> {
+        const data = await callApi<{ studios: any[] }>('print_studio_admin_list');
+        return (data.studios || []).map(s => this.mapPrintStudio(s));
+    }
+
+    async setPrintStudioAdminStatus(studioId: string, opts: { isVerified?: boolean; isActive?: boolean }): Promise<void> {
+        await callApi('print_studio_admin_toggle', { method: 'POST', body: { studioId, ...opts } });
+    }
+
+    async requestPrintStudioWithdrawal(studioId: string, amount: number): Promise<PhotoPrintStudioWithdrawal> {
+        const data = await callApi<{ withdrawal: any }>('print_studio_withdraw_request', { method: 'POST', body: { studioId, amount } });
+        return this.mapStudioWithdrawal(data.withdrawal);
+    }
+
+    async listPrintStudioWithdrawals(studioId?: string): Promise<PhotoPrintStudioWithdrawal[]> {
+        const data = await callApi<{ withdrawals: any[] }>('print_studio_withdrawals_list', {
+            query: studioId ? { studioId } : undefined,
+        });
+        return (data.withdrawals || []).map(w => this.mapStudioWithdrawal(w));
+    }
+
+    async completePrintStudioWithdrawal(withdrawalId: string, providerReference?: string): Promise<void> {
+        await callApi('print_studio_withdraw_complete', { method: 'POST', body: { withdrawalId, providerReference } });
+    }
+
+    async rejectPrintStudioWithdrawal(withdrawalId: string, reason?: string): Promise<void> {
+        await callApi('print_studio_withdraw_reject', { method: 'POST', body: { withdrawalId, reason } });
+    }
+
+    /** Opens a print-ready A4 / WhatsApp-friendly Event QR Poster with the studio's logo, Selfie Face Search callout & M-Pesa badge. */
+    printEventQrPoster(event: PhotoEvent, photographer: Photographer) {
+        const studio = photographer.businessName || photographer.displayName;
+        const accent = photographer.accentColor || '#4f46e5';
+        const galleryUrl = `${window.location.origin}/?view=photos&slug=${encodeURIComponent(event.slug)}`;
+        const qrImg = `https://api.qrserver.com/v1/create-qr-code/?size=420x420&margin=12&data=${encodeURIComponent(galleryUrl)}`;
+        const html = `<!doctype html><html><head><meta charset="utf-8"/><title>${event.title} — QR Event Poster</title>
+<style>
+@page{size:A4 portrait;margin:14mm;}
+body{font-family:system-ui,-apple-system,sans-serif;margin:0;padding:24px;background:#f8fafc;color:#0f172a;display:flex;justify-content:center;}
+.poster{width:100%;max-width:680px;background:#fff;border-radius:28px;overflow:hidden;border:3px solid ${accent};box-shadow:0 20px 50px rgba(15,23,42,.12);}
+.hero{background:linear-gradient(135deg,${accent},#0f172a);color:#fff;padding:34px 28px;text-align:center;}
+.logo{width:72px;height:72px;border-radius:18px;object-fit:cover;border:3px solid rgba(255,255,255,.35);margin-bottom:12px;background:#fff;}
+.pill{display:inline-block;padding:6px 14px;border-radius:99px;background:rgba(255,255,255,.16);font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;}
+h1{margin:12px 0 6px;font-size:30px;line-height:1.15;font-weight:900;}
+.sub{font-size:14px;opacity:.9;margin:0;}
+.body{padding:30px 28px;text-align:center;}
+.qr-wrap{display:inline-block;padding:18px;border-radius:24px;border:3px dashed ${accent};background:#fff;margin:8px 0 18px;}
+.qr-wrap img{display:block;width:270px;height:270px;}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:18px 0 22px;text-align:left;}
+.step{background:#f8fafc;border:1px solid #e2e8f0;border-radius:16px;padding:12px;}
+.step b{display:block;font-size:12px;color:${accent};margin-bottom:4px;text-transform:uppercase;}
+.step span{font-size:12px;color:#334155;line-height:1.35;}
+.code{display:inline-block;margin:8px 0 16px;padding:10px 20px;border-radius:14px;background:#fef3c7;color:#92400e;font-weight:900;font-size:16px;letter-spacing:.12em;border:1px solid #fcd34d;}
+.foot{background:#0f172a;color:#e2e8f0;padding:18px 24px;display:flex;justify-content:space-between;align-items:center;font-size:12px;}
+.url{font-family:monospace;font-size:11px;color:#64748b;word-break:break-all;margin-top:8px;}
+@media print{body{background:#fff;padding:0;}.poster{box-shadow:none;}}
+</style></head><body>
+<div class="poster">
+  <div class="hero">
+    ${photographer.logoUrl ? `<img class="logo" src="${photographer.logoUrl}" alt="${studio}"/>` : ''}
+    <div><span class="pill">${studio} · Official Event Gallery</span></div>
+    <h1>${event.title}</h1>
+    <p class="sub">${[event.venue, event.eventDate].filter(Boolean).join(' · ') || 'Scan to View, Find by Selfie & Order Your Photos'}</p>
+  </div>
+  <div class="body">
+    <p style="font-size:15px;font-weight:800;margin:0 0 6px;">📸 Scan to Find Your Photos Instantly!</p>
+    <p style="font-size:12px;color:#475569;margin:0 0 12px;">Use <b>Selfie Face Search</b> on your phone — download clean HD Soft Copies or order <b>5×7 Prints, Passports &amp; Frames</b> via M-Pesa.</p>
+    <div class="qr-wrap"><img src="${qrImg}" alt="Event QR Code"/></div>
+    ${event.visibility === 'code' && event.accessCode ? `<div><span class="code">ACCESS CODE: ${event.accessCode}</span></div>` : ''}
+    <div class="steps">
+      <div class="step"><b>1. Scan QR</b><span>Point your phone camera at the code above — no app needed.</span></div>
+      <div class="step"><b>2. Snap a Selfie</b><span>Tap "Find My Photos" to filter your shots privately on your phone.</span></div>
+      <div class="step"><b>3. Pay via M-Pesa</b><span>Unlock clean HD downloads instantly or order framed prints.</span></div>
+    </div>
+    <div style="font-size:13px;font-weight:800;color:#059669;">Soft Copies from KES ${Number(event.pricePerPhoto || 0).toLocaleString()} · Prints &amp; Frames Available</div>
+    <div class="url">${galleryUrl}</div>
+  </div>
+  <div class="foot">
+    <span><b>${studio}</b>${photographer.location ? ` · ${photographer.location}` : ''}</span>
+    <span>Tel: ${photographer.phoneNumber}</span>
+  </div>
+</div>
+<script>window.onload=function(){setTimeout(function(){window.print();},450);}</script>
+</body></html>`;
+        const w = window.open('', '_blank', 'width=820,height=980');
+        if (w) { w.document.write(html); w.document.close(); }
     }
 
     /** Opens a branded printable / Save-as-PDF Quotation, Invoice, or Receipt with the studio's letterhead, logo & footer. */

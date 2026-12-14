@@ -8175,8 +8175,25 @@ export interface PhotoPrintStudio {
     isActive: boolean;
     availableBalance: number;
     totalEarned: number;
+    totalWithdrawn?: number;
     rates?: PhotoPrintStudioRate[];
     createdAt?: string;
+}
+
+export interface PhotoPrintStudioWithdrawal {
+    id: string;
+    studioId: string;
+    studioName?: string;
+    studioTown?: string;
+    grossAmount: number;
+    transferFee: number;
+    netAmount: number;
+    mpesaPhoneNumber: string;
+    status: PhotoWithdrawalStatus;
+    providerReference?: string | null;
+    failureReason?: string | null;
+    requestedAt?: string;
+    processedAt?: string | null;
 }
 
 export interface PhotoLabJobItem {
