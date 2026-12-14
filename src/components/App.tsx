@@ -8639,9 +8639,6 @@ NOTIFY pgrst, 'reload schema';
         activityLogLimit,
         setActivityLogLimit,
         receiptLimit,
-        setReceiptLimit,
-        transactionLimit,
-        setTransactionLimit
     }), [currentUser, counties, institutions, users, handleUpdateCountyInstitution, handleDeleteCountyInstitution, activeLetterheadConfig, activeBranding, activeFooterImageUrl, countyInventory, countyInventoryCategories, countyStores, bursaryApplications, bursaryFunds, studentAttendances, teacherCheckIns, activityLogLimit, receiptLimit, transactionLimit]);
 
     const hrOfficerProps = useMemo<Partial<HROfficerProps>>(() => ({
@@ -8855,11 +8852,14 @@ NOTIFY pgrst, 'reload schema';
         );
     }
 
-    // ── EARLY ESCAPE: Open Event Photo Marketplace (?view=photos, ?view=photos&slug=..., /photos) ──
+    // ── EARLY ESCAPE: Open Event Photo Marketplace (?view=photos, ?view=photos&slug=..., /photos, /event_photos, /event-photos) ──
     const photoUrlParams = new URLSearchParams(window.location.search);
-    if (photoUrlParams.get('view') === 'photos' || window.location.pathname === '/photos' || window.location.pathname.startsWith('/photos/')) {
-        const pathSlug = window.location.pathname.startsWith('/photos/')
-            ? decodeURIComponent(window.location.pathname.replace(/^\/photos\//, '').replace(/\/$/, ''))
+    const isDirectPhotosPath =
+        photoUrlParams.get('view') === 'photos' ||
+        /^\/(?:photos|event[_-]photos)(?:\/|$)/i.test(window.location.pathname);
+    if (isDirectPhotosPath) {
+        const pathSlug = /^\/(?:photos|event[_-]photos)\//i.test(window.location.pathname)
+            ? decodeURIComponent(window.location.pathname.replace(/^\/(?:photos|event[_-]photos)\//i, '').replace(/\/$/, ''))
             : null;
         return (
             <Suspense fallback={<PhotoApertureLoader message="Focusing Event Gallery..." subtext="Loading watermarked previews & Selfie Face Search" />}>
@@ -9239,7 +9239,7 @@ NOTIFY pgrst, 'reload schema';
     // ── EARLY ESCAPE: Dedicated Module Landing Pages (/finance, /library, /inventory, /academics, /attendance or subdomains) ──
     if (activeModuleLanding && !currentUser) {
         return (
-            <Suspense fallback={<div className="min-h-screen bg-white" />}>
+            <Suspense fallback={activeModuleLanding === 'event_photos' ? <PhotoApertureLoader message="Focusing Event Photo Studio..." /> : <div className="min-h-screen bg-white" />}>
                 <ModuleLandingPage
                     slug={activeModuleLanding}
                     onBackToShowcase={() => {
