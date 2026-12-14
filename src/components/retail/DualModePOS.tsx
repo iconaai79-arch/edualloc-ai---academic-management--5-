@@ -1486,7 +1486,7 @@ export function DualModePOS({ institutionId, currentUser, isEducation, lockedSto
 
         const timer = window.setInterval(() => {
             // Pause timer while waiting for M-Pesa STK confirmation or active checkout processing
-            if (isProcessing || stkState === 'initiating' || stkState === 'waiting') {
+            if (isProcessing || stkState === 'initiating' || stkState === 'prompt_sent' || stkState === 'polling') {
                 lastActivityRef.current = Date.now();
                 setRemainingIdleSec(idleTimeoutSeconds);
                 return;
