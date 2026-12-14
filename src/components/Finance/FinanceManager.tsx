@@ -16372,6 +16372,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                     setSpreadsheetAmounts={setSpreadsheetAmounts}
                                     spreadsheetTargets={spreadsheetTargets}
                                     setSpreadsheetTargets={setSpreadsheetTargets}
+                                    institution={props.institution}
                                 />
                             </React.Suspense>
                         )}
