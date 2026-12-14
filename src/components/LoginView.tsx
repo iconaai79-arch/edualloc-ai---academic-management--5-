@@ -1269,6 +1269,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                                                         <option value="Beach, Holiday & Destination Photography">Beach, Holiday &amp; Destination Photography</option>
                                                         <option value="Corporate, Church & Concert Photography">Corporate, Church &amp; Concert Photography</option>
                                                         <option value="Independent Photographer / Studio">Independent Photographer / Studio</option>
+                                                        <option value="Print Studio / Photo Lab & Framing">Print Studio / Photo Lab &amp; Framing</option>
                                                     </select>
                                                 </div>
                                             )}

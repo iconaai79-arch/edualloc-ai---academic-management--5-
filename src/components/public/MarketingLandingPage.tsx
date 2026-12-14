@@ -48,6 +48,8 @@ const MODULE_BANNER_IMAGES: Partial<Record<ModuleSlug, string>> = {
   civil: '/showcase/modules/civil.jpg',
   logistics: '/showcase/modules/logistics.jpg',
   tourism: '/showcase/modules/tourism.jpg',
+  community: '/showcase/modules/community.jpg',
+  campaign: '/showcase/modules/campaign.jpg',
 };
 
 const BANNER_GRADIENTS: Record<string, string> = {
@@ -622,20 +624,20 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
               <span>New Open Marketplace • All Events</span>
             </div>
             <h2 className="text-3xl sm:text-4xl font-black tracking-tight leading-tight">
-              Event Photo Studio &amp; Marketplace:{' '}
+              Event Photo Studio, Prints &amp; Lab Network:{' '}
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-rose-400 via-amber-300 to-emerald-300">
-                Branded Portfolio, Bookings &amp; Soft-Copy Sales.
+                Soft Copies, Frames, Selfie Search &amp; Print Labs.
               </span>
             </h2>
             <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
-              Built for African wedding, graduation, beach holiday, and corporate photographers. Launch your own branded studio page with logo, cover banner &amp; portfolio, accept M-Pesa booking deposits, issue official letterhead quotes/invoices/receipts, and sell auto-watermarked event photos with instant HD downloads and NCBA payouts.
+              Built for African wedding, graduation, beach holiday photographers &amp; Print Studios. Launch your branded studio page with logo &amp; portfolio, let guests find their photos via private Selfie Face Search, sell clean HD soft copies alongside 4×6, 5×7, A4, Passports &amp; Frames, and forward full-resolution batches straight to partner Print Labs with zero WhatsApp compression.
             </p>
             <div className="grid grid-cols-2 gap-3 pt-1">
               {[
-                { title: 'Branded Studio & Portfolio', sub: 'Custom page, logo, cover & featured work' },
-                { title: 'Bookings & M-Pesa Deposits', sub: 'Service packages + instant date lock' },
-                { title: 'Client CRM & Letterheads', sub: 'Branded Quotes, Invoices & Receipts' },
-                { title: 'Auto-Watermark HD Vault', sub: 'QR galleries, bundles & NCBA payouts' },
+                { title: 'Soft Copies + Prints & Frames', sub: '4×6, 5×7, A4, Passports, Mounts & Canvas' },
+                { title: 'Print Studio (Photo Lab) Portal', sub: 'Wholesale lab rates & uncompressed batch upload' },
+                { title: 'Selfie Face Search & QR Galleries', sub: 'Guests snap a selfie to find their photos instantly' },
+                { title: 'Bookings, CRM & Letterheads', sub: 'M-Pesa deposits, branded invoices & NCBA payouts' },
               ].map((item) => (
                 <div key={item.title} className="p-3.5 rounded-2xl bg-white/5 border border-white/10 backdrop-blur">
                   <p className="text-xs font-black text-white">{item.title}</p>
