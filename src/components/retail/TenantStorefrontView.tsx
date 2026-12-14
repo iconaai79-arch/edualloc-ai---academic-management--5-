@@ -45,7 +45,8 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
     const [carListings, setCarListings] = useState<CarListing[]>([]);
     const [loading, setLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState('');
-    const [searchCategory, setSearchCategory] = useState<'all' | 'in_stock' | 'bulk_discount' | 'retail' | 'properties' | 'vehicles'>('all');
+    const [searchCategory, setSearchCategory] = useState<'all' | 'in_stock' | 'bulk_discount' | 'flash_sale' | 'retail' | 'properties' | 'vehicles'>('all');
+    const [nowMs, setNowMs] = useState<number>(() => Date.now());
     const [activeSection, setActiveSection] = useState<'retail' | 'properties' | 'vehicles'>('retail');
     const [selectedCategoryTab, setSelectedCategoryTab] = useState<string>('all');
     const [selectedSubCategory, setSelectedSubCategory] = useState<string>('all');
@@ -267,6 +268,48 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
         }
     }, [loading, listings, retailProducts]);
 
+    // Seasonal Flash Sale Helper (auto-activates & auto-expires based on startAt/endAt)
+    const getActiveFlashSale = (product?: RetailInventoryItem | null, refNow = nowMs) => {
+        const fs = (product as any)?.metadata?.flashSale;
+        if (!fs || !fs.enabled) return null;
+        const basePrice = Number(product?.srpPrice || product?.costPrice || (product as any)?.basePrice || 0);
+        const flashPrice = Number(fs.flashPrice || 0);
+        if (flashPrice <= 0 || (basePrice > 0 && flashPrice >= basePrice)) return null;
+        const startMs = fs.startAt ? new Date(fs.startAt).getTime() : 0;
+        const endMs = fs.endAt ? new Date(fs.endAt).getTime() : Number.MAX_SAFE_INTEGER;
+        if (isNaN(startMs) || isNaN(endMs)) return null;
+        if (refNow < startMs || refNow > endMs) return null;
+        const remainingMs = Math.max(0, endMs - refNow);
+        const savingsPercent = basePrice > 0 ? Math.round(((basePrice - flashPrice) / basePrice) * 100) : 0;
+        return {
+            label: String(fs.label || '⚡ Seasonal Flash Sale'),
+            flashPrice,
+            basePrice,
+            savingsPercent,
+            remainingMs,
+            endMs,
+            maxUnits: Math.max(0, Number(fs.maxUnits || 0))
+        };
+    };
+
+    const formatFlashCountdown = (ms: number) => {
+        const totalSec = Math.max(0, Math.floor(ms / 1000));
+        const d = Math.floor(totalSec / 86400);
+        const h = Math.floor((totalSec % 86400) / 3600);
+        const m = Math.floor((totalSec % 3600) / 60);
+        const s = totalSec % 60;
+        const pad = (n: number) => String(n).padStart(2, '0');
+        return d > 0 ? `${d}d ${pad(h)}h ${pad(m)}m ${pad(s)}s` : `${pad(h)}:${pad(m)}:${pad(s)}`;
+    };
+
+    const activeFlashProducts = retailProducts.filter(p => Boolean(getActiveFlashSale(p, nowMs)));
+
+    useEffect(() => {
+        if (activeFlashProducts.length === 0) return;
+        const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+        return () => window.clearInterval(id);
+    }, [activeFlashProducts.length]);
+
     // Per-Product & Vendor Pay on Delivery (POD) Policy Helper
     const getProductPodPolicy = (product?: RetailInventoryItem | null, orderTotal?: number) => {
         const storePod = (tenant as any)?.metadata?.payOnDelivery || {};
@@ -308,6 +351,8 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
 
     const getWholesaleUnitPrice = (basePrice: number, qty: number, product?: RetailInventoryItem | null): number => {
         if (!basePrice) return 0;
+        const activeFlash = getActiveFlashSale(product);
+        if (activeFlash) return activeFlash.flashPrice;
         const dc = getProductDiscountConfig(product);
         if (!dc.enabled) return basePrice;
         if (dc.tier2Percent > 0 && qty >= dc.tier2MinQty) {
@@ -645,6 +690,7 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
 
         if (searchCategory === 'in_stock') return matchesSearch && Number(p.quantity || 0) > 0;
         if (searchCategory === 'bulk_discount') return matchesSearch && getProductDiscountConfig(p).hasAnyDiscount;
+        if (searchCategory === 'flash_sale') return matchesSearch && Boolean(getActiveFlashSale(p));
 
         return matchesSearch;
     });
@@ -846,6 +892,7 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                                         <option value="all">All Catalog</option>
                                         <option value="in_stock">In Stock Only</option>
                                         <option value="bulk_discount">Wholesale Deals</option>
+                                        <option value="flash_sale">⚡ Flash Sales</option>
                                         {carListings.length > 0 && <option value="vehicles">Vehicles ({carListings.length})</option>}
                                         {listings.length > 0 && <option value="properties">Properties ({listings.length})</option>}
                                     </select>
@@ -1177,10 +1224,85 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
             {/* ── 5. Main Catalog Content ── */}
             <div className="max-w-[1500px] mx-auto px-4 sm:px-8 mt-6">
 
+                {/* ⚡ Seasonal Flash Sales Hero Strip (auto-appears only when live flash deals exist) */}
+                {activeSection === 'retail' && activeFlashProducts.length > 0 && (() => {
+                    const firstFlash = getActiveFlashSale(activeFlashProducts[0]);
+                    const soonestEndMs = Math.min(...activeFlashProducts.map(p => getActiveFlashSale(p)?.remainingMs ?? Number.MAX_SAFE_INTEGER));
+                    return (
+                        <div className="mb-8 rounded-3xl bg-gradient-to-r from-rose-600 via-orange-600 to-amber-500 p-5 sm:p-6 text-white shadow-xl relative overflow-hidden">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+                                <div>
+                                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 backdrop-blur-sm text-[10px] font-black uppercase tracking-widest">
+                                        ⚡ Live Limited-Time Offer
+                                    </span>
+                                    <h3 className="text-xl sm:text-2xl font-black uppercase tracking-tight mt-1.5">
+                                        {firstFlash?.label || 'Seasonal Flash Sale'}
+                                    </h3>
+                                </div>
+                                <div className="flex items-center gap-3">
+                                    <div className="bg-slate-950/35 backdrop-blur-md px-4 py-2 rounded-2xl border border-white/20 text-center">
+                                        <p className="text-[9px] font-black uppercase tracking-widest text-amber-200">Ends In</p>
+                                        <p className="text-base sm:text-lg font-mono font-black tracking-wider">
+                                            {formatFlashCountdown(soonestEndMs)}
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setSearchCategory(searchCategory === 'flash_sale' ? 'all' : 'flash_sale')}
+                                        className="px-4 py-2.5 rounded-2xl bg-white text-rose-600 hover:bg-rose-50 text-[10px] font-black uppercase tracking-widest shadow transition-all"
+                                    >
+                                        {searchCategory === 'flash_sale' ? 'Show All' : `View All (${activeFlashProducts.length})`}
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div className="flex gap-4 overflow-x-auto pb-2 no-scrollbar">
+                                {activeFlashProducts.slice(0, 8).map(fp => {
+                                    const info = getActiveFlashSale(fp);
+                                    if (!info) return null;
+                                    const img = getProductGallery(fp)[0] || fp.imageUrl;
+                                    return (
+                                        <div
+                                            key={fp.id}
+                                            onClick={() => setSelectedProduct(fp)}
+                                            className="w-56 shrink-0 bg-white text-slate-900 rounded-2xl p-3 shadow-md hover:-translate-y-1 transition-all cursor-pointer flex flex-col justify-between"
+                                        >
+                                            <div>
+                                                <div className="h-28 rounded-xl bg-slate-100 overflow-hidden relative mb-2.5">
+                                                    {img ? (
+                                                        <img src={img} alt={fp.name} className="w-full h-full object-cover" />
+                                                    ) : (
+                                                        <div className="w-full h-full flex items-center justify-center text-slate-300">
+                                                            <StoreIcon className="w-8 h-8" />
+                                                        </div>
+                                                    )}
+                                                    <span className="absolute top-2 left-2 bg-rose-600 text-white text-[9px] font-black uppercase px-2 py-0.5 rounded-md shadow">
+                                                        -{info.savingsPercent}%
+                                                    </span>
+                                                </div>
+                                                <p className="text-xs font-black line-clamp-1">{fp.name}</p>
+                                                <div className="flex items-baseline gap-1.5 mt-1">
+                                                    <span className="text-sm font-black text-rose-600">KES {info.flashPrice.toLocaleString()}</span>
+                                                    <span className="text-[10px] font-bold text-slate-400 line-through">KES {info.basePrice.toLocaleString()}</span>
+                                                </div>
+                                            </div>
+                                            <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[9px] font-black uppercase text-slate-500">
+                                                <span>⏱ {formatFlashCountdown(info.remainingMs)}</span>
+                                                {info.maxUnits > 0 && <span className="text-rose-600">{Math.min(info.maxUnits, Number(fp.quantity || info.maxUnits))} left</span>}
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    );
+                })()}
+
                 {activeSection === 'retail' && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
                         {filteredProducts.map(product => {
                             const basePrice = Number(product.srpPrice || product.costPrice || product.basePrice || 0);
+                            const flash = getActiveFlashSale(product);
                             const dc = getProductDiscountConfig(product);
                             const singleUnitPrice = getWholesaleUnitPrice(basePrice, 1, product);
                             const tier1Price = dc.tier1Percent > 0 ? getWholesaleUnitPrice(basePrice, dc.tier1MinQty, product) : basePrice;
@@ -1230,7 +1352,12 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                                                     {getProductSubCategory(product)}
                                                 </span>
                                             )}
-                                            {dc.directPercent > 0 && (
+                                            {flash && (
+                                                <span className="bg-gradient-to-r from-rose-600 to-orange-500 px-2 py-0.5 rounded-md text-[8px] font-black uppercase tracking-widest text-white shadow-sm animate-pulse">
+                                                    ⚡ FLASH -{flash.savingsPercent}% • {formatFlashCountdown(flash.remainingMs)}
+                                                </span>
+                                            )}
+                                            {!flash && dc.directPercent > 0 && (
                                                 <span className="bg-rose-600 px-2 py-0.5 rounded-md text-[8px] font-black uppercase tracking-widest text-white shadow-sm">
                                                     -{dc.directPercent}% OFF
                                                 </span>
@@ -1292,10 +1419,10 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                                             <div className="mt-3 bg-[#FFF9F5] dark:bg-orange-950/20 p-2.5 rounded-2xl border border-orange-200/60 dark:border-orange-900/40">
                                                 <div className="flex items-baseline justify-between">
                                                     <span className="text-[10px] font-black uppercase text-[#FF6000] tracking-wider">
-                                                        {dc.directPercent > 0 ? 'Sale Price:' : 'Unit Price:'}
+                                                        {flash ? '⚡ Flash Price:' : dc.directPercent > 0 ? 'Sale Price:' : 'Unit Price:'}
                                                     </span>
                                                     <div className="text-right">
-                                                        {dc.directPercent > 0 && singleUnitPrice < basePrice && (
+                                                        {(flash || dc.directPercent > 0) && singleUnitPrice < basePrice && (
                                                             <span className="text-[11px] font-bold text-slate-400 line-through mr-1.5">
                                                                 KES {basePrice.toLocaleString()}
                                                             </span>
