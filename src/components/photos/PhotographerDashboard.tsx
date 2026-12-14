@@ -23,6 +23,7 @@ import { PhotographerBusinessTabs } from './PhotographerBusinessTabs';
 import { PhotographerBrandingTab } from './PhotographerBrandingTab';
 import { PhotographerPrintsTab } from './PhotographerPrintsTab';
 import { PrintStudioDashboard } from './PrintStudioDashboard';
+import { PhotoApertureLoader } from './PhotoApertureLoader';
 
 interface Props {
     currentUser: User;
@@ -305,7 +306,7 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
     }
 
     if (loading) {
-        return <div className="p-12 text-center text-sm font-bold text-slate-400">Loading Photographer Studio...</div>;
+        return <PhotoApertureLoader message="Opening Photographer Studio..." subtext="Syncing events, prints & wallet balance" />;
     }
 
     if (!photographer) {

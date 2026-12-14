@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { photoMarketplaceService } from '../../services/photoMarketplaceService';
 import { apiService } from '../../services/apiService';
+import { PhotoApertureLoader } from './PhotoApertureLoader';
 import type {
     PhotoLabJob, PhotoLabJobStatus, PhotoPrintCategory, PhotoPrintStudio, PhotoPrintStudioRate,
     PhotoPrintStudioWithdrawal, User
@@ -273,7 +274,7 @@ export const PrintStudioDashboard: React.FC<Props> = ({ currentUser, onBack }) =
     };
 
     if (loading) {
-        return <div className="min-h-screen flex items-center justify-center text-sm font-bold text-slate-400">Loading Print Studio Lab Portal...</div>;
+        return <PhotoApertureLoader message="Warming Up Print Studio Lab..." subtext="Loading production queue & wholesale rates" />;
     }
 
     const activeJobsCount = jobs.filter(j => j.status !== 'collected').length;

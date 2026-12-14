@@ -42,6 +42,7 @@ import { ArrowRightOnRectangleIcon } from './icons/ArrowRightOnRectangleIcon';
 import { ArrowPathIcon } from './icons/ArrowPathIcon';
 import { SparklesIcon } from './icons/SparklesIcon';
 import { SystemPulseLoader } from './common/SystemPulseLoader';
+import { PhotoApertureLoader } from './photos/PhotoApertureLoader';
 import { PerspectiveReturnButton } from './common/PerspectiveReturnButton';
 import { SchemaInitializationView } from './common/SchemaInitializationView';
 import { AppErrorBoundary } from './common/AppErrorBoundary';
@@ -8861,7 +8862,7 @@ NOTIFY pgrst, 'reload schema';
             ? decodeURIComponent(window.location.pathname.replace(/^\/photos\//, '').replace(/\/$/, ''))
             : null;
         return (
-            <Suspense fallback={<div className="min-h-screen bg-slate-950 flex items-center justify-center"><div className="w-12 h-12 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin"></div></div>}>
+            <Suspense fallback={<PhotoApertureLoader message="Focusing Event Gallery..." subtext="Loading watermarked previews & Selfie Face Search" />}>
                 <PublicPhotoGalleryView
                     initialSlug={photoUrlParams.get('slug') || pathSlug}
                     currentUser={currentUser}
@@ -9306,13 +9307,29 @@ NOTIFY pgrst, 'reload schema';
         );
     }
 
-    if (appInitializing || isTransitioning) return (
-        <SystemPulseLoader 
-            message={isTransitioning ? "Establishing secure perspective link..." : (loadError ? "System Handshake Compromised" : (isAlumnaeMode ? "Connecting to Alumnae Network..." : "Establishing secure cloud registry link..."))} 
-            status={isTransitioning ? "Synchronizing Session Buffers..." : (loadError || loadStatus || "Synchronizing Neural Buffers...")} 
-            onRetry={loadError ? () => loadData(true) : undefined} 
-        />
-    );
+    const isPhotoPathRoute =
+        typeof window !== 'undefined' && (
+            /^\/(?:event[_-]photos|photo-marketplace|photographers|photos)(?:\/|$)/i.test(window.location.pathname) ||
+            new URLSearchParams(window.location.search).get('view') === 'photos'
+        );
+
+    if (appInitializing || isTransitioning) {
+        if (isPhotoPathRoute) {
+            return (
+                <PhotoApertureLoader
+                    message="Focusing Event Photo Studio..."
+                    subtext="Preparing galleries, prints & studio tools"
+                />
+            );
+        }
+        return (
+            <SystemPulseLoader 
+                message={isTransitioning ? "Establishing secure perspective link..." : (loadError ? "System Handshake Compromised" : (isAlumnaeMode ? "Connecting to Alumnae Network..." : "Establishing secure cloud registry link..."))} 
+                status={isTransitioning ? "Synchronizing Session Buffers..." : (loadError || loadStatus || "Synchronizing Neural Buffers...")} 
+                onRetry={loadError ? () => loadData(true) : undefined} 
+            />
+        );
+    }
     if (isSchemaInitializationRequired) return <SchemaInitializationView onComplete={() => loadData(true)} />;
     
     // â”€â”€ EARLY ESCAPE: Public/Unauthenticated Kiosk View â”€â”€
@@ -9525,14 +9542,18 @@ NOTIFY pgrst, 'reload schema';
         (
             (activeInstitution?.institutionType as string) === 'Event Photography' ||
             (activeInstitution?.category || '').toLowerCase().includes('photography') ||
+            (activeInstitution?.category || '').toLowerCase().includes('print studio') ||
+            (activeInstitution?.category || '').toLowerCase().includes('photo lab') ||
             (activeInstitution?.businessSubType || '').toLowerCase().includes('photography') ||
+            (activeInstitution?.businessSubType || '').toLowerCase().includes('print studio') ||
+            (activeInstitution?.businessSubType || '').toLowerCase().includes('photo lab') ||
             (activeInstitution?.businessSubType || '').toLowerCase().includes('photo marketplace')
         )
     );
     if (isPhotoStudioUser && currentUser) {
         return (
             <AppErrorBoundary>
-                <Suspense fallback={<SystemPulseLoader message="Opening Photographer Studio..." />}>
+                <Suspense fallback={<PhotoApertureLoader message="Opening Photographer Studio..." subtext="Loading your events, prints & bookings" />}>
                     <PhotographerDashboard
                         currentUser={currentUser}
                         onLogout={handleLogout}

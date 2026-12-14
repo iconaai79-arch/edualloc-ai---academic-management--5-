@@ -8,6 +8,7 @@ import { photoMarketplaceService, priceCart } from '../../services/photoMarketpl
 import { faceSearchService } from '../../services/faceSearchService';
 import type { CompanyDetails, PhotoServicePackage, User } from '../../types';
 import { PhotographerDashboard } from '../photos/PhotographerDashboard';
+import { PhotoApertureLoader } from '../photos/PhotoApertureLoader';
 import { PublicPhotographerStudioView } from './PublicPhotographerStudioView';
 import { DEMO_PACKAGES, DEMO_PHOTO_EVENTS, findDemoEventBySlug } from './demoPhotoGalleries';
 
@@ -741,7 +742,9 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
 
             <main className="max-w-6xl mx-auto px-4 py-6 pb-28">
                 {loading && (
-                    <div className="p-16 text-center text-sm font-bold text-slate-400">Loading event gallery...</div>
+                    <div className="rounded-3xl overflow-hidden shadow-lg">
+                        <PhotoApertureLoader fullScreen={false} message="Focusing Event Gallery..." subtext="Loading crisp previews & print options" />
+                    </div>
                 )}
 
                 {!loading && error && (

@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { apiService } from '../../services/apiService';
 import { photoMarketplaceService } from '../../services/photoMarketplaceService';
+import { PhotoApertureLoader } from '../photos/PhotoApertureLoader';
 import type { CompanyDetails, Photographer, PhotoServicePackage } from '../../types';
 import { DEMO_PACKAGES, DEMO_PHOTO_EVENTS, DEMO_STUDIO, DEMO_STUDIO_SLUG } from './demoPhotoGalleries';
 
@@ -164,7 +165,7 @@ export const PublicPhotographerStudioView: React.FC<Props> = ({
         }
     };
 
-    if (loading) return <div className="min-h-screen flex items-center justify-center text-sm font-bold text-slate-400">Loading photographer studio...</div>;
+    if (loading) return <PhotoApertureLoader message="Opening Photographer Studio..." subtext="Loading portfolio, packages & event galleries" />;
     if (error || !studio) {
         return (
             <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center space-y-4">
