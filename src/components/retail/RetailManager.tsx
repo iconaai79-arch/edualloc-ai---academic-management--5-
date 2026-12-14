@@ -963,6 +963,7 @@ export function RetailManager(props: RetailManagerProps) {
                                 institutionId={institutionId} 
                                 onNavigate={(v) => setActiveView(v as any)} 
                                 isEducation={isEducation} 
+                                lockedStoreId={lockedStoreId}
                             />
                         )}
 

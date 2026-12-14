@@ -262,19 +262,31 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
     }, [institutionId]);
 
     // --- REVENUE Calculations ---
-    const totalRevenue = sales.reduce((sum, sale) => sum + sale.totalAmount, 0);
-    const totalSalesCount = sales.length;
+    const validSales = sales.filter(s => {
+        const st = String((s as any).status || (s as any).paymentStatus || (s as any).payment_status || 'completed').toLowerCase();
+        return !['cancelled', 'canceled', 'void', 'voided', 'refunded', 'failed'].includes(st);
+    });
+    const toSafeNum = (v: any) => {
+        const n = Number(v);
+        return Number.isFinite(n) ? n : 0;
+    };
+    const totalRevenue = validSales.reduce((sum, sale) => sum + Math.max(0, toSafeNum(sale.totalAmount ?? (sale as any).total_amount ?? (sale as any).grandTotal ?? 0)), 0);
+    const totalSalesCount = validSales.length;
     const averageOrderValue = totalSalesCount > 0 ? totalRevenue / totalSalesCount : 0;
 
     // Top products
     const productSalesCount: Record<string, { name: string, qty: number, revenue: number }> = {};
-    sales.forEach(sale => {
-        sale.items.forEach(item => {
-            if (!productSalesCount[item.itemId]) {
-                productSalesCount[item.itemId] = { name: item.name, qty: 0, revenue: 0 };
+    validSales.forEach(sale => {
+        const lineItems = Array.isArray(sale.items) ? sale.items : [];
+        lineItems.forEach(item => {
+            const key = item.itemId || item.name || 'unknown';
+            if (!productSalesCount[key]) {
+                productSalesCount[key] = { name: item.name || 'Item', qty: 0, revenue: 0 };
             }
-            productSalesCount[item.itemId].qty += item.quantity;
-            productSalesCount[item.itemId].revenue += (item.unitPrice * item.quantity);
+            const qty = Math.max(0, toSafeNum(item.quantity));
+            const price = Math.max(0, toSafeNum(item.unitPrice ?? (item as any).price));
+            productSalesCount[key].qty += qty;
+            productSalesCount[key].revenue += (price * qty);
         });
     });
 
@@ -284,14 +296,29 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
 
     // --- INVENTORY Calculations ---
     const totalInventoryItems = inventory.length;
-    const totalInventoryUnits = inventory.reduce((sum, item) => sum + (item.quantity || 0), 0);
+    const totalInventoryUnits = inventory.reduce((sum, item) => sum + Math.max(0, toSafeNum(item.quantity)), 0);
 
-    // Calculate values (Cost VS SRP)
-    const totalCostValue = inventory.reduce((sum, item) => sum + ((item.costPrice || 0) * (item.quantity || 0)), 0);
-    const totalRetailValue = inventory.reduce((sum, item) => sum + ((item.srpPrice || 0) * (item.quantity || 0)), 0);
+    // Calculate values (Cost VS SRP) with safe numeric parsing & price fallbacks
+    const firstPos = (...vals: any[]) => {
+        for (const v of vals) {
+            const n = toSafeNum(v);
+            if (n > 0) return n;
+        }
+        return 0;
+    };
+    const totalCostValue = inventory.reduce((sum, item: any) => {
+        const qty = Math.max(0, toSafeNum(item.quantity));
+        const unitCost = firstPos(item.costPrice, item.cost_price, item.buyingPrice, item.basePrice, item.base_price);
+        return sum + (unitCost * qty);
+    }, 0);
+    const totalRetailValue = inventory.reduce((sum, item: any) => {
+        const qty = Math.max(0, toSafeNum(item.quantity));
+        const unitSrp = firstPos(item.srpPrice, item.srp_price, item.sellingPrice, item.selling_price, item.basePrice, item.base_price, item.price, item.costPrice, item.cost_price);
+        return sum + (unitSrp * qty);
+    }, 0);
     const projectedProfit = totalRetailValue - totalCostValue;
 
-    const lowStockItems = inventory.filter(item => (item.quantity || 0) <= (item.reorderLevel || 5));
+    const lowStockItems = inventory.filter(item => Math.max(0, toSafeNum(item.quantity)) <= toSafeNum(item.reorderLevel || 5));
 
     // --- AGENT Calculations ---
     const agentStats: Record<string, { name: string, salesCount: number, totalRevenue: number, totalCommission: number, pendingCommission: number }> = {};
@@ -308,19 +335,20 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
     });
 
     // Add sales data
-    sales.forEach(sale => {
+    validSales.forEach(sale => {
         if (sale.agentId && agentStats[sale.agentId]) {
             agentStats[sale.agentId].salesCount += 1;
-            agentStats[sale.agentId].totalRevenue += sale.totalAmount;
+            agentStats[sale.agentId].totalRevenue += Math.max(0, toSafeNum(sale.totalAmount ?? (sale as any).total_amount ?? 0));
         }
     });
 
     // Add commission data
     commissions.forEach(comm => {
         if (agentStats[comm.agentId]) {
-            agentStats[comm.agentId].totalCommission += comm.commissionAmount;
+            const amt = toSafeNum(comm.commissionAmount ?? (comm as any).commission_amount ?? 0);
+            agentStats[comm.agentId].totalCommission += amt;
             if (!comm.isPaid) {
-                agentStats[comm.agentId].pendingCommission += comm.commissionAmount;
+                agentStats[comm.agentId].pendingCommission += amt;
             }
         }
     });

@@ -22,103 +22,279 @@ interface RetailDashboardProps {
     institutionId: string;
     onNavigate: (view: 'stores' | 'inventory' | 'transfers' | 'wishlist' | 'commissions' | 'pos') => void;
     isEducation?: boolean;
+    lockedStoreId?: string | null;
 }
 
-export function RetailDashboard({ institutionId, onNavigate, isEducation }: RetailDashboardProps) {
+const toNum = (val: any): number => {
+    if (val === null || val === undefined || val === '') return 0;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : 0;
+};
+
+const firstPositive = (...vals: any[]): number => {
+    for (const v of vals) {
+        const n = toNum(v);
+        if (n > 0) return n;
+    }
+    return 0;
+};
+
+const belongsToInst = (row: any, institutionId: string): boolean => {
+    if (!institutionId) return true;
+    const raw = row?.institutionId || row?.institution_id;
+    if (!raw) return true;
+    const clean = (s: string) => String(s).trim().replace(/^inst_/, '').toLowerCase();
+    return clean(raw) === clean(institutionId);
+};
+
+export function RetailDashboard({ institutionId, onNavigate, isEducation, lockedStoreId }: RetailDashboardProps) {
     const [stats, setStats] = useState({
         totalStores: 0,
         totalVanStock: 0,
         totalInventoryValue: 0,
+        totalCostValue: 0,
+        totalUnits: 0,
+        totalSalesRevenue: 0,
+        todaySalesRevenue: 0,
+        totalSalesCount: 0,
         pendingTransfers: 0,
         activeWishlistLeads: 0,
         commissionsThisMonth: 0,
     });
 
     const [salesData, setSalesData] = useState<{ storeName: string, amount: number, color: string }[]>([]);
-    const [performanceTrend, setPerformanceTrend] = useState<{ label: string, value: number }[]>([]);
+    const [channelMode, setChannelMode] = useState<'sales' | 'inventory'>('sales');
+    const [performanceTrend, setPerformanceTrend] = useState<{ label: string, amount: number, count: number, pct: number }[]>([]);
 
     const [isLoading, setIsLoading] = useState(true);
 
     useEffect(() => {
         fetchDashboardData();
-    }, [institutionId]);
+        const handleRefresh = () => fetchDashboardData();
+        if (typeof window !== 'undefined') {
+            window.addEventListener('inventory_updated', handleRefresh);
+        }
+        return () => {
+            if (typeof window !== 'undefined') {
+                window.removeEventListener('inventory_updated', handleRefresh);
+            }
+        };
+    }, [institutionId, lockedStoreId]);
 
     const fetchDashboardData = async () => {
         setIsLoading(true);
         try {
-            const [stores, inventory, transfers, wishlist] = await Promise.all([
-                apiService.fetchModuleRecords<RetailStore>('retail_stores', institutionId),
-                apiService.fetchModuleRecords<RetailInventoryItem>('retail_inventory_items', institutionId),
-                apiService.fetchModuleRecords<RetailStockTransfer>('retail_stock_transfers', institutionId),
-                apiService.fetchModuleRecords<RetailWishlist>('retail_wishlist', institutionId)
+            const [storesRaw, inventoryRaw, storeStocksRaw, salesRaw, transfersRaw, wishlistRaw] = await Promise.all([
+                apiService.fetchModuleRecords<RetailStore>('retail_stores', institutionId).catch(() => []),
+                apiService.fetchModuleRecords<RetailInventoryItem>('retail_inventory_items', institutionId).catch(() => []),
+                apiService.fetchModuleRecords<any>('retail_store_stock', institutionId).catch(() => []),
+                apiService.fetchModuleRecords<any>('retail_sales', institutionId).catch(() => []),
+                apiService.fetchModuleRecords<RetailStockTransfer>('retail_stock_transfers', institutionId).catch(() => []),
+                apiService.fetchModuleRecords<RetailWishlist>('retail_wishlist', institutionId).catch(() => []),
             ]);
 
-            const physicalStores = (stores || []).filter(s => s.storeType === 'main_store' || s.storeType === 'branch_store' || s.storeType === 'warehouse').length;
-            const vanAgents = (stores || []).filter(s => s.storeType === 'van_stock').length;
+            const allStores = (storesRaw || []).filter(s => belongsToInst(s, institutionId));
+            const stores = lockedStoreId
+                ? allStores.filter(s => s.id === lockedStoreId)
+                : allStores;
+            const lockedStoreObj = lockedStoreId ? allStores.find(s => s.id === lockedStoreId) : null;
 
-            // Use ?? (null-coalescing) NOT || so that explicit 0 values are respected.
-            // costPrice is the acquisition cost — the true inventory value for a school.
-            const costValue = (inventory || []).reduce((sum, item) => {
-                const cost = (item as any).costPrice ?? (item as any).basePrice ?? 0;
-                return sum + (cost * ((item as any).quantity || 0));
-            }, 0);
+            const allInventory = (inventoryRaw || []).filter(i => belongsToInst(i, institutionId));
+            const allStoreStocks = (storeStocksRaw || []).filter(ss => belongsToInst(ss, institutionId));
 
-            // srpPrice is the assessed/listed unit price (used for valuation reference)
-            const srpValue = (inventory || []).reduce((sum, item) => {
-                const srp = (item as any).srpPrice ?? (item as any).basePrice ?? 0;
-                return sum + (srp * ((item as any).quantity || 0));
-            }, 0);
+            // Map item_id -> store stock rows
+            const storeStockByItem = new Map<string, any[]>();
+            allStoreStocks.forEach((ss: any) => {
+                const iid = String(ss.itemId || ss.item_id || '').trim();
+                if (!iid) return;
+                const list = storeStockByItem.get(iid) || [];
+                list.push(ss);
+                storeStockByItem.set(iid, list);
+            });
+
+            const getUnitCost = (item: any) =>
+                firstPositive(item.costPrice, item.cost_price, item.buyingPrice, item.buying_price, item.basePrice, item.base_price);
+
+            const getUnitSrp = (item: any) =>
+                firstPositive(item.srpPrice, item.srp_price, item.sellingPrice, item.selling_price, item.basePrice, item.base_price, item.price, item.costPrice, item.cost_price);
+
+            const itemMatchesStore = (item: any, store: RetailStore) => {
+                const sId = String(item.storeId || item.store_id || '').trim();
+                const sName = String(item.storeName || item.store_name || item.location || '').trim().toLowerCase();
+                return sId === store.id || (Boolean(store.name) && sName === store.name.trim().toLowerCase());
+            };
+
+            const getItemQtyForStore = (item: any, store: RetailStore): number => {
+                const rows = storeStockByItem.get(item.id) || [];
+                const matchingRows = rows.filter((ss: any) => String(ss.storeId || ss.store_id || '').trim() === store.id);
+                if (matchingRows.length > 0) {
+                    return matchingRows.reduce((acc, r) => acc + Math.max(0, toNum(r.quantity)), 0);
+                }
+                if (rows.length === 0 && itemMatchesStore(item, store)) {
+                    return Math.max(0, toNum(item.quantity));
+                }
+                return 0;
+            };
+
+            const getItemTotalQty = (item: any): number => {
+                if (lockedStoreObj) {
+                    return getItemQtyForStore(item, lockedStoreObj);
+                }
+                const directQty = Math.max(0, toNum(item.quantity));
+                if (directQty > 0) return directQty;
+                const rows = storeStockByItem.get(item.id) || [];
+                if (rows.length > 0) {
+                    return rows.reduce((acc, r) => acc + Math.max(0, toNum(r.quantity)), 0);
+                }
+                return 0;
+            };
+
+            const physicalStores = stores.filter(s => {
+                const t = String((s as any).storeType || (s as any).store_type || 'branch_store').toLowerCase();
+                return t !== 'van_stock' && t !== 'van' && t !== 'field_agent';
+            }).length;
+            const vanAgents = stores.filter(s => {
+                const t = String((s as any).storeType || (s as any).store_type || '').toLowerCase();
+                return t === 'van_stock' || t === 'van' || t === 'field_agent';
+            }).length;
+
+            let totalUnits = 0;
+            let costValue = 0;
+            let srpValue = 0;
+            allInventory.forEach(item => {
+                const qty = getItemTotalQty(item);
+                if (qty <= 0) return;
+                totalUnits += qty;
+                costValue += getUnitCost(item) * qty;
+                srpValue += getUnitSrp(item) * qty;
+            });
 
             // For education, show cost value as the primary inventory value.
             // For retail business, show SRP (selling price) value.
             const invValue = isEducation ? costValue : srpValue;
 
-            const pending = (transfers || []).filter(t => t.status === 'pending').length;
-            const leads = (wishlist || []).length;
+            // Real sales filtering (exclude cancelled/voided/refunded + scope to lockedStoreId if set)
+            const validSales = (salesRaw || []).filter((s: any) => {
+                if (!belongsToInst(s, institutionId)) return false;
+                const st = String(s.status || s.paymentStatus || s.payment_status || 'completed').toLowerCase();
+                if (['cancelled', 'canceled', 'void', 'voided', 'refunded', 'failed'].includes(st)) return false;
+                if (lockedStoreId) {
+                    const saleStoreId = String(s.storeId || s.store_id || '').trim();
+                    return saleStoreId === lockedStoreId;
+                }
+                return true;
+            });
+
+            const getSaleAmount = (s: any) =>
+                Math.max(0, toNum(s.totalAmount ?? s.total_amount ?? s.grandTotal ?? s.grand_total ?? s.amount));
+
+            const totalSalesRevenue = validSales.reduce((sum: number, s: any) => sum + getSaleAmount(s), 0);
+
+            const todayKey = new Date().toISOString().slice(0, 10);
+            const todaySalesRevenue = validSales.reduce((sum: number, s: any) => {
+                const d = new Date(s.createdAt || s.created_at || s.saleDate || s.sale_date || 0);
+                if (!isNaN(d.getTime()) && d.toISOString().slice(0, 10) === todayKey) {
+                    return sum + getSaleAmount(s);
+                }
+                return sum;
+            }, 0);
+
+            const pendingTransfers = (transfersRaw || []).filter((t: any) => {
+                if (!belongsToInst(t, institutionId)) return false;
+                if (String(t.status || '').toLowerCase() !== 'pending') return false;
+                if (lockedStoreId) {
+                    return (t.fromStoreId || t.from_store_id) === lockedStoreId || (t.toStoreId || t.to_store_id) === lockedStoreId;
+                }
+                return true;
+            }).length;
+
+            const leads = (wishlistRaw || []).filter((w: any) => belongsToInst(w, institutionId)).length;
 
             setStats({
                 totalStores: physicalStores,
                 totalVanStock: vanAgents,
                 totalInventoryValue: invValue,
-                pendingTransfers: pending,
+                totalCostValue: costValue,
+                totalUnits,
+                totalSalesRevenue,
+                todaySalesRevenue,
+                totalSalesCount: validSales.length,
+                pendingTransfers,
                 activeWishlistLeads: leads,
                 commissionsThisMonth: 0,
             });
 
-            // Build per-store breakdown from real data (not fake multipliers)
+            // Build per-store Top Channels from REAL sales first, falling back to per-store stock valuation
             const storeColors = ['bg-indigo-500', 'bg-emerald-500', 'bg-amber-500', 'bg-rose-500', 'bg-violet-500'];
-            const storeBreakdown = (stores || []).map((store, idx) => {
-                const storeItems = (inventory || []).filter(item => 
-                    (item as any).storeId === store.id ||
-                    (item as any).store_id === store.id ||
-                    (item as any).storeName?.toLowerCase() === store.name?.toLowerCase() ||
-                    (item as any).location?.toLowerCase() === store.name?.toLowerCase()
-                );
-                const storeValue = storeItems.reduce((sum, item) => {
-                    const cost = isEducation
-                        ? ((item as any).costPrice ?? (item as any).basePrice ?? 0)
-                        : ((item as any).srpPrice ?? (item as any).basePrice ?? 0);
-                    return sum + (cost * ((item as any).quantity || 0));
-                }, 0);
-                return { storeName: store.name, amount: storeValue, color: storeColors[idx % storeColors.length] };
-            }).filter(s => s.amount > 0);
+            if (validSales.length > 0 && totalSalesRevenue > 0) {
+                const salesByStore = new Map<string, number>();
+                validSales.forEach((s: any) => {
+                    const sId = String(s.storeId || s.store_id || '').trim();
+                    const matched = allStores.find(st => st.id === sId);
+                    const label = matched?.name || s.storeName || s.store_name || (isEducation ? 'Main School Store' : 'Main Store / POS');
+                    salesByStore.set(label, (salesByStore.get(label) || 0) + getSaleAmount(s));
+                });
+                const breakdown = Array.from(salesByStore.entries())
+                    .sort((a, b) => b[1] - a[1])
+                    .slice(0, 6)
+                    .map(([storeName, amount], idx) => ({
+                        storeName,
+                        amount,
+                        color: storeColors[idx % storeColors.length],
+                    }));
+                setChannelMode('sales');
+                setSalesData(breakdown);
+            } else {
+                const storeBreakdown = stores.map((store, idx) => {
+                    const storeValue = allInventory.reduce((sum, item) => {
+                        const qty = getItemQtyForStore(item, store);
+                        if (qty <= 0) return sum;
+                        const unitPrice = isEducation ? getUnitCost(item) : getUnitSrp(item);
+                        return sum + (unitPrice * qty);
+                    }, 0);
+                    return { storeName: store.name, amount: storeValue, color: storeColors[idx % storeColors.length] };
+                }).filter(s => s.amount > 0);
 
-            // If no store assignments, show unassigned total
-            if (storeBreakdown.length === 0 && invValue > 0) {
-                storeBreakdown.push({ storeName: 'All Items', amount: invValue, color: 'bg-indigo-500' });
+                if (storeBreakdown.length === 0 && invValue > 0) {
+                    storeBreakdown.push({ storeName: lockedStoreObj?.name || 'All Items', amount: invValue, color: 'bg-indigo-500' });
+                }
+                setChannelMode('inventory');
+                setSalesData(storeBreakdown);
             }
 
-            setSalesData(storeBreakdown);
-
-            setPerformanceTrend([
-                { label: 'Mon', value: 30 },
-                { label: 'Tue', value: 45 },
-                { label: 'Wed', value: 35 },
-                { label: 'Thu', value: 60 },
-                { label: 'Fri', value: 50 },
-                { label: 'Sat', value: 75 },
-                { label: 'Sun', value: 40 },
-            ]);
+            // Build REAL last-7-days sales trend (replaces hardcoded fake percentages)
+            const last7Days: { key: string; label: string; amount: number; count: number }[] = [];
+            for (let i = 6; i >= 0; i--) {
+                const d = new Date();
+                d.setHours(0, 0, 0, 0);
+                d.setDate(d.getDate() - i);
+                last7Days.push({
+                    key: d.toISOString().slice(0, 10),
+                    label: d.toLocaleDateString('en-US', { weekday: 'short' }),
+                    amount: 0,
+                    count: 0,
+                });
+            }
+            const dayIndex = new Map(last7Days.map((d, idx) => [d.key, idx]));
+            validSales.forEach((s: any) => {
+                const d = new Date(s.createdAt || s.created_at || s.saleDate || s.sale_date || 0);
+                if (isNaN(d.getTime())) return;
+                const key = d.toISOString().slice(0, 10);
+                const idx = dayIndex.get(key);
+                if (idx !== undefined) {
+                    last7Days[idx].amount += getSaleAmount(s);
+                    last7Days[idx].count += 1;
+                }
+            });
+            const maxDayAmount = Math.max(...last7Days.map(d => d.amount), 0);
+            setPerformanceTrend(
+                last7Days.map(d => ({
+                    label: d.label,
+                    amount: d.amount,
+                    count: d.count,
+                    pct: maxDayAmount > 0 ? Math.max(d.amount > 0 ? 12 : 4, Math.round((d.amount / maxDayAmount) * 100)) : 4,
+                }))
+            );
 
         } catch (err) {
             console.error("Dashboard fetch error:", err);
@@ -229,14 +405,25 @@ export function RetailDashboard({ institutionId, onNavigate, isEducation }: Reta
                                 {isEducation ? 'Inventory Cost Value' : 'Inventory Retail Value (SRP)'}
                             </p>
                             <h3 className="text-3xl font-black text-white leading-tight">
-                                KES {stats.totalInventoryValue?.toLocaleString()}
+                                KES {Math.round(stats.totalInventoryValue).toLocaleString()}
                             </h3>
-                            <p className="text-[10px] font-bold text-indigo-400 mt-4 uppercase tracking-widest flex items-center gap-2">
+                            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-bold text-slate-300">
+                                <span>{stats.totalUnits.toLocaleString()} units in stock</span>
+                                {!isEducation && stats.totalCostValue > 0 && (
+                                    <>
+                                        <span>•</span>
+                                        <span>Cost: KES {Math.round(stats.totalCostValue).toLocaleString()}</span>
+                                    </>
+                                )}
+                            </div>
+                            <p className="text-[10px] font-bold text-indigo-400 mt-3 uppercase tracking-widest flex items-center gap-2">
                                 <span className="flex relative w-2 h-2">
                                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
                                   <span className="relative inline-flex rounded-full h-2 w-2 bg-indigo-500"></span>
                                 </span>
-                                {isEducation ? 'Based on acquisition cost price' : 'Live Stock Valuation'}
+                                {stats.totalSalesRevenue > 0
+                                    ? `Today: KES ${Math.round(stats.todaySalesRevenue).toLocaleString()} • Total Sales: KES ${Math.round(stats.totalSalesRevenue).toLocaleString()}`
+                                    : (isEducation ? 'Based on acquisition cost price' : 'Live Stock Valuation')}
                             </p>
                         </div>
                     </div>
@@ -295,22 +482,28 @@ export function RetailDashboard({ institutionId, onNavigate, isEducation }: Reta
                         <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-8 shadow-sm border border-slate-100 dark:border-slate-700">
                             <div className="flex justify-between items-start mb-8">
                                 <div>
-                                    <h3 className="text-lg font-black uppercase tracking-tight text-slate-900 dark:text-white">Top Channels</h3>
-                                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mt-1 italic">Contribution by store</p>
+                                    <h3 className="text-lg font-black uppercase tracking-tight text-slate-900 dark:text-white">
+                                        {channelMode === 'sales' ? 'Top Channels' : 'Stock by Store'}
+                                    </h3>
+                                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mt-1 italic">
+                                        {channelMode === 'sales' ? `Sales revenue by store (${stats.totalSalesCount} orders)` : 'Inventory valuation by store'}
+                                    </p>
                                 </div>
                                 <div className="p-3 bg-indigo-50 dark:bg-indigo-900/30 rounded-2xl text-indigo-600">
                                     <Target className="w-5 h-5" />
                                 </div>
                             </div>
                             <div className="space-y-6">
-                                {salesData.map((data, idx) => {
-                                    const maxAmount = Math.max(...salesData.map(d => d.amount));
-                                    const percentage = (data.amount / maxAmount) * 100;
+                                {salesData.length === 0 ? (
+                                    <p className="text-xs font-bold text-slate-400 text-center py-8">No store sales or stock valuation recorded yet.</p>
+                                ) : salesData.map((data, idx) => {
+                                    const maxAmount = Math.max(...salesData.map(d => d.amount), 1);
+                                    const percentage = Math.min(100, (data.amount / maxAmount) * 100);
                                     return (
                                         <div key={idx} className="space-y-2 group">
                                             <div className="flex justify-between items-end">
                                                 <span className="text-[10px] font-black uppercase tracking-tight text-slate-600 dark:text-slate-400 group-hover:text-slate-900 dark:group-hover:text-white transition-colors">{data.storeName}</span>
-                                                <span className="text-xs font-black text-slate-900 dark:text-white">KES {data.amount?.toLocaleString()}</span>
+                                                <span className="text-xs font-black text-slate-900 dark:text-white">KES {Math.round(data.amount).toLocaleString()}</span>
                                             </div>
                                             <div className="w-full h-2.5 bg-slate-50 dark:bg-slate-700 rounded-full overflow-hidden">
                                                 <div
@@ -328,8 +521,10 @@ export function RetailDashboard({ institutionId, onNavigate, isEducation }: Reta
                         <div className="bg-white dark:bg-slate-800 rounded-[2.5rem] p-8 shadow-sm border border-slate-100 dark:border-slate-700">
                             <div className="flex justify-between items-start mb-8">
                                 <div>
-                                    <h3 className="text-lg font-black uppercase tracking-tight text-slate-900 dark:text-white">{isEducation ? 'issuance on education inventory' : 'Sales Pulse'}</h3>
-                                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mt-1 italic">Engagement Velocity</p>
+                                    <h3 className="text-lg font-black uppercase tracking-tight text-slate-900 dark:text-white">{isEducation ? 'Issuance Pulse' : 'Sales Pulse'}</h3>
+                                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mt-1 italic">
+                                        Last 7 days • KES {Math.round(performanceTrend.reduce((s, d) => s + d.amount, 0)).toLocaleString()}
+                                    </p>
                                 </div>
                                 <div className="p-3 bg-rose-50 dark:bg-rose-900/30 rounded-2xl text-rose-600 font-black">
                                     7d
@@ -339,11 +534,11 @@ export function RetailDashboard({ institutionId, onNavigate, isEducation }: Reta
                                 {performanceTrend.map((stat, idx) => (
                                     <div key={idx} className="flex-1 flex flex-col items-center group relative h-full justify-end pt-10">
                                         <div
-                                            className={`w-full max-w-[10px] rounded-t-lg transition-all duration-700 hover:brightness-125 hover:shadow-[0_-4px_10px_-2px_rgba(79,70,229,0.5)] ${stat.value < 40 ? 'bg-rose-400 opacity-60' : 'bg-indigo-500'}`}
-                                            style={{ height: `${stat.value}%` }}
+                                            className={`w-full max-w-[14px] rounded-t-lg transition-all duration-700 hover:brightness-125 hover:shadow-[0_-4px_10px_-2px_rgba(79,70,229,0.5)] ${stat.amount === 0 ? 'bg-slate-200 dark:bg-slate-700' : 'bg-indigo-500'}`}
+                                            style={{ height: `${stat.pct}%` }}
                                         >
-                                            <div className="absolute -top-10 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-all bg-slate-900 text-white text-[9px] font-black px-2 py-1.5 rounded-lg z-10 whitespace-nowrap shadow-xl transform group-hover:translate-y-2">
-                                                {stat.value}% Velocity
+                                            <div className="absolute -top-10 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-all bg-slate-900 text-white text-[9px] font-black px-2 py-1.5 rounded-lg z-10 whitespace-nowrap shadow-xl transform group-hover:translate-y-2 pointer-events-none">
+                                                KES {Math.round(stat.amount).toLocaleString()} ({stat.count})
                                             </div>
                                         </div>
                                         <span className="text-[9px] font-black uppercase tracking-widest text-slate-400 mt-4 group-hover:text-slate-900 dark:group-hover:text-white transition-colors">
