@@ -50,8 +50,26 @@ export const StudentPromotionWizard: React.FC<StudentPromotionWizardProps> = ({
     const [targetStartDate, setTargetStartDate] = useState(() => `${new Date().getFullYear() + 1}-01-08`);
     const [targetEndDate, setTargetEndDate] = useState(() => `${new Date().getFullYear() + 1}-11-25`);
     const [progressionRules, setProgressionRules] = useState<Record<string, string>>(() => {
-        return buildDefaultClassProgressionMap(courses);
+        return buildDefaultClassProgressionMap(courses, students);
     });
+
+    // Keep progression rules synced with the institution's real courses & enrolled student classes
+    useEffect(() => {
+        if (!isOpen) return;
+        setProgressionRules(buildDefaultClassProgressionMap(courses, students));
+    }, [isOpen, courses, students]);
+
+    const classStudentCounts = useMemo(() => {
+        const courseById = new Map<string, string>();
+        (courses || []).forEach(c => { if (c?.id && c?.name) courseById.set(String(c.id), String(c.name).trim()); });
+        const counts: Record<string, number> = {};
+        (students || []).forEach(s => {
+            if (s.role !== 'student' || (s as any).status === 'inactive' || (s as any).status === 'graduated') return;
+            const cls = String((s as any).className || (s as any).gradeLevel || s.metadata?.gradeLevel || ((s as any).courseId ? courseById.get(String((s as any).courseId)) : '') || 'Unassigned').trim();
+            counts[cls] = (counts[cls] || 0) + 1;
+        });
+        return counts;
+    }, [courses, students]);
 
     // Step 2: Student Candidates Roster & Ledger Fetching
     const [classFilter, setClassFilter] = useState('All');
@@ -113,11 +131,14 @@ export const StudentPromotionWizard: React.FC<StudentPromotionWizardProps> = ({
             }
         );
 
+        const courseById = new Map<string, string>();
+        (courses || []).forEach(c => { if (c?.id && c?.name) courseById.set(String(c.id), String(c.name).trim()); });
+
         const initialCandidates: PromotionCandidate[] = activeStudents.map(s => {
-            const cls = (s as any).className || (s as any).gradeLevel || s.metadata?.gradeLevel || 'Unassigned';
+            const cls = String((s as any).className || (s as any).gradeLevel || s.metadata?.gradeLevel || ((s as any).courseId ? courseById.get(String((s as any).courseId)) : '') || 'Unassigned').trim();
             const strm = (s as any).stream || s.metadata?.stream || '';
             const defaultTarget = progressionRules[cls] || 'Next Level';
-            const isGrad = defaultTarget === 'Graduated' || cls.toLowerCase().includes('form 4');
+            const isGrad = defaultTarget === 'Graduated' || defaultTarget === 'Alumni';
             const bal = periodBalances.get(String(s.id).trim());
 
             return {
@@ -279,15 +300,32 @@ export const StudentPromotionWizard: React.FC<StudentPromotionWizardProps> = ({
                                     </div>
 
                                     <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-100 dark:border-slate-800/60 space-y-4">
-                                        <h4 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-tight">Class Progression Mapping Rules</h4>
-                                        <p className="text-xs text-slate-500 font-medium">Define automatic class advancement rules for the institution:</p>
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <div>
+                                                <h4 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-tight">Class Progression Mapping Rules</h4>
+                                                <p className="text-xs text-slate-500 font-medium">Loaded from {institution?.name || 'your institution'}&apos;s active grades &amp; classes ({Object.keys(progressionRules).length} found):</p>
+                                            </div>
+                                        </div>
+                                        <datalist id="institution-real-classes">
+                                            {Object.keys(progressionRules).map(c => <option key={c} value={c} />)}
+                                            <option value="Graduated" />
+                                            <option value="Alumni" />
+                                        </datalist>
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                             {Object.entries(progressionRules).map(([fromCls, toCls]) => (
-                                                <div key={fromCls} className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800">
-                                                    <span className="text-xs font-black text-slate-800 dark:text-white">{fromCls}</span>
+                                                <div key={fromCls} className="flex items-center justify-between gap-2 p-3 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800">
+                                                    <div>
+                                                        <span className="text-xs font-black text-slate-800 dark:text-white">{fromCls}</span>
+                                                        {classStudentCounts[fromCls] != null && (
+                                                            <span className="ml-2 px-1.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-black">
+                                                                {classStudentCounts[fromCls]}
+                                                            </span>
+                                                        )}
+                                                    </div>
                                                     <span className="text-xs font-bold text-slate-400">➔</span>
                                                     <input
                                                         type="text"
+                                                        list="institution-real-classes"
                                                         value={toCls}
                                                         onChange={e => setProgressionRules(prev => ({ ...prev, [fromCls]: e.target.value }))}
                                                         className="py-1 px-3 bg-white dark:bg-slate-900 border rounded-lg text-xs font-black text-indigo-600 dark:text-indigo-400 w-36 text-center"

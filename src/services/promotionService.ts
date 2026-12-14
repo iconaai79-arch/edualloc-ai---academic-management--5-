@@ -65,45 +65,125 @@ export const checkPromotionUnlockEligibility = (
     };
 };
 
-/**
- * Automatically builds default grade progression rules (Form 1 -> Form 2, Form 4 -> Graduated).
- */
-export const buildDefaultClassProgressionMap = (courses: Course[] = []): Record<string, string> => {
-    const progressionMap: Record<string, string> = {};
-
-    // Standard Secondary / High School progression
-    progressionMap['Form 1'] = 'Form 2';
-    progressionMap['Form 2'] = 'Form 3';
-    progressionMap['Form 3'] = 'Form 4';
-    progressionMap['Form 4'] = 'Graduated';
-
-    // Standard Primary / Grade School progression
+const STANDARD_PROGRESSION_LOOKUP: Record<string, string> = (() => {
+    const m: Record<string, string> = {
+        'playgroup': 'PP1',
+        'baby class': 'Middle Class',
+        'middle class': 'Top Class',
+        'top class': 'Grade 1',
+        'pp1': 'PP2',
+        'pp2': 'Grade 1',
+        'form 1': 'Form 2',
+        'form 2': 'Form 3',
+        'form 3': 'Form 4',
+        'form 4': 'Graduated',
+    };
     for (let i = 1; i <= 12; i++) {
-        progressionMap[`Grade ${i}`] = i === 12 ? 'Graduated' : `Grade ${i + 1}`;
-        progressionMap[`Standard ${i}`] = i === 8 ? 'Graduated' : `Standard ${i + 1}`;
-        progressionMap[`Class ${i}`] = i === 8 ? 'Graduated' : `Class ${i + 1}`;
+        m[`grade ${i}`] = i === 12 ? 'Graduated' : `Grade ${i + 1}`;
+        m[`standard ${i}`] = i === 8 ? 'Graduated' : `Standard ${i + 1}`;
+        m[`class ${i}`] = i === 8 ? 'Graduated' : `Class ${i + 1}`;
+    }
+    return m;
+})();
+
+const getClassSortWeight = (name: string): number => {
+    const n = name.trim().toLowerCase();
+    if (n === 'playgroup' || n === 'daycare' || n === 'creche') return 1;
+    if (n === 'baby class' || n === 'kg1') return 2;
+    if (n === 'middle class' || n === 'kg2') return 3;
+    if (n === 'top class' || n === 'kg3') return 4;
+    if (n === 'pp1' || n === 'pp 1') return 5;
+    if (n === 'pp2' || n === 'pp 2') return 6;
+    const gradeM = n.match(/^(?:grade|class|std|standard)\s*(\d+)/);
+    if (gradeM) return 10 + Number(gradeM[1]);
+    const formM = n.match(/^form\s*(\d+)/);
+    if (formM) return 30 + Number(formM[1]);
+    const yearM = n.match(/^year\s*(\d+)/);
+    if (yearM) return 50 + Number(yearM[1]);
+    return 100;
+};
+
+/**
+ * Builds class progression rules from the institution's REAL configured courses/grades
+ * and active student classes. Falls back to standard defaults ONLY when no real classes exist.
+ */
+export const buildDefaultClassProgressionMap = (
+    courses: Course[] = [],
+    students: User[] = []
+): Record<string, string> => {
+    const realClassSet = new Map<string, string>(); // lower -> display name
+    const courseById = new Map<string, Course>();
+
+    for (const c of courses || []) {
+        if (!c?.name) continue;
+        courseById.set(String(c.id), c);
+        const clean = String(c.name).trim();
+        if (clean && !realClassSet.has(clean.toLowerCase())) {
+            realClassSet.set(clean.toLowerCase(), clean);
+        }
     }
 
-    // Kindergarten / CBC progression
-    progressionMap['Playgroup'] = 'PP1';
-    progressionMap['PP1'] = 'PP2';
-    progressionMap['PP2'] = 'Grade 1';
-    progressionMap['Baby Class'] = 'Middle Class';
-    progressionMap['Middle Class'] = 'Top Class';
-    progressionMap['Top Class'] = 'Grade 1';
-
-    // Dynamic Course / Level mapping if available
-    courses.forEach(c => {
-        if (!progressionMap[c.name]) {
-            if (c.name.toLowerCase().includes('form 4') || c.name.toLowerCase().includes('grade 12')) {
-                progressionMap[c.name] = 'Graduated';
-            } else {
-                progressionMap[c.name] = 'Next Level';
-            }
+    for (const s of students || []) {
+        if (s.role !== 'student') continue;
+        if ((s as any).status === 'inactive' || (s as any).status === 'graduated') continue;
+        const linkedCourse = (s as any).courseId ? courseById.get(String((s as any).courseId)) : undefined;
+        const rawCls = (s as any).className || (s as any).gradeLevel || s.metadata?.gradeLevel || linkedCourse?.name || '';
+        const clean = String(rawCls).trim();
+        if (clean && clean.toLowerCase() !== 'unassigned' && !realClassSet.has(clean.toLowerCase())) {
+            realClassSet.set(clean.toLowerCase(), clean);
         }
-    });
+    }
 
-    return progressionMap;
+    // If the institution has REAL grades/classes, build progression strictly from them
+    if (realClassSet.size > 0) {
+        const ordered = Array.from(realClassSet.values()).sort((a, b) => {
+            const diff = getClassSortWeight(a) - getClassSortWeight(b);
+            return diff !== 0 ? diff : a.localeCompare(b, undefined, { numeric: true });
+        });
+
+        const progressionMap: Record<string, string> = {};
+        for (let i = 0; i < ordered.length; i++) {
+            const cls = ordered[i];
+            const lower = cls.toLowerCase();
+            const stdNext = STANDARD_PROGRESSION_LOOKUP[lower];
+
+            // 1. If standard next exists in THIS institution's real classes, use its exact casing
+            if (stdNext && stdNext !== 'Graduated' && realClassSet.has(stdNext.toLowerCase())) {
+                progressionMap[cls] = realClassSet.get(stdNext.toLowerCase())!;
+                continue;
+            }
+
+            // 2. If it is the highest/final class in this institution (or explicitly Form 4 / Grade 12), mark Graduated
+            if (i === ordered.length - 1 || stdNext === 'Graduated') {
+                progressionMap[cls] = 'Graduated';
+                continue;
+            }
+
+            // 3. Otherwise advance to the next real class in this institution's ordered sequence
+            progressionMap[cls] = ordered[i + 1];
+        }
+        return progressionMap;
+    }
+
+    // Fallback ONLY when the institution has zero courses and zero students with classes
+    return {
+        'Playgroup': 'PP1',
+        'PP1': 'PP2',
+        'PP2': 'Grade 1',
+        'Grade 1': 'Grade 2',
+        'Grade 2': 'Grade 3',
+        'Grade 3': 'Grade 4',
+        'Grade 4': 'Grade 5',
+        'Grade 5': 'Grade 6',
+        'Grade 6': 'Grade 7',
+        'Grade 7': 'Grade 8',
+        'Grade 8': 'Grade 9',
+        'Grade 9': 'Graduated',
+        'Form 1': 'Form 2',
+        'Form 2': 'Form 3',
+        'Form 3': 'Form 4',
+        'Form 4': 'Graduated',
+    };
 };
 
 /**
