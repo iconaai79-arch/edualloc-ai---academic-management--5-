@@ -49,8 +49,10 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                 recorded_by TEXT REFERENCES public.users(id) ON DELETE SET NULL,
                 status TEXT DEFAULT 'completed',
                 notes TEXT,
+                metadata JSONB DEFAULT '{}'::jsonb,
                 created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
             );
+            ALTER TABLE public.retail_stock_receipts ADD COLUMN IF NOT EXISTS metadata JSONB DEFAULT '{}'::jsonb;
 
             -- Enable RLS
             ALTER TABLE public.retail_stock_receipts ENABLE ROW LEVEL SECURITY;
@@ -159,7 +161,183 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
         return (formData.items || []).reduce((total, item) => total + (item.quantity * item.unitCost), 0);
     };
 
+    const isDirectorOrManager = useMemo(() => {
+        const roleLow = String(currentUser?.role || '').toLowerCase();
+        return (
+            ['admin', 'super_admin', 'director', 'managing_director', 'owner', 'manager', 'store_manager', 'principal', 'head_teacher'].includes(roleLow) ||
+            (typeof window !== 'undefined' && Boolean(localStorage.getItem('eduai_super_admin_session')))
+        );
+    }, [currentUser?.role]);
+
+    const handleReprintStockReceipt = (receipt: StockReceipt) => {
+        const items = Array.isArray(receipt.items) ? receipt.items : [];
+        const win = window.open('', '_blank', 'width=720,height=820');
+        if (!win) {
+            alert('Please allow popups to reprint stock receipts.');
+            return;
+        }
+        win.document.write(`<!doctype html><html><head><title>Stock Receipt Reprint - ${receipt.referenceNumber}</title><style>
+            body{font-family:system-ui,-apple-system,sans-serif;padding:28px;color:#0f172a;max-width:720px;margin:0 auto;}
+            .hdr{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:14px;margin-bottom:18px;}
+            .badge{display:inline-block;padding:4px 10px;border:1.5px solid #0f172a;border-radius:6px;font-weight:900;font-size:11px;letter-spacing:1px;}
+            table{width:100%;border-collapse:collapse;margin-top:14px;}
+            th,td{border-bottom:1px solid #e2e8f0;padding:10px 8px;text-align:left;font-size:12px;}
+            th{background:#f8fafc;text-transform:uppercase;font-size:10px;letter-spacing:0.8px;}
+            .r{text-align:right;} .tot{font-size:16px;font-weight:900;}
+            .meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;margin-bottom:10px;}
+        </style></head><body>
+            <div class="hdr">
+                <div>
+                    <h2 style="margin:0;font-size:20px;text-transform:uppercase;">Goods Received Note / Stock Receipt</h2>
+                    <p style="margin:4px 0 0;color:#64748b;font-size:12px;">Ref: <strong>${receipt.referenceNumber}</strong></p>
+                </div>
+                <span class="badge">*** REPRINT ***</span>
+            </div>
+            <div class="meta">
+                <div><strong>Supplier:</strong> ${receipt.supplierName || 'N/A'}</div>
+                <div><strong>Receipt Date:</strong> ${new Date(receipt.receiptDate).toLocaleDateString()}</div>
+                <div><strong>Status:</strong> ${String(receipt.status || 'completed').toUpperCase()}</div>
+                <div><strong>Reprinted On:</strong> ${new Date().toLocaleString()}</div>
+            </div>
+            ${receipt.notes ? `<p style="font-size:12px;color:#475569;"><strong>Notes:</strong> ${receipt.notes}</p>` : ''}
+            <table>
+                <thead><tr><th>#</th><th>Item</th><th class="r">Qty</th><th class="r">Unit Cost</th><th class="r">Line Total</th></tr></thead>
+                <tbody>
+                    ${items.map((it, idx) => `<tr>
+                        <td>${idx + 1}</td>
+                        <td>${it.itemName}</td>
+                        <td class="r">${Number(it.quantity || 0)}</td>
+                        <td class="r">KES ${Number(it.unitCost || 0).toLocaleString()}</td>
+                        <td class="r"><strong>KES ${(Number(it.quantity || 0) * Number(it.unitCost || 0)).toLocaleString()}</strong></td>
+                    </tr>`).join('')}
+                </tbody>
+                <tfoot>
+                    <tr><td colspan="4" class="r tot">GRAND TOTAL</td><td class="r tot">KES ${Number(receipt.totalAmount || 0).toLocaleString()}</td></tr>
+                </tfoot>
+            </table>
+            <script>window.onload=function(){window.print();}</script>
+        </body></html>`);
+        win.document.close();
+    };
+
+    const handleReviewPendingStockReceipt = async (receipt: StockReceipt, decision: 'approved' | 'rejected') => {
+        const req = (receipt as any)?.metadata?.pendingRequest;
+        if (!req) return;
+        const msg = decision === 'approved'
+            ? `Approve this ${req.type.toUpperCase()} request by ${req.requestedByName}? Inventory will be updated immediately.`
+            : `Reject this ${req.type.toUpperCase()} request by ${req.requestedByName}? The original receipt & stock will remain untouched.`;
+        if (!window.confirm(msg)) return;
+
+        try {
+            const existingMeta = (receipt as any).metadata || {};
+            const history = Array.isArray(existingMeta.approvalHistory) ? existingMeta.approvalHistory : [];
+
+            if (decision === 'rejected') {
+                const restored: any = {
+                    ...receipt,
+                    status: 'completed',
+                    metadata: {
+                        ...existingMeta,
+                        pendingRequest: null,
+                        approvalHistory: [...history, { ...req, status: 'rejected', reviewedByName: currentUser.name, reviewedAt: new Date().toISOString() }]
+                    }
+                };
+                await apiService.updateModuleRecord('retail_stock_receipts', receipt.id, restored).catch(() => apiService.saveModuleRecord('retail_stock_receipts', restored));
+                await fetchData();
+                alert('Request rejected. Original stock receipt remains intact.');
+                return;
+            }
+
+            // APPROVED
+            // 1. Revert old stock quantities
+            const inventoryItemArr = await apiService.fetchModuleRecords<RetailInventoryItem>('retail_inventory_items', institutionId) || [];
+            for (const oldItem of (receipt.items || [])) {
+                const item = inventoryItemArr.find(i => i.id === oldItem.itemId);
+                if (item) {
+                    const revertedQty = Math.max(0, Number(item.quantity || 0) - Number(oldItem.quantity || 0));
+                    await apiService.saveModuleRecord('retail_inventory_items', {
+                        ...item,
+                        quantity: revertedQty,
+                        lastUpdated: new Date().toISOString()
+                    });
+                    item.quantity = revertedQty;
+                }
+            }
+
+            if (req.type === 'delete') {
+                await apiService.deleteModuleRecord('retail_stock_receipts', receipt.id).catch(() => {});
+                alert('Delete request approved — receipt removed and stock reverted!');
+            } else {
+                const approvedReceipt: any = {
+                    ...receipt,
+                    supplierId: req.proposedReceipt.supplierId,
+                    supplierName: req.proposedReceipt.supplierName,
+                    referenceNumber: req.proposedReceipt.referenceNumber,
+                    receiptDate: req.proposedReceipt.receiptDate,
+                    totalAmount: req.proposedReceipt.totalAmount,
+                    items: req.proposedReceipt.items,
+                    notes: req.proposedReceipt.notes,
+                    status: 'completed',
+                    metadata: {
+                        ...existingMeta,
+                        pendingRequest: null,
+                        approvalHistory: [...history, { ...req, status: 'approved', reviewedByName: currentUser.name, reviewedAt: new Date().toISOString() }]
+                    }
+                };
+                await apiService.updateModuleRecord('retail_stock_receipts', receipt.id, approvedReceipt).catch(() => apiService.saveModuleRecord('retail_stock_receipts', approvedReceipt));
+                await syncInventoryWithReceipt(
+                    institutionId,
+                    (approvedReceipt.items || []).map((item: any) => ({
+                        itemId: item.itemId,
+                        itemName: item.itemName,
+                        quantity: Number(item.quantity || 0),
+                        unitCost: Number(item.unitCost || 0)
+                    }))
+                );
+                alert('Edit request approved — stock receipt updated and inventory reconciled!');
+            }
+
+            await fetchData();
+            if (typeof window !== 'undefined' && window.dispatchEvent) {
+                window.dispatchEvent(new CustomEvent('inventory_updated'));
+            }
+        } catch (err) {
+            console.error('Failed to review stock receipt request:', err);
+            alert('Failed to process approval. Please try again.');
+        }
+    };
+
     const handleDeleteReceipt = async (receipt: StockReceipt) => {
+        if (!isDirectorOrManager) {
+            const reason = window.prompt(`Deleting receipt ${receipt.referenceNumber} requires Director/Manager approval.\n\nEnter reason for deletion request:`);
+            if (!reason || !reason.trim()) return;
+            try {
+                const existingMeta = (receipt as any).metadata || {};
+                const pendingReceipt: any = {
+                    ...receipt,
+                    status: 'pending_delete_approval',
+                    metadata: {
+                        ...existingMeta,
+                        pendingRequest: {
+                            type: 'delete',
+                            status: 'pending',
+                            requestedById: currentUser.id,
+                            requestedByName: currentUser.name,
+                            requestedAt: new Date().toISOString(),
+                            reason: reason.trim()
+                        }
+                    }
+                };
+                await apiService.updateModuleRecord('retail_stock_receipts', receipt.id, pendingReceipt).catch(() => apiService.saveModuleRecord('retail_stock_receipts', pendingReceipt));
+                await fetchData();
+                alert('Delete request submitted — pending Director/Manager approval.');
+            } catch (err) {
+                console.error('Failed to submit delete request:', err);
+                alert('Failed to submit delete request.');
+            }
+            return;
+        }
+
         if (!window.confirm(`Are you sure you want to delete receipt ${receipt.referenceNumber}? This will revert the added stock from inventory.`)) {
             return;
         }
@@ -232,8 +410,53 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
             const supplier = suppliers.find(s => s.id === formData.supplierId);
             const totalAmount = calculateTotal();
             
-            // Revert old inventory stock if editing
             const oldReceipt = editingReceiptId ? receipts.find(r => r.id === editingReceiptId) : null;
+
+            // Non-Director/Manager editing an existing receipt submits Pending Approval (no stock mutation yet!)
+            if (editingReceiptId && oldReceipt && !isDirectorOrManager) {
+                const reason = window.prompt(`Editing receipt ${oldReceipt.referenceNumber} requires Director/Manager approval.\n\nEnter reason for edit request:`);
+                if (!reason || !reason.trim()) return;
+                const existingMeta = (oldReceipt as any).metadata || {};
+                const pendingReceipt: any = {
+                    ...oldReceipt,
+                    status: 'pending_edit_approval',
+                    metadata: {
+                        ...existingMeta,
+                        pendingRequest: {
+                            type: 'edit',
+                            status: 'pending',
+                            requestedById: currentUser.id,
+                            requestedByName: currentUser.name,
+                            requestedAt: new Date().toISOString(),
+                            reason: reason.trim(),
+                            proposedReceipt: {
+                                supplierId: formData.supplierId,
+                                supplierName: supplier?.name || 'Unknown',
+                                referenceNumber: formData.referenceNumber || oldReceipt.referenceNumber,
+                                receiptDate: formData.receiptDate || oldReceipt.receiptDate,
+                                totalAmount,
+                                items: formData.items,
+                                notes: formData.notes
+                            }
+                        }
+                    }
+                };
+                await apiService.updateModuleRecord('retail_stock_receipts', editingReceiptId, pendingReceipt).catch(() => apiService.saveModuleRecord('retail_stock_receipts', pendingReceipt));
+                setIsAddModalOpen(false);
+                setEditingReceiptId(null);
+                setFormData({
+                    supplierId: '',
+                    referenceNumber: '',
+                    receiptDate: new Date().toISOString().split('T')[0],
+                    notes: '',
+                    items: []
+                });
+                await fetchData();
+                alert('Edit request submitted — pending Director/Manager approval. Inventory will update once approved.');
+                return;
+            }
+
+            // Revert old inventory stock if Director/Manager is editing directly
             if (oldReceipt) {
                 const inventoryItemArr = await apiService.fetchModuleRecords<RetailInventoryItem>('retail_inventory_items', institutionId) || [];
                 for (const oldItem of oldReceipt.items) {
@@ -419,8 +642,12 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                                         <p className="text-slate-400 font-bold uppercase text-[10px] tracking-widest mt-4">Loading receipts...</p>
                                     </td>
                                 </tr>
-                            ) : filteredReceipts.map(receipt => (
-                                <tr key={receipt.id} className="group hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors">
+                            ) : filteredReceipts.map(receipt => {
+                                const pendingReq = (receipt as any)?.metadata?.pendingRequest;
+                                const isPendingApproval = pendingReq?.status === 'pending' || String(receipt.status || '').startsWith('pending_');
+                                return (
+                                <React.Fragment key={receipt.id}>
+                                <tr className={`group hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors ${isPendingApproval ? 'bg-amber-50/40 dark:bg-amber-950/10' : ''}`}>
                                     <td className="py-5">
                                         <div className="flex items-center gap-3">
                                             <div className="w-8 h-8 rounded-xl bg-indigo-50 dark:bg-indigo-900/30 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
@@ -442,38 +669,96 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                                         <span className="text-xs font-black text-slate-900 dark:text-white tracking-tight">KES {receipt.totalAmount.toLocaleString()}</span>
                                     </td>
                                     <td className="py-5 text-center">
-                                        <span className="px-3 py-1 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 rounded-lg text-[9px] font-black uppercase tracking-widest">
-                                            {receipt.status}
+                                        <span className={`px-3 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest ${
+                                            isPendingApproval
+                                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
+                                                : 'bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400'
+                                        }`}>
+                                            {isPendingApproval ? 'Pending Approval' : receipt.status}
                                         </span>
                                     </td>
                                     <td className="py-5 text-right">
                                         <div className="flex justify-end gap-2">
                                             <button
-                                                onClick={() => {
-                                                    setFormData({
-                                                        supplierId: receipt.supplierId,
-                                                        referenceNumber: receipt.referenceNumber,
-                                                        receiptDate: new Date(receipt.receiptDate).toISOString().split('T')[0],
-                                                        notes: receipt.notes || '',
-                                                        items: [...receipt.items]
-                                                    });
-                                                    setEditingReceiptId(receipt.id);
-                                                    setIsAddModalOpen(true);
-                                                }}
-                                                className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all"
+                                                type="button"
+                                                onClick={() => handleReprintStockReceipt(receipt)}
+                                                className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all"
                                             >
-                                                Edit
+                                                Reprint
                                             </button>
-                                            <button
-                                                onClick={() => handleDeleteReceipt(receipt)}
-                                                className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/30 dark:hover:bg-rose-900/30 text-rose-600 dark:text-rose-400 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all"
-                                            >
-                                                Delete
-                                            </button>
+                                            {!isPendingApproval && (
+                                                <>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setFormData({
+                                                                supplierId: receipt.supplierId,
+                                                                referenceNumber: receipt.referenceNumber,
+                                                                receiptDate: new Date(receipt.receiptDate).toISOString().split('T')[0],
+                                                                notes: receipt.notes || '',
+                                                                items: [...receipt.items]
+                                                            });
+                                                            setEditingReceiptId(receipt.id);
+                                                            setIsAddModalOpen(true);
+                                                        }}
+                                                        className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all"
+                                                    >
+                                                        {isDirectorOrManager ? 'Edit' : 'Request Edit'}
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleDeleteReceipt(receipt)}
+                                                        className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/30 dark:hover:bg-rose-900/30 text-rose-600 dark:text-rose-400 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all"
+                                                    >
+                                                        {isDirectorOrManager ? 'Delete' : 'Req. Delete'}
+                                                    </button>
+                                                </>
+                                            )}
                                         </div>
                                     </td>
                                 </tr>
-                            ))}
+                                {isPendingApproval && pendingReq && (
+                                    <tr className="bg-amber-50/80 dark:bg-amber-950/20">
+                                        <td colSpan={6} className="px-4 py-3">
+                                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                                                <div>
+                                                    <p className="font-black text-amber-900 dark:text-amber-300 uppercase">
+                                                        {pendingReq.type === 'delete' ? 'DELETE REQUEST' : 'EDIT REQUEST'} by {pendingReq.requestedByName}
+                                                    </p>
+                                                    <p className="text-amber-800 dark:text-amber-200 font-medium">
+                                                        Reason: <strong>{pendingReq.reason}</strong>
+                                                        {pendingReq.type === 'edit' && pendingReq.proposedReceipt && (
+                                                            <> • Original: <strong>KES {Number(receipt.totalAmount || 0).toLocaleString()}</strong> → Proposed: <strong>KES {Number(pendingReq.proposedReceipt.totalAmount || 0).toLocaleString()}</strong></>
+                                                        )}
+                                                    </p>
+                                                </div>
+                                                {isDirectorOrManager ? (
+                                                    <div className="flex items-center gap-2 shrink-0">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleReviewPendingStockReceipt(receipt, 'approved')}
+                                                            className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black uppercase tracking-wider shadow"
+                                                        >
+                                                            ✓ Approve
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleReviewPendingStockReceipt(receipt, 'rejected')}
+                                                            className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-black uppercase tracking-wider shadow"
+                                                        >
+                                                            ✕ Reject
+                                                        </button>
+                                                    </div>
+                                                ) : (
+                                                    <span className="text-[10px] font-black uppercase text-amber-700">Pending Director / Manager Approval</span>
+                                                )}
+                                            </div>
+                                        </td>
+                                    </tr>
+                                )}
+                                </React.Fragment>
+                                );
+                            })}
                             {!isLoading && filteredReceipts.length === 0 && (
                                 <tr>
                                     <td colSpan={6} className="py-20 text-center text-slate-400 text-[10px] font-black uppercase tracking-widest">

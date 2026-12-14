@@ -33,7 +33,7 @@ interface RetailReportsDashboardProps {
 }
 
 export function RetailReportsDashboard({ institutionId, users, isEducation, lockedStoreId }: RetailReportsDashboardProps) {
-    const [activeTab, setActiveTab] = useState<'revenue' | 'inventory' | 'agents' | 'statements' | 'inventory_reports' | 'issuance' | 'receipt'>('revenue');
+    const [activeTab, setActiveTab] = useState<'revenue' | 'inventory' | 'agents' | 'statements' | 'inventory_reports' | 'issuance' | 'receipt' | 'pos_receipts'>('revenue');
     const [isLoading, setIsLoading] = useState(true);
     const [institution, setInstitution] = useState<Institution | null>(null);
 
@@ -1154,6 +1154,615 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
         );
     };
 
+    const pendingPosApprovalsCount = sales.filter((s: any) => s?.metadata?.pendingEditRequest?.status === 'pending').length;
+
+    // ----------------------------------------------------------------
+    // POS RECEIPTS: REPRINT + MAKER-CHECKER EDIT / VOID APPROVALS
+    // ----------------------------------------------------------------
+    const PosReceiptsManager = () => {
+        const [searchQuery, setSearchQuery] = useState('');
+        const [statusFilter, setStatusFilter] = useState<'all' | 'pending_approval' | 'completed' | 'voided'>('all');
+        const [reprintingId, setReprintingId] = useState<string | null>(null);
+        const [processingId, setProcessingId] = useState<string | null>(null);
+
+        // Edit / Void Request Modal State
+        const [editingSale, setEditingSale] = useState<RetailSale | null>(null);
+        const [requestType, setRequestType] = useState<'edit' | 'void'>('edit');
+        const [proposedCustomerName, setProposedCustomerName] = useState('');
+        const [proposedPaymentMethod, setProposedPaymentMethod] = useState('cash');
+        const [proposedItems, setProposedItems] = useState<any[]>([]);
+        const [editReason, setEditReason] = useState('');
+
+        const currentUser = apiService.getSession();
+        const roleLow = String(currentUser?.role || '').toLowerCase();
+        const isDirectorOrManager =
+            ['admin', 'super_admin', 'director', 'managing_director', 'owner', 'manager', 'store_manager', 'principal', 'head_teacher'].includes(roleLow) ||
+            (typeof window !== 'undefined' && Boolean(localStorage.getItem('eduai_super_admin_session')));
+
+        const openEditModal = (sale: RetailSale) => {
+            setEditingSale(sale);
+            setRequestType('edit');
+            setProposedCustomerName((sale as any).customerName || (sale as any).customer_name || 'Walk-in Customer');
+            setProposedPaymentMethod((sale as any).paymentMethod || (sale as any).payment_method || 'cash');
+            setProposedItems(
+                (Array.isArray(sale.items) ? sale.items : []).map((it: any) => ({
+                    ...it,
+                    quantity: Number(it.quantity || 1),
+                    unitPrice: Number(it.unitPrice ?? it.price ?? 0),
+                }))
+            );
+            setEditReason('');
+        };
+
+        const reconcileStockForSaleChange = async (oldItems: any[], newItems: any[], isVoid: boolean) => {
+            const deltaByItem = new Map<string, number>();
+            (oldItems || []).forEach((it: any) => {
+                const id = it.itemId || it.item_id;
+                if (!id) return;
+                // Old sale deducted qty; reverting adds it back (+)
+                deltaByItem.set(id, (deltaByItem.get(id) || 0) + Number(it.quantity || 0));
+            });
+            if (!isVoid) {
+                (newItems || []).forEach((it: any) => {
+                    const id = it.itemId || it.item_id;
+                    if (!id) return;
+                    // New sale deducts qty (-)
+                    deltaByItem.set(id, (deltaByItem.get(id) || 0) - Number(it.quantity || 0));
+                });
+            }
+            if (deltaByItem.size === 0) return;
+            const freshInv = await apiService.fetchModuleRecords<RetailInventoryItem>('retail_inventory_items', institutionId).catch(() => []);
+            for (const [itemId, delta] of deltaByItem.entries()) {
+                if (delta === 0) continue;
+                const inv = (freshInv || []).find(i => i.id === itemId);
+                if (!inv) continue;
+                const nextQty = Math.max(0, Number(inv.quantity || 0) + delta);
+                await apiService.saveModuleRecord('retail_inventory_items', {
+                    ...inv,
+                    quantity: nextQty,
+                    lastUpdated: new Date().toISOString()
+                });
+            }
+            if (typeof window !== 'undefined' && window.dispatchEvent) {
+                window.dispatchEvent(new CustomEvent('inventory_updated'));
+            }
+        };
+
+        const handleReprintReceipt = async (sale: RetailSale) => {
+            setReprintingId(sale.id);
+            try {
+                const instObj = institution || { name: 'Retail Agency', phoneNumber: '', email: '' };
+                const salePayload: any = {
+                    ...sale,
+                    notes: `${(sale as any).notes ? `${(sale as any).notes} • ` : ''}REPRINT (${new Date().toLocaleString()})`,
+                    isReprint: true
+                };
+                const pdfUrl = await pdfService.generateRetailReceiptPdf(
+                    salePayload,
+                    instObj as any,
+                    {} as any,
+                    (instObj as any).logoUrl || null,
+                    false,
+                    isEducation
+                );
+                if (pdfUrl) {
+                    const win = window.open('', '_blank', 'width=480,height=720');
+                    if (win) {
+                        win.document.write(`<!doctype html><html><head><title>Receipt Reprint - ${sale.id.slice(0, 8)}</title><style>body{margin:0;background:#111;}iframe{border:0;width:100vw;height:100vh;}</style></head><body><iframe src="${pdfUrl}" onload="setTimeout(function(){window.focus();},300)"></iframe></body></html>`);
+                        win.document.close();
+                    } else {
+                        const a = document.createElement('a');
+                        a.href = pdfUrl;
+                        a.download = `Receipt-Reprint-${sale.id.slice(0, 8)}.pdf`;
+                        a.click();
+                    }
+                    return;
+                }
+            } catch (err) {
+                console.warn('PDF receipt reprint fallback to HTML print:', err);
+            } finally {
+                setReprintingId(null);
+            }
+
+            // Fallback HTML thermal receipt print
+            const items = Array.isArray(sale.items) ? sale.items : [];
+            const win = window.open('', '_blank', 'width=420,height=680');
+            if (!win) {
+                alert('Please allow popups to reprint receipts.');
+                return;
+            }
+            win.document.write(`<!doctype html><html><head><title>Receipt Reprint</title><style>
+                body{font-family:monospace;padding:16px;max-width:320px;margin:0 auto;color:#111;}
+                h2,p{margin:2px 0;text-align:center;} hr{border:none;border-top:1px dashed #444;margin:10px 0;}
+                table{width:100%;font-size:12px;border-collapse:collapse;} td{padding:3px 0;} .r{text-align:right;}
+                .badge{display:inline-block;border:1px solid #111;padding:2px 8px;font-weight:bold;margin:6px auto;}
+            </style></head><body>
+                <h2>${institution?.name || 'Retail Store'}</h2>
+                <p><span class="badge">*** RECEIPT REPRINT ***</span></p>
+                <p>Receipt #: ${sale.id.slice(0, 12).toUpperCase()}</p>
+                <p>Date: ${new Date(sale.createdAt || Date.now()).toLocaleString()}</p>
+                <p>Customer: ${(sale as any).customerName || 'Walk-in Customer'}</p>
+                <hr/>
+                <table>${items.map((it: any) => `<tr><td>${it.name} x${it.quantity}</td><td class="r">KES ${(Number(it.unitPrice || 0) * Number(it.quantity || 0)).toLocaleString()}</td></tr>`).join('')}</table>
+                <hr/>
+                <table><tr><td><strong>TOTAL</strong></td><td class="r"><strong>KES ${Number(sale.totalAmount || 0).toLocaleString()}</strong></td></tr>
+                <tr><td>Payment</td><td class="r">${String((sale as any).paymentMethod || 'CASH').toUpperCase()}</td></tr></table>
+                <hr/><p>Reprinted on ${new Date().toLocaleString()}</p>
+                <script>window.onload=function(){window.print();}</script>
+            </body></html>`);
+            win.document.close();
+        };
+
+        const handleSubmitEditOrVoid = async (e: React.FormEvent) => {
+            e.preventDefault();
+            if (!editingSale) return;
+            if (!editReason.trim()) {
+                alert('Please provide a reason for editing or voiding this receipt.');
+                return;
+            }
+            setProcessingId(editingSale.id);
+            try {
+                const proposedTotal = requestType === 'void'
+                    ? 0
+                    : proposedItems.reduce((sum, it) => sum + (Number(it.quantity || 0) * Number(it.unitPrice || 0)), 0);
+
+                const existingMeta = (editingSale as any).metadata || {};
+                const history = Array.isArray(existingMeta.editHistory) ? existingMeta.editHistory : [];
+
+                if (isDirectorOrManager) {
+                    // Director / Manager applies immediately with full audit trail
+                    await reconcileStockForSaleChange(
+                        Array.isArray(editingSale.items) ? editingSale.items : [],
+                        proposedItems,
+                        requestType === 'void'
+                    );
+                    const updatedSale: any = {
+                        ...editingSale,
+                        customerName: requestType === 'void' ? (editingSale as any).customerName : proposedCustomerName,
+                        paymentMethod: requestType === 'void' ? (editingSale as any).paymentMethod : proposedPaymentMethod,
+                        items: requestType === 'void' ? editingSale.items : proposedItems,
+                        totalAmount: requestType === 'void' ? editingSale.totalAmount : proposedTotal,
+                        status: requestType === 'void' ? 'voided' : (editingSale.status || 'completed'),
+                        metadata: {
+                            ...existingMeta,
+                            pendingEditRequest: null,
+                            editHistory: [
+                                ...history,
+                                {
+                                    type: requestType,
+                                    status: 'approved',
+                                    requestedByName: currentUser?.name || 'Director/Manager',
+                                    reviewedByName: currentUser?.name || 'Director/Manager',
+                                    reviewedAt: new Date().toISOString(),
+                                    reason: editReason.trim(),
+                                    previousTotal: Number(editingSale.totalAmount || 0),
+                                    newTotal: proposedTotal
+                                }
+                            ]
+                        }
+                    };
+                    await apiService.saveModuleRecord('retail_sales', updatedSale);
+                    alert(requestType === 'void' ? 'Receipt voided and stock restored.' : 'Receipt updated and inventory reconciled.');
+                } else {
+                    // Store staff submits Pending Director/Manager Approval (no stock/revenue mutation yet!)
+                    const pendingReq = {
+                        id: `REQ-${Date.now()}`,
+                        type: requestType,
+                        status: 'pending',
+                        requestedById: currentUser?.id || '',
+                        requestedByName: currentUser?.name || 'Store Staff',
+                        requestedAt: new Date().toISOString(),
+                        reason: editReason.trim(),
+                        proposedCustomerName,
+                        proposedPaymentMethod,
+                        proposedItems,
+                        proposedTotalAmount: proposedTotal,
+                        previousTotalAmount: Number(editingSale.totalAmount || 0)
+                    };
+                    const updatedSale: any = {
+                        ...editingSale,
+                        metadata: {
+                            ...existingMeta,
+                            pendingEditRequest: pendingReq
+                        }
+                    };
+                    await apiService.saveModuleRecord('retail_sales', updatedSale);
+                    alert('Request submitted! This receipt edit/void is now Pending Director/Manager Approval.');
+                }
+
+                setEditingSale(null);
+                await fetchReportData();
+            } catch (err: any) {
+                console.error('Failed to submit receipt edit/void:', err);
+                alert(err?.message || 'Failed to save receipt change.');
+            } finally {
+                setProcessingId(null);
+            }
+        };
+
+        const handleReviewRequest = async (sale: RetailSale, decision: 'approved' | 'rejected') => {
+            const req = (sale as any)?.metadata?.pendingEditRequest;
+            if (!req) return;
+            const confirmMsg = decision === 'approved'
+                ? `Approve this ${req.type.toUpperCase()} request by ${req.requestedByName}? Inventory & totals will be updated immediately.`
+                : `Reject this ${req.type.toUpperCase()} request by ${req.requestedByName}? The original receipt will stay unchanged.`;
+            if (!window.confirm(confirmMsg)) return;
+
+            setProcessingId(sale.id);
+            try {
+                const existingMeta = (sale as any).metadata || {};
+                const history = Array.isArray(existingMeta.editHistory) ? existingMeta.editHistory : [];
+                let updatedSale: any = {
+                    ...sale,
+                    metadata: {
+                        ...existingMeta,
+                        pendingEditRequest: null,
+                        editHistory: [
+                            ...history,
+                            {
+                                ...req,
+                                status: decision,
+                                reviewedByName: currentUser?.name || 'Director/Manager',
+                                reviewedAt: new Date().toISOString()
+                            }
+                        ]
+                    }
+                };
+
+                if (decision === 'approved') {
+                    await reconcileStockForSaleChange(
+                        Array.isArray(sale.items) ? sale.items : [],
+                        req.proposedItems || [],
+                        req.type === 'void'
+                    );
+                    if (req.type === 'void') {
+                        updatedSale.status = 'voided';
+                    } else {
+                        updatedSale.customerName = req.proposedCustomerName || (sale as any).customerName;
+                        updatedSale.paymentMethod = req.proposedPaymentMethod || (sale as any).paymentMethod;
+                        updatedSale.items = req.proposedItems || sale.items;
+                        updatedSale.totalAmount = Number(req.proposedTotalAmount ?? sale.totalAmount);
+                    }
+                }
+
+                await apiService.saveModuleRecord('retail_sales', updatedSale);
+                alert(decision === 'approved' ? 'Receipt change approved and inventory reconciled!' : 'Request rejected. Original receipt kept intact.');
+                await fetchReportData();
+            } catch (err: any) {
+                console.error('Failed to review receipt request:', err);
+                alert(err?.message || 'Failed to process approval.');
+            } finally {
+                setProcessingId(null);
+            }
+        };
+
+        const filteredPosSales = sales.filter((s: any) => {
+            const pendingReq = s?.metadata?.pendingEditRequest;
+            const isPending = pendingReq?.status === 'pending';
+            const st = String(s.status || 'completed').toLowerCase();
+            if (statusFilter === 'pending_approval' && !isPending) return false;
+            if (statusFilter === 'voided' && !['void', 'voided', 'cancelled', 'canceled', 'refunded'].includes(st)) return false;
+            if (statusFilter === 'completed' && ['void', 'voided', 'cancelled', 'canceled', 'refunded'].includes(st)) return false;
+            if (!searchQuery.trim()) return true;
+            const q = searchQuery.toLowerCase();
+            return (
+                String(s.id || '').toLowerCase().includes(q) ||
+                String(s.customerName || '').toLowerCase().includes(q) ||
+                String(s.paymentMethod || '').toLowerCase().includes(q) ||
+                String(s.metadata?.mpesaReceiptNumber || '').toLowerCase().includes(q) ||
+                (Array.isArray(s.items) && s.items.some((it: any) => String(it.name || '').toLowerCase().includes(q)))
+            );
+        });
+
+        return (
+            <div className="space-y-6">
+                <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col md:flex-row gap-4 items-center justify-between">
+                    <div className="relative flex-1 w-full">
+                        <Search className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input
+                            type="text"
+                            value={searchQuery}
+                            onChange={e => setSearchQuery(e.target.value)}
+                            placeholder="Search receipt #, customer, M-Pesa ref, or item..."
+                            className="w-full pl-11 pr-4 py-3 bg-slate-50 dark:bg-slate-900 rounded-2xl text-xs font-bold border border-slate-200 dark:border-slate-700 outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                        {([
+                            ['all', 'All Receipts'],
+                            ['pending_approval', `Pending Approval (${pendingPosApprovalsCount})`],
+                            ['completed', 'Completed'],
+                            ['voided', 'Voided'],
+                        ] as const).map(([val, label]) => (
+                            <button
+                                key={val}
+                                onClick={() => setStatusFilter(val)}
+                                className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
+                                    statusFilter === val
+                                        ? val === 'pending_approval' ? 'bg-amber-500 text-white shadow' : 'bg-indigo-600 text-white shadow'
+                                        : 'bg-slate-100 dark:bg-slate-900 text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                                }`}
+                            >
+                                {label}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+
+                <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm overflow-hidden">
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left">
+                            <thead>
+                                <tr className="bg-slate-50 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-700 text-[10px] font-black uppercase tracking-widest text-slate-400">
+                                    <th className="p-4">Receipt &amp; Date</th>
+                                    <th className="p-4">Customer &amp; Items</th>
+                                    <th className="p-4">Payment</th>
+                                    <th className="p-4 text-right">Amount</th>
+                                    <th className="p-4 text-center">Status</th>
+                                    <th className="p-4 text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
+                                {filteredPosSales.map((sale: any) => {
+                                    const pendingReq = sale?.metadata?.pendingEditRequest;
+                                    const isPending = pendingReq?.status === 'pending';
+                                    const st = String(sale.status || 'completed').toLowerCase();
+                                    const isVoided = ['void', 'voided', 'cancelled', 'canceled', 'refunded'].includes(st);
+                                    const saleItems = Array.isArray(sale.items) ? sale.items : [];
+                                    return (
+                                        <React.Fragment key={sale.id}>
+                                            <tr className={`hover:bg-slate-50 dark:hover:bg-slate-900/40 ${isPending ? 'bg-amber-50/40 dark:bg-amber-950/10' : ''}`}>
+                                                <td className="p-4">
+                                                    <p className="text-xs font-mono font-black text-slate-900 dark:text-white">#{String(sale.id).slice(0, 10).toUpperCase()}</p>
+                                                    <p className="text-[10px] font-bold text-slate-400 mt-0.5">{sale.createdAt ? new Date(sale.createdAt).toLocaleString() : '-'}</p>
+                                                </td>
+                                                <td className="p-4">
+                                                    <p className="text-xs font-black text-slate-800 dark:text-slate-100">{sale.customerName || 'Walk-in Customer'}</p>
+                                                    <p className="text-[10px] font-medium text-slate-500 mt-0.5 line-clamp-1">
+                                                        {saleItems.map((it: any) => `${it.name} ×${it.quantity}`).join(', ') || 'No items listed'}
+                                                    </p>
+                                                </td>
+                                                <td className="p-4">
+                                                    <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-900 text-[10px] font-black uppercase text-slate-600 dark:text-slate-300">
+                                                        {sale.paymentMethod || 'cash'}
+                                                    </span>
+                                                </td>
+                                                <td className="p-4 text-right font-black text-sm text-slate-900 dark:text-white">
+                                                    <span className={isVoided ? 'line-through text-slate-400' : ''}>
+                                                        KES {Number(sale.totalAmount || 0).toLocaleString()}
+                                                    </span>
+                                                </td>
+                                                <td className="p-4 text-center">
+                                                    {isPending ? (
+                                                        <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-[9px] font-black uppercase tracking-wider">
+                                                            Pending {pendingReq.type === 'void' ? 'Void' : 'Edit'} Approval
+                                                        </span>
+                                                    ) : isVoided ? (
+                                                        <span className="px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 text-[9px] font-black uppercase tracking-wider">
+                                                            Voided
+                                                        </span>
+                                                    ) : (
+                                                        <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 text-[9px] font-black uppercase tracking-wider">
+                                                            Completed
+                                                        </span>
+                                                    )}
+                                                </td>
+                                                <td className="p-4 text-right">
+                                                    <div className="flex items-center justify-end gap-2">
+                                                        <button
+                                                            type="button"
+                                                            disabled={reprintingId === sale.id}
+                                                            onClick={() => handleReprintReceipt(sale)}
+                                                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 text-[10px] font-black uppercase tracking-wider transition-all"
+                                                        >
+                                                            <PrinterIcon className="w-3.5 h-3.5" />
+                                                            {reprintingId === sale.id ? 'Printing...' : 'Reprint'}
+                                                        </button>
+                                                        {!isVoided && !isPending && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openEditModal(sale)}
+                                                                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-black uppercase tracking-wider transition-all"
+                                                            >
+                                                                {isDirectorOrManager ? 'Edit / Void' : 'Request Edit'}
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                            {isPending && (
+                                                <tr className="bg-amber-50/80 dark:bg-amber-950/20">
+                                                    <td colSpan={6} className="px-4 py-3">
+                                                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                                                            <div className="space-y-0.5">
+                                                                <p className="font-black text-amber-900 dark:text-amber-300">
+                                                                    {pendingReq.type === 'void' ? 'VOID REQUEST' : 'EDIT REQUEST'} by {pendingReq.requestedByName} ({new Date(pendingReq.requestedAt).toLocaleString()})
+                                                                </p>
+                                                                <p className="text-amber-800 dark:text-amber-200 font-medium">
+                                                                    Reason: <strong>{pendingReq.reason}</strong> • Original: <strong>KES {Number(sale.totalAmount || 0).toLocaleString()}</strong> → Proposed: <strong>{pendingReq.type === 'void' ? 'VOID (KES 0)' : `KES ${Number(pendingReq.proposedTotalAmount || 0).toLocaleString()}`}</strong>
+                                                                </p>
+                                                            </div>
+                                                            {isDirectorOrManager ? (
+                                                                <div className="flex items-center gap-2 shrink-0">
+                                                                    <button
+                                                                        type="button"
+                                                                        disabled={processingId === sale.id}
+                                                                        onClick={() => handleReviewRequest(sale, 'approved')}
+                                                                        className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black uppercase tracking-wider shadow"
+                                                                    >
+                                                                        ✓ Approve
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        disabled={processingId === sale.id}
+                                                                        onClick={() => handleReviewRequest(sale, 'rejected')}
+                                                                        className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-black uppercase tracking-wider shadow"
+                                                                    >
+                                                                        ✕ Reject
+                                                                    </button>
+                                                                </div>
+                                                            ) : (
+                                                                <span className="text-[10px] font-black uppercase text-amber-700">Awaiting Director / Manager Approval</span>
+                                                            )}
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            )}
+                                        </React.Fragment>
+                                    );
+                                })}
+                                {filteredPosSales.length === 0 && (
+                                    <tr>
+                                        <td colSpan={6} className="p-12 text-center text-xs font-black uppercase tracking-widest text-slate-400">
+                                            No POS receipts match the current filter.
+                                        </td>
+                                    </tr>
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                {/* Edit / Void Receipt Modal */}
+                {editingSale && (
+                    <div className="fixed inset-0 z-[500] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+                        <form onSubmit={handleSubmitEditOrVoid} className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200 dark:border-slate-700">
+                            <div className="p-6 bg-slate-900 text-white flex items-center justify-between">
+                                <div>
+                                    <h3 className="text-lg font-black uppercase tracking-tight">
+                                        {isDirectorOrManager ? 'Edit / Void POS Receipt' : 'Request POS Receipt Edit / Void'}
+                                    </h3>
+                                    <p className="text-[10px] font-bold text-indigo-300 uppercase tracking-widest mt-0.5">
+                                        Receipt #{String(editingSale.id).slice(0, 10).toUpperCase()} • {isDirectorOrManager ? 'Director/Manager direct approval' : 'Requires Director/Manager approval before applying'}
+                                    </p>
+                                </div>
+                                <button type="button" onClick={() => setEditingSale(null)} className="px-3 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-black">✕</button>
+                            </div>
+                            <div className="p-6 space-y-5">
+                                <div className="grid grid-cols-2 gap-3">
+                                    <button
+                                        type="button"
+                                        onClick={() => setRequestType('edit')}
+                                        className={`py-3 rounded-2xl text-xs font-black uppercase tracking-wider border ${requestType === 'edit' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'}`}
+                                    >
+                                        ✏️ Edit Receipt Details
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setRequestType('void')}
+                                        className={`py-3 rounded-2xl text-xs font-black uppercase tracking-wider border ${requestType === 'void' ? 'bg-rose-600 text-white border-rose-600' : 'bg-slate-50 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'}`}
+                                    >
+                                        🚫 Void / Cancel Receipt
+                                    </button>
+                                </div>
+
+                                {requestType === 'edit' && (
+                                    <>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                            <div>
+                                                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Customer Name</label>
+                                                <input
+                                                    type="text"
+                                                    value={proposedCustomerName}
+                                                    onChange={e => setProposedCustomerName(e.target.value)}
+                                                    className="w-full mt-1 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Payment Method</label>
+                                                <select
+                                                    value={proposedPaymentMethod}
+                                                    onChange={e => setProposedPaymentMethod(e.target.value)}
+                                                    className="w-full mt-1 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+                                                >
+                                                    <option value="cash">Cash</option>
+                                                    <option value="mpesa">M-Pesa</option>
+                                                    <option value="card">Card / Bank</option>
+                                                    <option value="credit">Credit</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <div className="space-y-2">
+                                            <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Line Items</label>
+                                            {proposedItems.map((it, idx) => (
+                                                <div key={idx} className="grid grid-cols-12 gap-2 items-center p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800">
+                                                    <div className="col-span-6 text-xs font-bold text-slate-800 dark:text-slate-100 truncate">{it.name}</div>
+                                                    <div className="col-span-3">
+                                                        <input
+                                                            type="number"
+                                                            min={0}
+                                                            value={it.quantity}
+                                                            onChange={e => {
+                                                                const next = [...proposedItems];
+                                                                next[idx] = { ...next[idx], quantity: Math.max(0, Number(e.target.value) || 0) };
+                                                                setProposedItems(next);
+                                                            }}
+                                                            className="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-black"
+                                                            title="Quantity"
+                                                        />
+                                                    </div>
+                                                    <div className="col-span-3">
+                                                        <input
+                                                            type="number"
+                                                            min={0}
+                                                            value={it.unitPrice}
+                                                            onChange={e => {
+                                                                const next = [...proposedItems];
+                                                                next[idx] = { ...next[idx], unitPrice: Math.max(0, Number(e.target.value) || 0) };
+                                                                setProposedItems(next);
+                                                            }}
+                                                            className="w-full px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-black"
+                                                            title="Unit Price (KES)"
+                                                        />
+                                                    </div>
+                                                </div>
+                                            ))}
+                                            <div className="flex justify-between items-center pt-2 text-xs font-black">
+                                                <span className="text-slate-400 uppercase">New Total</span>
+                                                <span className="text-indigo-600">
+                                                    KES {proposedItems.reduce((s, it) => s + (Number(it.quantity || 0) * Number(it.unitPrice || 0)), 0).toLocaleString()}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </>
+                                )}
+
+                                <div>
+                                    <label className="text-[10px] font-black uppercase tracking-widest text-rose-500">Mandatory Reason *</label>
+                                    <textarea
+                                        required
+                                        rows={2}
+                                        value={editReason}
+                                        onChange={e => setEditReason(e.target.value)}
+                                        placeholder="e.g. Customer returned 1 item / Wrong payment method selected..."
+                                        className="w-full mt-1 p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                                    />
+                                </div>
+
+                                <div className="flex justify-end gap-3 pt-2">
+                                    <button type="button" onClick={() => setEditingSale(null)} className="px-5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-black uppercase text-slate-600">
+                                        Cancel
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        disabled={processingId === editingSale.id}
+                                        className={`px-6 py-2.5 rounded-xl text-xs font-black uppercase text-white shadow-lg ${requestType === 'void' ? 'bg-rose-600 hover:bg-rose-700' : 'bg-indigo-600 hover:bg-indigo-700'}`}
+                                    >
+                                        {processingId === editingSale.id
+                                            ? 'Saving...'
+                                            : isDirectorOrManager
+                                                ? (requestType === 'void' ? 'Void Receipt Now' : 'Apply Edit Now')
+                                                : 'Submit for Director/Manager Approval'}
+                                    </button>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+                )}
+            </div>
+        );
+    };
+
     if (isLoading) {
         return (
             <div className="flex items-center justify-center p-20">
@@ -1223,6 +1832,17 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
                     className={`flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'receipt' ? 'bg-white text-emerald-600 shadow-md border border-emerald-100' : 'text-slate-500 hover:text-emerald-500'}`}
                 >
                     <FileText className="w-4 h-4" /> Receipt Ledger
+                </button>
+                <button
+                    onClick={() => setActiveTab('pos_receipts')}
+                    className={`flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'pos_receipts' ? 'bg-white text-indigo-600 shadow-md border border-indigo-100' : 'text-slate-500 hover:text-indigo-500'}`}
+                >
+                    <PrinterIcon className="w-4 h-4" /> POS Receipts
+                    {pendingPosApprovalsCount > 0 && (
+                        <span className="ml-1 px-2 py-0.5 rounded-full bg-amber-500 text-white text-[9px] font-black">
+                            {pendingPosApprovalsCount}
+                        </span>
+                    )}
                 </button>
             </div>
 
@@ -1487,6 +2107,9 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
 
                 {/* ----------------- RECEIPT LEDGER TAB ----------------- */}
                 {activeTab === 'receipt' && <ReceiptLedgerManager />}
+
+                {/* ----------------- POS RECEIPTS & APPROVALS TAB ----------------- */}
+                {activeTab === 'pos_receipts' && <PosReceiptsManager />}
             </div>
         </div>
     );
