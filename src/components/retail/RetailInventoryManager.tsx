@@ -36,9 +36,10 @@ interface RetailInventoryManagerProps {
     inventory?: RetailInventoryItem[];
     voteHeads?: VoteHead[];
     isEducation?: boolean;
+    lockedStoreId?: string | null;
 }
 
-export function RetailInventoryManager({ institutionId, currentInstitution, stores = [], inventory: propInventory, voteHeads = [], isEducation }: RetailInventoryManagerProps) {
+export function RetailInventoryManager({ institutionId, currentInstitution, stores = [], inventory: propInventory, voteHeads = [], isEducation, lockedStoreId }: RetailInventoryManagerProps) {
     const [items, setItems] = useState<RetailInventoryItem[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState('');
@@ -60,7 +61,11 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
     const [isSavingAll, setIsSavingAll] = useState(false);
     const [lastSaved, setLastSaved] = useState<string | null>(null);
     const [categoryFilter, setCategoryFilter] = useState('all');
-    const [storeFilter, setStoreFilter] = useState('all');
+    const [storeFilter, setStoreFilter] = useState(lockedStoreId || 'all');
+
+    useEffect(() => {
+        if (lockedStoreId) setStoreFilter(lockedStoreId);
+    }, [lockedStoreId]);
 
     // Subtab state: School store stock, Inbound county consignments pipeline, Sickbay/Pharmacy, or Action History
     const [inventorySubTab, setInventorySubTab] = useState<'school' | 'county_consignments' | 'pharmacy' | 'history'>('school');
@@ -73,16 +78,21 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
 
     // Self-fetched stores (fallback when parent doesn't pass stores)
     const [localStores, setLocalStores] = useState<any[]>([]);
-    // Merge prop stores + locally fetched stores (deduplicated by id)
+    // Merge prop stores + locally fetched stores (deduplicated by id, locked to assigned store if staff is scoped)
     const effectiveStores = useMemo(() => {
         const merged = [...(stores || []), ...localStores];
         const seen = new Set<string>();
-        return merged.filter(s => {
+        const deduped = merged.filter(s => {
             if (seen.has(s.id)) return false;
             seen.add(s.id);
             return true;
         });
-    }, [stores, localStores]);
+        if (lockedStoreId) {
+            const match = deduped.filter(s => s.id === lockedStoreId);
+            return match.length > 0 ? match : deduped;
+        }
+        return deduped;
+    }, [stores, localStores, lockedStoreId]);
 
     // Pagination states
     const [currentPage, setCurrentPage] = useState(1);
@@ -820,7 +830,7 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                 ...formData,
                 marketplaceEnabled: Boolean(formData.marketplaceEnabled),
                 marketplace_enabled: Boolean(formData.marketplaceEnabled),
-                store_id: formData.storeId || (formData as any).store_id || null,
+                store_id: lockedStoreId || formData.storeId || (formData as any).store_id || null,
                 store_name: formData.storeName || (formData as any).store_name || null,
                 institutionId,
                 lastUpdated: new Date().toISOString()
@@ -983,6 +993,8 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
     };
 
     const filteredItems = useMemo(() => {
+        const activeStoreFilter = lockedStoreId || storeFilter;
+        const lockedStoreObj = lockedStoreId ? effectiveStores.find(s => s.id === lockedStoreId) : null;
         return items.filter(item => {
             const matchesSearch =
                 item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -991,13 +1003,14 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                 (item.storeName?.toLowerCase() || '').includes(searchQuery.toLowerCase());
             const matchesCategory = categoryFilter === 'all' || item.category === categoryFilter;
             const itemStoreId = item.storeId || (item as any).store_id;
-            const matchesStore = storeFilter === 'all' ||
-                itemStoreId === storeFilter ||
-                item.storeName?.toLowerCase() === storeFilter.toLowerCase() ||
-                (item as any).storeStocks?.some((ss: any) => (ss.storeId === storeFilter || ss.store_id === storeFilter));
+            const matchesStore = activeStoreFilter === 'all' ||
+                itemStoreId === activeStoreFilter ||
+                (lockedStoreObj?.name && item.storeName?.toLowerCase() === lockedStoreObj.name.toLowerCase()) ||
+                item.storeName?.toLowerCase() === activeStoreFilter.toLowerCase() ||
+                (item as any).storeStocks?.some((ss: any) => (ss.storeId === activeStoreFilter || ss.store_id === activeStoreFilter));
             return matchesSearch && matchesCategory && matchesStore;
         });
-    }, [items, searchQuery, categoryFilter, storeFilter]);
+    }, [items, searchQuery, categoryFilter, storeFilter, lockedStoreId, effectiveStores]);
 
     // Merge dirty edits on top of persisted items for display
     const displayItems = useMemo(() =>
@@ -1435,13 +1448,18 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
 
                 <div className="relative w-full md:w-56">
                     <select
-                        value={storeFilter}
-                        onChange={(e) => setStoreFilter(e.target.value)}
-                        className="w-full px-4 py-3 bg-slate-100 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 cursor-pointer"
+                        value={lockedStoreId || storeFilter}
+                        onChange={(e) => { if (!lockedStoreId) setStoreFilter(e.target.value); }}
+                        disabled={Boolean(lockedStoreId)}
+                        className="w-full px-4 py-3 bg-slate-100 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 cursor-pointer disabled:opacity-80 disabled:cursor-not-allowed"
                     >
-                        <option value="all">🏢 All Stores & Locations ({effectiveStores.length || 'All'})</option>
+                        {!lockedStoreId && (
+                            <option value="all">🏢 All Stores &amp; Locations ({effectiveStores.length || 'All'})</option>
+                        )}
                         {effectiveStores.map(store => (
-                            <option key={store.id} value={store.id}>🏢 {store.name}</option>
+                            <option key={store.id} value={store.id}>
+                                {lockedStoreId ? `🔒 Assigned Store: ${store.name}` : `🏢 ${store.name}`}
+                            </option>
                         ))}
                     </select>
                 </div>

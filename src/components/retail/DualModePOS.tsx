@@ -37,6 +37,7 @@ interface DualModePOSProps {
     institutionId: string;
     currentUser: User;
     isEducation?: boolean;
+    lockedStoreId?: string | null;
     preSelectedUser?: User | null;
     onClearPreSelectedUser?: () => void;
 }
@@ -55,7 +56,7 @@ function getStudentId(u: any): string {
     );
 }
 
-export function DualModePOS({ institutionId, currentUser, isEducation, preSelectedUser, onClearPreSelectedUser }: DualModePOSProps) {
+export function DualModePOS({ institutionId, currentUser, isEducation, lockedStoreId, preSelectedUser, onClearPreSelectedUser }: DualModePOSProps) {
     const [activeMode, setActiveMode] = useState<'shop' | 'field'>('shop');
     const [mobileActiveView, setMobileActiveView] = useState<'products' | 'cart'>('products');
 
@@ -370,12 +371,18 @@ export function DualModePOS({ institutionId, currentUser, isEducation, preSelect
         try {
             const data = await apiService.fetchModuleRecords<RetailStore>('retail_stores', institutionId);
             console.log(`[DualModePOS] Fetched ${data?.length || 0} stores for institution ${institutionId}`);
-            setAllStores(data || []);
-            if (data && data.length > 0) {
-                if (!activeStore) {
+            const rawStores = data || [];
+            const scopedStores = lockedStoreId ? rawStores.filter(s => s.id === lockedStoreId) : rawStores;
+            const effectiveList = scopedStores.length > 0 ? scopedStores : rawStores;
+            setAllStores(effectiveList);
+            if (effectiveList.length > 0) {
+                if (lockedStoreId) {
+                    const locked = effectiveList.find(s => s.id === lockedStoreId) || effectiveList[0];
+                    setActiveStore(locked);
+                } else if (!activeStore) {
                     // In Field Ops: prefer a van_stock store for this agent, else pick first store
-                    const agentStore = data.find(s => s.agentId === currentUser.id && s.storeType === 'van_stock');
-                    const defaultStore = agentStore || data[0];
+                    const agentStore = effectiveList.find(s => s.agentId === currentUser.id && s.storeType === 'van_stock');
+                    const defaultStore = agentStore || effectiveList[0];
                     setActiveStore(defaultStore);
                     console.log(`[DualModePOS] Auto-selected store: ${defaultStore.name} (${defaultStore.id})`);
                 }
@@ -1270,6 +1277,15 @@ export function DualModePOS({ institutionId, currentUser, isEducation, preSelect
             ((p as any).barcode && (p as any).barcode.toLowerCase().includes(searchQuery.toLowerCase())) ||
             p.category?.toLowerCase().includes(searchQuery.toLowerCase());
         const matchesCategory = categoryFilter === 'all' || p.category === categoryFilter;
+        if (lockedStoreId) {
+            const pStoreId = (p as any).storeId || (p as any).store_id;
+            const lockedName = activeStore?.name?.toLowerCase();
+            const matchesLockedStore =
+                pStoreId === lockedStoreId ||
+                (lockedName && String((p as any).storeName || '').toLowerCase() === lockedName) ||
+                (Array.isArray((p as any).storeStocks) && (p as any).storeStocks.some((ss: any) => ss.storeId === lockedStoreId || ss.store_id === lockedStoreId));
+            if (!matchesLockedStore) return false;
+        }
         return matchesSearch && matchesCategory;
     });
 

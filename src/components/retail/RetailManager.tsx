@@ -262,6 +262,13 @@ export function RetailManager(props: RetailManagerProps) {
         businessSubType?.toLowerCase().includes('eatery');
 
     const userRole = String(currentUser?.role || '').toLowerCase();
+    const isHeadOfficeAdmin = useMemo(() => {
+        return [
+            'super_admin', 'admin', 'head_teacher', 'director', 'managing_director', 'owner', 'principal'
+        ].includes(userRole) || (typeof window !== 'undefined' && !!localStorage.getItem('eduai_super_admin_session'));
+    }, [userRole]);
+    const assignedStoreId = String(currentUser?.departmentId || (currentUser as any)?.department_id || '').trim() || null;
+    const lockedStoreId = !isHeadOfficeAdmin && assignedStoreId ? assignedStoreId : null;
     const isManagerRole = useMemo(() => {
         return [
             'super_admin', 'admin', 'head_teacher', 'retail_agent', 'manager', 'operations_manager', 'director', 'managing_director'
@@ -971,6 +978,7 @@ export function RetailManager(props: RetailManagerProps) {
                                 institutionId={institutionId} 
                                 currentUser={currentUser} 
                                 isEducation={isEducation} 
+                                lockedStoreId={lockedStoreId}
                                 preSelectedUser={selectedUserForPOS}
                                 onClearPreSelectedUser={() => setSelectedUserForPOS(null)}
                             />
@@ -1088,6 +1096,7 @@ export function RetailManager(props: RetailManagerProps) {
                                 inventory={inventory}
                                 voteHeads={voteHeads}
                                 isEducation={isEducation}
+                                lockedStoreId={lockedStoreId}
                             />
                         )}
 

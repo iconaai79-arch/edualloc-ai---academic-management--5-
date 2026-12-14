@@ -1134,7 +1134,17 @@ export const UserManager: React.FC<UserManagerProps> = (props) => {
     const [roles, setRoles] = useState<Role[]>([defaultRole || 'teacher']);
     const [destinyInstitutionId, setDestinyInstitutionId] = useState(currentInstitution?.id || '');
     const [departmentId, setDepartmentId] = useState('');
+    const [retailStores, setRetailStores] = useState<Array<{ id: string; name: string; storeType?: string; location?: string }>>([]);
     const [courseId, setCourseId] = useState('');
+
+    useEffect(() => {
+        if (!isRetailAgency) return;
+        const targetInst = destinyInstitutionId || currentInstitution?.id || currentUser?.institutionId;
+        if (!targetInst) return;
+        apiService.fetchModuleRecords<any>('retail_stores', targetInst)
+            .then(data => setRetailStores(Array.isArray(data) ? data : []))
+            .catch(() => setRetailStores([]));
+    }, [isRetailAgency, destinyInstitutionId, currentInstitution?.id, currentUser?.institutionId]);
     const [courseLevelId, setCourseLevelId] = useState('');
     const [sendWelcomeSms, setSendWelcomeSms] = useState(false);
     const [sendWelcomeEmail, setSendWelcomeEmail] = useState(false);
@@ -1414,7 +1424,12 @@ export const UserManager: React.FC<UserManagerProps> = (props) => {
         };
 
         if (activeTab === 'staff') {
-            userData.departmentId = (isCoop || isRetailAgency || isChurch || isPm || isDS || roles.some(r => r.startsWith('constituency_') || r.startsWith('county_'))) ? undefined : ((currentUser?.role === 'hod' || currentUser?.role === 'dos' || currentUser?.role === 'tto') ? currentUser.departmentId : departmentId);
+            if (isRetailAgency) {
+                userData.departmentId = departmentId || undefined;
+                userData.department_id = departmentId || null;
+            } else {
+                userData.departmentId = (isCoop || isChurch || isPm || isDS || roles.some(r => r.startsWith('constituency_') || r.startsWith('county_'))) ? undefined : ((currentUser?.role === 'hod' || currentUser?.role === 'dos' || currentUser?.role === 'tto') ? currentUser.departmentId : departmentId);
+            }
         }
         else {
             userData.courseId = courseId;
@@ -1742,6 +1757,26 @@ export const UserManager: React.FC<UserManagerProps> = (props) => {
                                                     <option key={c.id} value={c.id}>{c.name}</option>
                                                 ))}
                                             </select>
+                                        </div>
+                                    )}
+                                    {isRetailAgency && (
+                                        <div>
+                                            <label className="block text-sm font-medium mb-1">Assigned Store / Branch</label>
+                                            <select
+                                                value={departmentId}
+                                                onChange={e => setDepartmentId(e.target.value)}
+                                                className="form-select w-full"
+                                            >
+                                                <option value="">-- All Stores (Head Office / Unrestricted) --</option>
+                                                {retailStores.map(s => (
+                                                    <option key={s.id} value={s.id}>
+                                                        {s.name}{s.location ? ` (${s.location})` : ''}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                            <p className="text-[11px] text-slate-500 mt-1">
+                                                When assigned to a store, this staff member can only view &amp; sell inventory belonging to that store.
+                                            </p>
                                         </div>
                                     )}
                                     {!isRetailAgency && !isCoop && !isChurch && !isPm && !isDS && isEdu && !roles.some(r => r.startsWith('constituency_') || r.startsWith('county_')) && (
