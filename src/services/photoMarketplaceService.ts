@@ -4,6 +4,7 @@ import { faceSearchService } from './faceSearchService';
 import type {
     ConvenienceFeeConfig, Photographer, PhotoBooking, PhotoBookingStatus, PhotoClient,
     PhotoEvent, PhotoItem, PhotoMarketplaceSettings, PhotoOrder, PhotoPricingMode,
+    PhotoPrintFulfillmentStatus, PhotoPrintOrderItem, PhotoPrintProduct,
     PhotoServicePackage, PhotoWithdrawal
 } from '../types';
 
@@ -22,6 +23,7 @@ export const DEFAULT_PHOTO_SETTINGS: PhotoMarketplaceSettings = {
     retentionDays: 90,
     smartHdCompression: true,
     bookingCommissionPct: 3,
+    printCommissionPct: 5,
 };
 
 export const resolveCommissionPct = (
@@ -77,6 +79,7 @@ const mapSettings = (r: any): PhotoMarketplaceSettings => ({
     retentionDays: Number(r.retention_days ?? 90),
     smartHdCompression: r.smart_hd_compression !== false,
     bookingCommissionPct: Number(r.booking_commission_pct ?? 3),
+    printCommissionPct: Number(r.print_commission_pct ?? 5),
     updatedAt: r.updated_at,
 });
 
@@ -106,6 +109,8 @@ const mapPhotographer = (r: any): Photographer => ({
     accentColor: r.accent_color || '#4f46e5',
     instagramUrl: r.instagram_url,
     portfolioPhotos: Array.isArray(r.portfolio_photos) ? r.portfolio_photos : [],
+    printDeliveryFee: Number(r.print_delivery_fee ?? 250),
+    includeFreeSoftCopyWithPrint: r.include_free_soft_copy_with_print !== false,
     createdAt: r.created_at,
 });
 
@@ -146,10 +151,41 @@ const mapPhoto = (r: any): PhotoItem => ({
     createdAt: r.created_at,
 });
 
+const mapPrintProduct = (r: any): PhotoPrintProduct => ({
+    id: r.id,
+    photographerId: r.photographer_id,
+    name: r.name,
+    category: r.category || 'print',
+    sizeLabel: r.size_label,
+    price: Number(r.price || 0),
+    description: r.description,
+    isActive: r.is_active !== false,
+    sortOrder: Number(r.sort_order || 0),
+    createdAt: r.created_at,
+});
+
+const mapPrintOrderItem = (r: any): PhotoPrintOrderItem => ({
+    id: r.id,
+    orderId: r.order_id,
+    photoId: r.photo_id,
+    productId: r.product_id,
+    productName: r.product_name,
+    sizeLabel: r.size_label,
+    category: r.category || 'print',
+    quantity: Number(r.quantity || 1),
+    unitPrice: Number(r.unit_price || 0),
+    lineTotal: Number(r.line_total || 0),
+    thumbUrl: r.thumb_url,
+    previewUrl: r.preview_url,
+    caption: r.caption,
+    album: r.album,
+});
+
 const mapOrder = (r: any): PhotoOrder => ({
     id: r.id,
     orderRef: r.order_ref,
     eventId: r.event_id,
+    eventTitle: r.event_title,
     photographerId: r.photographer_id,
     buyerPhone: r.buyer_phone,
     buyerName: r.buyer_name,
@@ -162,6 +198,15 @@ const mapOrder = (r: any): PhotoOrder => ({
     status: r.status,
     mpesaReceipt: r.mpesa_receipt,
     paidAt: r.paid_at,
+    orderKind: r.order_kind || 'soft_copy',
+    softCopyAmount: Number(r.soft_copy_amount || 0),
+    printAmount: Number(r.print_amount || 0),
+    deliveryFee: Number(r.delivery_fee || 0),
+    fulfillmentMethod: r.fulfillment_method || 'digital',
+    deliveryAddress: r.delivery_address,
+    fulfillmentStatus: r.fulfillment_status || 'completed',
+    fulfillmentNotes: r.fulfillment_notes,
+    printItems: Array.isArray(r.print_items) ? r.print_items.map(mapPrintOrderItem) : undefined,
     createdAt: r.created_at,
 });
 
@@ -635,6 +680,52 @@ class PhotoMarketplaceService {
             })),
             events: data.events || [],
         };
+    }
+
+    // -------------------------------------- Physical Prints, Passports & Frames
+    async listPrintProducts(photographerId: string, activeOnly = false): Promise<PhotoPrintProduct[]> {
+        const data = await callApi<{ products: any[] }>('print_products_list', {
+            query: { photographerId, activeOnly: activeOnly ? '1' : '0' },
+        });
+        return (data.products || []).map(mapPrintProduct);
+    }
+
+    async savePrintProduct(input: Partial<PhotoPrintProduct> & { photographerId: string; name: string; sizeLabel: string }): Promise<PhotoPrintProduct> {
+        const data = await callApi<{ product: any }>('print_product_save', { method: 'POST', body: input });
+        return mapPrintProduct(data.product);
+    }
+
+    async deletePrintProduct(id: string, photographerId: string): Promise<void> {
+        await callApi('print_product_delete', { method: 'POST', body: { id, photographerId } });
+    }
+
+    async seedDefaultPrintCatalog(photographerId: string): Promise<PhotoPrintProduct[]> {
+        const data = await callApi<{ products: any[] }>('print_catalog_seed_defaults', { method: 'POST', body: { photographerId } });
+        return (data.products || []).map(mapPrintProduct);
+    }
+
+    async savePrintSettings(photographerId: string, printDeliveryFee: number, includeFreeSoftCopyWithPrint: boolean): Promise<Photographer> {
+        const data = await callApi<{ photographer: any }>('print_settings_save', {
+            method: 'POST',
+            body: { photographerId, printDeliveryFee, includeFreeSoftCopyWithPrint },
+        });
+        return mapPhotographer(data.photographer);
+    }
+
+    async listPrintOrders(photographerId: string): Promise<PhotoOrder[]> {
+        const data = await callApi<{ orders: any[] }>('print_orders_list', { query: { photographerId } });
+        return (data.orders || []).map(mapOrder);
+    }
+
+    async updatePrintOrderStatus(orderId: string, photographerId: string, fulfillmentStatus: PhotoPrintFulfillmentStatus, fulfillmentNotes?: string): Promise<void> {
+        await callApi('print_order_status', {
+            method: 'POST',
+            body: { orderId, photographerId, fulfillmentStatus, fulfillmentNotes },
+        });
+    }
+
+    getLabDownloadUrl(photoId: string, photographerId: string): string {
+        return `/api/photo-marketplace?action=photographer_download_original&photoId=${encodeURIComponent(photoId)}&photographerId=${encodeURIComponent(photographerId)}`;
     }
 
     /** Opens a branded printable / Save-as-PDF Quotation, Invoice, or Receipt with the studio's letterhead, logo & footer. */

@@ -21,6 +21,7 @@ import type {
 } from '../../types';
 import { PhotographerBusinessTabs } from './PhotographerBusinessTabs';
 import { PhotographerBrandingTab } from './PhotographerBrandingTab';
+import { PhotographerPrintsTab } from './PhotographerPrintsTab';
 
 interface Props {
     currentUser: User;
@@ -48,7 +49,7 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
     const [orders, setOrders] = useState<PhotoOrder[]>([]);
     const [withdrawals, setWithdrawals] = useState<PhotoWithdrawal[]>([]);
     const [loading, setLoading] = useState(true);
-    const [tab, setTab] = useState<'events' | 'bookings' | 'clients' | 'packages' | 'branding' | 'sales' | 'withdrawals'>('events');
+    const [tab, setTab] = useState<'events' | 'prints' | 'bookings' | 'clients' | 'packages' | 'branding' | 'sales' | 'withdrawals'>('events');
     const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
     // Android / PWA Install Prompt state
@@ -454,12 +455,13 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
 
             {/* Desktop Horizontal Tabs (mobile uses fixed Android bottom nav bar below) */}
             <div className="hidden sm:flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
-                {(['events', 'bookings', 'clients', 'packages', 'branding', 'sales', 'withdrawals'] as const).map(k => (
+                {(['events', 'prints', 'bookings', 'clients', 'packages', 'branding', 'sales', 'withdrawals'] as const).map(k => (
                     <button key={k} onClick={() => { setTab(k); if (k !== 'events') setSelectedEvent(null); }}
                         className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider ${
                             tab === k ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
                         }`}>
                         {k === 'events' ? `My Events (${events.length})`
+                            : k === 'prints' ? 'Prints & Frames'
                             : k === 'bookings' ? 'Bookings & Invoices'
                             : k === 'clients' ? 'Clients CRM'
                             : k === 'packages' ? 'Service Packages'
@@ -470,11 +472,12 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                 ))}
             </div>
 
-            {/* Mobile sub-tab switcher for Studio (Branding / Packages) and Wallet (Sales / Withdrawals) */}
-            {(tab === 'branding' || tab === 'packages') && (
-                <div className="sm:hidden flex gap-2">
-                    <button onClick={() => setTab('branding')} className={`flex-1 py-2 rounded-xl text-xs font-black uppercase ${tab === 'branding' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Branding &amp; Portfolio</button>
-                    <button onClick={() => setTab('packages')} className={`flex-1 py-2 rounded-xl text-xs font-black uppercase ${tab === 'packages' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Service Packages</button>
+            {/* Mobile sub-tab switcher for Studio (Branding / Packages / Prints) and Wallet (Sales / Withdrawals) */}
+            {(tab === 'branding' || tab === 'packages' || tab === 'prints') && (
+                <div className="sm:hidden flex gap-1.5">
+                    <button onClick={() => setTab('branding')} className={`flex-1 py-2 rounded-xl text-[11px] font-black uppercase ${tab === 'branding' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Branding</button>
+                    <button onClick={() => setTab('prints')} className={`flex-1 py-2 rounded-xl text-[11px] font-black uppercase ${tab === 'prints' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Prints &amp; Frames</button>
+                    <button onClick={() => setTab('packages')} className={`flex-1 py-2 rounded-xl text-[11px] font-black uppercase ${tab === 'packages' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Packages</button>
                 </div>
             )}
             {(tab === 'sales' || tab === 'withdrawals') && (
@@ -482,6 +485,14 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                     <button onClick={() => setTab('sales')} className={`flex-1 py-2 rounded-xl text-xs font-black uppercase ${tab === 'sales' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Photo Sales ({orders.length})</button>
                     <button onClick={() => setTab('withdrawals')} className={`flex-1 py-2 rounded-xl text-xs font-black uppercase ${tab === 'withdrawals' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Withdrawals ({withdrawals.length})</button>
                 </div>
+            )}
+
+            {tab === 'prints' && (
+                <PhotographerPrintsTab
+                    photographer={photographer}
+                    onPhotographerUpdated={setPhotographer}
+                    onFlash={flash}
+                />
             )}
 
             {tab === 'branding' && (
@@ -897,7 +908,7 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                     { key: 'sales', label: 'Wallet', icon: Wallet },
                 ] as const).map(item => {
                     const Icon = item.icon;
-                    const active = tab === item.key || (item.key === 'branding' && tab === 'packages') || (item.key === 'sales' && tab === 'withdrawals');
+                    const active = tab === item.key || (item.key === 'branding' && (tab === 'packages' || tab === 'prints')) || (item.key === 'sales' && tab === 'withdrawals');
                     return (
                         <button
                             key={item.key}

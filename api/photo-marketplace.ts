@@ -54,7 +54,8 @@ const ensureAuxTables = async (pool: any) => {
                 ADD COLUMN IF NOT EXISTS storage_quota_gb NUMERIC(8, 2) NOT NULL DEFAULT 50.00,
                 ADD COLUMN IF NOT EXISTS retention_days INTEGER NOT NULL DEFAULT 90,
                 ADD COLUMN IF NOT EXISTS smart_hd_compression BOOLEAN NOT NULL DEFAULT TRUE,
-                ADD COLUMN IF NOT EXISTS booking_commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 3.00;
+                ADD COLUMN IF NOT EXISTS booking_commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 3.00,
+                ADD COLUMN IF NOT EXISTS print_commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 5.00;
             ALTER TABLE public.photo_photographers
                 ADD COLUMN IF NOT EXISTS studio_slug VARCHAR(80),
                 ADD COLUMN IF NOT EXISTS bio TEXT,
@@ -66,7 +67,18 @@ const ensureAuxTables = async (pool: any) => {
                 ADD COLUMN IF NOT EXISTS footer_note TEXT,
                 ADD COLUMN IF NOT EXISTS accent_color VARCHAR(20) DEFAULT '#4f46e5',
                 ADD COLUMN IF NOT EXISTS instagram_url TEXT,
-                ADD COLUMN IF NOT EXISTS portfolio_photos JSONB DEFAULT '[]'::jsonb;
+                ADD COLUMN IF NOT EXISTS portfolio_photos JSONB DEFAULT '[]'::jsonb,
+                ADD COLUMN IF NOT EXISTS print_delivery_fee NUMERIC(10, 2) NOT NULL DEFAULT 250.00,
+                ADD COLUMN IF NOT EXISTS include_free_soft_copy_with_print BOOLEAN NOT NULL DEFAULT TRUE;
+            ALTER TABLE public.photo_orders
+                ADD COLUMN IF NOT EXISTS order_kind VARCHAR(20) NOT NULL DEFAULT 'soft_copy',
+                ADD COLUMN IF NOT EXISTS soft_copy_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                ADD COLUMN IF NOT EXISTS print_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                ADD COLUMN IF NOT EXISTS delivery_fee NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                ADD COLUMN IF NOT EXISTS fulfillment_method VARCHAR(20) NOT NULL DEFAULT 'digital',
+                ADD COLUMN IF NOT EXISTS delivery_address TEXT,
+                ADD COLUMN IF NOT EXISTS fulfillment_status VARCHAR(30) NOT NULL DEFAULT 'completed',
+                ADD COLUMN IF NOT EXISTS fulfillment_notes TEXT;
             ALTER TABLE public.photo_items
                 ADD COLUMN IF NOT EXISTS face_descriptors JSONB DEFAULT '[]'::jsonb;
         `).catch(() => {});
@@ -131,6 +143,32 @@ const ensureAuxTables = async (pool: any) => {
                 checkout_request_id TEXT,
                 status VARCHAR(20) NOT NULL DEFAULT 'pending',
                 paid_at TIMESTAMPTZ,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE TABLE IF NOT EXISTS public.photo_print_products (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                photographer_id UUID NOT NULL REFERENCES public.photo_photographers(id) ON DELETE CASCADE,
+                name VARCHAR(120) NOT NULL,
+                category VARCHAR(30) NOT NULL DEFAULT 'print',
+                size_label VARCHAR(60) NOT NULL,
+                price NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                description TEXT,
+                is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE TABLE IF NOT EXISTS public.photo_print_order_items (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                order_id UUID NOT NULL REFERENCES public.photo_orders(id) ON DELETE CASCADE,
+                photo_id UUID NOT NULL REFERENCES public.photo_items(id) ON DELETE CASCADE,
+                product_id UUID REFERENCES public.photo_print_products(id) ON DELETE SET NULL,
+                product_name VARCHAR(120) NOT NULL,
+                size_label VARCHAR(60) NOT NULL,
+                category VARCHAR(30) NOT NULL DEFAULT 'print',
+                quantity INTEGER NOT NULL DEFAULT 1,
+                unit_price NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                line_total NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             );
         `).catch(() => {});
@@ -206,6 +244,7 @@ const getSettingsRow = async (pool: any) => {
         retention_days: 90,
         smart_hd_compression: true,
         booking_commission_pct: 3,
+        print_commission_pct: 5,
     };
 };
 
@@ -291,7 +330,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const r = await pool.query(`
                 SELECT e.id, e.title, e.event_type, e.description, e.event_date, e.venue, e.slug, e.visibility,
                        e.price_per_photo, e.bundle_size, e.bundle_price, e.full_album_price, e.cover_photo_url, e.created_at,
-                       json_build_object('id', p.id, 'display_name', p.display_name, 'business_name', p.business_name, 'studio_slug', p.studio_slug, 'logo_url', p.logo_url) AS photo_photographers
+                       json_build_object(
+                           'id', p.id, 'display_name', p.display_name, 'business_name', p.business_name,
+                           'studio_slug', p.studio_slug, 'logo_url', p.logo_url, 'location', p.location,
+                           'phone_number', p.phone_number,
+                           'print_delivery_fee', COALESCE(p.print_delivery_fee, 250),
+                           'include_free_soft_copy_with_print', COALESCE(p.include_free_soft_copy_with_print, TRUE)
+                       ) AS photo_photographers
                 FROM public.photo_events e
                 LEFT JOIN public.photo_photographers p ON p.id = e.photographer_id
                 WHERE e.status = 'published' AND e.visibility = 'public'
@@ -310,7 +355,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 SELECT e.id, e.photographer_id, e.title, e.event_type, e.description, e.event_date, e.venue, e.slug,
                        e.visibility, e.access_code, e.status, e.price_per_photo, e.bundle_size, e.bundle_price,
                        e.full_album_price, e.cover_photo_url,
-                       json_build_object('id', p.id, 'display_name', p.display_name, 'business_name', p.business_name, 'studio_slug', p.studio_slug, 'logo_url', p.logo_url) AS photo_photographers
+                       json_build_object(
+                           'id', p.id, 'display_name', p.display_name, 'business_name', p.business_name,
+                           'studio_slug', p.studio_slug, 'logo_url', p.logo_url, 'location', p.location,
+                           'phone_number', p.phone_number,
+                           'print_delivery_fee', COALESCE(p.print_delivery_fee, 250),
+                           'include_free_soft_copy_with_print', COALESCE(p.include_free_soft_copy_with_print, TRUE)
+                       ) AS photo_photographers
                 FROM public.photo_events e
                 LEFT JOIN public.photo_photographers p ON p.id = e.photographer_id
                 WHERE e.slug = $1
@@ -328,26 +379,64 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 return res.status(403).json({ error: 'This event gallery is private.' });
             }
 
-            const phRes = await pool.query(`
-                SELECT id, event_id, album, caption, preview_url, thumb_url, width, height, face_descriptors, created_at
-                FROM public.photo_items
-                WHERE event_id = $1 AND is_hidden = FALSE
-                ORDER BY created_at ASC
-            `, [ev.id]);
-            return res.status(200).json({ requiresCode: false, event: safeEvent, photos: phRes.rows });
+            const [phRes, printRes] = await Promise.all([
+                pool.query(`
+                    SELECT id, event_id, album, caption, preview_url, thumb_url, width, height, face_descriptors, created_at
+                    FROM public.photo_items
+                    WHERE event_id = $1 AND is_hidden = FALSE
+                    ORDER BY created_at ASC
+                `, [ev.id]),
+                pool.query(`
+                    SELECT id, photographer_id, name, category, size_label, price, description, is_active, sort_order
+                    FROM public.photo_print_products
+                    WHERE photographer_id = $1 AND is_active = TRUE
+                    ORDER BY sort_order ASC, price ASC
+                `, [ev.photographer_id]).catch(() => ({ rows: [] })),
+            ]);
+            return res.status(200).json({
+                requiresCode: false,
+                event: safeEvent,
+                photos: phRes.rows,
+                printProducts: printRes.rows,
+            });
         }
 
         if (action === 'checkout' && req.method === 'POST') {
-            const { eventId, photoIds, buyerPhone, buyerName, accessCode } = req.body || {};
+            const {
+                eventId,
+                photoIds = [],
+                printItems = [],
+                fulfillmentMethod = 'digital',
+                deliveryAddress = '',
+                buyerPhone,
+                buyerName,
+                accessCode,
+            } = req.body || {};
             const cleanPhone = normalizePhone(buyerPhone);
-            if (!eventId || !Array.isArray(photoIds) || photoIds.length === 0) return res.status(400).json({ error: 'Select at least one photo.' });
+            const rawSoftIds: string[] = Array.isArray(photoIds) ? photoIds.map(String).filter(Boolean) : [];
+            const rawPrintItems: Array<{ photoId: string; productId: string; quantity: number }> = Array.isArray(printItems)
+                ? printItems
+                    .filter((x: any) => x && x.photoId && x.productId && Number(x.quantity) > 0)
+                    .map((x: any) => ({
+                        photoId: String(x.photoId),
+                        productId: String(x.productId),
+                        quantity: Math.min(100, Math.max(1, Math.floor(Number(x.quantity) || 1))),
+                    }))
+                : [];
+
+            if (!eventId || (rawSoftIds.length === 0 && rawPrintItems.length === 0)) {
+                return res.status(400).json({ error: 'Select at least one photo or print item.' });
+            }
             if (!cleanPhone || cleanPhone.length < 10) return res.status(400).json({ error: 'Enter a valid M-Pesa phone number.' });
 
             const settingsRow = await getSettingsRow(pool);
             if (settingsRow.is_enabled === false) return res.status(403).json({ error: 'Photo marketplace is currently paused.' });
 
             const evRes = await pool.query(`
-                SELECT e.*, p.commission_override_pct AS photographer_commission_override
+                SELECT e.*,
+                       p.commission_override_pct AS photographer_commission_override,
+                       COALESCE(p.print_delivery_fee, 250) AS photographer_delivery_fee,
+                       COALESCE(p.include_free_soft_copy_with_print, TRUE) AS include_free_soft_copy_with_print
                 FROM public.photo_events e
                 LEFT JOIN public.photo_photographers p ON p.id = e.photographer_id
                 WHERE e.id = $1 LIMIT 1
@@ -358,38 +447,122 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 return res.status(403).json({ error: 'Valid event access code is required.' });
             }
 
-            const uniqueIds = Array.from(new Set(photoIds.map(String)));
+            const allReferencedPhotoIds = Array.from(new Set([...rawSoftIds, ...rawPrintItems.map(p => p.photoId)]));
             const phRes = await pool.query(
                 `SELECT id FROM public.photo_items WHERE event_id = $1 AND is_hidden = FALSE AND id = ANY($2::uuid[])`,
-                [ev.id, uniqueIds]
+                [ev.id, allReferencedPhotoIds]
             );
-            const validPhotos = phRes.rows;
-            if (!validPhotos.length) return res.status(400).json({ error: 'Selected photos are not available.' });
+            const validPhotoIdSet = new Set<string>(phRes.rows.map((r: any) => String(r.id)));
+            const validSoftIds = Array.from(new Set(rawSoftIds)).filter(id => validPhotoIdSet.has(id));
+            const validPrintRequests = rawPrintItems.filter(it => validPhotoIdSet.has(it.photoId));
+
+            if (validSoftIds.length === 0 && validPrintRequests.length === 0) {
+                return res.status(400).json({ error: 'Selected photos are not available.' });
+            }
+
+            // Validate print products from authoritative server catalog
+            let resolvedPrintLines: Array<{
+                photoId: string;
+                productId: string;
+                productName: string;
+                sizeLabel: string;
+                category: string;
+                quantity: number;
+                unitPrice: number;
+                lineTotal: number;
+            }> = [];
+
+            if (validPrintRequests.length > 0) {
+                const productIds = Array.from(new Set(validPrintRequests.map(i => i.productId)));
+                const prodRes = await pool.query(
+                    `SELECT id, name, category, size_label, price FROM public.photo_print_products WHERE photographer_id = $1 AND is_active = TRUE AND id = ANY($2::uuid[])`,
+                    [ev.photographer_id, productIds]
+                );
+                const prodMap = new Map<string, any>(prodRes.rows.map((p: any) => [String(p.id), p]));
+                for (const reqItem of validPrintRequests) {
+                    const prod = prodMap.get(reqItem.productId);
+                    if (!prod) continue;
+                    const unitPrice = round2(Number(prod.price || 0));
+                    resolvedPrintLines.push({
+                        photoId: reqItem.photoId,
+                        productId: String(prod.id),
+                        productName: String(prod.name),
+                        sizeLabel: String(prod.size_label),
+                        category: String(prod.category || 'print'),
+                        quantity: reqItem.quantity,
+                        unitPrice,
+                        lineTotal: round2(unitPrice * reqItem.quantity),
+                    });
+                }
+                if (resolvedPrintLines.length === 0 && validSoftIds.length === 0) {
+                    return res.status(400).json({ error: 'Selected print products are no longer available.' });
+                }
+            }
+
+            const hasPrints = resolvedPrintLines.length > 0;
+            const includeFreeSoft = Boolean(ev.include_free_soft_copy_with_print);
+            const printedPhotoIdSet = new Set<string>(resolvedPrintLines.map(l => l.photoId));
+
+            // If free soft copy with print is enabled, don't charge again for soft copy of photos already being printed
+            const chargeableSoftIds = includeFreeSoft
+                ? validSoftIds.filter(id => !printedPhotoIdSet.has(id))
+                : validSoftIds;
+
+            // Downloadable soft-copy photos = explicitly selected soft copies + (if bonus enabled) printed photos
+            const downloadablePhotoIds = Array.from(new Set([
+                ...validSoftIds,
+                ...(includeFreeSoft ? Array.from(printedPhotoIdSet) : []),
+            ]));
 
             const cntRes = await pool.query(`SELECT COUNT(*)::int AS cnt FROM public.photo_items WHERE event_id = $1 AND is_hidden = FALSE`, [ev.id]);
-            const totalEventPhotos = cntRes.rows[0]?.cnt || validPhotos.length;
+            const totalEventPhotos = cntRes.rows[0]?.cnt || Math.max(chargeableSoftIds.length, 1);
 
-            const { amount: grossAmount, mode: pricingMode } = priceCartServer(ev, validPhotos.length, totalEventPhotos);
-            const commissionPct = [ev.commission_override_pct, ev.photographer_commission_override, settingsRow.commission_pct ?? 15]
+            const { amount: softCopyAmount, mode: pricingMode } = chargeableSoftIds.length > 0
+                ? priceCartServer(ev, chargeableSoftIds.length, totalEventPhotos)
+                : { amount: 0, mode: 'per_photo' as const };
+
+            const printAmount = round2(resolvedPrintLines.reduce((s, l) => s + l.lineTotal, 0));
+            const cleanFulfillment = hasPrints
+                ? (fulfillmentMethod === 'delivery' ? 'delivery' : 'pickup')
+                : 'digital';
+            const deliveryFee = cleanFulfillment === 'delivery' ? round2(Math.max(0, Number(ev.photographer_delivery_fee || 0))) : 0;
+            const grossAmount = round2(softCopyAmount + printAmount + deliveryFee);
+
+            const softCommissionPct = [ev.commission_override_pct, ev.photographer_commission_override, settingsRow.commission_pct ?? 15]
                 .map(v => (v == null ? null : Number(v)))
                 .find(v => v != null && isFinite(v) && v >= 0 && v <= 100) ?? 15;
+            const printCommissionPct = Math.min(100, Math.max(0, Number(settingsRow.print_commission_pct ?? 5)));
 
-            const platformCommission = round2(grossAmount * (commissionPct / 100));
+            const softCommission = round2(softCopyAmount * (softCommissionPct / 100));
+            const printCommission = round2((printAmount + deliveryFee) * (printCommissionPct / 100));
+            const platformCommission = round2(softCommission + printCommission);
             const photographerEarning = round2(grossAmount - platformCommission);
-            const orderRef = `PHO-${Date.now().toString(36).toUpperCase().slice(-5)}${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+            const effectiveCommissionPct = grossAmount > 0 ? round2((platformCommission / grossAmount) * 100) : softCommissionPct;
+
+            const orderKind = hasPrints && validSoftIds.length > 0 ? 'mixed' : hasPrints ? 'print' : 'soft_copy';
+            const prefix = hasPrints ? 'PRT' : 'PHO';
+            const orderRef = `${prefix}-${Date.now().toString(36).toUpperCase().slice(-5)}${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+            const initialFulfillmentStatus = !hasPrints
+                ? (grossAmount === 0 ? 'completed' : 'pending_payment')
+                : (grossAmount === 0 ? 'paid' : 'pending_payment');
 
             const ordRes = await pool.query(`
                 INSERT INTO public.photo_orders (
                     order_ref, event_id, photographer_id, buyer_phone, buyer_name,
                     pricing_mode, photo_count, gross_amount, commission_pct_applied,
-                    platform_commission, photographer_earning, status, paid_at
-                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+                    platform_commission, photographer_earning, status, paid_at,
+                    order_kind, soft_copy_amount, print_amount, delivery_fee,
+                    fulfillment_method, delivery_address, fulfillment_status
+                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
                 RETURNING *
             `, [
                 orderRef, ev.id, ev.photographer_id, cleanPhone, buyerName ? String(buyerName).trim().slice(0, 120) : null,
-                pricingMode, validPhotos.length, grossAmount, commissionPct,
+                pricingMode, Math.max(downloadablePhotoIds.length, resolvedPrintLines.reduce((s, l) => s + l.quantity, 0)),
+                grossAmount, effectiveCommissionPct,
                 platformCommission, photographerEarning, grossAmount === 0 ? 'paid' : 'pending',
-                grossAmount === 0 ? new Date().toISOString() : null
+                grossAmount === 0 ? new Date().toISOString() : null,
+                orderKind, softCopyAmount, printAmount, deliveryFee,
+                cleanFulfillment, deliveryAddress ? String(deliveryAddress).trim().slice(0, 300) : null, initialFulfillmentStatus
             ]);
             const order = ordRes.rows[0];
 
@@ -397,19 +570,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const expiresAt = grossAmount === 0 ? new Date(Date.now() + expiryHours * 3600 * 1000).toISOString() : null;
             const downloads: Array<{ photoId: string; token: string; url: string }> = [];
 
-            for (const p of validPhotos) {
+            for (const photoId of downloadablePhotoIds) {
                 const token = crypto.randomBytes(24).toString('hex');
                 await pool.query(
                     `INSERT INTO public.photo_order_items (order_id, photo_id, download_token, expires_at) VALUES ($1,$2,$3,$4)`,
-                    [order.id, p.id, token, expiresAt]
+                    [order.id, photoId, token, expiresAt]
                 );
-                downloads.push({ photoId: p.id, token, url: `/api/photo-marketplace?action=download&token=${token}` });
+                downloads.push({ photoId, token, url: `/api/photo-marketplace?action=download&token=${token}` });
+            }
+
+            for (const pl of resolvedPrintLines) {
+                await pool.query(
+                    `INSERT INTO public.photo_print_order_items (order_id, photo_id, product_id, product_name, size_label, category, quantity, unit_price, line_total)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+                    [order.id, pl.photoId, pl.productId, pl.productName, pl.sizeLabel, pl.category, pl.quantity, pl.unitPrice, pl.lineTotal]
+                );
             }
 
             return res.status(200).json({
                 orderId: order.id,
                 orderRef: order.order_ref,
+                orderKind,
                 grossAmount: Number(order.gross_amount),
+                softCopyAmount,
+                printAmount,
+                deliveryFee,
                 pricingMode: order.pricing_mode,
                 photoCount: order.photo_count,
                 status: order.status,
@@ -441,6 +626,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                            mpesa_receipt = COALESCE($3, mpesa_receipt),
                            paid_at = $4,
                            earning_released_at = $5,
+                           fulfillment_status = CASE WHEN COALESCE(order_kind, 'soft_copy') = 'soft_copy' THEN 'completed' ELSE 'paid' END,
                            updated_at = $4
                      WHERE id = $1 AND status = 'pending'
                      RETURNING *
@@ -561,13 +747,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const pct = Number(s.commissionPct);
             if (!isFinite(pct) || pct < 0 || pct > 100) return res.status(400).json({ error: 'Commission must be between 0 and 100%.' });
             const bookingPct = Math.min(100, Math.max(0, Number(s.bookingCommissionPct ?? 3) || 0));
+            const printPct = Math.min(100, Math.max(0, Number(s.printCommissionPct ?? 5) || 0));
             await pool.query(`
                 INSERT INTO public.photo_marketplace_settings (
                     id, is_enabled, commission_pct, min_withdrawal, payout_hold_hours,
                     download_expiry_hours, max_downloads_per_photo, watermark_text,
                     require_id_verification, storage_quota_gb, retention_days, smart_hd_compression,
-                    booking_commission_pct, updated_by, updated_at
-                ) VALUES (1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW())
+                    booking_commission_pct, print_commission_pct, updated_by, updated_at
+                ) VALUES (1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,NOW())
                 ON CONFLICT (id) DO UPDATE SET
                     is_enabled = EXCLUDED.is_enabled,
                     commission_pct = EXCLUDED.commission_pct,
@@ -581,6 +768,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     retention_days = EXCLUDED.retention_days,
                     smart_hd_compression = EXCLUDED.smart_hd_compression,
                     booking_commission_pct = EXCLUDED.booking_commission_pct,
+                    print_commission_pct = EXCLUDED.print_commission_pct,
                     updated_by = EXCLUDED.updated_by,
                     updated_at = NOW()
             `, [
@@ -594,6 +782,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 Math.max(7, Math.floor(Number(s.retentionDays ?? 90) || 90)),
                 s.smartHdCompression !== false,
                 bookingPct,
+                printPct,
                 req.body?.updatedBy || null,
             ]);
             return res.status(200).json({ ok: true });
@@ -1190,6 +1379,164 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 packages: pkgsRes.rows,
                 events: evsRes.rows,
             });
+        }
+
+        // =====================================================================
+        // PHYSICAL PRINTS, PASSPORTS & FRAMES CATALOG + FULFILLMENT QUEUE
+        // =====================================================================
+        if (action === 'print_products_list') {
+            const photographerId = String(req.query.photographerId || req.body?.photographerId || '');
+            const activeOnly = String(req.query.activeOnly || '') === '1';
+            if (!photographerId) return res.status(400).json({ error: 'photographerId is required.' });
+            const r = await pool.query(
+                `SELECT * FROM public.photo_print_products
+                 WHERE photographer_id = $1 ${activeOnly ? 'AND is_active = TRUE' : ''}
+                 ORDER BY sort_order ASC, price ASC, created_at ASC`,
+                [photographerId]
+            );
+            return res.status(200).json({ products: r.rows });
+        }
+
+        if (action === 'print_product_save' && req.method === 'POST') {
+            const { id, photographerId, name, category, sizeLabel, price, description, isActive, sortOrder } = req.body || {};
+            if (!photographerId || !name || !sizeLabel) {
+                return res.status(400).json({ error: 'photographerId, name, and sizeLabel are required.' });
+            }
+            const cleanPrice = round2(Math.max(0, Number(price || 0)));
+            const cleanCat = String(category || 'print').slice(0, 30);
+            if (id) {
+                const r = await pool.query(`
+                    UPDATE public.photo_print_products
+                       SET name = $2, category = $3, size_label = $4, price = $5,
+                           description = $6, is_active = $7, sort_order = $8, updated_at = NOW()
+                     WHERE id = $1 AND photographer_id = $9
+                     RETURNING *
+                `, [id, String(name).trim().slice(0, 120), cleanCat, String(sizeLabel).trim().slice(0, 60), cleanPrice, description || null, isActive !== false, Number(sortOrder || 0), photographerId]);
+                return res.status(200).json({ product: r.rows[0] });
+            }
+            const r = await pool.query(`
+                INSERT INTO public.photo_print_products (photographer_id, name, category, size_label, price, description, is_active, sort_order)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+                RETURNING *
+            `, [photographerId, String(name).trim().slice(0, 120), cleanCat, String(sizeLabel).trim().slice(0, 60), cleanPrice, description || null, isActive !== false, Number(sortOrder || 0)]);
+            return res.status(200).json({ product: r.rows[0] });
+        }
+
+        if (action === 'print_product_delete' && req.method === 'POST') {
+            const { id, photographerId } = req.body || {};
+            if (!id || !photographerId) return res.status(400).json({ error: 'id and photographerId are required.' });
+            await pool.query(`DELETE FROM public.photo_print_products WHERE id = $1 AND photographer_id = $2`, [id, photographerId]);
+            return res.status(200).json({ ok: true });
+        }
+
+        if (action === 'print_catalog_seed_defaults' && req.method === 'POST') {
+            const { photographerId } = req.body || {};
+            if (!photographerId) return res.status(400).json({ error: 'photographerId is required.' });
+            const existing = await pool.query(`SELECT COUNT(*)::int AS cnt FROM public.photo_print_products WHERE photographer_id = $1`, [photographerId]);
+            if (Number(existing.rows[0]?.cnt || 0) === 0) {
+                const defaults = [
+                    { name: '4×6" Glossy Print', category: 'print', size_label: '4×6"', price: 100, description: 'Classic postcard-size glossy or matte lab print', sort_order: 1 },
+                    { name: '5×7" Standard Event Print', category: 'print', size_label: '5×7"', price: 200, description: 'Most popular wedding & graduation portrait print', sort_order: 2 },
+                    { name: '8×10" / A4 Portrait Print', category: 'print', size_label: 'A4 (8×10")', price: 400, description: 'Large high-definition photo paper print', sort_order: 3 },
+                    { name: 'Passport Photos (Set of 4)', category: 'passport', size_label: '4 Passports', price: 200, description: 'Official ID & passport cut set of 4 prints', sort_order: 4 },
+                    { name: 'A4 Wooden/Glass Framed Print', category: 'frame', size_label: 'A4 Frame', price: 1200, description: 'Printed & mounted in a ready-to-hang glass frame', sort_order: 5 },
+                    { name: 'A3 Wall Mount Board', category: 'mount', size_label: 'A3 Mount', price: 2200, description: 'Laminated frameless wooden wall mount (A3)', sort_order: 6 },
+                    { name: 'A2 Premium Wall Canvas', category: 'canvas', size_label: 'A2 Canvas', price: 4500, description: 'Gallery-wrapped textured canvas wall art', sort_order: 7 },
+                ];
+                for (const d of defaults) {
+                    await pool.query(
+                        `INSERT INTO public.photo_print_products (photographer_id, name, category, size_label, price, description, is_active, sort_order)
+                         VALUES ($1,$2,$3,$4,$5,$6,TRUE,$7)`,
+                        [photographerId, d.name, d.category, d.size_label, d.price, d.description, d.sort_order]
+                    );
+                }
+            }
+            const r = await pool.query(`SELECT * FROM public.photo_print_products WHERE photographer_id = $1 ORDER BY sort_order ASC, price ASC`, [photographerId]);
+            return res.status(200).json({ products: r.rows });
+        }
+
+        if (action === 'print_settings_save' && req.method === 'POST') {
+            const { photographerId, printDeliveryFee, includeFreeSoftCopyWithPrint } = req.body || {};
+            if (!photographerId) return res.status(400).json({ error: 'photographerId is required.' });
+            const r = await pool.query(`
+                UPDATE public.photo_photographers
+                   SET print_delivery_fee = $2,
+                       include_free_soft_copy_with_print = $3,
+                       updated_at = NOW()
+                 WHERE id = $1
+                 RETURNING *
+            `, [photographerId, round2(Math.max(0, Number(printDeliveryFee ?? 250))), includeFreeSoftCopyWithPrint !== false]);
+            return res.status(200).json({ photographer: r.rows[0] });
+        }
+
+        if (action === 'print_orders_list') {
+            const photographerId = String(req.query.photographerId || '');
+            if (!photographerId) return res.status(400).json({ error: 'photographerId is required.' });
+            const ordRes = await pool.query(`
+                SELECT o.*, e.title AS event_title
+                FROM public.photo_orders o
+                LEFT JOIN public.photo_events e ON e.id = o.event_id
+                WHERE o.photographer_id = $1
+                  AND COALESCE(o.order_kind, 'soft_copy') IN ('print', 'mixed')
+                ORDER BY o.created_at DESC
+                LIMIT 200
+            `, [photographerId]);
+            const orderIds = ordRes.rows.map((o: any) => o.id);
+            let itemsByOrder = new Map<string, any[]>();
+            if (orderIds.length > 0) {
+                const itRes = await pool.query(`
+                    SELECT poi.*, pi.thumb_url, pi.preview_url, pi.caption, pi.album
+                    FROM public.photo_print_order_items poi
+                    LEFT JOIN public.photo_items pi ON pi.id = poi.photo_id
+                    WHERE poi.order_id = ANY($1::uuid[])
+                    ORDER BY poi.created_at ASC
+                `, [orderIds]);
+                for (const row of itRes.rows) {
+                    const arr = itemsByOrder.get(row.order_id) || [];
+                    arr.push(row);
+                    itemsByOrder.set(row.order_id, arr);
+                }
+            }
+            const orders = ordRes.rows.map((o: any) => ({
+                ...o,
+                print_items: itemsByOrder.get(o.id) || [],
+            }));
+            return res.status(200).json({ orders });
+        }
+
+        if (action === 'print_order_status' && req.method === 'POST') {
+            const { orderId, photographerId, fulfillmentStatus, fulfillmentNotes } = req.body || {};
+            const allowed = new Set(['paid', 'printing', 'ready', 'dispatched', 'delivered', 'completed']);
+            if (!orderId || !photographerId || !allowed.has(String(fulfillmentStatus))) {
+                return res.status(400).json({ error: 'Valid orderId, photographerId, and fulfillmentStatus are required.' });
+            }
+            const r = await pool.query(`
+                UPDATE public.photo_orders
+                   SET fulfillment_status = $3,
+                       fulfillment_notes = COALESCE($4, fulfillment_notes),
+                       updated_at = NOW()
+                 WHERE id = $1 AND photographer_id = $2
+                 RETURNING *
+            `, [orderId, photographerId, String(fulfillmentStatus), fulfillmentNotes ?? null]);
+            return res.status(200).json({ order: r.rows[0] });
+        }
+
+        if (action === 'photographer_download_original' && req.method === 'GET') {
+            const photoId = String(req.query.photoId || '');
+            const photographerId = String(req.query.photographerId || '');
+            if (!photoId || !photographerId) return res.status(400).json({ error: 'photoId and photographerId are required.' });
+            const r = await pool.query(
+                `SELECT original_path, caption FROM public.photo_items WHERE id = $1 AND photographer_id = $2 LIMIT 1`,
+                [photoId, photographerId]
+            );
+            const row = r.rows[0];
+            if (!row) return res.status(404).json({ error: 'Photo not found.' });
+            const file = await readOriginalFile(pool, row.original_path);
+            if (!file) return res.status(404).json({ error: 'Original file missing.' });
+            const safeName = `${String(row.caption || 'lab-print').replace(/[^a-z0-9_-]+/gi, '_').slice(0, 40)}_${photoId.slice(0, 6)}.jpg`;
+            res.setHeader('Content-Type', file.contentType);
+            res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+            return res.status(200).send(file.buffer);
         }
 
         return res.status(400).json({ error: `Unknown action: ${action}` });

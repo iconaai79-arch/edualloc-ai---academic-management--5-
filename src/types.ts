@@ -8030,6 +8030,7 @@ export interface PhotoMarketplaceSettings {
     retentionDays?: number;
     smartHdCompression?: boolean;
     bookingCommissionPct?: number;
+    printCommissionPct?: number;
     updatedAt?: string;
 }
 
@@ -8061,6 +8062,8 @@ export interface Photographer {
     accentColor?: string | null;
     instagramUrl?: string | null;
     portfolioPhotos?: Array<{ url: string; caption?: string; category?: string }>;
+    printDeliveryFee?: number;
+    includeFreeSoftCopyWithPrint?: boolean;
     createdAt?: string;
 }
 
@@ -8106,11 +8109,44 @@ export interface PhotoItem {
 
 export type PhotoOrderStatus = 'pending' | 'paid' | 'failed' | 'refunded';
 export type PhotoPricingMode = 'per_photo' | 'bundle' | 'full_album';
+export type PhotoPrintCategory = 'print' | 'passport' | 'frame' | 'mount' | 'canvas' | 'album';
+export type PhotoPrintFulfillmentStatus = 'pending_payment' | 'paid' | 'printing' | 'ready' | 'dispatched' | 'delivered' | 'completed';
+
+export interface PhotoPrintProduct {
+    id: string;
+    photographerId: string;
+    name: string;
+    category: PhotoPrintCategory;
+    sizeLabel: string;
+    price: number;
+    description?: string | null;
+    isActive: boolean;
+    sortOrder?: number;
+    createdAt?: string;
+}
+
+export interface PhotoPrintOrderItem {
+    id: string;
+    orderId: string;
+    photoId: string;
+    productId?: string | null;
+    productName: string;
+    sizeLabel: string;
+    category: PhotoPrintCategory;
+    quantity: number;
+    unitPrice: number;
+    lineTotal: number;
+    thumbUrl?: string | null;
+    previewUrl?: string | null;
+    caption?: string | null;
+    album?: string | null;
+}
 
 export interface PhotoOrder {
     id: string;
     orderRef: string;
     eventId: string;
+    eventTitle?: string | null;
     photographerId: string;
     buyerPhone: string;
     buyerName?: string | null;
@@ -8123,6 +8159,15 @@ export interface PhotoOrder {
     status: PhotoOrderStatus;
     mpesaReceipt?: string | null;
     paidAt?: string | null;
+    orderKind?: 'soft_copy' | 'print' | 'mixed';
+    softCopyAmount?: number;
+    printAmount?: number;
+    deliveryFee?: number;
+    fulfillmentMethod?: 'digital' | 'pickup' | 'delivery';
+    deliveryAddress?: string | null;
+    fulfillmentStatus?: PhotoPrintFulfillmentStatus;
+    fulfillmentNotes?: string | null;
+    printItems?: PhotoPrintOrderItem[];
     createdAt?: string;
 }
 
