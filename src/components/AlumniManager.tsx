@@ -6,7 +6,8 @@ import {
     Search, Plus, CheckCircle, XCircle, ChevronRight,
     MapPin, Trophy, BookOpen, Building2, ArrowRight,
     Phone, Mail, Globe, DollarSign, TrendingUp, Filter,
-    Bell, Award, Handshake, UserCheck, Clock, Target
+    Bell, Award, Handshake, UserCheck, Clock, Target,
+    Link2, Copy, Check, ExternalLink, Sparkles, Eye
 } from 'lucide-react';
 import type { Institution, User, SchoolRegistry } from '../types';
 
@@ -30,6 +31,7 @@ interface AlumniMember {
     profilePhotoUrl?: string;
     achievements?: string[];
     joinedAt: string;
+    _sourceTable?: 'alumni_members' | 'alumnae_profiles' | 'users';
 }
 
 interface AlumniJob {
@@ -94,28 +96,215 @@ export const AlumniManager: React.FC<AlumniManagerProps> = ({ currentInstitution
     const [donationAmount, setDonationAmount] = useState('');
     const [donationFund, setDonationFund] = useState('General Scholarship Fund');
 
+    // Live School Registry Linking & Activation state
+    const [registryList, setRegistryList] = useState<SchoolRegistry[]>(schoolRegistry || []);
+    const [linkedRegistry, setLinkedRegistry] = useState<SchoolRegistry | null>(null);
+    const [showLinkPanel, setShowLinkPanel] = useState(false);
+    const [registrySearch, setRegistrySearch] = useState('');
+    const [publishCounty, setPublishCounty] = useState((currentInstitution as any)?.county || (currentInstitution as any)?.region || '');
+    const [publishKnec, setPublishKnec] = useState((currentInstitution as any)?.knecCode || (currentInstitution as any)?.code || '');
+    const [linkingBusy, setLinkingBusy] = useState(false);
+    const [statusBanner, setStatusBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+    const [copiedJoinLink, setCopiedJoinLink] = useState(false);
+    const [showDemoPreview, setShowDemoPreview] = useState(false);
+
+    const flashStatus = (type: 'ok' | 'err', text: string) => {
+        setStatusBanner({ type, text });
+        window.setTimeout(() => setStatusBanner(null), 6000);
+    };
+
+    const makeRegistrySlug = (name: string) =>
+        name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || `school-${currentInstitution.id.slice(0, 6)}`;
+
+    // Load or sync School Registry so we know if this institution is linked
+    useEffect(() => {
+        let cancelled = false;
+        const resolveRegistry = async () => {
+            let list = schoolRegistry && schoolRegistry.length > 0 ? schoolRegistry : [];
+            if (list.length === 0) {
+                list = await apiService.fetchModuleRecords<SchoolRegistry>('school_registry', undefined, undefined, { limit: 1000, offset: 0 }).catch(() => []);
+            }
+            if (cancelled) return;
+            setRegistryList(list);
+            const found = list.find(s =>
+                s && (
+                    s.institutionId === currentInstitution.id ||
+                    s.id === currentInstitution.id ||
+                    (s as any).institution_id === currentInstitution.id
+                )
+            ) || null;
+            setLinkedRegistry(found);
+        };
+        resolveRegistry();
+        return () => { cancelled = true; };
+    }, [currentInstitution.id, schoolRegistry]);
+
+    const matchingRegistrySchools = useMemo(() => {
+        const q = registrySearch.trim().toLowerCase();
+        if (!q) return [];
+        return registryList
+            .filter(s =>
+                (s.name || '').toLowerCase().includes(q) ||
+                (s.knecCode || '').toLowerCase().includes(q) ||
+                (s.county || '').toLowerCase().includes(q)
+            )
+            .slice(0, 8);
+    }, [registryList, registrySearch]);
+
+    const handleLinkExistingRegistry = async (target: SchoolRegistry) => {
+        setLinkingBusy(true);
+        try {
+            const nowIso = new Date().toISOString();
+            const updated: any = {
+                ...target,
+                institutionId: currentInstitution.id,
+                institution_id: currentInstitution.id,
+                slug: target.slug || makeRegistrySlug(target.name),
+                updatedAt: nowIso,
+            };
+            await apiService.saveModuleRecord('school_registry', updated);
+            setLinkedRegistry(updated);
+            setRegistryList(prev => prev.map(x => x.id === target.id ? updated : x));
+            setShowLinkPanel(false);
+            setShowDemoPreview(false);
+            flashStatus('ok', `Linked "${currentInstitution.name}" to School Registry entry "${target.name}". Your Alumni Portal is now LIVE!`);
+        } catch (err: any) {
+            flashStatus('err', err?.message || 'Could not link to School Registry.');
+        } finally {
+            setLinkingBusy(false);
+        }
+    };
+
+    const handlePublishNewRegistry = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setLinkingBusy(true);
+        try {
+            const nowIso = new Date().toISOString();
+            const newSlug = makeRegistrySlug(currentInstitution.name);
+            const record: any = {
+                id: `reg_${currentInstitution.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 28)}_${Date.now().toString(36).slice(-4)}`,
+                name: currentInstitution.name,
+                county: publishCounty.trim() || undefined,
+                knecCode: publishKnec.trim() || undefined,
+                institutionType: currentInstitution.institutionType || 'Secondary',
+                slug: newSlug,
+                institutionId: currentInstitution.id,
+                institution_id: currentInstitution.id,
+                createdAt: nowIso,
+                updatedAt: nowIso,
+            };
+            await apiService.saveModuleRecord('school_registry', record);
+            setLinkedRegistry(record);
+            setRegistryList(prev => [record, ...prev]);
+            setShowLinkPanel(false);
+            setShowDemoPreview(false);
+            flashStatus('ok', `"${currentInstitution.name}" has been published to the School Registry and linked! Alumni can now find and join your school.`);
+        } catch (err: any) {
+            flashStatus('err', err?.message || 'Could not publish school to registry.');
+        } finally {
+            setLinkingBusy(false);
+        }
+    };
+
+    const publicAlumniJoinUrl = useMemo(() => {
+        const origin = typeof window !== 'undefined' ? window.location.origin : 'https://portal.eduai.co.ke';
+        const key = linkedRegistry?.slug || linkedRegistry?.id || currentInstitution.id;
+        return `${origin}/?view=alumnae_register&school=${encodeURIComponent(key)}`;
+    }, [linkedRegistry, currentInstitution.id]);
+
+    const handleCopyJoinLink = () => {
+        navigator.clipboard?.writeText(publicAlumniJoinUrl).catch(() => {});
+        setCopiedJoinLink(true);
+        window.setTimeout(() => setCopiedJoinLink(false), 2500);
+    };
+
     useEffect(() => {
         const loadAlumniData = async () => {
             try {
-                const [dbAlumni, dbJobs, dbEvents] = await Promise.all([
+                const matchIds = new Set<string>([currentInstitution.id]);
+                if (linkedRegistry?.id) matchIds.add(linkedRegistry.id);
+
+                const [dbAlumni, dbProfiles, dbJobs, dbEvents] = await Promise.all([
                     apiService.fetchModuleRecords<AlumniMember>('alumni_members', currentInstitution.id).catch(() => []),
+                    apiService.fetchModuleRecords<any>('alumnae_profiles', undefined, undefined, { limit: 500, offset: 0 }).catch(() => []),
                     apiService.fetchModuleRecords<AlumniJob>('alumni_jobs', currentInstitution.id).catch(() => []),
-                    apiService.fetchModuleRecords<AlumniEvent>('alumni_events', currentInstitution.id).catch(() => [])
+                    apiService.fetchModuleRecords<AlumniEvent>('alumni_events', currentInstitution.id).catch(() => []),
                 ]);
-                // Filter by institution as a secondary guard
-                const filteredAlumni = (dbAlumni || []).filter(a => !a.schoolId || a.schoolId === currentInstitution.id || allInstitutions.some(i => i.id === a.schoolId));
-                setAlumni(filteredAlumni.length > 0 ? filteredAlumni : SAMPLE_ALUMNI.map(a => ({ ...a, schoolId: currentInstitution.id, schoolName: currentInstitution.name })));
-                setJobs((dbJobs || []).length > 0 ? dbJobs : SAMPLE_JOBS);
-                setEvents((dbEvents || []).length > 0 ? dbEvents : SAMPLE_EVENTS);
+
+                // 1. Real alumni_members for this institution
+                const membersById = new Map<string, AlumniMember>();
+                (dbAlumni || [])
+                    .filter(a => !a.schoolId || matchIds.has(a.schoolId))
+                    .forEach(a => membersById.set(a.id, { ...a, _sourceTable: 'alumni_members' }));
+
+                // 2. Publicly self-registered alumni from alumnae_profiles linked to this institution or registry ID
+                (dbProfiles || [])
+                    .filter((p: any) => {
+                        const pid = p.institution_id || p.institutionId || p.school_id || p.schoolId;
+                        return pid && matchIds.has(String(pid));
+                    })
+                    .forEach((p: any) => {
+                        if (membersById.has(p.id)) return;
+                        membersById.set(p.id, {
+                            id: p.id,
+                            name: p.full_name || p.fullName || p.name || 'Alumnus',
+                            email: p.email || '',
+                            phone: p.phone_number || p.phoneNumber || '',
+                            admissionNumber: p.admission_number || p.admissionNumber || '',
+                            schoolId: p.institution_id || p.institutionId || currentInstitution.id,
+                            schoolName: p.institution_name || p.institutionName || currentInstitution.name,
+                            graduationYear: String(p.graduation_year || p.graduationYear || ''),
+                            course: p.department || p.course || 'General',
+                            profession: p.current_job || p.currentJob || 'Alumni Member',
+                            company: p.current_company || p.currentCompany || '',
+                            location: p.location || '',
+                            bio: p.bio || '',
+                            status: (p.status === 'verified' || p.status === 'active' || p.is_verified) ? 'verified' : (p.status || 'pending'),
+                            linkedIn: p.linkedin_url || p.linkedinUrl,
+                            profilePhotoUrl: p.profile_picture_url || p.profilePictureUrl || p.avatarUrl,
+                            joinedAt: p.created_at || p.createdAt || new Date().toISOString(),
+                            _sourceTable: 'alumnae_profiles',
+                        });
+                    });
+
+                // 3. Graduated students from the school's own student registry
+                (users || [])
+                    .filter(u => u.role === 'student' && ((u as any).status === 'graduated' || (u as any).isGraduated === true))
+                    .forEach(u => {
+                        if (membersById.has(u.id)) return;
+                        membersById.set(u.id, {
+                            id: u.id,
+                            name: u.name,
+                            email: u.email || '',
+                            phone: u.phoneNumber || '',
+                            admissionNumber: (u as any).admissionNumber || (u as any).metadata?.admissionNumber || '',
+                            schoolId: currentInstitution.id,
+                            schoolName: currentInstitution.name,
+                            graduationYear: String((u as any).graduationYear || (u as any).metadata?.graduationYear || new Date().getFullYear()),
+                            course: (u as any).className || (u as any).gradeLevel || 'Graduated',
+                            profession: 'Graduate',
+                            company: currentInstitution.name,
+                            location: '',
+                            bio: 'Graduated from student registry',
+                            status: 'verified',
+                            profilePhotoUrl: (u as any).avatarUrl || (u as any).photoUrl,
+                            joinedAt: (u as any).createdAt || new Date().toISOString(),
+                            _sourceTable: 'users',
+                        });
+                    });
+
+                setAlumni(Array.from(membersById.values()));
+                setJobs(dbJobs || []);
+                setEvents(dbEvents || []);
             } catch (e) {
                 console.error('Failed to load alumni data:', e);
-                setAlumni(SAMPLE_ALUMNI.map(a => ({ ...a, schoolId: currentInstitution.id, schoolName: currentInstitution.name })));
-                setJobs(SAMPLE_JOBS);
-                setEvents(SAMPLE_EVENTS);
+                setAlumni([]);
+                setJobs([]);
+                setEvents([]);
             }
         };
         loadAlumniData();
-    }, [currentInstitution.id]);
+    }, [currentInstitution.id, currentInstitution.name, linkedRegistry?.id, users]);
 
     const handleStatusChange = async (memberId: string, newStatus: AlumniMember['status']) => {
         try {
@@ -123,15 +312,24 @@ export const AlumniManager: React.FC<AlumniManagerProps> = ({ currentInstitution
             if (!member) return;
 
             const updatedMember = { ...member, status: newStatus };
-            
-            // Persist status change to the database
-            await apiService.saveModuleRecord('alumni_members', updatedMember).catch(e => console.warn('Could not persist alumni status:', e));
-            
+            const targetTable = member._sourceTable === 'alumnae_profiles' ? 'alumnae_profiles' : 'alumni_members';
+            const payload: any = targetTable === 'alumnae_profiles'
+                ? { id: member.id, status: newStatus, is_verified: newStatus === 'verified' }
+                : updatedMember;
+
+            await apiService.saveModuleRecord(targetTable, payload).catch(e => console.warn('Could not persist alumni status:', e));
             setAlumni(prev => prev.map(a => a.id === memberId ? updatedMember : a));
         } catch (e) {
             console.error("Status Update Failed:", e);
         }
     };
+
+    // Use real live data by default; only show sample preview when explicitly toggled on
+    const effectiveAlumni = showDemoPreview
+        ? SAMPLE_ALUMNI.map(a => ({ ...a, schoolId: currentInstitution.id, schoolName: currentInstitution.name }))
+        : alumni;
+    const effectiveJobs = showDemoPreview ? SAMPLE_JOBS : jobs;
+    const effectiveEvents = showDemoPreview ? SAMPLE_EVENTS : events;
 
     // Filter schools that are Education type from all institutions
     const schools = useMemo(() => {
@@ -141,9 +339,9 @@ export const AlumniManager: React.FC<AlumniManagerProps> = ({ currentInstitution
         );
     }, [allInstitutions]);
 
-    const verifiedAlumni = alumni.filter(a => a.status === 'verified');
-    const pendingAlumni = alumni.filter(a => a.status === 'pending');
-    const deactivatedAlumni = alumni.filter(a => a.status === 'deactivated');
+    const verifiedAlumni = effectiveAlumni.filter(a => a.status === 'verified');
+    const pendingAlumni = effectiveAlumni.filter(a => a.status === 'pending');
+    const deactivatedAlumni = effectiveAlumni.filter(a => a.status === 'deactivated');
 
     const filteredAlumni = useMemo(() => verifiedAlumni.filter(a => {
         const matchesSearch = a.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -212,8 +410,8 @@ export const AlumniManager: React.FC<AlumniManagerProps> = ({ currentInstitution
                     <div className="grid grid-cols-3 gap-4">
                         {[
                             { label: 'Verified Alumni', value: verifiedAlumni.length },
-                            { label: 'Jobs Posted', value: jobs.length },
-                            { label: 'Events', value: events.length },
+                            { label: 'Jobs Posted', value: effectiveJobs.length },
+                            { label: 'Events', value: effectiveEvents.length },
                         ].map((s, i) => (
                             <div key={i} className="text-center bg-white/10 backdrop-blur rounded-2xl p-4 border border-white/10">
                                 <p className="text-2xl font-black text-white">{s.value}</p>
@@ -222,6 +420,162 @@ export const AlumniManager: React.FC<AlumniManagerProps> = ({ currentInstitution
                         ))}
                     </div>
                 </div>
+            </div>
+
+            {statusBanner && (
+                <div className={`p-4 rounded-2xl text-xs font-bold border ${statusBanner.type === 'ok' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-800 border-rose-200'}`}>
+                    {statusBanner.text}
+                </div>
+            )}
+
+            {/* Live Account & School Registry Activation Bar */}
+            <div className={`rounded-3xl border p-5 space-y-4 ${
+                linkedRegistry
+                    ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900'
+                    : 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900'
+            }`}>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                        <div className={`p-2.5 rounded-2xl shrink-0 ${linkedRegistry ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-slate-950'}`}>
+                            <Link2 className="w-5 h-5" />
+                        </div>
+                        <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${linkedRegistry ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-slate-950'}`}>
+                                    {linkedRegistry ? 'LIVE · LINKED TO SCHOOL REGISTRY' : 'NOT LINKED TO SCHOOL REGISTRY'}
+                                </span>
+                                {showDemoPreview && (
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-indigo-600 text-white">
+                                        Sample Data Preview ON
+                                    </span>
+                                )}
+                            </div>
+                            <h3 className="text-sm font-black text-slate-900 dark:text-white mt-1">
+                                {linkedRegistry
+                                    ? `Registry Profile: ${linkedRegistry.name}${linkedRegistry.knecCode ? ` (KNEC: ${linkedRegistry.knecCode})` : ''}`
+                                    : 'Link or Publish Your School to Activate Public Alumni Registration'}
+                            </h3>
+                            <p className="text-xs text-slate-600 dark:text-slate-300">
+                                {linkedRegistry
+                                    ? 'Former students can now search your school on the public Alumni Registry and register directly into your live portal.'
+                                    : 'If your school was registered under a different name (or is not yet listed on the School Registry), link it below so alumni can find and join your live account.'}
+                            </p>
+                        </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        {linkedRegistry && (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={handleCopyJoinLink}
+                                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase inline-flex items-center gap-1.5"
+                                >
+                                    {copiedJoinLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                                    {copiedJoinLink ? 'Link Copied!' : 'Copy Alumni Join Link'}
+                                </button>
+                                <a
+                                    href={publicAlumniJoinUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-black uppercase inline-flex items-center gap-1.5"
+                                >
+                                    <ExternalLink className="w-3.5 h-3.5" /> Public Page
+                                </a>
+                            </>
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => setShowLinkPanel(v => !v)}
+                            className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black uppercase"
+                        >
+                            {showLinkPanel ? 'Hide Registry Setup' : linkedRegistry ? 'Change Registry Link' : 'Activate & Link School'}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setShowDemoPreview(v => !v)}
+                            className={`px-3 py-2 rounded-xl text-xs font-black uppercase inline-flex items-center gap-1.5 border ${
+                                showDemoPreview ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white dark:bg-slate-800 text-slate-600 border-slate-200 dark:border-slate-700'
+                            }`}
+                            title="Toggle sample demo data preview vs live database records"
+                        >
+                            <Eye className="w-3.5 h-3.5" />
+                            {showDemoPreview ? 'Exit Demo Preview' : 'Preview Sample'}
+                        </button>
+                    </div>
+                </div>
+
+                {showLinkPanel && (
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-3 border-t border-slate-200/80 dark:border-slate-700">
+                        {/* Option A: Link to Existing School in Registry */}
+                        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+                            <h4 className="text-xs font-black uppercase tracking-wider text-indigo-600">Option 1: Link to an Existing School in Registry</h4>
+                            <p className="text-[11px] text-slate-500">Search by your school&apos;s official KNEC name or code if it was registered under a slightly different name.</p>
+                            <div className="relative">
+                                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                                <input
+                                    type="text"
+                                    value={registrySearch}
+                                    onChange={e => setRegistrySearch(e.target.value)}
+                                    placeholder="Search school name, KNEC code or county..."
+                                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold"
+                                />
+                            </div>
+                            {matchingRegistrySchools.length > 0 && (
+                                <div className="space-y-2 max-h-48 overflow-y-auto">
+                                    {matchingRegistrySchools.map(s => (
+                                        <div key={s.id} className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 flex items-center justify-between gap-2 text-xs">
+                                            <div className="min-w-0">
+                                                <p className="font-black truncate">{s.name}</p>
+                                                <p className="text-[10px] text-slate-500">{[s.county, s.knecCode ? `KNEC: ${s.knecCode}` : ''].filter(Boolean).join(' · ') || 'School Registry'}</p>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                disabled={linkingBusy}
+                                                onClick={() => handleLinkExistingRegistry(s)}
+                                                className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black uppercase shrink-0 disabled:opacity-50"
+                                            >
+                                                Link School
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                            {registrySearch.trim().length >= 2 && matchingRegistrySchools.length === 0 && (
+                                <p className="text-[11px] text-slate-400">No matching school found in registry — use Option 2 to publish your school directly.</p>
+                            )}
+                        </div>
+
+                        {/* Option B: Publish New Entry to School Registry */}
+                        <form onSubmit={handlePublishNewRegistry} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+                            <h4 className="text-xs font-black uppercase tracking-wider text-emerald-600">Option 2: Publish &amp; Add Your School to Registry</h4>
+                            <p className="text-[11px] text-slate-500">Not listed in the national registry yet? Publish <b>{currentInstitution.name}</b> immediately so alumni can find it.</p>
+                            <div className="grid grid-cols-2 gap-2">
+                                <input
+                                    type="text"
+                                    value={publishCounty}
+                                    onChange={e => setPublishCounty(e.target.value)}
+                                    placeholder="County (e.g. Nairobi, Uasin Gishu)"
+                                    className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold"
+                                />
+                                <input
+                                    type="text"
+                                    value={publishKnec}
+                                    onChange={e => setPublishKnec(e.target.value)}
+                                    placeholder="KNEC / Reg Code (optional)"
+                                    className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold"
+                                />
+                            </div>
+                            <button
+                                type="submit"
+                                disabled={linkingBusy}
+                                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-wider disabled:opacity-50 inline-flex items-center justify-center gap-1.5"
+                            >
+                                <Sparkles className="w-3.5 h-3.5" />
+                                {linkingBusy ? 'Publishing...' : `Publish "${currentInstitution.name}" to Registry & Go Live`}
+                            </button>
+                        </form>
+                    </div>
+                )}
             </div>
 
             {/* Tab Navigation */}
@@ -255,7 +609,7 @@ export const AlumniManager: React.FC<AlumniManagerProps> = ({ currentInstitution
                     {/* Stats */}
                     <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
                         {[
-                            { label: 'Total Alumni', value: alumni.length, icon: GraduationCap, color: 'text-indigo-600', bg: 'bg-indigo-50' },
+                            { label: 'Total Alumni', value: effectiveAlumni.length, icon: GraduationCap, color: 'text-indigo-600', bg: 'bg-indigo-50' },
                             { label: 'Pending Verification', value: pendingAlumni.length, icon: Clock, color: 'text-amber-600', bg: 'bg-amber-50' },
                             { label: 'Active Mentors', value: 8, icon: Handshake, color: 'text-emerald-600', bg: 'bg-emerald-50' },
                             { label: 'Total Raised', value: 'KES 2.4M', icon: Heart, color: 'text-rose-600', bg: 'bg-rose-50' },
@@ -309,7 +663,7 @@ export const AlumniManager: React.FC<AlumniManagerProps> = ({ currentInstitution
                                 Upcoming Events
                             </h3>
                             <div className="space-y-4">
-                                {events.map(ev => (
+                                {effectiveEvents.map(ev => (
                                     <div key={ev.id} className="flex items-center gap-4 p-4 bg-slate-50 dark:bg-slate-900/50 rounded-2xl hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-all cursor-pointer group">
                                         <div className="w-14 h-14 bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-2xl flex flex-col items-center justify-center shadow-sm flex-shrink-0">
                                             <span className="text-[9px] font-black text-indigo-600 uppercase">{ev.date.split(' ')[0]}</span>
@@ -338,7 +692,7 @@ export const AlumniManager: React.FC<AlumniManagerProps> = ({ currentInstitution
                             </button>
                         </div>
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                            {jobs.map(job => (
+                            {effectiveJobs.map(job => (
                                 <div key={job.id} className="p-5 bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-transparent hover:border-indigo-200 transition-all cursor-pointer group">
                                     <div className="flex items-start justify-between mb-3">
                                         <div className="p-2 bg-white dark:bg-slate-800 rounded-xl shadow-sm">
@@ -477,7 +831,7 @@ export const AlumniManager: React.FC<AlumniManagerProps> = ({ currentInstitution
                         </button>
                     </div>
                     <div className="space-y-4">
-                        {jobs.map(job => (
+                        {effectiveJobs.map(job => (
                             <div key={job.id} className="bg-white dark:bg-slate-800 p-8 rounded-[2.5rem] border border-slate-100 dark:border-slate-700 shadow-sm hover:shadow-xl hover:border-emerald-100 transition-all group">
                                 <div className="flex flex-col md:flex-row gap-6 items-start">
                                     <div className="p-5 bg-emerald-50 rounded-2xl flex-shrink-0">
@@ -528,7 +882,7 @@ export const AlumniManager: React.FC<AlumniManagerProps> = ({ currentInstitution
                         </button>
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                        {events.map(ev => (
+                        {effectiveEvents.map(ev => (
                             <div key={ev.id} className="bg-white dark:bg-slate-800 rounded-[2.5rem] border border-slate-100 dark:border-slate-700 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all overflow-hidden">
                                 <div className="h-4 bg-gradient-to-r from-rose-500 to-pink-600" />
                                 <div className="p-8">
@@ -759,10 +1113,10 @@ export const AlumniManager: React.FC<AlumniManagerProps> = ({ currentInstitution
                     {/* Stats for Admin */}
                     <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
                         {[
-                            { label: 'Total Registered', value: alumni.length, icon: Users, color: 'text-indigo-600', bg: 'bg-indigo-50' },
+                            { label: 'Total Registered', value: effectiveAlumni.length, icon: Users, color: 'text-indigo-600', bg: 'bg-indigo-50' },
                             { label: 'Verified', value: verifiedAlumni.length, icon: CheckCircle, color: 'text-emerald-600', bg: 'bg-emerald-50' },
                             { label: 'Pending', value: pendingAlumni.length, icon: Clock, color: 'text-amber-600', bg: 'bg-amber-50' },
-                            { label: 'Schools Connected', value: [...new Set(alumni.map(a => a.schoolId))].length, icon: BookOpen, color: 'text-blue-600', bg: 'bg-blue-50' },
+                            { label: 'Schools Connected', value: [...new Set(effectiveAlumni.map(a => a.schoolId))].length, icon: BookOpen, color: 'text-blue-600', bg: 'bg-blue-50' },
                         ].map((s, i) => (
                             <div key={i} className="bg-white dark:bg-slate-800 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-700 shadow-sm">
                                 <div className="flex items-center gap-4">
