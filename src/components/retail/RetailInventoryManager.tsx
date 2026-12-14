@@ -751,7 +751,11 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                 specs: (formData as any).metadata?.specs,
                 description: formData.description || ''
             });
-            setFormData(prev => ({ ...prev, imageUrl: url }));
+            const existingGallery = getItemGallery(formData);
+            const nextGallery = existingGallery.length < 5
+                ? [...existingGallery, url]
+                : [url, ...existingGallery.slice(1)];
+            setFormGallery(nextGallery);
         } catch (err: any) {
             alert(err?.message || 'Failed to generate AI image.');
         } finally {
@@ -798,21 +802,63 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
         alert(`AI image update complete: ${updated} updated${failed > 0 ? `, ${failed} failed` : ''}.`);
     };
 
+    const getItemGallery = (it?: Partial<RetailInventoryItem> | null): string[] => {
+        if (!it) return [];
+        const raw = [
+            it.imageUrl,
+            ...((Array.isArray(it.metadata?.galleryImages) ? it.metadata!.galleryImages : []) as string[]),
+            ...((Array.isArray((it as any).images) ? (it as any).images : []) as string[]),
+        ].filter((u): u is string => typeof u === 'string' && u.trim().length > 0);
+        return Array.from(new Set(raw)).slice(0, 5);
+    };
+
+    const setFormGallery = (nextGallery: string[]) => {
+        const clean = Array.from(new Set(nextGallery.filter(u => typeof u === 'string' && u.trim().length > 0))).slice(0, 5);
+        setFormData(prev => ({
+            ...prev,
+            imageUrl: clean[0] || '',
+            metadata: {
+                ...(prev.metadata || {}),
+                galleryImages: clean,
+            },
+        }));
+    };
+
     const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
+        const files = Array.from(e.target.files || []);
+        e.target.value = '';
+        if (!files.length) return;
+
+        const currentGallery = getItemGallery(formData);
+        const remainingSlots = Math.max(0, 5 - currentGallery.length);
+        if (remainingSlots === 0) {
+            alert('Maximum of 5 photos per item reached. Remove a photo first to upload a new one.');
+            return;
+        }
+        const toUpload = files.slice(0, remainingSlots);
 
         setIsUploading(true);
         try {
-            const folderName = 'Retail_Inventory';
-            const res = await apiService.uploadToGoogleDrive(file, folderName, { 
-                institutionId 
-            });
+            const uploadedUrls: string[] = [];
+            for (const file of toUpload) {
+                const folderName = 'Retail_Inventory';
+                let url = '';
+                try {
+                    const res = await apiService.uploadToGoogleDrive(file, folderName, { institutionId });
+                    if (res.success && res.fileUrl) url = res.fileUrl;
+                } catch { /* fallback below */ }
+                if (!url) {
+                    const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+                    const path = `retail-inventory/${institutionId}/${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`;
+                    url = (await apiService.uploadFile('eduai', path, file, file.type || 'image/jpeg')) || '';
+                }
+                if (url) uploadedUrls.push(url);
+            }
 
-            if (res.success && res.fileUrl) {
-                setFormData(prev => ({ ...prev, imageUrl: res.fileUrl }));
+            if (uploadedUrls.length > 0) {
+                setFormGallery([...currentGallery, ...uploadedUrls]);
             } else {
-                throw new Error(res.error || 'Upload failed');
+                throw new Error('Upload failed');
             }
         } catch (error: any) {
             console.error('Upload Error:', error);
@@ -826,8 +872,15 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
         e.preventDefault();
 
         try {
+            const gallery = getItemGallery(formData);
             const payload = {
                 ...formData,
+                imageUrl: gallery[0] || '',
+                image_url: gallery[0] || '',
+                metadata: {
+                    ...(formData.metadata || {}),
+                    galleryImages: gallery,
+                },
                 marketplaceEnabled: Boolean(formData.marketplaceEnabled),
                 marketplace_enabled: Boolean(formData.marketplaceEnabled),
                 store_id: lockedStoreId || formData.storeId || (formData as any).store_id || null,
@@ -1972,39 +2025,139 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                             className="p-5 space-y-6"
                         >
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                                {/* Left Side: Media Upload */}
+                                {/* Left Side: 5-Photo Gallery Manager */}
                                 <div className="space-y-3">
-                                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 flex items-center gap-2">
-                                        <ImageIcon className="w-3.5 h-3.5" /> Item Photo
-                                    </label>
-                                    <div className="aspect-video sm:aspect-square bg-slate-50 dark:bg-slate-900 rounded-2xl border-2 border-dashed border-slate-200 dark:border-slate-700 relative group overflow-hidden flex flex-col items-center justify-center">
-                                        {formData.imageUrl ? (
+                                    {(() => {
+                                        const gallery = getItemGallery(formData);
+                                        return (
                                             <>
-                                                <img loading="lazy" src={formData.imageUrl} alt="Preview" className="w-full h-full object-cover" />
-                                                <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                                                    <button type="button" onClick={() => setFormData({ ...formData, imageUrl: '' })} className="p-2.5 bg-rose-600 text-white rounded-xl shadow hover:scale-105 transition-transform"><Trash className="w-4 h-4" /></button>
+                                                <div className="flex items-center justify-between">
+                                                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 flex items-center gap-2">
+                                                        <ImageIcon className="w-3.5 h-3.5" /> Product Photos ({gallery.length}/5)
+                                                    </label>
+                                                    {gallery.length < 5 && (
+                                                        <label className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-black uppercase cursor-pointer inline-flex items-center gap-1">
+                                                            <Upload className="w-3 h-3" /> {isUploading ? 'Uploading...' : 'Add Photos'}
+                                                            <input type="file" multiple accept="image/*" onChange={handleImageUpload} className="hidden" disabled={isUploading} />
+                                                        </label>
+                                                    )}
                                                 </div>
+
+                                                {/* Main Cover Preview */}
+                                                <div className="aspect-video sm:aspect-square bg-slate-50 dark:bg-slate-900 rounded-2xl border-2 border-dashed border-slate-200 dark:border-slate-700 relative group overflow-hidden flex flex-col items-center justify-center">
+                                                    {gallery[0] ? (
+                                                        <>
+                                                            <img loading="lazy" src={gallery[0]} alt="Main cover" className="w-full h-full object-cover" />
+                                                            <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[9px] font-black uppercase shadow">
+                                                                ★ Main Cover
+                                                            </span>
+                                                            <div className="absolute bottom-2 right-2 flex items-center gap-1.5">
+                                                                <label className="px-2.5 py-1.5 bg-white/95 hover:bg-white text-slate-800 rounded-xl text-[10px] font-black uppercase shadow cursor-pointer">
+                                                                    Replace
+                                                                    <input
+                                                                        type="file"
+                                                                        accept="image/*"
+                                                                        onChange={async (ev) => {
+                                                                            const f = ev.target.files?.[0];
+                                                                            ev.target.value = '';
+                                                                            if (!f) return;
+                                                                            setIsUploading(true);
+                                                                            try {
+                                                                                let url = '';
+                                                                                try {
+                                                                                    const res = await apiService.uploadToGoogleDrive(f, 'Retail_Inventory', { institutionId });
+                                                                                    if (res.success && res.fileUrl) url = res.fileUrl;
+                                                                                } catch {}
+                                                                                if (!url) {
+                                                                                    const ext = (f.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+                                                                                    url = (await apiService.uploadFile('eduai', `retail-inventory/${institutionId}/${Date.now()}.${ext}`, f, f.type || 'image/jpeg')) || '';
+                                                                                }
+                                                                                if (url) {
+                                                                                    const next = [...gallery];
+                                                                                    next[0] = url;
+                                                                                    setFormGallery(next);
+                                                                                }
+                                                                            } finally {
+                                                                                setIsUploading(false);
+                                                                            }
+                                                                        }}
+                                                                        className="hidden"
+                                                                        disabled={isUploading}
+                                                                    />
+                                                                </label>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setFormGallery(gallery.slice(1))}
+                                                                    className="p-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl shadow"
+                                                                    title="Remove main photo"
+                                                                >
+                                                                    <Trash className="w-3.5 h-3.5" />
+                                                                </button>
+                                                            </div>
+                                                        </>
+                                                    ) : (
+                                                        <label className="w-full h-full flex flex-col items-center justify-center text-center p-6 cursor-pointer">
+                                                            <div className="w-14 h-14 bg-white dark:bg-slate-800 rounded-2xl flex items-center justify-center mx-auto mb-3 shadow">
+                                                                {isUploading ? <div className="w-6 h-6 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin" /> : <Upload className="w-7 h-7 text-indigo-400" />}
+                                                            </div>
+                                                            <p className="text-xs font-black text-slate-700 dark:text-white mb-1">Upload up to 5 photos</p>
+                                                            <p className="text-[10px] text-slate-400">Front, back, side, box &amp; color variants (PNG/JPG)</p>
+                                                            <input type="file" multiple accept="image/*" onChange={handleImageUpload} className="hidden" disabled={isUploading} />
+                                                        </label>
+                                                    )}
+                                                </div>
+
+                                                {/* 5-Slot Thumbnail Strip */}
+                                                <div className="grid grid-cols-5 gap-2">
+                                                    {[0, 1, 2, 3, 4].map(slotIdx => {
+                                                        const url = gallery[slotIdx];
+                                                        return url ? (
+                                                            <div key={slotIdx} className={`relative aspect-square rounded-xl overflow-hidden border-2 group ${slotIdx === 0 ? 'border-indigo-600' : 'border-slate-200 dark:border-slate-700'}`}>
+                                                                <img src={url} alt={`Photo ${slotIdx + 1}`} className="w-full h-full object-cover" />
+                                                                {slotIdx > 0 && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => {
+                                                                            const reordered = [url, ...gallery.filter((_, i) => i !== slotIdx)];
+                                                                            setFormGallery(reordered);
+                                                                        }}
+                                                                        title="Set as Main Cover"
+                                                                        className="absolute bottom-0.5 left-0.5 px-1 py-0.5 rounded bg-black/70 text-white text-[8px] font-black opacity-0 group-hover:opacity-100 transition"
+                                                                    >
+                                                                        ★ Main
+                                                                    </button>
+                                                                )}
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setFormGallery(gallery.filter((_, i) => i !== slotIdx))}
+                                                                    title="Remove photo"
+                                                                    className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-rose-600 text-white flex items-center justify-center text-[9px] font-black shadow"
+                                                                >
+                                                                    ×
+                                                                </button>
+                                                            </div>
+                                                        ) : (
+                                                            <label key={slotIdx} className="aspect-square rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 flex flex-col items-center justify-center text-slate-400 hover:border-indigo-500 hover:text-indigo-600 cursor-pointer transition">
+                                                                <Plus className="w-3.5 h-3.5" />
+                                                                <span className="text-[8px] font-bold mt-0.5">{slotIdx + 1}</span>
+                                                                <input type="file" multiple accept="image/*" onChange={handleImageUpload} className="hidden" disabled={isUploading} />
+                                                            </label>
+                                                        );
+                                                    })}
+                                                </div>
+
+                                                <button
+                                                    type="button"
+                                                    onClick={handleGenerateSingleAiImage}
+                                                    disabled={isGeneratingAiImage || isUploading}
+                                                    className="w-full py-2.5 px-4 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-2 shadow-md transition-all disabled:opacity-50"
+                                                >
+                                                    <Sparkles className="w-3.5 h-3.5" />
+                                                    {isGeneratingAiImage ? 'Generating AI Photo...' : 'Generate AI Studio Photo'}
+                                                </button>
                                             </>
-                                        ) : (
-                                            <div className="text-center p-6 pointer-events-none">
-                                                <div className="w-14 h-14 bg-white dark:bg-slate-800 rounded-2xl flex items-center justify-center mx-auto mb-3 shadow">
-                                                    {isUploading ? <div className="w-6 h-6 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin" /> : <Upload className="w-7 h-7 text-indigo-400" />}
-                                                </div>
-                                                <p className="text-xs font-black text-slate-700 dark:text-white mb-1">Upload photo</p>
-                                                <p className="text-[9px] text-slate-400">PNG or JPG</p>
-                                            </div>
-                                        )}
-                                        <input type="file" accept="image/*" onChange={handleImageUpload} className="absolute inset-0 opacity-0 cursor-pointer" disabled={isUploading} />
-                                    </div>
-                                    <button
-                                        type="button"
-                                        onClick={handleGenerateSingleAiImage}
-                                        disabled={isGeneratingAiImage || isUploading}
-                                        className="w-full py-2.5 px-4 bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center justify-center gap-2 shadow-md transition-all disabled:opacity-50"
-                                    >
-                                        <Sparkles className="w-3.5 h-3.5" />
-                                        {isGeneratingAiImage ? 'Generating AI Photo...' : 'Generate AI Photo'}
-                                    </button>
+                                        );
+                                    })()}
                                 </div>
 
                                 {/* Right Side: Details */}

@@ -59,6 +59,24 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
     };
     const [selectedListing, setSelectedListing] = useState<PMListing | null>(null);
     const [selectedProduct, setSelectedProduct] = useState<RetailInventoryItem | null>(null);
+    const [activeProductPhotoIdx, setActiveProductPhotoIdx] = useState<number>(0);
+
+    useEffect(() => {
+        setActiveProductPhotoIdx(0);
+    }, [selectedProduct?.id]);
+
+    const getProductGallery = (item?: RetailInventoryItem | null): string[] => {
+        if (!item) return [];
+        const metaGallery = Array.isArray((item as any).metadata?.galleryImages)
+            ? (item as any).metadata.galleryImages
+            : [];
+        const extraImages = Array.isArray((item as any).images) ? (item as any).images : [];
+        const primary = item.imageUrl || (item as any).image_url || '';
+        const merged = [primary, ...metaGallery, ...extraImages]
+            .map((u: any) => String(u || '').trim())
+            .filter(Boolean);
+        return Array.from(new Set(merged)).slice(0, 5);
+    };
 
     // Logistics & Checkout State
     const [deliveryRates, setDeliveryRates] = useState<any[]>([]);
@@ -1119,6 +1137,8 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                             const tier10Price = getWholesaleUnitPrice(basePrice, 10);
                             const tier50Price = getWholesaleUnitPrice(basePrice, 50);
                             const inStock = Number(product.quantity || 0) > 0;
+                            const productGallery = getProductGallery(product);
+                            const coverPhoto = productGallery[0] || product.imageUrl;
 
                             return (
                                 <div
@@ -1130,10 +1150,10 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                                         onClick={() => setSelectedProduct(product)}
                                         className="h-56 relative overflow-hidden bg-slate-50 dark:bg-slate-800/50 cursor-pointer"
                                     >
-                                        {product.imageUrl ? (
+                                        {coverPhoto ? (
                                             <img
                                                 loading="lazy"
-                                                src={product.imageUrl}
+                                                src={coverPhoto}
                                                 alt={product.name}
                                                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                                             />
@@ -1144,6 +1164,11 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                                                     {product.name}
                                                 </span>
                                             </div>
+                                        )}
+                                        {productGallery.length > 1 && (
+                                            <span className="absolute bottom-3 right-3 bg-slate-950/75 backdrop-blur-sm text-white text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full shadow">
+                                                {productGallery.length} Photos
+                                            </span>
                                         )}
 
                                         {/* Category Badge */}
@@ -1402,14 +1427,18 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
             </div>
 
             {/* ── 7. Product Detail Quick-View Slideout ── */}
-            {selectedProduct && (
+            {selectedProduct && (() => {
+                const detailGallery = getProductGallery(selectedProduct);
+                const safeIdx = Math.min(activeProductPhotoIdx, Math.max(0, detailGallery.length - 1));
+                const activePhoto = detailGallery[safeIdx] || selectedProduct.imageUrl || '';
+                return (
                 <div className="fixed inset-0 z-[100] flex justify-end">
                     <div className="absolute inset-0 bg-slate-950/70 backdrop-blur-sm" onClick={() => setSelectedProduct(null)} />
                     <div className="relative w-full max-w-xl bg-white dark:bg-slate-950 shadow-2xl animate-in slide-in-from-right duration-300 h-full overflow-y-auto flex flex-col justify-between">
                         <div>
-                            <div className="relative h-72 bg-slate-100 dark:bg-slate-800">
-                                {selectedProduct.imageUrl ? (
-                                    <img loading="lazy" src={selectedProduct.imageUrl} className="w-full h-full object-cover" alt={selectedProduct.name} />
+                            <div className="relative h-80 bg-slate-100 dark:bg-slate-900">
+                                {activePhoto ? (
+                                    <img loading="lazy" src={activePhoto} className="w-full h-full object-contain bg-slate-100 dark:bg-slate-900 transition-all duration-200" alt={selectedProduct.name} />
                                 ) : (
                                     <div className="w-full h-full flex items-center justify-center text-slate-400">
                                         <StoreIcon className="w-16 h-16 opacity-30" />
@@ -1417,14 +1446,51 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                                 )}
                                 <button
                                     onClick={() => setSelectedProduct(null)}
-                                    className="absolute top-4 right-4 p-2.5 bg-white/90 dark:bg-slate-900/90 rounded-full text-slate-700 dark:text-slate-200 shadow hover:scale-105 transition-all"
+                                    className="absolute top-4 right-4 p-2.5 bg-white/90 dark:bg-slate-900/90 rounded-full text-slate-700 dark:text-slate-200 shadow hover:scale-105 transition-all z-10"
                                 >
                                     <XIcon className="w-5 h-5" />
                                 </button>
-                                <span className="absolute bottom-4 left-4 bg-[#222222] text-white text-[10px] font-black uppercase px-3 py-1 rounded-full shadow">
+                                <span className="absolute bottom-4 left-4 bg-[#222222]/90 text-white text-[10px] font-black uppercase px-3 py-1 rounded-full shadow">
                                     {selectedProduct.category || 'Product'}
                                 </span>
+                                {detailGallery.length > 1 && (
+                                    <>
+                                        <span className="absolute bottom-4 right-4 bg-slate-950/80 text-white text-[10px] font-black uppercase px-2.5 py-1 rounded-full shadow">
+                                            {safeIdx + 1} / {detailGallery.length}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => setActiveProductPhotoIdx((safeIdx - 1 + detailGallery.length) % detailGallery.length)}
+                                            aria-label="Previous photo"
+                                            className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 dark:bg-slate-900/90 text-slate-800 dark:text-white shadow-lg flex items-center justify-center hover:scale-105 transition-all font-black text-lg"
+                                        >
+                                            ‹
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setActiveProductPhotoIdx((safeIdx + 1) % detailGallery.length)}
+                                            aria-label="Next photo"
+                                            className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white/90 dark:bg-slate-900/90 text-slate-800 dark:text-white shadow-lg flex items-center justify-center hover:scale-105 transition-all font-black text-lg"
+                                        >
+                                            ›
+                                        </button>
+                                    </>
+                                )}
                             </div>
+                            {detailGallery.length > 1 && (
+                                <div className="px-6 pt-3 pb-1 bg-white dark:bg-slate-950 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2 overflow-x-auto">
+                                    {detailGallery.map((url, idx) => (
+                                        <button
+                                            key={`${url}-${idx}`}
+                                            type="button"
+                                            onClick={() => setActiveProductPhotoIdx(idx)}
+                                            className={`relative w-16 h-16 shrink-0 rounded-xl overflow-hidden border-2 transition-all ${idx === safeIdx ? 'border-[#FF6000] ring-2 ring-[#FF6000]/30 scale-[1.03]' : 'border-slate-200 dark:border-slate-800 opacity-75 hover:opacity-100'}`}
+                                        >
+                                            <img src={url} alt={`${selectedProduct.name} view ${idx + 1}`} className="w-full h-full object-cover" />
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
 
                             <div className="p-6 sm:p-8 space-y-6">
                                 <div>
@@ -1503,7 +1569,8 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                         </div>
                     </div>
                 </div>
-            )}
+                );
+            })()}
 
             {/* ── 8. Property Quick-View Slideout ── */}
             {selectedListing && (
