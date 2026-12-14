@@ -413,17 +413,23 @@ export function DualModePOS({ institutionId, currentUser, isEducation, lockedSto
                     email: u.email || '',
                     totalSpent: u.totalSpent || 0,
                     loyaltyPoints: u.loyaltyPoints || 0,
+                    storeId: u.departmentId || u.department_id || u.storeId || u.store_id,
                     createdAt: u.createdAt || new Date().toISOString(),
                     updatedAt: u.updatedAt || u.createdAt || new Date().toISOString()
-                }));
+                } as any));
 
             const combinedMap = new Map<string, RetailCustomer>();
             (retailData || []).forEach(c => {
+                if (lockedStoreId) {
+                    const cStore = (c as any).storeId || (c as any).store_id || (c as any).departmentId || (c as any).department_id;
+                    if (cStore !== lockedStoreId) return;
+                }
                 const cleanName = c.name || (c as any).fullName || (c as any).full_name || (c as any).customerName || 'Customer';
                 const key = c.id || c.phoneNumber || cleanName;
                 if (key) combinedMap.set(key, { ...c, name: cleanName });
             });
-            customersFromUsers.forEach(c => {
+            customersFromUsers.forEach((c: any) => {
+                if (lockedStoreId && c.storeId !== lockedStoreId) return;
                 const key = c.id || c.phoneNumber || c.name;
                 if (key && !combinedMap.has(key)) combinedMap.set(key, c);
             });

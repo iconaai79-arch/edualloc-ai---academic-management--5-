@@ -29,9 +29,10 @@ interface RetailReportsDashboardProps {
     institutionId: string;
     users: User[];
     isEducation?: boolean;
+    lockedStoreId?: string | null;
 }
 
-export function RetailReportsDashboard({ institutionId, users, isEducation }: RetailReportsDashboardProps) {
+export function RetailReportsDashboard({ institutionId, users, isEducation, lockedStoreId }: RetailReportsDashboardProps) {
     const [activeTab, setActiveTab] = useState<'revenue' | 'inventory' | 'agents' | 'statements' | 'inventory_reports' | 'issuance' | 'receipt'>('revenue');
     const [isLoading, setIsLoading] = useState(true);
     const [institution, setInstitution] = useState<Institution | null>(null);
@@ -99,17 +100,26 @@ export function RetailReportsDashboard({ institutionId, users, isEducation }: Re
 
             const instData = insts[0] || null;
             const currentUser = apiService.getSession();
-            const adminRoles = ['admin', 'super_admin', 'store_manager', 'store_keeper', 'principal', 'director', 'bursar'];
-            const isAdmin = adminRoles.includes(currentUser?.role || '') || isEducation;
-            const userAssignedStoreId = currentUser?.departmentId;
+            const roleLow = String(currentUser?.role || '').toLowerCase();
+            const isHeadOfficeDirectorOrAdmin =
+                ['admin', 'super_admin', 'director', 'managing_director', 'owner', 'principal', 'head_teacher'].includes(roleLow) ||
+                (typeof window !== 'undefined' && Boolean(localStorage.getItem('eduai_super_admin_session'))) ||
+                Boolean(isEducation);
+            const userAssignedStoreId = String(lockedStoreId || currentUser?.departmentId || (currentUser as any)?.department_id || '').trim() || null;
+            const enforcedStoreId = !isHeadOfficeDirectorOrAdmin && userAssignedStoreId ? userAssignedStoreId : null;
 
-            const filteredSales = isAdmin
-                ? (salesData || [])
-                : (salesData || []).filter((s: RetailSale) => s.storeId === userAssignedStoreId);
+            const filteredSales = enforcedStoreId
+                ? (salesData || []).filter((s: RetailSale) => (s.storeId || (s as any).store_id) === enforcedStoreId)
+                : (salesData || []);
 
-            const filteredStores = isAdmin
-                ? (storesData || [])
-                : (storesData || []).filter((s: RetailStore) => s.id === userAssignedStoreId);
+            const filteredStores = enforcedStoreId
+                ? (storesData || []).filter((s: RetailStore) => s.id === enforcedStoreId)
+                : (storesData || []);
+
+            const lockedStoreObj = enforcedStoreId ? filteredStores.find((s: RetailStore) => s.id === enforcedStoreId) : null;
+            const storeScopedUserIds = enforcedStoreId
+                ? new Set((users || []).filter(u => String(u.departmentId || (u as any).department_id || '').trim() === enforcedStoreId).map(u => u.id))
+                : null;
 
             // Merge retail_inventory_items with general inventory items for comprehensive resolution
             const combinedInventoryMap = new Map<string, any>();
@@ -126,7 +136,17 @@ export function RetailReportsDashboard({ institutionId, users, isEducation }: Re
                     });
                 }
             });
-            const unifiedInventory = Array.from(combinedInventoryMap.values());
+            const rawUnifiedInventory = Array.from(combinedInventoryMap.values());
+            const unifiedInventory = enforcedStoreId
+                ? rawUnifiedInventory.filter((item: any) => {
+                    const iStore = item.storeId || item.store_id;
+                    return (
+                        iStore === enforcedStoreId ||
+                        (lockedStoreObj?.name && String(item.storeName || item.location || '').toLowerCase() === lockedStoreObj.name.toLowerCase()) ||
+                        (Array.isArray(item.storeStocks) && item.storeStocks.some((ss: any) => (ss.storeId || ss.store_id) === enforcedStoreId))
+                    );
+                })
+                : rawUnifiedInventory;
 
             // Merge stock receipts from DB, local fallback storage, and stock_transactions
             let mergedReceipts: StockReceipt[] = [...(receiptsData || [])];
@@ -183,6 +203,22 @@ export function RetailReportsDashboard({ institutionId, users, isEducation }: Re
                 });
             }
 
+            const scopedCommissions = enforcedStoreId
+                ? (commData || []).filter((c: any) => {
+                    const cStore = c.storeId || c.store_id;
+                    const cAgent = c.agentId || c.agent_id || c.userId || c.user_id;
+                    return cStore === enforcedStoreId || (storeScopedUserIds && cAgent && storeScopedUserIds.has(cAgent));
+                })
+                : (commData || []);
+
+            const scopedReceipts = enforcedStoreId
+                ? mergedReceipts.filter((r: any) => {
+                    const rStore = r.storeId || r.store_id;
+                    const rBy = r.recordedBy || r.recorded_by;
+                    return rStore === enforcedStoreId || (storeScopedUserIds && rBy && storeScopedUserIds.has(rBy));
+                })
+                : mergedReceipts;
+
             // Sort sales by newest first for better processing
             setSales(filteredSales.sort((a: RetailSale, b: RetailSale) => {
                 const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
@@ -190,10 +226,10 @@ export function RetailReportsDashboard({ institutionId, users, isEducation }: Re
                 return dateB - dateA;
             }));
             setInventory(unifiedInventory);
-            setCommissions(commData);
+            setCommissions(scopedCommissions);
             setStores(filteredStores);
             setInstitution(instData);
-            setStockReceipts(mergedReceipts.sort((a: any, b: any) => {
+            setStockReceipts(scopedReceipts.sort((a: any, b: any) => {
                 const dateA = new Date(a.receiptDate || a.receipt_date || a.createdAt || a.created_at || 0).getTime();
                 const dateB = new Date(b.receiptDate || b.receipt_date || b.createdAt || b.created_at || 0).getTime();
                 return dateB - dateA;
@@ -507,7 +543,7 @@ export function RetailReportsDashboard({ institutionId, users, isEducation }: Re
     };
 
     const InventoryReportsManager = () => {
-        const [filterStoreId, setFilterStoreId] = useState('');
+        const [filterStoreId, setFilterStoreId] = useState(lockedStoreId || '');
         const [isFiltering, setIsFiltering] = useState(false);
         
         const filteredInventory = (filterStoreId && filterStoreId !== 'all')
@@ -572,12 +608,13 @@ export function RetailReportsDashboard({ institutionId, users, isEducation }: Re
                         <h3 className="text-xl font-black text-slate-900 dark:text-white tracking-widest uppercase italic">Inventory Valuation Report</h3>
                         <div className="flex gap-4">
                             <select 
-                                value={filterStoreId}
-                                onChange={(e) => setFilterStoreId(e.target.value)}
-                                className="bg-slate-50 dark:bg-slate-900 border-none rounded-xl px-4 py-2 text-[10px] font-black uppercase tracking-widest outline-none"
+                                value={lockedStoreId || filterStoreId}
+                                onChange={(e) => { if (!lockedStoreId) setFilterStoreId(e.target.value); }}
+                                disabled={Boolean(lockedStoreId)}
+                                className="bg-slate-50 dark:bg-slate-900 border-none rounded-xl px-4 py-2 text-[10px] font-black uppercase tracking-widest outline-none disabled:opacity-80"
                             >
-                                <option value="">All Stores</option>
-                                {stores.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                                {!lockedStoreId && <option value="">All Stores</option>}
+                                {stores.map(s => <option key={s.id} value={s.id}>{lockedStoreId ? `🔒 ${s.name}` : s.name}</option>)}
                             </select>
                             <button 
                                 onClick={handleDownloadReport}
@@ -636,7 +673,7 @@ export function RetailReportsDashboard({ institutionId, users, isEducation }: Re
 
     const IssuanceLedgerManager = () => {
         const [searchQuery, setSearchQuery] = useState('');
-        const [filterStoreId, setFilterStoreId] = useState('');
+        const [filterStoreId, setFilterStoreId] = useState(lockedStoreId || '');
         const [startDate, setStartDate] = useState(new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0]);
         const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
 
@@ -702,12 +739,13 @@ export function RetailReportsDashboard({ institutionId, users, isEducation }: Re
                         <div className="space-y-1">
                             <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-2">Store / Department</label>
                             <select
-                                value={filterStoreId}
-                                onChange={(e) => setFilterStoreId(e.target.value)}
-                                className="w-full bg-slate-50 dark:bg-slate-900 border-2 border-transparent focus:border-indigo-500 rounded-2xl p-3.5 font-bold outline-none transition-all text-sm appearance-none"
+                                value={lockedStoreId || filterStoreId}
+                                onChange={(e) => { if (!lockedStoreId) setFilterStoreId(e.target.value); }}
+                                disabled={Boolean(lockedStoreId)}
+                                className="w-full bg-slate-50 dark:bg-slate-900 border-2 border-transparent focus:border-indigo-500 rounded-2xl p-3.5 font-bold outline-none transition-all text-sm appearance-none disabled:opacity-80"
                             >
-                                <option value="">All Stores</option>
-                                {stores.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                                {!lockedStoreId && <option value="">All Stores</option>}
+                                {stores.map(s => <option key={s.id} value={s.id}>{lockedStoreId ? `🔒 ${s.name}` : s.name}</option>)}
                             </select>
                         </div>
 

@@ -1297,6 +1297,20 @@ export const UserManager: React.FC<UserManagerProps> = (props) => {
             list = list.filter(u => u.departmentId === currentUser.departmentId);
         }
 
+        // Retail Agency store isolation: non-Director/Admin staff assigned to Store A only see Store A's customers & staff
+        const currRoleLower = String(currentUser?.role || '').toLowerCase();
+        const isHeadOfficeRetail =
+            isSuperAdmin ||
+            ['super_admin', 'admin', 'director', 'managing_director', 'owner', 'principal', 'head_teacher'].includes(currRoleLower) ||
+            (typeof window !== 'undefined' && Boolean(localStorage.getItem('eduai_super_admin_session')));
+        const myAssignedStore = String(currentUser?.departmentId || (currentUser as any)?.department_id || '').trim();
+        if (targetIsRetail && !isHeadOfficeRetail && myAssignedStore) {
+            list = list.filter(u => {
+                const uStore = String(u.departmentId || (u as any).department_id || (u as any).storeId || (u as any).store_id || '').trim();
+                return uStore === myAssignedStore;
+            });
+        }
+
         if (isDS) {
             const currentInstId = currentInstitution?.id || currentUser?.institutionId;
             if (currentInstId) {
@@ -1423,12 +1437,32 @@ export const UserManager: React.FC<UserManagerProps> = (props) => {
             createdAt: new Date().toISOString()
         };
 
+        const currRoleLow = String(currentUser?.role || '').toLowerCase();
+        const isHeadOfficeForSave =
+            isSuperAdmin ||
+            ['super_admin', 'admin', 'director', 'managing_director', 'owner', 'principal', 'head_teacher'].includes(currRoleLow) ||
+            (typeof window !== 'undefined' && Boolean(localStorage.getItem('eduai_super_admin_session')));
+        const forcedRetailStore = isRetailAgency && !isHeadOfficeForSave && currentUser?.departmentId
+            ? currentUser.departmentId
+            : '';
+
         if (activeTab === 'staff') {
             if (isRetailAgency) {
-                userData.departmentId = departmentId || undefined;
-                userData.department_id = departmentId || null;
+                const resolvedStore = forcedRetailStore || departmentId || undefined;
+                userData.departmentId = resolvedStore;
+                userData.department_id = resolvedStore || null;
+                userData.storeId = resolvedStore;
+                userData.store_id = resolvedStore || null;
             } else {
                 userData.departmentId = (isCoop || isChurch || isPm || isDS || roles.some(r => r.startsWith('constituency_') || r.startsWith('county_'))) ? undefined : ((currentUser?.role === 'hod' || currentUser?.role === 'dos' || currentUser?.role === 'tto') ? currentUser.departmentId : departmentId);
+            }
+        } else if (activeTab === 'customer') {
+            if (isRetailAgency) {
+                const resolvedStore = forcedRetailStore || departmentId || undefined;
+                userData.departmentId = resolvedStore;
+                userData.department_id = resolvedStore || null;
+                userData.storeId = resolvedStore;
+                userData.store_id = resolvedStore || null;
             }
         }
         else {
@@ -1759,26 +1793,42 @@ export const UserManager: React.FC<UserManagerProps> = (props) => {
                                             </select>
                                         </div>
                                     )}
-                                    {isRetailAgency && (
-                                        <div>
-                                            <label className="block text-sm font-medium mb-1">Assigned Store / Branch</label>
-                                            <select
-                                                value={departmentId}
-                                                onChange={e => setDepartmentId(e.target.value)}
-                                                className="form-select w-full"
-                                            >
-                                                <option value="">-- All Stores (Head Office / Unrestricted) --</option>
-                                                {retailStores.map(s => (
-                                                    <option key={s.id} value={s.id}>
-                                                        {s.name}{s.location ? ` (${s.location})` : ''}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                            <p className="text-[11px] text-slate-500 mt-1">
-                                                When assigned to a store, this staff member can only view &amp; sell inventory belonging to that store.
-                                            </p>
-                                        </div>
-                                    )}
+                                    {isRetailAgency && (() => {
+                                        const rLow = String(currentUser?.role || '').toLowerCase();
+                                        const canPickAny = isSuperAdmin || ['super_admin', 'admin', 'director', 'managing_director', 'owner', 'principal', 'head_teacher'].includes(rLow) || (typeof window !== 'undefined' && Boolean(localStorage.getItem('eduai_super_admin_session')));
+                                        const lockedStore = !canPickAny && currentUser?.departmentId ? currentUser.departmentId : '';
+                                        return (
+                                            <div>
+                                                <label className="block text-sm font-medium mb-1">
+                                                    {activeTab === 'customer' ? 'Customer Store / Branch' : 'Assigned Store / Branch'}
+                                                </label>
+                                                <select
+                                                    value={lockedStore || departmentId}
+                                                    onChange={e => { if (!lockedStore) setDepartmentId(e.target.value); }}
+                                                    disabled={Boolean(lockedStore)}
+                                                    className="form-select w-full disabled:bg-slate-100"
+                                                >
+                                                    {!lockedStore && (
+                                                        <option value="">
+                                                            {activeTab === 'customer' ? '-- All Stores (Unassigned) --' : '-- All Stores (Head Office / Unrestricted) --'}
+                                                        </option>
+                                                    )}
+                                                    {retailStores
+                                                        .filter(s => !lockedStore || s.id === lockedStore)
+                                                        .map(s => (
+                                                            <option key={s.id} value={s.id}>
+                                                                {lockedStore ? `🔒 ${s.name}` : s.name}{s.location ? ` (${s.location})` : ''}
+                                                            </option>
+                                                        ))}
+                                                </select>
+                                                <p className="text-[11px] text-slate-500 mt-1">
+                                                    {activeTab === 'customer'
+                                                        ? 'Links this customer to a specific branch so only that store and Head Office admins see them.'
+                                                        : 'When assigned to a store, this staff member can only access inventory, customers & reports of that store.'}
+                                                </p>
+                                            </div>
+                                        );
+                                    })()}
                                     {!isRetailAgency && !isCoop && !isChurch && !isPm && !isDS && isEdu && !roles.some(r => r.startsWith('constituency_') || r.startsWith('county_')) && (
                                         <div>
                                             <label className="block text-sm font-medium mb-1">Department</label>
