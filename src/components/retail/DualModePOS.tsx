@@ -130,18 +130,6 @@ export function DualModePOS({ institutionId, currentUser, isEducation, lockedSto
         try { localStorage.setItem(`eduai_pos_idle_sec_${institutionId}`, String(sec)); } catch {}
     };
 
-    const lockPosTerminal = React.useCallback((clearActiveCart = true) => {
-        if (clearActiveCart) {
-            setCart([]);
-            setCustomerInfo({ name: '', phone: '', email: '' });
-            setShowCheckoutModal(false);
-        }
-        setSelectedSwitchUser(null);
-        setUnlockSecret('');
-        setUnlockError('');
-        setIsPosLocked(true);
-    }, []);
-
     const handleFullPosLogout = () => {
         if (typeof document !== 'undefined' && document.fullscreenElement && document.exitFullscreen) {
             document.exitFullscreen().catch(() => {});
@@ -217,13 +205,13 @@ export function DualModePOS({ institutionId, currentUser, isEducation, lockedSto
                     setIsUnlocking(false);
                     return;
                 }
-                const loggedIn = await apiService.login(email, unlockSecret);
-                if (!loggedIn) {
-                    setUnlockError('Invalid password. Try again.');
+                const loginRes = await apiService.login(email, unlockSecret);
+                if (!loginRes?.success || !loginRes.user) {
+                    setUnlockError(loginRes?.error || loginRes?.message || 'Invalid password. Try again.');
                     setIsUnlocking(false);
                     return;
                 }
-                setActiveCashier(loggedIn as User);
+                setActiveCashier(loginRes.user);
                 setIsPosLocked(false);
                 setUnlockSecret('');
                 lastActivityRef.current = Date.now();
@@ -1472,6 +1460,18 @@ export function DualModePOS({ institutionId, currentUser, isEducation, lockedSto
         }
         return matchesSearch && matchesCategory;
     });
+
+    const lockPosTerminal = React.useCallback((clearActiveCart = true) => {
+        if (clearActiveCart) {
+            setCart([]);
+            setCustomerInfo({ name: '', phone: '', email: '' });
+            setIsCheckoutModalOpen(false);
+        }
+        setSelectedSwitchUser(null);
+        setUnlockSecret('');
+        setUnlockError('');
+        setIsPosLocked(true);
+    }, []);
 
     // ─── Inactivity Auto-Lock Countdown (pauses during live M-Pesa STK Push or checkout processing) ───
     useEffect(() => {
