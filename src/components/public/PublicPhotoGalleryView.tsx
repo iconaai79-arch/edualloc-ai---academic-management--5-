@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-    Camera, Check, Download, Flag, Lock, Phone, Search, ShoppingBag,
+    Camera, Check, Download, Flag, Lock, LogIn, Phone, Search, ShoppingBag,
     Sparkles, X, ArrowLeft, Loader2, CheckCircle2, AlertCircle, Calendar, ScanFace, Printer, Plus, Minus, Truck
 } from 'lucide-react';
 import { apiService } from '../../services/apiService';
@@ -727,15 +727,26 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                         </button>
                         {currentUser ? (
                             <button onClick={() => setMode('studio')}
-                                className="px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black uppercase tracking-wider">
+                                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider">
                                 Photographer Studio
                             </button>
-                        ) : onOpenLogin ? (
-                            <button onClick={onOpenLogin}
-                                className="px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black uppercase tracking-wider">
-                                Sell Photos
-                            </button>
-                        ) : null}
+                        ) : (
+                            <>
+                                <button
+                                    onClick={() => onOpenLogin ? onOpenLogin() : (window.location.href = `${window.location.origin}/?view=login`)}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 text-white text-xs font-black uppercase tracking-wider"
+                                >
+                                    <LogIn className="w-3.5 h-3.5" />
+                                    Login
+                                </button>
+                                <button
+                                    onClick={() => onOpenLogin ? onOpenLogin() : (window.location.href = `${window.location.origin}/?view=login`)}
+                                    className="hidden sm:inline-flex px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider"
+                                >
+                                    Sell Photos
+                                </button>
+                            </>
+                        )}
                     </div>
                 </div>
             </header>
