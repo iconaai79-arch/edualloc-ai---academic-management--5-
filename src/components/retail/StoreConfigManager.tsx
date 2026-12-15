@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { User } from '../../types';
 import { apiService } from '../../services/apiService';
 import { SmartCategoryImporterModal } from './SmartCategoryImporterModal';
+import { StampCustomizerModal } from '../common/StampCustomizerModal';
+import { KenyanOfficialStamp } from '../common/KenyanOfficialStamp';
 import { CheckCircleIcon } from '../icons/CheckCircleIcon';
 import { LockClosedIcon } from '../icons/LockClosedIcon';
 import { ClockIcon } from '../icons/ClockIcon';
@@ -1012,10 +1014,112 @@ function PayOnDeliveryPanel({ institutionId, currentInstitution, isPrincipal }: 
     );
 }
 
+// ─── Official Stamp Sub-panel ───────────────────────────────────────────────
+
+function OfficialStampPanel({ institutionId, currentInstitution, isPrincipal }: {
+    institutionId: string; currentInstitution?: any; isPrincipal: boolean;
+}) {
+    const [letterheadConfig, setLetterheadConfig] = useState<any>(
+        currentInstitution?.letterheadConfig || currentInstitution?.letterhead_config || {}
+    );
+    const [isStampModalOpen, setIsStampModalOpen] = useState(false);
+    const [savedAt, setSavedAt] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (!institutionId) return;
+        apiService.fetchInstitutions(institutionId).then((list) => {
+            if (Array.isArray(list) && list.length > 0) {
+                const cfg = (list[0] as any)?.letterheadConfig || (list[0] as any)?.letterhead_config;
+                if (cfg) setLetterheadConfig(cfg);
+            }
+        }).catch(() => {});
+    }, [institutionId]);
+
+    const handleSaveStamp = async (updatedConfig: any) => {
+        const merged = { ...(letterheadConfig || {}), ...(updatedConfig || {}) };
+        setLetterheadConfig(merged);
+        try {
+            await apiService.saveModuleRecord('institutions', {
+                id: institutionId,
+                letterheadConfig: merged,
+            });
+            setSavedAt(new Date().toLocaleTimeString());
+        } catch (err: any) {
+            alert(err?.message || 'Failed to save official stamp settings.');
+        }
+    };
+
+    const stampMode = letterheadConfig?.stampConfig?.mode;
+
+    return (
+        <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 p-6 space-y-6 shadow-sm">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-700">
+                <div>
+                    <h3 className="text-base font-black text-slate-900 dark:text-white uppercase tracking-tight">
+                        Official Rubber Stamp &amp; Auto-Dater
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                        Configure the official stamp printed on POS receipts, End-of-Day reports, invoices, and statements.
+                    </p>
+                </div>
+                <span className="px-3 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-300 text-[10px] font-black uppercase tracking-widest w-fit">
+                    {stampMode === 'uploaded' ? 'Custom Uploaded Stamp' : stampMode === 'none' ? 'Disabled' : 'Dynamic Auto-Dater'}
+                </span>
+            </div>
+
+            <div className="p-6 bg-slate-50 dark:bg-slate-900/60 rounded-2xl border border-slate-200/70 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-6">
+                <div className="flex items-center gap-5">
+                    <div className="w-28 h-28 bg-white dark:bg-slate-950 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center justify-center p-2 shadow-sm shrink-0">
+                        <KenyanOfficialStamp
+                            institution={currentInstitution}
+                            config={letterheadConfig?.stampConfig}
+                            date={new Date()}
+                            size={96}
+                        />
+                    </div>
+                    <div className="space-y-1">
+                        <p className="text-sm font-black uppercase text-slate-900 dark:text-white">
+                            {stampMode === 'uploaded' ? 'Uploaded Custom Stamp' : stampMode === 'none' ? 'Stamp Disabled' : 'Kenyan Official Rubber Stamp'}
+                        </p>
+                        <p className="text-xs text-slate-500 max-w-md">
+                            {stampMode === 'uploaded'
+                                ? 'Your uploaded stamp image will automatically appear on POS receipts and EOD reports.'
+                                : stampMode === 'none'
+                                    ? 'Stamps are currently disabled. Click Configure to enable an official rubber stamp.'
+                                    : 'Auto-updates the date on every POS receipt, EOD Sold Inventory PDF, and financial document.'}
+                        </p>
+                        {savedAt && (
+                            <p className="text-[11px] font-bold text-emerald-600 pt-1">✓ Official stamp saved at {savedAt}</p>
+                        )}
+                    </div>
+                </div>
+
+                {isPrincipal && (
+                    <button
+                        type="button"
+                        onClick={() => setIsStampModalOpen(true)}
+                        className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl text-xs font-black uppercase tracking-widest shadow-lg transition-all shrink-0"
+                    >
+                        Configure Stamp
+                    </button>
+                )}
+            </div>
+
+            <StampCustomizerModal
+                isOpen={isStampModalOpen}
+                onClose={() => setIsStampModalOpen(false)}
+                currentInstitution={currentInstitution ?? null}
+                letterheadConfig={letterheadConfig}
+                onSaveConfig={handleSaveStamp}
+            />
+        </div>
+    );
+}
+
 // ─── Main StoreConfigManager ────────────────────────────────────────────────
 
 export function StoreConfigManager({ institutionId, currentUser, currentInstitution }: Props) {
-    const [activeTab, setActiveTab] = useState<'hours' | 'categories' | 'prefixes' | 'staff' | 'pod'>('hours');
+    const [activeTab, setActiveTab] = useState<'hours' | 'categories' | 'prefixes' | 'staff' | 'pod' | 'stamp'>('hours');
 
     const userRoleNorm = String(currentUser?.role || '').toLowerCase().trim();
     const isPrincipal = PRINCIPAL_ROLES.includes(userRoleNorm) ||
@@ -1028,6 +1132,7 @@ export function StoreConfigManager({ institutionId, currentUser, currentInstitut
         { id: 'hours', label: 'Operation Hours', icon: <ClockIcon className="w-4 h-4" /> },
         { id: 'categories', label: 'Item Categories', icon: <TagIcon className="w-4 h-4" /> },
         { id: 'pod', label: 'Pay on Delivery', icon: <CheckCircleIcon className="w-4 h-4" /> },
+        { id: 'stamp', label: 'Official Stamp', icon: <CheckCircleIcon className="w-4 h-4" /> },
         { id: 'prefixes', label: 'Document Prefixes', icon: <DocumentTextIcon className="w-4 h-4" /> },
         { id: 'staff', label: 'Store Staff', icon: <UserIcon className="w-4 h-4" /> },
     ];
@@ -1093,6 +1198,13 @@ export function StoreConfigManager({ institutionId, currentUser, currentInstitut
                 )}
                 {activeTab === 'pod' && (
                     <PayOnDeliveryPanel
+                        institutionId={institutionId}
+                        currentInstitution={currentInstitution}
+                        isPrincipal={isPrincipal}
+                    />
+                )}
+                {activeTab === 'stamp' && (
+                    <OfficialStampPanel
                         institutionId={institutionId}
                         currentInstitution={currentInstitution}
                         isPrincipal={isPrincipal}
