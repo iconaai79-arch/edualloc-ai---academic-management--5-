@@ -4466,6 +4466,8 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                                     allUsers={props.users || []}
                                     allCourses={props.courses || []}
                                     currentInstitution={props.currentInstitution}
+                                    companyDetails={props.companyDetails}
+                                    onRefreshData={props.onRefreshData}
                                     onOpenBilling={() => handleQuickAction('settings', 'billing')}
                                     onOpenSms={() => handleQuickAction('settings', 'sms')}
                                     activeTab={mappedTab}
@@ -4511,6 +4513,8 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                                     allUsers={props.users || []}
                                     allCourses={props.courses || []}
                                     currentInstitution={props.currentInstitution}
+                                    companyDetails={props.companyDetails}
+                                    onRefreshData={props.onRefreshData}
                                     onOpenBilling={() => handleQuickAction('settings', 'billing')}
                                     onOpenSms={() => handleQuickAction('settings', 'sms')}
                                     activeTab={mappedTab}

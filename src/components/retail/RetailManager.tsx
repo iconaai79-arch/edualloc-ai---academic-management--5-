@@ -21,6 +21,7 @@ import { RetailReportsDashboard } from './RetailReportsDashboard';
 import { StoreConfigManager } from './StoreConfigManager';
 import { RetailStockReceipts } from './RetailStockReceipts';
 import { RetailLayawayManager } from './RetailLayawayManager';
+import { BuySMSModal } from '../BuySMSModal';
 import { RetailInventoryItem, RetailStore, User, RetailExpense, Requisition, Course, CountyInventoryItem, VoteHead, ActivityLog, PayrollRecord, LeaveRequest } from '../../types';
 import { ActivityLogPanel } from '../common/ActivityLogPanel';
 const HRManager = React.lazy(() => import('../HR/HRManager').then(m => ({ default: m.HRManager })));
@@ -88,6 +89,8 @@ interface RetailManagerProps {
     voteHeads?: VoteHead[];
     /** Activity log entries for this inventory/store module */
     activityLog?: ActivityLog[];
+    companyDetails?: any;
+    onRefreshData?: () => Promise<void> | void;
     onOpenBilling?: () => void;
     onOpenSms?: () => void;
 }
@@ -116,29 +119,76 @@ export function RetailManager(props: RetailManagerProps) {
         onEditUser, 
         voteHeads = [], 
         activityLog = [],
+        companyDetails,
+        onRefreshData,
         onOpenBilling,
-        onOpenSms,
     } = props;
 
     const sidebarScrollRef = React.useRef<HTMLDivElement>(null);
+    const [canScrollUp, setCanScrollUp] = useState(false);
+    const [canScrollDown, setCanScrollDown] = useState(true);
+    const [isBuySmsOpen, setIsBuySmsOpen] = useState(false);
+    const [liveInstData, setLiveInstData] = useState<any>(currentInstitution || null);
+    const [liveSmsBalance, setLiveSmsBalance] = useState<number>(() =>
+        Number(currentInstitution?.smsBalance ?? currentInstitution?.sms_balance ?? 0)
+    );
+
+    useEffect(() => {
+        if (currentInstitution) {
+            setLiveInstData((prev: any) => ({ ...(prev || {}), ...currentInstitution }));
+            const propBal = currentInstitution.smsBalance ?? currentInstitution.sms_balance;
+            if (propBal !== undefined && propBal !== null) {
+                setLiveSmsBalance(Number(propBal) || 0);
+            }
+        }
+    }, [currentInstitution]);
+
+    // Fetch authoritative live SMS balance & subscription metadata from DB
+    useEffect(() => {
+        if (!institutionId) return;
+        apiService.fetchInstitutions(institutionId).then((list) => {
+            if (Array.isArray(list) && list.length > 0) {
+                const fresh = list[0];
+                setLiveInstData((prev: any) => ({ ...(prev || {}), ...fresh }));
+                const bal = Number((fresh as any).smsBalance ?? (fresh as any).sms_balance ?? 0);
+                if (Number.isFinite(bal)) setLiveSmsBalance(bal);
+            }
+        }).catch(() => {});
+    }, [institutionId]);
+
+    const updateSidebarScrollIndicators = React.useCallback(() => {
+        const el = sidebarScrollRef.current;
+        if (!el) return;
+        setCanScrollUp(el.scrollTop > 4);
+        setCanScrollDown(el.scrollTop + el.clientHeight < el.scrollHeight - 4);
+    }, []);
+
+    useEffect(() => {
+        updateSidebarScrollIndicators();
+    }, [updateSidebarScrollIndicators, isEducation, activeTab]);
+
+    // Smooth single-item step (56px) so clicking arrows never jumps past any tab
     const scrollSidebarBy = (delta: number) => {
-        sidebarScrollRef.current?.scrollBy({ top: delta, behavior: 'smooth' });
+        const el = sidebarScrollRef.current;
+        if (!el) return;
+        el.scrollBy({ top: delta, behavior: 'smooth' });
+        setTimeout(updateSidebarScrollIndicators, 220);
     };
 
+    const effectiveInstForSidebar = liveInstData || currentInstitution;
     const subscriptionBadgeInfo = useMemo(() => {
-        const subEnd = currentInstitution?.subscriptionEndsAt || currentInstitution?.subscription_ends_at || currentInstitution?.trialEndsAt || currentInstitution?.trial_ends_at;
-        const smsBal = Number(currentInstitution?.smsBalance ?? currentInstitution?.sms_balance ?? 0);
+        const subEnd = effectiveInstForSidebar?.subscriptionEndsAt || effectiveInstForSidebar?.subscription_ends_at || effectiveInstForSidebar?.trialEndsAt || effectiveInstForSidebar?.trial_ends_at;
         if (!subEnd) {
-            return { label: String(currentInstitution?.status || 'Active').toUpperCase(), daysLeft: null as number | null, isUrgent: false, smsBal };
+            return { label: String(effectiveInstForSidebar?.status || 'Active').toUpperCase(), daysLeft: null as number | null, isUrgent: false, smsBal: liveSmsBalance };
         }
         const diffDays = Math.ceil((new Date(subEnd).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
         return {
             label: diffDays > 0 ? `${diffDays}d left` : 'Expired',
             daysLeft: diffDays,
             isUrgent: diffDays <= 7,
-            smsBal
+            smsBal: liveSmsBalance
         };
-    }, [currentInstitution]);
+    }, [effectiveInstForSidebar, liveSmsBalance]);
 
     // Filter activity log for inventory/store-relevant events
     const inventoryLogs = useMemo(() =>
@@ -819,7 +869,7 @@ export function RetailManager(props: RetailManagerProps) {
                                     </div>
                                     <button
                                         type="button"
-                                        onClick={() => onOpenSms ? onOpenSms() : setActiveView('settings')}
+                                        onClick={() => setIsBuySmsOpen(true)}
                                         className="px-2.5 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 text-sky-200 border border-sky-400/30 text-[9px] font-black uppercase tracking-wider shrink-0 transition-all"
                                     >
                                         + Buy SMS
@@ -865,20 +915,29 @@ export function RetailManager(props: RetailManagerProps) {
                             </div>
                         )}
 
-                        {/* Scroll Up Arrow for Vertical Menu */}
+                        {/* Scroll Up Arrow for Vertical Menu (1-tab step) */}
                         {!isSidebarCollapsed && (
                             <button
                                 type="button"
-                                onClick={() => scrollSidebarBy(-180)}
-                                title="Scroll menu up"
-                                className="mx-4 mt-1 py-1 rounded-xl bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white flex items-center justify-center transition-all shrink-0"
+                                disabled={!canScrollUp}
+                                onClick={() => scrollSidebarBy(-56)}
+                                title="Scroll up one item"
+                                className={`mx-4 mt-1 py-1 rounded-xl flex items-center justify-center transition-all shrink-0 ${
+                                    canScrollUp
+                                        ? 'bg-white/10 hover:bg-white/20 text-white cursor-pointer'
+                                        : 'bg-white/5 text-slate-600 cursor-default opacity-40'
+                                }`}
                             >
                                 <ChevronDownIcon className="w-3.5 h-3.5 rotate-180" />
                             </button>
                         )}
 
-                        {/* Categorized Scrollable Nav Items */}
-                        <div ref={sidebarScrollRef} className="flex-1 overflow-y-auto p-4 space-y-6 no-scrollbar relative z-10">
+                        {/* Categorized Scrollable Nav Items (with visible subtle scrollbar) */}
+                        <div
+                            ref={sidebarScrollRef}
+                            onScroll={updateSidebarScrollIndicators}
+                            className="flex-1 overflow-y-auto p-4 space-y-5 relative z-10 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.28)_transparent]"
+                        >
                             {Object.entries(groupedNavItems).map(([catKey, items]) => (
                                 <div key={catKey} className="space-y-1.5">
                                     {!isSidebarCollapsed && (
@@ -959,16 +1018,21 @@ export function RetailManager(props: RetailManagerProps) {
                             ))}
                         </div>
 
-                        {/* Scroll Down Arrow for Vertical Menu */}
+                        {/* Scroll Down Arrow for Vertical Menu (1-tab step) */}
                         {!isSidebarCollapsed && (
                             <button
                                 type="button"
-                                onClick={() => scrollSidebarBy(180)}
-                                title="Scroll menu down"
-                                className="mx-4 mb-2 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 hover:text-white flex items-center justify-center gap-1 text-[9px] font-black uppercase tracking-widest transition-all shrink-0"
+                                disabled={!canScrollDown}
+                                onClick={() => scrollSidebarBy(56)}
+                                title="Scroll down one item"
+                                className={`mx-4 mb-2 py-1.5 rounded-xl flex items-center justify-center gap-1 text-[9px] font-black uppercase tracking-widest transition-all shrink-0 ${
+                                    canScrollDown
+                                        ? 'bg-white/15 hover:bg-white/25 text-white cursor-pointer'
+                                        : 'bg-white/5 text-slate-600 cursor-default opacity-40'
+                                }`}
                             >
-                                <span>More</span>
-                                <ChevronDownIcon className="w-3.5 h-3.5 animate-bounce" />
+                                <span>{canScrollDown ? 'Scroll Down' : 'End of Menu'}</span>
+                                <ChevronDownIcon className="w-3.5 h-3.5" />
                             </button>
                         )}
 
@@ -1495,6 +1559,43 @@ export function RetailManager(props: RetailManagerProps) {
                         </button>
                     </div>
                 </nav>
+            )}
+            {/* Direct Buy SMS Units Modal from Retail Vertical Menu */}
+            {isBuySmsOpen && (
+                <BuySMSModal
+                    isOpen={isBuySmsOpen}
+                    onClose={() => setIsBuySmsOpen(false)}
+                    onPurchaseComplete={async (purchasedUnits, newBalance) => {
+                        if (newBalance !== undefined) {
+                            setLiveSmsBalance(Number(newBalance) || 0);
+                        } else {
+                            setLiveSmsBalance(prev => prev + Number(purchasedUnits || 0));
+                        }
+                        if (onRefreshData) {
+                            await onRefreshData();
+                        }
+                    }}
+                    mpesaConfig={effectiveInstForSidebar?.mpesaConfig || companyDetails?.mpesaConfig}
+                    airtelMoneyConfig={effectiveInstForSidebar?.airtelMoneyConfig || companyDetails?.airtelMoneyConfig}
+                    intasendConfig={effectiveInstForSidebar?.intasendConfig || companyDetails?.intasendConfig}
+                    ncbaConfig={
+                        (effectiveInstForSidebar?.ncbaConfig && (effectiveInstForSidebar.ncbaConfig.username || effectiveInstForSidebar.ncbaConfig.clientId || effectiveInstForSidebar.ncbaConfig.openBankingUserId))
+                            ? effectiveInstForSidebar.ncbaConfig
+                            : companyDetails?.ncbaConfig
+                    }
+                    institutionId={effectiveInstForSidebar?.id || institutionId || 'SYSTEM'}
+                    institutionCode={effectiveInstForSidebar?.institutionCode || 'SYSTEM'}
+                    institutionName={effectiveInstForSidebar?.name || 'Retail Store'}
+                    smsUnitPrice={
+                        effectiveInstForSidebar?.customSmsPrice ||
+                        effectiveInstForSidebar?.custom_sms_price ||
+                        companyDetails?.smsConfig?.smsUnitPrice ||
+                        companyDetails?.smsConfig?.sms_unit_price ||
+                        2
+                    }
+                    minSmsUnits={companyDetails?.smsConfig?.minSmsUnits || 0}
+                    requesterId={currentUser?.id}
+                />
             )}
         </div>
     );
