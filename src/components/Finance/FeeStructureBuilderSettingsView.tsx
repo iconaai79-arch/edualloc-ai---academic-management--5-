@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { generateFeeStructurePdf } from '../../services/pdfService';
+import { generateStampDataUri } from '../../utils/stampGenerator';
 import { apiService } from '../../services/apiService';
 import { ArrowUpTrayIcon } from '../icons/ArrowUpTrayIcon';
 import { DownloadIcon } from '../icons/DownloadIcon';
@@ -69,6 +70,7 @@ export const FeeStructureBuilderSettingsView: React.FC<FeeStructureBuilderSettin
     const [pdfAudienceMode, setPdfAudienceMode] = useState<'combined' | 'day_scholar' | 'boarder'>('combined');
     const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
     const [hydratedInstitution, setHydratedInstitution] = useState<any>(institution || null);
+    const [resolvedStampUrl, setResolvedStampUrl] = useState<string | null>(null);
 
     useEffect(() => {
         setHydratedInstitution(institution || null);
@@ -112,6 +114,39 @@ export const FeeStructureBuilderSettingsView: React.FC<FeeStructureBuilderSettin
         effectiveInst?.logo_url ||
         instLetterheadConfig?.logoUrl ||
         null;
+
+    // Resolve official stamp (uploaded image or auto-generated Kenyan rubber stamp) for Live Preview & Print
+    useEffect(() => {
+        if (!showPdfPreviewModal) return;
+        let cancelled = false;
+        const resolveStamp = async () => {
+            if (instLetterheadConfig?.showStamp === false || instLetterheadConfig?.stampConfig?.mode === 'none') {
+                if (!cancelled) setResolvedStampUrl(null);
+                return;
+            }
+            const uploaded =
+                instLetterheadConfig?.stampConfig?.stampImageUrl ||
+                instLetterheadConfig?.stampImageUrl ||
+                effectiveInst?.stampImageUrl ||
+                effectiveInst?.stamp_image_url ||
+                effectiveInst?.stampUrl ||
+                effectiveInst?.stamp_url ||
+                null;
+            const preferUploaded = Boolean(uploaded && (instLetterheadConfig?.stampConfig?.mode === 'uploaded' || !instLetterheadConfig?.stampConfig));
+            if (preferUploaded && uploaded) {
+                if (!cancelled) setResolvedStampUrl(uploaded);
+                return;
+            }
+            try {
+                const uri = await generateStampDataUri(instLetterheadConfig?.stampConfig, new Date(), effectiveInst);
+                if (!cancelled) setResolvedStampUrl(uri || uploaded || null);
+            } catch {
+                if (!cancelled) setResolvedStampUrl(uploaded || null);
+            }
+        };
+        resolveStamp();
+        return () => { cancelled = true; };
+    }, [showPdfPreviewModal, effectiveInst]);
 
     // ─── Mixed School (Day vs Boarder) Real-Time Computation ───
     const selectedCourse = useMemo(() => (courses || []).find(c => c.id === builderCourseId), [courses, builderCourseId]);
@@ -307,8 +342,9 @@ export const FeeStructureBuilderSettingsView: React.FC<FeeStructureBuilderSettin
                 </table>
             ` : ''}
             ${(paybill || bankName || bankAcc) ? `<div class="pay"><strong>Official Payment Details:</strong> ${[paybill ? `M-Pesa Paybill: ${paybill} (A/C: Admission No.)` : null, bankName ? `Bank: ${bankName}${bankAcc ? ` • A/C: ${bankAcc}` : ''}` : null].filter(Boolean).join(' | ')}</div>` : ''}
-            <div class="sigs">
+            <div class="sigs" style="align-items:flex-end;">
                 <div class="sig-line">Principal / Head Teacher Signature &amp; Stamp</div>
+                ${resolvedStampUrl ? `<div style="text-align:center;"><img src="${resolvedStampUrl}" alt="Official School Stamp" style="width:110px;height:110px;object-fit:contain;display:block;margin:-18px auto 0;" /></div>` : ''}
                 <div class="sig-line">Bursar / Finance Officer</div>
             </div>
             ${(letterheadFooterUrl || letterheadFooterText) ? `<div class="ft-wrap">
@@ -1009,10 +1045,19 @@ export const FeeStructureBuilderSettingsView: React.FC<FeeStructureBuilderSettin
                                     </div>
                                 )}
 
-                                {/* Signatures Footer */}
-                                <div className="pt-8 grid grid-cols-2 gap-8 text-[11px] text-slate-500">
+                                {/* Signatures & Official Rubber Stamp Footer */}
+                                <div className="pt-8 grid grid-cols-3 gap-4 items-end text-[11px] text-slate-500">
                                     <div className="border-t border-slate-300 pt-2 text-center font-bold">
                                         Principal / Head Teacher Signature &amp; Stamp
+                                    </div>
+                                    <div className="flex justify-center">
+                                        {resolvedStampUrl && (
+                                            <img
+                                                src={resolvedStampUrl}
+                                                alt="Official School Stamp"
+                                                className="w-24 h-24 object-contain -mt-8 opacity-90"
+                                            />
+                                        )}
                                     </div>
                                     <div className="border-t border-slate-300 pt-2 text-center font-bold">
                                         Bursar / Finance Officer

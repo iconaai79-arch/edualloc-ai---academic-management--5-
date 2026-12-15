@@ -14367,8 +14367,8 @@ export const generateFeeStructurePdf = async (
         y += 20;
     }
 
-    // Sign-off lines (positioned safely above footer image)
-    const sigY = Math.min(258, Math.max(y + 12, 232));
+    // Sign-off lines & Official School Rubber Stamp (positioned safely above footer image)
+    const sigY = Math.min(258, Math.max(y + 18, 234));
     doc.setDrawColor(180, 180, 180);
     doc.line(margin, sigY, margin + 58, sigY);
     doc.line(pageW - margin - 58, sigY, pageW - margin, sigY);
@@ -14376,6 +14376,17 @@ export const generateFeeStructurePdf = async (
     doc.setTextColor(100, 116, 139);
     doc.text('Principal / Head Teacher Signature & Stamp', margin, sigY + 4.5);
     doc.text('Bursar / Finance Officer', pageW - margin, sigY + 4.5, { align: 'right' });
+
+    // Resolve and draw Official School Stamp (uploaded stamp or auto-generated Kenyan rubber stamp)
+    try {
+        const { stampLetterConfig, uploadedStampUrl } = getInstitutionStampSources(safeInst as Institution, null, false);
+        const stampImg = await resolvePdfStampImage(stampLetterConfig, uploadedStampUrl, new Date(), safeInst as Institution);
+        if (stampImg) {
+            drawPdfStampImage(doc, stampImg, pageW / 2, sigY - 8, 34, 34);
+        }
+    } catch (stampErr) {
+        console.warn('[pdfService] Fee structure stamp draw skipped:', stampErr);
+    }
 
     // Official Letterhead Footer on all pages
     setupPdfFooter(doc, footerImg, footerText || `${safeInst.name} — Official Fee Structure`);
