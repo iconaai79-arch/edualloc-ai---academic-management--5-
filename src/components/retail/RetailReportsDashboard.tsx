@@ -34,6 +34,7 @@ interface RetailReportsDashboardProps {
 
 export function RetailReportsDashboard({ institutionId, users, isEducation, lockedStoreId }: RetailReportsDashboardProps) {
     const [activeTab, setActiveTab] = useState<'revenue' | 'inventory' | 'agents' | 'statements' | 'inventory_reports' | 'issuance' | 'receipt' | 'pos_receipts' | 'eod_sold'>('revenue');
+    const [overviewRange, setOverviewRange] = useState<'today' | '7d' | '30d' | 'month' | 'all'>('30d');
     const [isLoading, setIsLoading] = useState(true);
     const [institution, setInstitution] = useState<Institution | null>(null);
 
@@ -2296,114 +2297,466 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
             {/* Content Area */}
             <div className="animate-fade-in-up">
 
-                {/* ----------------- REVENUE TAB ----------------- */}
-                {activeTab === 'revenue' && (
-                    <div className="space-y-6">
-                        {/* KPIs */}
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                {/* ----------------- REVENUE / ANALYTICS OVERVIEW TAB ----------------- */}
+                {activeTab === 'revenue' && (() => {
+                    const now = new Date();
+                    const todayKey = now.toISOString().slice(0, 10);
+                    const monthPrefix = todayKey.slice(0, 7);
+                    const daysCutoff = (days: number) => {
+                        const d = new Date();
+                        d.setHours(0, 0, 0, 0);
+                        d.setDate(d.getDate() - (days - 1));
+                        return d.toISOString().slice(0, 10);
+                    };
 
-                            {/* Card 1: Revenue for business, Inventory Value for education */}
+                    const rangeSales = validSales.filter(s => {
+                        if (overviewRange === 'all') return true;
+                        const raw = s.createdAt || (s as any).created_at || '';
+                        const dk = raw ? String(raw).slice(0, 10) : '';
+                        if (!dk) return false;
+                        if (overviewRange === 'today') return dk === todayKey;
+                        if (overviewRange === '7d') return dk >= daysCutoff(7);
+                        if (overviewRange === '30d') return dk >= daysCutoff(30);
+                        if (overviewRange === 'month') return dk.startsWith(monthPrefix);
+                        return true;
+                    });
+
+                    const invLookup = new Map<string, any>();
+                    inventory.forEach(item => {
+                        if (item.id) invLookup.set(item.id, item);
+                        if (item.name) invLookup.set(item.name.trim().toLowerCase(), item);
+                    });
+
+                    let rangeRevenue = 0;
+                    let rangeCogs = 0;
+                    const rangePaymentMap: Record<string, number> = {};
+                    const rangeCategoryMap = new Map<string, { category: string; revenue: number; profit: number; units: number }>();
+                    const rangeStoreMap = new Map<string, { storeName: string; revenue: number; orders: number }>();
+                    const rangeProdMap = new Map<string, { id: string; name: string; qty: number; revenue: number; profit: number; currentStock: number; reorderLevel: number }>();
+
+                    rangeSales.forEach(sale => {
+                        const saleAmt = Math.max(0, toSafeNum(sale.totalAmount ?? (sale as any).total_amount ?? 0));
+                        rangeRevenue += saleAmt;
+
+                        const pm = String((sale as any).paymentMethod || (sale as any).payment_method || 'cash').toLowerCase();
+                        rangePaymentMap[pm] = (rangePaymentMap[pm] || 0) + saleAmt;
+
+                        const sId = String(sale.storeId || (sale as any).store_id || '').trim();
+                        const stObj = stores.find(st => st.id === sId);
+                        const stLabel = stObj?.name || (sale as any).storeName || (isEducation ? 'Main School Store' : 'Main Store');
+                        const stEntry = rangeStoreMap.get(stLabel) || { storeName: stLabel, revenue: 0, orders: 0 };
+                        stEntry.revenue += saleAmt;
+                        stEntry.orders += 1;
+                        rangeStoreMap.set(stLabel, stEntry);
+
+                        const lineItems = Array.isArray(sale.items) ? sale.items : [];
+                        lineItems.forEach((it: any) => {
+                            const qty = Math.max(0, toSafeNum(it.quantity));
+                            const unitPrice = Math.max(0, toSafeNum(it.unitPrice ?? it.price));
+                            const lineRev = qty * unitPrice;
+                            const inv = invLookup.get(it.itemId || it.item_id) || invLookup.get(String(it.name || '').trim().toLowerCase());
+                            const unitCost = inv ? firstPos(inv.costPrice, inv.cost_price, inv.buyingPrice) : 0;
+                            const lineCost = unitCost * qty;
+                            const lineProfit = Math.max(0, lineRev - lineCost);
+                            rangeCogs += lineCost;
+
+                            const catName = String(inv?.category || 'General Retail').trim() || 'General Retail';
+                            const catEntry = rangeCategoryMap.get(catName) || { category: catName, revenue: 0, profit: 0, units: 0 };
+                            catEntry.revenue += lineRev;
+                            catEntry.profit += lineProfit;
+                            catEntry.units += qty;
+                            rangeCategoryMap.set(catName, catEntry);
+
+                            const pKey = String(it.itemId || it.item_id || it.name || 'item');
+                            const pEntry = rangeProdMap.get(pKey) || {
+                                id: pKey,
+                                name: inv?.name || it.name || 'Item',
+                                qty: 0,
+                                revenue: 0,
+                                profit: 0,
+                                currentStock: inv ? Math.max(0, toSafeNum(inv.quantity)) : -1,
+                                reorderLevel: inv ? toSafeNum(inv.reorderLevel || 5) : 5,
+                            };
+                            pEntry.qty += qty;
+                            pEntry.revenue += lineRev;
+                            pEntry.profit += lineProfit;
+                            rangeProdMap.set(pKey, pEntry);
+                        });
+                    });
+
+                    const rangeOrders = rangeSales.length;
+                    const rangeAov = rangeOrders > 0 ? rangeRevenue / rangeOrders : 0;
+                    const rangeGrossProfit = Math.max(0, rangeRevenue - rangeCogs);
+                    const rangeMarginPct = rangeRevenue > 0 ? (rangeGrossProfit / rangeRevenue) * 100 : 0;
+
+                    // Daily Revenue & Profit Trend (last 7 or 14 days depending on filter)
+                    const trendDaysCount = overviewRange === '7d' || overviewRange === 'today' ? 7 : 14;
+                    const trendSeries: Array<{ key: string; label: string; revenue: number; profit: number; orders: number }> = [];
+                    for (let i = trendDaysCount - 1; i >= 0; i--) {
+                        const d = new Date();
+                        d.setHours(0, 0, 0, 0);
+                        d.setDate(d.getDate() - i);
+                        trendSeries.push({
+                            key: d.toISOString().slice(0, 10),
+                            label: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+                            revenue: 0,
+                            profit: 0,
+                            orders: 0,
+                        });
+                    }
+                    const trendByKey = new Map(trendSeries.map(t => [t.key, t]));
+                    validSales.forEach(sale => {
+                        const dk = String(sale.createdAt || (sale as any).created_at || '').slice(0, 10);
+                        const bucket = trendByKey.get(dk);
+                        if (!bucket) return;
+                        const sAmt = Math.max(0, toSafeNum(sale.totalAmount ?? (sale as any).total_amount ?? 0));
+                        let sCost = 0;
+                        (Array.isArray(sale.items) ? sale.items : []).forEach((it: any) => {
+                            const inv = invLookup.get(it.itemId || it.item_id) || invLookup.get(String(it.name || '').trim().toLowerCase());
+                            const uc = inv ? firstPos(inv.costPrice, inv.cost_price, inv.buyingPrice) : 0;
+                            sCost += uc * Math.max(0, toSafeNum(it.quantity));
+                        });
+                        bucket.revenue += sAmt;
+                        bucket.profit += Math.max(0, sAmt - sCost);
+                        bucket.orders += 1;
+                    });
+                    const maxTrendVal = Math.max(...trendSeries.map(t => t.revenue), 1);
+
+                    const topCategories = Array.from(rangeCategoryMap.values()).sort((a, b) => b.revenue - a.revenue).slice(0, 6);
+                    const maxCatRev = Math.max(...topCategories.map(c => c.revenue), 1);
+
+                    const storePerf = Array.from(rangeStoreMap.values()).sort((a, b) => b.revenue - a.revenue).slice(0, 6);
+                    const maxStoreRev = Math.max(...storePerf.map(s => s.revenue), 1);
+
+                    const rangeTopProducts = Array.from(rangeProdMap.values()).sort((a, b) => b.revenue - a.revenue).slice(0, 5);
+                    const maxProdRev = Math.max(...rangeTopProducts.map(p => p.revenue), 1);
+                    const fastDepleting = Array.from(rangeProdMap.values())
+                        .filter(p => p.currentStock >= 0 && p.currentStock <= p.reorderLevel)
+                        .sort((a, b) => b.qty - a.qty)
+                        .slice(0, 5);
+
+                    const payEntries = Object.entries(rangePaymentMap).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+                    const totalPayAmt = payEntries.reduce((s, [, v]) => s + v, 0) || 1;
+                    const donutColors = ['#10b981', '#4f46e5', '#f59e0b', '#ec4899', '#06b6d4', '#8b5cf6'];
+                    const radius = 42;
+                    const circumference = 2 * Math.PI * radius;
+                    let runningOffset = 0;
+
+                    return (
+                    <div className="space-y-6">
+                        {/* Period Filter Bar */}
+                        {!isEducation && (
+                            <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-800 px-5 py-3.5 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm">
+                                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                                    Executive Performance Window
+                                </span>
+                                <div className="flex flex-wrap gap-1.5">
+                                    {([
+                                        ['today', 'Today'],
+                                        ['7d', 'Last 7 Days'],
+                                        ['30d', 'Last 30 Days'],
+                                        ['month', 'This Month'],
+                                        ['all', 'All Time'],
+                                    ] as const).map(([key, label]) => (
+                                        <button
+                                            key={key}
+                                            type="button"
+                                            onClick={() => setOverviewRange(key)}
+                                            className={`px-3.5 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all ${
+                                                overviewRange === key
+                                                    ? 'bg-indigo-600 text-white shadow'
+                                                    : 'bg-slate-100 dark:bg-slate-900 text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                                            }`}
+                                        >
+                                            {label}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* 4 Executive KPI Cards */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
                             <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm relative overflow-hidden group hover:border-indigo-200 transition-all">
                                 <div className="relative z-10">
                                     {isEducation ? (
                                         <>
                                             <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Total Inventory Value (Cost)</p>
-                                            <h3 className="text-3xl font-black text-slate-900 dark:text-white">KES {totalCostValue?.toLocaleString()}</h3>
-                                            <div className="mt-4 flex items-center gap-2 text-indigo-600 bg-indigo-50 w-fit px-3 py-1 rounded-full text-[10px] font-bold">
-                                                📦 {totalInventoryUnits} total units in stock
+                                            <h3 className="text-2xl font-black text-slate-900 dark:text-white">KES {Math.round(totalCostValue).toLocaleString()}</h3>
+                                            <div className="mt-3 text-indigo-600 bg-indigo-50 w-fit px-3 py-1 rounded-full text-[10px] font-bold">
+                                                📦 {totalInventoryUnits.toLocaleString()} units in stock
                                             </div>
                                         </>
                                     ) : (
                                         <>
-                                            <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Total Gross Revenue</p>
-                                            <h3 className="text-3xl font-black text-slate-900 dark:text-white">KES {totalRevenue?.toLocaleString()}</h3>
-                                            <div className="mt-4 flex items-center gap-2 text-emerald-600 bg-emerald-50 w-fit px-3 py-1 rounded-full text-[10px] font-bold">
-                                                <ArrowUpRight className="w-3 h-3" /> {totalSalesCount} transactions recorded
-                                            </div>
-                                        </>
-                                    )}
-                                </div>
-                                <DollarSign className="w-32 h-32 absolute -right-6 -bottom-6 text-slate-50 opacity-50 group-hover:scale-110 transition-transform" />
-                            </div>
-
-                            {/* Card 2: Total Orders for business, Total Distinct Items for education */}
-                            <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm relative overflow-hidden group hover:border-indigo-200 transition-all">
-                                <div className="relative z-10">
-                                    {isEducation ? (
-                                        <>
-                                            <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Distinct Inventory Items</p>
-                                            <h3 className="text-3xl font-black text-slate-900 dark:text-white">{totalInventoryItems}</h3>
-                                            <div className="mt-4 flex items-center gap-2 text-indigo-600 bg-indigo-50 w-fit px-3 py-1 rounded-full text-[10px] font-bold">
-                                                🗂️ unique items tracked
-                                            </div>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Total Orders</p>
-                                            <h3 className="text-3xl font-black text-slate-900 dark:text-white">{totalSalesCount}</h3>
-                                            <div className="mt-4 flex items-center gap-2 text-emerald-600 bg-emerald-50 w-fit px-3 py-1 rounded-full text-[10px] font-bold">
-                                                <ShoppingCart className="w-3 h-3" /> completed transactions
+                                            <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Gross Sales Revenue</p>
+                                            <h3 className="text-2xl font-black text-slate-900 dark:text-white">KES {Math.round(rangeRevenue).toLocaleString()}</h3>
+                                            <div className="mt-3 flex items-center gap-1.5 text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 w-fit px-3 py-1 rounded-full text-[10px] font-bold">
+                                                <ArrowUpRight className="w-3 h-3" /> {rangeOrders} orders • AOV KES {Math.round(rangeAov).toLocaleString()}
                                             </div>
                                         </>
                                     )}
                                 </div>
                             </div>
 
-                            {/* Card 3: AOV for business, Low Stock Alerts for education */}
-                            <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm relative overflow-hidden group hover:border-indigo-200 transition-all">
-                                <div className="relative z-10">
-                                    {isEducation ? (
-                                        <>
-                                            <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Low Stock Alerts</p>
-                                            <h3 className="text-3xl font-black text-rose-600">{lowStockItems.length}</h3>
-                                            <div className="mt-4 flex items-center gap-2 text-rose-600 bg-rose-50 w-fit px-3 py-1 rounded-full text-[10px] font-bold">
-                                                ⚠️ items at or below reorder level
-                                            </div>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Average Order Value (AOV)</p>
-                                            <h3 className="text-3xl font-black text-slate-900 dark:text-white">KES {averageOrderValue.toFixed(2)}</h3>
-                                            <div className="mt-4 flex items-center gap-2 text-slate-600 bg-slate-50 w-fit px-3 py-1 rounded-full text-[10px] font-bold">
-                                                <ShoppingCart className="w-3 h-3" /> per transaction
-                                            </div>
-                                        </>
-                                    )}
+                            <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm relative overflow-hidden">
+                                {isEducation ? (
+                                    <>
+                                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Distinct Inventory Items</p>
+                                        <h3 className="text-2xl font-black text-slate-900 dark:text-white">{totalInventoryItems}</h3>
+                                        <div className="mt-3 text-indigo-600 bg-indigo-50 w-fit px-3 py-1 rounded-full text-[10px] font-bold">
+                                            🗂️ unique items tracked
+                                        </div>
+                                    </>
+                                ) : (
+                                    <>
+                                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Est. Gross Profit</p>
+                                        <h3 className="text-2xl font-black text-emerald-600">KES {Math.round(rangeGrossProfit).toLocaleString()}</h3>
+                                        <div className="mt-3 text-teal-700 bg-teal-50 dark:bg-teal-950/40 dark:text-teal-300 w-fit px-3 py-1 rounded-full text-[10px] font-bold">
+                                            📈 {rangeMarginPct.toFixed(1)}% margin • COGS KES {Math.round(rangeCogs).toLocaleString()}
+                                        </div>
+                                    </>
+                                )}
+                            </div>
+
+                            <div className="bg-slate-900 text-white p-6 rounded-3xl shadow-lg">
+                                <p className="text-[10px] font-black uppercase tracking-widest text-indigo-300 mb-2">Live Stock Valuation (SRP)</p>
+                                <h3 className="text-2xl font-black">KES {Math.round(totalRetailValue).toLocaleString()}</h3>
+                                <div className="mt-3 text-slate-300 bg-white/10 w-fit px-3 py-1 rounded-full text-[10px] font-bold">
+                                    Cost: KES {Math.round(totalCostValue).toLocaleString()} • {totalInventoryUnits.toLocaleString()} units
                                 </div>
                             </div>
 
+                            <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm">
+                                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Stock Health Alerts</p>
+                                <h3 className={`text-2xl font-black ${lowStockItems.length > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                                    {lowStockItems.length} Low Stock
+                                </h3>
+                                <div className="mt-3 text-rose-600 bg-rose-50 dark:bg-rose-950/30 w-fit px-3 py-1 rounded-full text-[10px] font-bold">
+                                    ⚠️ {inventory.filter(i => Math.max(0, toSafeNum(i.quantity)) === 0).length} out of stock
+                                </div>
+                            </div>
                         </div>
 
-                        {/* Top Products */}
-                        <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm p-8">
-                            <h3 className="text-lg font-black text-slate-900 dark:text-white mb-6 uppercase tracking-tight">Top Performing Products</h3>
-
-                            {topProducts.length === 0 ? (
-                                <p className="text-sm font-bold text-slate-400 text-center py-10">No sales data available yet.</p>
-                            ) : (
-                                <div className="space-y-4">
-                                    {topProducts.map((prod, idx) => (
-                                        <div key={idx} className="flex items-center justify-between p-4 bg-slate-50 dark:bg-slate-900/50 rounded-2xl">
-                                            <div className="flex items-center gap-4">
-                                                <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center font-black">
-                                                    #{idx + 1}
-                                                </div>
-                                                <div>
-                                                    <p className="font-bold text-slate-900 dark:text-white">{prod.name}</p>
-                                                    <p className="text-xs text-slate-500 font-medium">{prod.qty} units sold</p>
-                                                </div>
-                                            </div>
-                                            <div className="text-right">
-                                                <p className="font-black text-slate-900 dark:text-white">KES {prod.revenue?.toLocaleString()}</p>
-                                                <p className="text-[10px] uppercase font-bold text-slate-400 tracking-widest">Revenue</p>
-                                            </div>
+                        {/* Row 1 Charts: Daily Revenue & Profit Vertical Columns + Payment Mix Donut */}
+                        {!isEducation && (
+                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                                {/* Chart 1: Daily Revenue & Profit Vertical Columns */}
+                                <div className="lg:col-span-8 bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm space-y-4">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div>
+                                            <h3 className="text-sm font-black uppercase tracking-tight text-slate-900 dark:text-white">
+                                                Daily Revenue &amp; Profit Trend ({trendDaysCount} Days)
+                                            </h3>
+                                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                                                Vertical comparison of gross sales vs estimated profit
+                                            </p>
                                         </div>
-                                    ))}
+                                        <div className="flex items-center gap-3 text-[10px] font-black uppercase">
+                                            <span className="flex items-center gap-1.5 text-indigo-600"><span className="w-2.5 h-2.5 rounded-sm bg-indigo-500 inline-block" /> Revenue</span>
+                                            <span className="flex items-center gap-1.5 text-emerald-600"><span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block" /> Est. Profit</span>
+                                        </div>
+                                    </div>
+                                    <div className="h-48 flex items-end justify-between gap-1.5 pt-6 border-b border-slate-100 dark:border-slate-700 pb-1">
+                                        {trendSeries.map(day => {
+                                            const revH = day.revenue > 0 ? Math.max(8, Math.round((day.revenue / maxTrendVal) * 100)) : 3;
+                                            const profH = day.profit > 0 ? Math.max(6, Math.round((day.profit / maxTrendVal) * 100)) : 2;
+                                            return (
+                                                <div key={day.key} className="flex-1 flex flex-col items-center h-full justify-end group relative min-w-0">
+                                                    <div className="absolute -top-9 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity bg-slate-900 text-white text-[9px] font-black px-2 py-1 rounded-lg whitespace-nowrap z-20 pointer-events-none shadow-lg">
+                                                        {day.label}: Rev KES {Math.round(day.revenue).toLocaleString()} • Profit KES {Math.round(day.profit).toLocaleString()} ({day.orders})
+                                                    </div>
+                                                    <div className="w-full flex items-end justify-center gap-0.5 h-36">
+                                                        <div className={`w-2.5 sm:w-3 rounded-t-sm transition-all ${day.revenue > 0 ? 'bg-indigo-500' : 'bg-slate-200 dark:bg-slate-700'}`} style={{ height: `${revH}%` }} />
+                                                        <div className={`w-2.5 sm:w-3 rounded-t-sm transition-all ${day.profit > 0 ? 'bg-emerald-500' : 'bg-slate-100 dark:bg-slate-800'}`} style={{ height: `${profH}%` }} />
+                                                    </div>
+                                                    <span className="text-[8px] font-bold text-slate-400 truncate w-full text-center mt-1.5">
+                                                        {day.label}
+                                                    </span>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
                                 </div>
-                            )}
+
+                                {/* Chart 2: Payment Method Mix Donut */}
+                                <div className="lg:col-span-4 bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col justify-between space-y-4">
+                                    <div>
+                                        <h3 className="text-sm font-black uppercase tracking-tight text-slate-900 dark:text-white">Payment Method Mix</h3>
+                                        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Cash vs M-Pesa &amp; Bank</p>
+                                    </div>
+                                    {payEntries.length === 0 ? (
+                                        <p className="text-xs font-bold text-slate-400 text-center py-10">No sales in selected period.</p>
+                                    ) : (
+                                        <>
+                                            <div className="flex items-center justify-center relative py-1">
+                                                <svg viewBox="0 0 110 110" className="w-36 h-36 -rotate-90">
+                                                    <circle cx="55" cy="55" r={radius} fill="none" stroke="currentColor" strokeWidth="14" className="text-slate-100 dark:text-slate-700" />
+                                                    {payEntries.map(([method, amt], idx) => {
+                                                        const dash = (amt / totalPayAmt) * circumference;
+                                                        const segOffset = runningOffset;
+                                                        runningOffset += dash;
+                                                        return (
+                                                            <circle
+                                                                key={method}
+                                                                cx="55"
+                                                                cy="55"
+                                                                r={radius}
+                                                                fill="none"
+                                                                stroke={donutColors[idx % donutColors.length]}
+                                                                strokeWidth="14"
+                                                                strokeDasharray={`${dash} ${circumference - dash}`}
+                                                                strokeDashoffset={-segOffset}
+                                                            />
+                                                        );
+                                                    })}
+                                                </svg>
+                                                <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
+                                                    <span className="text-[9px] font-black uppercase text-slate-400">Revenue</span>
+                                                    <span className="text-xs font-black text-slate-900 dark:text-white">KES {Math.round(rangeRevenue).toLocaleString()}</span>
+                                                </div>
+                                            </div>
+                                            <div className="space-y-1.5">
+                                                {payEntries.map(([method, amt], idx) => (
+                                                    <div key={method} className="flex items-center justify-between text-[11px]">
+                                                        <span className="flex items-center gap-1.5 font-bold uppercase text-slate-600 dark:text-slate-300">
+                                                            <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ backgroundColor: donutColors[idx % donutColors.length] }} />
+                                                            {method}
+                                                        </span>
+                                                        <span className="font-black text-slate-900 dark:text-white">
+                                                            {Math.round((amt / totalPayAmt) * 100)}% • KES {Math.round(amt).toLocaleString()}
+                                                        </span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Row 2 Charts: Sales by Category + Branch / Store Performance */}
+                        {!isEducation && (
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                                {/* Chart 3: Sales by Category */}
+                                <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm space-y-4">
+                                    <div>
+                                        <h3 className="text-sm font-black uppercase tracking-tight text-slate-900 dark:text-white">Sales by Product Category</h3>
+                                        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Revenue &amp; units sold per category</p>
+                                    </div>
+                                    {topCategories.length === 0 ? (
+                                        <p className="text-xs font-bold text-slate-400 text-center py-8">No category sales recorded in this period.</p>
+                                    ) : (
+                                        <div className="space-y-3.5">
+                                            {topCategories.map(cat => {
+                                                const pct = Math.max(6, Math.round((cat.revenue / maxCatRev) * 100));
+                                                return (
+                                                    <div key={cat.category} className="space-y-1">
+                                                        <div className="flex items-center justify-between text-xs">
+                                                            <span className="font-black text-slate-800 dark:text-slate-100">{cat.category} <span className="text-[10px] font-bold text-slate-400">({cat.units} pcs)</span></span>
+                                                            <span className="font-black text-indigo-600 dark:text-indigo-400">KES {Math.round(cat.revenue).toLocaleString()}</span>
+                                                        </div>
+                                                        <div className="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-700 overflow-hidden">
+                                                            <div className="h-full rounded-full bg-gradient-to-r from-indigo-600 to-sky-500" style={{ width: `${pct}%` }} />
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Chart 4: Branch / Store Performance (Vertical Columns) */}
+                                <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm space-y-4">
+                                    <div>
+                                        <h3 className="text-sm font-black uppercase tracking-tight text-slate-900 dark:text-white">Branch / Store Performance</h3>
+                                        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Revenue &amp; order comparison across outlets</p>
+                                    </div>
+                                    {storePerf.length === 0 ? (
+                                        <p className="text-xs font-bold text-slate-400 text-center py-8">No branch sales recorded in this period.</p>
+                                    ) : (
+                                        <div className="h-44 flex items-end justify-around gap-3 pt-6 border-b border-slate-100 dark:border-slate-700 pb-1">
+                                            {storePerf.map((st, idx) => {
+                                                const h = Math.max(12, Math.round((st.revenue / maxStoreRev) * 100));
+                                                const colors = ['bg-indigo-500', 'bg-emerald-500', 'bg-amber-500', 'bg-rose-500', 'bg-violet-500', 'bg-sky-500'];
+                                                return (
+                                                    <div key={st.storeName} className="flex-1 max-w-[90px] flex flex-col items-center h-full justify-end group relative">
+                                                        <span className="text-[9px] font-black text-slate-700 dark:text-slate-200 mb-1">
+                                                            KES {Math.round(st.revenue).toLocaleString()}
+                                                        </span>
+                                                        <div className={`w-10 rounded-t-xl ${colors[idx % colors.length]} transition-all shadow-sm`} style={{ height: `${h}%` }} />
+                                                        <span className="text-[9px] font-black uppercase text-slate-500 dark:text-slate-400 truncate w-full text-center mt-1.5" title={`${st.storeName} (${st.orders} orders)`}>
+                                                            {st.storeName}
+                                                        </span>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Row 3: Top Best-Selling Products + Fast-Depleting Urgent Restock Alerts */}
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                            <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm p-6 space-y-4">
+                                <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-tight">🏆 Top Performing Products</h3>
+                                {rangeTopProducts.length === 0 ? (
+                                    <p className="text-xs font-bold text-slate-400 text-center py-8">No sales data available for this period.</p>
+                                ) : (
+                                    <div className="space-y-3">
+                                        {rangeTopProducts.map((prod, idx) => {
+                                            const barW = Math.max(8, Math.round((prod.revenue / maxProdRev) * 100));
+                                            return (
+                                                <div key={prod.id} className="p-3.5 bg-slate-50 dark:bg-slate-900/50 rounded-2xl space-y-2">
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <div className="flex items-center gap-3 min-w-0">
+                                                            <div className="w-8 h-8 rounded-xl bg-indigo-100 dark:bg-indigo-900/40 text-indigo-600 flex items-center justify-center font-black text-xs shrink-0">
+                                                                #{idx + 1}
+                                                            </div>
+                                                            <div className="min-w-0">
+                                                                <p className="font-bold text-xs text-slate-900 dark:text-white truncate">{prod.name}</p>
+                                                                <p className="text-[10px] text-slate-500 font-medium">{prod.qty} units sold • Profit KES {Math.round(prod.profit).toLocaleString()}</p>
+                                                            </div>
+                                                        </div>
+                                                        <p className="font-black text-xs text-slate-900 dark:text-white shrink-0">KES {Math.round(prod.revenue).toLocaleString()}</p>
+                                                    </div>
+                                                    <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                                                        <div className="h-full rounded-full bg-indigo-500" style={{ width: `${barW}%` }} />
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="bg-white dark:bg-slate-800 rounded-3xl border border-rose-100 dark:border-rose-900/40 shadow-sm p-6 space-y-4">
+                                <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-tight">🚨 Fast-Depleting Items (Urgent Restock)</h3>
+                                {fastDepleting.length === 0 ? (
+                                    <p className="text-xs font-bold text-emerald-600 bg-emerald-50 dark:bg-emerald-950/30 p-6 rounded-2xl text-center">
+                                        All recently sold items have healthy remaining stock.
+                                    </p>
+                                ) : (
+                                    <div className="space-y-3">
+                                        {fastDepleting.map(item => (
+                                            <div key={item.id} className="flex items-center justify-between p-3.5 bg-rose-50/60 dark:bg-rose-950/20 rounded-2xl border border-rose-100 dark:border-rose-900/40">
+                                                <div className="min-w-0">
+                                                    <p className="font-black text-xs text-slate-900 dark:text-white truncate">{item.name}</p>
+                                                    <p className="text-[10px] font-bold text-slate-500">Sold {item.qty} units in period • Reorder at ≤ {item.reorderLevel}</p>
+                                                </div>
+                                                <span className="px-2.5 py-1 rounded-xl bg-rose-600 text-white text-[10px] font-black uppercase shrink-0">
+                                                    {item.currentStock} left
+                                                </span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
                         </div>
                     </div>
-                )}
+                    );
+                })()}
 
                 {/* ----------------- INVENTORY TAB ----------------- */}
                 {activeTab === 'inventory' && (
