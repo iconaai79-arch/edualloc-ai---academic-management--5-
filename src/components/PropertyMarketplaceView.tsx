@@ -558,13 +558,75 @@ export const PropertyMarketplaceView: React.FC<PropertyMarketplaceViewProps> = (
         return matchesSearch && matchesType;
     });
 
+    // Build live category list dynamically from actual published retail products + vehicles & properties
+    const getCategoryIcon = (name: string) => {
+        const low = name.toLowerCase();
+        if (/phone|mobile|iphone|samsung|android/.test(low)) return '📱';
+        if (/tv|television|screen|display/.test(low)) return '📺';
+        if (/woofer|speaker|audio|amp|sound/.test(low)) return '🔊';
+        if (/laptop|computer|pc|electronic|tech|it/.test(low)) return '💻';
+        if (/accessor|charger|cable|case|earbud/.test(low)) return '🎧';
+        if (/furniture|desk|chair|table/.test(low)) return '🪑';
+        if (/lab|science|chem/.test(low)) return '🧪';
+        if (/book|stationer|pen|paper/.test(low)) return '📚';
+        if (/uniform|cloth|apparel|shoe|boutique/.test(low)) return '👔';
+        if (/sport|game|ball/.test(low)) return '⚽';
+        if (/solar|power|battery|invert/.test(low)) return '⚡';
+        return '🛍️';
+    };
+
+    const dynamicCategories = React.useMemo(() => {
+        const counts = new Map<string, { rawName: string; count: number }>();
+        retailProducts.forEach(p => {
+            const raw = String(p.category || '').trim();
+            if (!raw) return;
+            const key = raw.toLowerCase();
+            const existing = counts.get(key);
+            if (existing) existing.count += 1;
+            else counts.set(key, { rawName: raw, count: 1 });
+        });
+
+        const retailCats = Array.from(counts.entries())
+            .sort((a, b) => b[1].count - a[1].count)
+            .map(([key, info]) => ({
+                id: `cat:${key}`,
+                name: info.rawName,
+                rawName: info.rawName,
+                count: info.count,
+                icon: getCategoryIcon(info.rawName),
+                section: undefined as string | undefined,
+                query: undefined as string | undefined,
+            }));
+
+        if (retailCats.length === 0) {
+            return WHOLESALE_CATEGORIES.map(c => ({ ...c, rawName: '', count: 0 }));
+        }
+
+        const list: Array<{ id: string; name: string; rawName: string; count: number; icon: string; section?: string; query?: string }> = [
+            { id: 'all', name: 'All Categories', rawName: '', count: retailProducts.length, icon: '🌐' },
+            ...retailCats,
+        ];
+        if (vehicleListings.length > 0) {
+            list.push({ id: 'vehicles', name: 'Vehicles & Fleet', rawName: '', count: vehicleListings.length, icon: '🚌', section: 'vehicles' });
+        }
+        if (listings.length > 0) {
+            list.push({ id: 'properties', name: 'Properties & Real Estate', rawName: '', count: listings.length, icon: '🏫', section: 'properties' });
+        }
+        return list;
+    }, [retailProducts, vehicleListings.length, listings.length]);
+
     const filteredRetailProducts = retailProducts.filter(p => {
         const q = searchQuery.toLowerCase();
-        const matchesSearch = p.name.toLowerCase().includes(q) ||
+        const matchesSearch = !q ||
+            p.name.toLowerCase().includes(q) ||
             (p.category || '').toLowerCase().includes(q) ||
             (p.description || '').toLowerCase().includes(q);
         
         if (selectedCategoryTab === 'all') return matchesSearch;
+        if (selectedCategoryTab.startsWith('cat:')) {
+            const targetCat = selectedCategoryTab.slice(4);
+            return matchesSearch && String(p.category || '').trim().toLowerCase() === targetCat;
+        }
         const catObj = WHOLESALE_CATEGORIES.find(c => c.id === selectedCategoryTab);
         if (catObj && catObj.query) {
             const matchesCat = (p.category || '').toLowerCase().includes(catObj.query) ||
@@ -870,8 +932,8 @@ export const PropertyMarketplaceView: React.FC<PropertyMarketplaceViewProps> = (
                             <h3 className="font-black text-xs uppercase tracking-wider text-slate-900 dark:text-white">Wholesale Categories</h3>
                         </div>
 
-                        <ul className="space-y-1">
-                            {WHOLESALE_CATEGORIES.map(cat => {
+                        <ul className="space-y-1 max-h-[360px] overflow-y-auto pr-1">
+                            {dynamicCategories.map(cat => {
                                 const isSelected = selectedCategoryTab === cat.id;
                                 return (
                                     <li key={cat.id}>
@@ -890,7 +952,9 @@ export const PropertyMarketplaceView: React.FC<PropertyMarketplaceViewProps> = (
                                                 <span className="text-base">{cat.icon}</span>
                                                 <span className="truncate">{cat.name}</span>
                                             </span>
-                                            <span className="text-slate-400 text-[10px]">›</span>
+                                            <span className="text-slate-400 text-[10px] font-black shrink-0">
+                                                {cat.count > 0 ? cat.count : '›'}
+                                            </span>
                                         </button>
                                     </li>
                                 );
@@ -1102,7 +1166,7 @@ export const PropertyMarketplaceView: React.FC<PropertyMarketplaceViewProps> = (
             {/* ── 6. Category Quick Navigation Chips (Mobile & Tablet) ── */}
             <div className="lg:hidden max-w-[1500px] mx-auto px-4 sm:px-8 mt-5 overflow-x-auto no-scrollbar">
                 <div className="flex items-center gap-2 py-1">
-                    {WHOLESALE_CATEGORIES.map(cat => (
+                    {dynamicCategories.map(cat => (
                         <button
                             key={cat.id}
                             onClick={() => {
@@ -1117,6 +1181,7 @@ export const PropertyMarketplaceView: React.FC<PropertyMarketplaceViewProps> = (
                         >
                             <span>{cat.icon}</span>
                             <span>{cat.name}</span>
+                            {cat.count > 0 && <span className="opacity-70 text-[10px]">({cat.count})</span>}
                         </button>
                     ))}
                 </div>
