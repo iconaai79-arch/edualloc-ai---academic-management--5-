@@ -4,6 +4,7 @@ import {
     CheckCircle2, AlertCircle, Wallet, Bus, BookOpen, Eye, X, Download, Phone, Loader2
 } from 'lucide-react';
 import { apiService } from '../services/apiService';
+import { generateFeeStructurePdf } from '../services/pdfService';
 import { KenyanOfficialStamp } from './common/KenyanOfficialStamp';
 import type { User } from '../types';
 import type { TransportFeeInvoice } from './TransportBillingManager';
@@ -88,6 +89,177 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
     const [tuitionPayStatus, setTuitionPayStatus] = useState<'idle' | 'sending' | 'sent' | 'polling' | 'confirmed' | 'error'>('idle');
     const [tuitionPayMessage, setTuitionPayMessage] = useState<string>('');
     const stkPollTimerRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
+
+    // ─── Parent Fee Structure Viewer & Official Letterhead PDF Download ───
+    const [showFeeStructureModal, setShowFeeStructureModal] = useState(false);
+    const [loadingFeeStructure, setLoadingFeeStructure] = useState(false);
+    const [downloadingFeeStructure, setDownloadingFeeStructure] = useState(false);
+    const [fsFeeStructures, setFsFeeStructures] = useState<any[]>([]);
+    const [fsCourses, setFsCourses] = useState<any[]>([]);
+    const [fsAcademicYears, setFsAcademicYears] = useState<any[]>([]);
+    const [fsSemesters, setFsSemesters] = useState<any[]>([]);
+    const [fsVoteHeads, setFsVoteHeads] = useState<any[]>([]);
+    const [fsHydratedInst, setFsHydratedInst] = useState<any>(institutionObject || null);
+    const [fsSelectedCourseId, setFsSelectedCourseId] = useState<string>('');
+    const [fsSelectedAYId, setFsSelectedAYId] = useState<string>('');
+    const [fsAudienceMode, setFsAudienceMode] = useState<'combined' | 'day_scholar' | 'boarder'>('combined');
+
+    const openFeeStructureModal = async () => {
+        setShowFeeStructureModal(true);
+        const instId = institutionId || institutionObject?.id || childrenList[0]?.institutionId || '';
+        if (!instId) return;
+        setLoadingFeeStructure(true);
+        try {
+            const [feeStructs, coursesData, ayData, semData, vhData, instList] = await Promise.all([
+                apiService.fetchModuleRecords<any>('fee_structures', instId).catch(() => []),
+                apiService.fetchModuleRecords<any>('courses', instId).catch(() => []),
+                apiService.fetchModuleRecords<any>('academic_years', instId).catch(() => []),
+                apiService.fetchModuleRecords<any>('semesters', instId).catch(() => []),
+                apiService.fetchModuleRecords<any>('vote_heads', instId).catch(() => []),
+                apiService.fetchInstitutions(instId).catch(() => []),
+            ]);
+            setFsFeeStructures(feeStructs || []);
+            setFsCourses(coursesData || []);
+            setFsAcademicYears(ayData || []);
+            setFsSemesters(semData || []);
+            setFsVoteHeads(vhData || []);
+            if (Array.isArray(instList) && instList.length > 0) {
+                setFsHydratedInst({ ...(institutionObject || {}), ...instList[0] });
+            }
+
+            // Pick active or latest Academic Year
+            const activeAy = (ayData || []).find((a: any) => a.isCurrent || a.is_current || String(a.status || '').toLowerCase() === 'active') || (ayData || [])[0];
+            if (activeAy?.id) setFsSelectedAYId(activeAy.id);
+
+            // Auto-match selected child's Grade/Course & Day/Boarder status
+            const activeChild = (selectedChildId !== 'all' ? childrenList.find(c => c.id === selectedChildId) : childrenList[0]) as any;
+            const childCourseId = activeChild?.courseId || activeChild?.course_id || activeChild?.metadata?.courseId || '';
+            const childClassName = String(activeChild?.className || activeChild?.grade || activeChild?.courseName || activeChild?.metadata?.className || '').trim().toLowerCase();
+            const matchedCourse = (coursesData || []).find((c: any) =>
+                c.id === childCourseId || (childClassName && String(c.name || '').trim().toLowerCase() === childClassName)
+            ) || (coursesData || []).find((c: any) => (feeStructs || []).some((fs: any) => (fs.courseId || fs.course_id) === c.id)) || (coursesData || [])[0];
+            if (matchedCourse?.id) setFsSelectedCourseId(matchedCourse.id);
+
+            const bStatus = String(activeChild?.boardingStatus || activeChild?.studentType || activeChild?.metadata?.boardingStatus || '').toLowerCase();
+            const isBoarderChild = Boolean(activeChild?.isBoarder || activeChild?.metadata?.isBoarder || bStatus.includes('board'));
+            const isDayChild = bStatus.includes('day');
+            setFsAudienceMode(isBoarderChild ? 'boarder' : isDayChild ? 'day_scholar' : 'combined');
+        } catch (err) {
+            console.error('Failed to load fee structure for parent portal:', err);
+        } finally {
+            setLoadingFeeStructure(false);
+        }
+    };
+
+    const computedFeeStructure = useMemo(() => {
+        const aySemesters = (fsSemesters || []).filter((s: any) =>
+            !fsSelectedAYId || !s.academicYearId || s.academicYearId === fsSelectedAYId || (s.academic_year_id && s.academic_year_id === fsSelectedAYId)
+        );
+        const activeSemesters = aySemesters.length > 0
+            ? aySemesters
+            : [
+                { id: 'Term 1', name: 'Term 1' },
+                { id: 'Term 2', name: 'Term 2' },
+                { id: 'Term 3', name: 'Term 3' },
+            ];
+
+        const matchingEntries = (fsFeeStructures || []).filter((fs: any) => {
+            const cId = fs.courseId || fs.course_id || '';
+            const ayId = fs.academicYearId || fs.academic_year_id || '';
+            const courseOk = !fsSelectedCourseId || !cId || cId === fsSelectedCourseId;
+            const ayOk = !fsSelectedAYId || !ayId || ayId === fsSelectedAYId;
+            return courseOk && ayOk;
+        });
+
+        const vhById = new Map<string, any>((fsVoteHeads || []).map((v: any) => [v.id, v]));
+        const grouped = new Map<string, { name: string; target: 'all' | 'boarder' | 'day_scholar'; termAmounts: Record<string, number>; annualTotal: number }>();
+
+        matchingEntries.forEach((entry: any) => {
+            const amt = Number(entry.amount || 0);
+            if (!Number.isFinite(amt) || amt <= 0) return;
+            const vhId = entry.voteHeadId || entry.vote_head_id || '';
+            const vhName = vhById.get(vhId)?.name || entry.name || 'Tuition / Fee Item';
+            const rawTarget = String(entry.applicableTo || entry.applicable_to || 'all').toLowerCase();
+            const target: 'all' | 'boarder' | 'day_scholar' =
+                rawTarget === 'boarder' ? 'boarder' : rawTarget === 'day_scholar' ? 'day_scholar' : 'all';
+
+            // Match entry.term / semesterId to one of activeSemesters
+            const rawTerm = String(entry.semesterId || entry.semester_id || entry.term || '').trim();
+            const matchedSem = activeSemesters.find((s: any) =>
+                s.id === rawTerm || String(s.name || '').toLowerCase() === rawTerm.toLowerCase()
+            ) || activeSemesters[0];
+            const semKey = String(matchedSem?.id || 'Term 1');
+
+            const groupKey = `${vhId || vhName}__${target}`;
+            const row = grouped.get(groupKey) || { name: vhName, target, termAmounts: {} as Record<string, number>, annualTotal: 0 };
+            row.termAmounts[semKey] = (row.termAmounts[semKey] || 0) + amt;
+            row.annualTotal += amt;
+            grouped.set(groupKey, row);
+        });
+
+        const allRows = Array.from(grouped.values());
+        const visibleRows = fsAudienceMode === 'combined'
+            ? allRows
+            : allRows.filter(r => r.target === 'all' || r.target === fsAudienceMode);
+
+        const dayTermTotals: Record<string, number> = {};
+        const boarderTermTotals: Record<string, number> = {};
+        activeSemesters.forEach((s: any) => {
+            dayTermTotals[s.id] = allRows.filter(r => r.target === 'all' || r.target === 'day_scholar').reduce((sum, r) => sum + (r.termAmounts[s.id] || 0), 0);
+            boarderTermTotals[s.id] = allRows.filter(r => r.target === 'all' || r.target === 'boarder').reduce((sum, r) => sum + (r.termAmounts[s.id] || 0), 0);
+        });
+        const dayAnnualTotal = Object.values(dayTermTotals).reduce((a, b) => a + b, 0);
+        const boarderAnnualTotal = Object.values(boarderTermTotals).reduce((a, b) => a + b, 0);
+
+        return {
+            semesters: activeSemesters,
+            allRows,
+            visibleRows,
+            dayTermTotals,
+            dayAnnualTotal,
+            boarderTermTotals,
+            boarderAnnualTotal,
+            courseName: (fsCourses || []).find((c: any) => c.id === fsSelectedCourseId)?.name || 'All Classes',
+            academicYearName: (fsAcademicYears || []).find((a: any) => a.id === fsSelectedAYId)?.name || '',
+        };
+    }, [fsFeeStructures, fsSemesters, fsVoteHeads, fsCourses, fsAcademicYears, fsSelectedCourseId, fsSelectedAYId, fsAudienceMode]);
+
+    const handleDownloadParentFeeStructurePdf = async () => {
+        if (computedFeeStructure.visibleRows.length === 0) {
+            alert('No fee structure items configured for this class/year yet.');
+            return;
+        }
+        setDownloadingFeeStructure(true);
+        try {
+            const instForPdf = {
+                ...(fsHydratedInst || institutionObject || {}),
+                name: fsHydratedInst?.name || institutionName || institutionObject?.name || 'School',
+                address: fsHydratedInst?.address || institutionAddress || institutionObject?.address || '',
+                phoneNumber: fsHydratedInst?.phoneNumber || fsHydratedInst?.phone || institutionPhone || institutionObject?.phoneNumber || '',
+                email: fsHydratedInst?.email || institutionEmail || institutionObject?.email || '',
+                logoUrl: fsHydratedInst?.logoUrl || institutionLogoUrl || institutionObject?.logoUrl || null,
+                headerImageUrl: fsHydratedInst?.headerImageUrl || institutionLetterheadUrl || institutionObject?.headerImageUrl || null,
+            };
+            const { doc, filename } = await generateFeeStructurePdf({
+                institution: instForPdf,
+                courseName: computedFeeStructure.courseName,
+                academicYearName: computedFeeStructure.academicYearName,
+                audienceMode: fsAudienceMode,
+                semesters: computedFeeStructure.semesters,
+                rows: computedFeeStructure.visibleRows,
+                dayTermTotals: computedFeeStructure.dayTermTotals,
+                dayAnnualTotal: computedFeeStructure.dayAnnualTotal,
+                boarderTermTotals: computedFeeStructure.boarderTermTotals,
+                boarderAnnualTotal: computedFeeStructure.boarderAnnualTotal,
+            });
+            doc.save(filename);
+        } catch (err) {
+            console.error('Failed to download Fee Structure PDF:', err);
+            alert('Failed to generate Fee Structure PDF. Please try again.');
+        } finally {
+            setDownloadingFeeStructure(false);
+        }
+    };
 
     const stopStkPolling = React.useCallback(() => {
         if (stkPollTimerRef.current) {
@@ -392,16 +564,26 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
                             KES {totals.totalOutstanding.toLocaleString()}
                         </p>
                     </div>
-                    {nextPayableAction && (
+                    <div className="flex flex-wrap items-center gap-2">
                         <button
                             type="button"
-                            onClick={nextPayableAction.onClick}
-                            className="min-h-[48px] px-5 py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-2xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg active:scale-95"
+                            onClick={openFeeStructureModal}
+                            className="min-h-[44px] px-4 py-2.5 bg-white/15 hover:bg-white/25 text-white border border-white/20 rounded-2xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all active:scale-95"
                         >
-                            <CreditCard className="w-4 h-4" />
-                            <span>{nextPayableAction.label}</span>
+                            <Download className="w-4 h-4" />
+                            <span>Fee Structure (PDF)</span>
                         </button>
-                    )}
+                        {nextPayableAction && (
+                            <button
+                                type="button"
+                                onClick={nextPayableAction.onClick}
+                                className="min-h-[48px] px-5 py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-2xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg active:scale-95"
+                            >
+                                <CreditCard className="w-4 h-4" />
+                                <span>{nextPayableAction.label}</span>
+                            </button>
+                        )}
+                    </div>
                 </div>
 
                 <div className="grid grid-cols-3 gap-3 pt-2 border-t border-white/10 text-xs">
@@ -1415,6 +1597,162 @@ export const ParentFinanceTab: React.FC<ParentFinanceTabProps> = ({
                                 )}
                             </button>
                         </form>
+                    </div>
+                </div>
+            )}
+
+            {/* ─── Parent Official Fee Structure Viewer & PDF Download Modal ─── */}
+            {showFeeStructureModal && (
+                <div className="fixed inset-0 z-[500] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+                    <div className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-3xl max-h-[90vh] overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-700 flex flex-col">
+                        <div className="p-5 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
+                            <div>
+                                <h3 className="text-base font-black uppercase tracking-tight">Official School Fee Structure</h3>
+                                <p className="text-[11px] text-emerald-300 font-bold">
+                                    {computedFeeStructure.courseName} {computedFeeStructure.academicYearName ? `• ${computedFeeStructure.academicYearName}` : ''}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setShowFeeStructureModal(false)}
+                                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+
+                        {/* Filters Bar */}
+                        <div className="p-4 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-3 shrink-0">
+                            <div>
+                                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Grade / Class</label>
+                                <select
+                                    value={fsSelectedCourseId}
+                                    onChange={(e) => setFsSelectedCourseId(e.target.value)}
+                                    className="w-full mt-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+                                >
+                                    {(fsCourses || []).map((c: any) => (
+                                        <option key={c.id} value={c.id}>{c.name}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Academic Year</label>
+                                <select
+                                    value={fsSelectedAYId}
+                                    onChange={(e) => setFsSelectedAYId(e.target.value)}
+                                    className="w-full mt-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+                                >
+                                    {(fsAcademicYears || []).map((ay: any) => (
+                                        <option key={ay.id} value={ay.id}>{ay.name}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Student Category</label>
+                                <select
+                                    value={fsAudienceMode}
+                                    onChange={(e) => setFsAudienceMode(e.target.value as any)}
+                                    className="w-full mt-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold"
+                                >
+                                    <option value="combined">Combined (Day &amp; Boarder)</option>
+                                    <option value="day_scholar">Day Scholar Only</option>
+                                    <option value="boarder">Boarder Only</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        {/* Breakdown Table */}
+                        <div className="p-5 overflow-y-auto flex-1 space-y-5">
+                            {loadingFeeStructure ? (
+                                <div className="py-12 text-center text-slate-400 flex flex-col items-center gap-2">
+                                    <Loader2 className="w-6 h-6 animate-spin text-indigo-600" />
+                                    <span className="text-xs font-bold uppercase tracking-wider">Loading official fee structure...</span>
+                                </div>
+                            ) : computedFeeStructure.visibleRows.length === 0 ? (
+                                <div className="py-12 text-center text-slate-400 text-xs font-bold">
+                                    No fee structure has been published for this Grade/Class and Academic Year yet.
+                                </div>
+                            ) : (
+                                <>
+                                    <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
+                                        <table className="w-full text-left text-xs border-collapse">
+                                            <thead>
+                                                <tr className="bg-slate-100 dark:bg-slate-800 text-[10px] font-black uppercase text-slate-500">
+                                                    <th className="p-3">Fee Item / Votehead</th>
+                                                    {fsAudienceMode === 'combined' && <th className="p-3">Applies To</th>}
+                                                    {computedFeeStructure.semesters.map((s: any) => (
+                                                        <th key={s.id} className="p-3 text-right">{s.name}</th>
+                                                    ))}
+                                                    <th className="p-3 text-right">Annual</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                                                {computedFeeStructure.visibleRows.map((row, idx) => (
+                                                    <tr key={`${row.name}-${idx}`}>
+                                                        <td className="p-3 font-bold text-slate-800 dark:text-slate-100">{row.name}</td>
+                                                        {fsAudienceMode === 'combined' && (
+                                                            <td className="p-3">
+                                                                <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
+                                                                    row.target === 'boarder' ? 'bg-indigo-100 text-indigo-700' :
+                                                                    row.target === 'day_scholar' ? 'bg-teal-100 text-teal-700' :
+                                                                    'bg-slate-100 text-slate-600'
+                                                                }`}>
+                                                                    {row.target === 'boarder' ? 'Boarder' : row.target === 'day_scholar' ? 'Day' : 'All'}
+                                                                </span>
+                                                            </td>
+                                                        )}
+                                                        {computedFeeStructure.semesters.map((s: any) => (
+                                                            <td key={s.id} className="p-3 text-right font-semibold">
+                                                                {(row.termAmounts[s.id] || 0).toLocaleString()}
+                                                            </td>
+                                                        ))}
+                                                        <td className="p-3 text-right font-black text-slate-900 dark:text-white">
+                                                            {row.annualTotal.toLocaleString()}
+                                                        </td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+
+                                    {/* Mixed-School Summary Cards */}
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        {(fsAudienceMode === 'combined' || fsAudienceMode === 'day_scholar') && (
+                                            <div className="p-4 rounded-2xl bg-teal-50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800">
+                                                <p className="text-[10px] font-black uppercase tracking-widest text-teal-700 dark:text-teal-300">☀️ Day Scholar Annual Total</p>
+                                                <p className="text-xl font-black text-teal-900 dark:text-white mt-1">KES {computedFeeStructure.dayAnnualTotal.toLocaleString()}</p>
+                                            </div>
+                                        )}
+                                        {(fsAudienceMode === 'combined' || fsAudienceMode === 'boarder') && (
+                                            <div className="p-4 rounded-2xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800">
+                                                <p className="text-[10px] font-black uppercase tracking-widest text-indigo-700 dark:text-indigo-300">🛏️ Boarder Annual Total</p>
+                                                <p className="text-xl font-black text-indigo-900 dark:text-white mt-1">KES {computedFeeStructure.boarderAnnualTotal.toLocaleString()}</p>
+                                            </div>
+                                        )}
+                                    </div>
+                                </>
+                            )}
+                        </div>
+
+                        {/* Modal Footer Actions */}
+                        <div className="p-4 bg-slate-50 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-3 shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => setShowFeeStructureModal(false)}
+                                className="px-4 py-2.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-black uppercase"
+                            >
+                                Close
+                            </button>
+                            <button
+                                type="button"
+                                disabled={downloadingFeeStructure || loadingFeeStructure || computedFeeStructure.visibleRows.length === 0}
+                                onClick={handleDownloadParentFeeStructurePdf}
+                                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-lg"
+                            >
+                                {downloadingFeeStructure ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                                <span>{downloadingFeeStructure ? 'Generating PDF...' : 'Download Official PDF'}</span>
+                            </button>
+                        </div>
                     </div>
                 </div>
             )}
