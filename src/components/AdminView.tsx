@@ -4466,6 +4466,8 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                                     allUsers={props.users || []}
                                     allCourses={props.courses || []}
                                     currentInstitution={props.currentInstitution}
+                                    onOpenBilling={() => handleQuickAction('settings', 'billing')}
+                                    onOpenSms={() => handleQuickAction('settings', 'sms')}
                                     activeTab={mappedTab}
                                     onTabChange={(tab) => {
                                         setRetailAgencySubTab(tab);
@@ -4509,6 +4511,8 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                                     allUsers={props.users || []}
                                     allCourses={props.courses || []}
                                     currentInstitution={props.currentInstitution}
+                                    onOpenBilling={() => handleQuickAction('settings', 'billing')}
+                                    onOpenSms={() => handleQuickAction('settings', 'sms')}
                                     activeTab={mappedTab}
                                     onTabChange={(tab) => {
                                         const reverseMap = Object.entries(retailTabMap).find(([_, value]) => value === tab)?.[0];
