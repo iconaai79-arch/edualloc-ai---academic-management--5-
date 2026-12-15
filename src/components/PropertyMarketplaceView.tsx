@@ -478,21 +478,34 @@ export const PropertyMarketplaceView: React.FC<PropertyMarketplaceViewProps> = (
         const loadMarketplace = async () => {
             setLoading(true);
             try {
-                const allListings = await apiService.fetchModuleRecords<PMListing>('pm_listings', 'ALL', undefined, { limit: propertyLimit });
-                const activeListings = allListings.filter(l => l.status === 'Active' || l.status === 'Published');
+                const [allListings, publishedRetailItems, globalCars, instList] = await Promise.all([
+                    apiService.fetchModuleRecords<PMListing>('pm_listings', 'ALL', undefined, { limit: propertyLimit }).catch(() => []),
+                    apiService.fetchModuleRecords<RetailInventoryItem>('retail_inventory_items', 'ALL', undefined, { filter: { marketplace_enabled: true }, limit: Math.max(retailLimit, 60) }).catch(() => []),
+                    apiService.fetchCarListings('ALL', 'all', { limit: vehicleLimit }).catch(() => []),
+                    apiService.fetchModuleRecords<Institution>('institutions', 'ALL').catch(() => [])
+                ]);
+                const activeListings = (allListings || []).filter(l => l.status === 'Active' || l.status === 'Published');
 
-                const allRetailItems = await apiService.fetchModuleRecords<RetailInventoryItem>('retail_inventory_items', 'ALL', undefined, { limit: retailLimit });
-                const liveRetailItems = allRetailItems.filter(item => item.marketplaceEnabled === true);
+                const isPublishedItem = (item: any) =>
+                    item?.marketplaceEnabled === true ||
+                    item?.marketplaceEnabled === 'true' ||
+                    item?.marketplaceEnabled === 1 ||
+                    item?.marketplace_enabled === true ||
+                    item?.marketplace_enabled === 'true' ||
+                    item?.marketplace_enabled === 1;
 
-                const globalCars = await apiService.fetchCarListings('ALL', 'all', { limit: vehicleLimit });
-                let cars = globalCars;
-                if (carListings && carListings.length > 0) {
-                    const globalIds = new Set(globalCars.map(c => c.id));
-                    const uniqueInstitutional = carListings.filter(c => !globalIds.has(c.id));
-                    cars = [...uniqueInstitutional, ...globalCars];
+                let liveRetailItems = (publishedRetailItems || []).filter(isPublishedItem);
+                if (liveRetailItems.length === 0) {
+                    const fallbackRetail = await apiService.fetchModuleRecords<RetailInventoryItem>('retail_inventory_items', 'ALL', undefined, { limit: 1000 }).catch(() => []);
+                    liveRetailItems = (fallbackRetail || []).filter(isPublishedItem);
                 }
 
-                const instList = await apiService.fetchModuleRecords<Institution>('institutions', 'ALL');
+                let cars = globalCars || [];
+                if (carListings && carListings.length > 0) {
+                    const globalIds = new Set(cars.map(c => c.id));
+                    const uniqueInstitutional = carListings.filter(c => !globalIds.has(c.id));
+                    cars = [...uniqueInstitutional, ...cars];
+                }
 
                 setListings(activeListings);
                 setRetailProducts(liveRetailItems);
@@ -1184,17 +1197,20 @@ export const PropertyMarketplaceView: React.FC<PropertyMarketplaceViewProps> = (
                                     >
                                         {/* Product Photo */}
                                         <div className="relative h-44 sm:h-52 bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                                            {product.imageUrl ? (
-                                                <img 
-                                                    src={product.imageUrl} 
-                                                    alt={product.name} 
-                                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                                                />
-                                            ) : (
-                                                <div className="w-full h-full flex items-center justify-center text-slate-300">
-                                                    <ShoppingCartIcon className="w-12 h-12 opacity-30 text-[#FF6000]" />
-                                                </div>
-                                            )}
+                                            {(() => {
+                                                const coverImg = product.imageUrl || (product as any).image_url || (product as any).metadata?.galleryImages?.[0] || '';
+                                                return coverImg ? (
+                                                    <img
+                                                        src={coverImg}
+                                                        alt={product.name}
+                                                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                                                    />
+                                                ) : (
+                                                    <div className="w-full h-full flex items-center justify-center text-slate-300">
+                                                        <ShoppingCartIcon className="w-12 h-12 opacity-30 text-[#FF6000]" />
+                                                    </div>
+                                                );
+                                            })()}
 
                                             {/* EduAI Wholesale Badges */}
                                             <div className="absolute top-2 left-2 flex flex-col gap-1">
@@ -1698,13 +1714,16 @@ export const PropertyMarketplaceView: React.FC<PropertyMarketplaceViewProps> = (
                         </div>
 
                         <div className="h-80 bg-slate-100 dark:bg-slate-800 relative">
-                            {selectedProduct.imageUrl ? (
-                                <img src={selectedProduct.imageUrl} alt={selectedProduct.name} className="w-full h-full object-cover" />
-                            ) : (
-                                <div className="w-full h-full flex items-center justify-center text-slate-300">
-                                    <ShoppingCartIcon className="w-20 h-20 text-[#FF6000] opacity-40" />
-                                </div>
-                            )}
+                            {(() => {
+                                const modalImg = selectedProduct.imageUrl || (selectedProduct as any).image_url || (selectedProduct as any).metadata?.galleryImages?.[0] || '';
+                                return modalImg ? (
+                                    <img src={modalImg} alt={selectedProduct.name} className="w-full h-full object-cover" />
+                                ) : (
+                                    <div className="w-full h-full flex items-center justify-center text-slate-300">
+                                        <ShoppingCartIcon className="w-20 h-20 text-[#FF6000] opacity-40" />
+                                    </div>
+                                );
+                            })()}
                         </div>
 
                         <div className="p-6 sm:p-8 space-y-6">

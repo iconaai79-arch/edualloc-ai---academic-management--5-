@@ -174,7 +174,7 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
 
                     const [instListings, instRetail, instCars, agroProducts, agroBatches, rates] = await Promise.all([
                         apiService.fetchModuleRecords<PMListing>('pm_listings', resolvedTenant.id),
-                        apiService.fetchModuleRecords<RetailInventoryItem>('retail_inventory_items', resolvedTenant.id),
+                        apiService.fetchModuleRecords<RetailInventoryItem>('retail_inventory_items', resolvedTenant.id, undefined, { limit: 2000 }),
                         apiService.fetchCarListings(resolvedTenant.id, 'all'),
                         (resolvedTenant.institutionType === 'Agrovet' || resolvedTenant.category === 'Agrovet') ? apiService.fetchModuleRecords('agrovet_products', resolvedTenant.id) : Promise.resolve([]),
                         (resolvedTenant.institutionType === 'Agrovet' || resolvedTenant.category === 'Agrovet') ? apiService.fetchModuleRecords('agrovet_batches', resolvedTenant.id) : Promise.resolve([]),
@@ -183,7 +183,14 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
 
                     setListings((instListings || []).filter((l: any) => l.status === 'Active' || l.status === 'Published'));
 
-                    let products = (instRetail || []).filter((item: any) => item.marketplaceEnabled === true || item.marketplace_enabled === true);
+                    let products = (instRetail || []).filter((item: any) =>
+                        item.marketplaceEnabled === true ||
+                        item.marketplaceEnabled === 'true' ||
+                        item.marketplaceEnabled === 1 ||
+                        item.marketplace_enabled === true ||
+                        item.marketplace_enabled === 'true' ||
+                        item.marketplace_enabled === 1
+                    );
 
                     // If no explicit marketplaceEnabled flags set, fallback to all active stock
                     if (products.length === 0 && instRetail && instRetail.length > 0) {
