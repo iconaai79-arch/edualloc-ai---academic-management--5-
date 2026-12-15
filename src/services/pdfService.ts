@@ -2190,7 +2190,7 @@ export const generateRetailReceiptPdf = async (
     // 80mm Thermal Receipt (width: 80mm, dynamic height)
     // We estimate height based on items
     const carrierFee = Number(saleData.carrierFee || saleData.metadata?.carrierFee || saleData.metadata?.carrier?.fee || 0);
-    const baseHeight = (isEducation ? 170 : 155) + (carrierFee > 0 ? 25 : 0);
+    const baseHeight = (isEducation ? 202 : 187) + (carrierFee > 0 ? 25 : 0);
     const itemHeight = 10;
     const itemsCount = saleData.items?.length || 0;
     const estimatedHeight = baseHeight + (itemsCount * itemHeight);
@@ -2357,7 +2357,7 @@ export const generateRetailReceiptPdf = async (
         doc.setFontSize(10);
         doc.setFont('helvetica', 'bold');
         doc.text("TOTAL DUE:", 25, yPos);
-        doc.text(`Kes ${saleData.totalAmount?.toLocaleString()}`, pageWidth - margin, yPos, { align: 'right' });
+        doc.text(`Kes ${Number(saleData.totalAmount || 0).toLocaleString()}`, pageWidth - margin, yPos, { align: 'right' });
         yPos += 6;
 
         doc.setFontSize(8);
@@ -2376,7 +2376,19 @@ export const generateRetailReceiptPdf = async (
 
         doc.text("Items Count:", 25, yPos);
         doc.text(totalItems.toString(), pageWidth - margin, yPos, { align: 'right' });
-        yPos += 8;
+        yPos += 6;
+    }
+
+    // 5B. Official Store Rubber Stamp (uploaded stamp or auto-generated Kenyan official stamp)
+    try {
+        const { stampLetterConfig, uploadedStampUrl } = getInstitutionStampSources(institution, companyDetails, false);
+        const stampImg = await resolvePdfStampImage(stampLetterConfig, uploadedStampUrl, saleData?.createdAt || new Date(), institution);
+        if (stampImg) {
+            drawPdfStampImage(doc, stampImg, pageWidth / 2, yPos + 13, 28, 28);
+            yPos += 29;
+        }
+    } catch (stampErr) {
+        console.warn('[pdfService] Retail receipt stamp skipped:', stampErr);
     }
 
     // 6. Footer

@@ -1245,7 +1245,7 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
                     instObj as any,
                     {} as any,
                     (instObj as any).logoUrl || null,
-                    false,
+                    true,
                     isEducation
                 );
                 if (pdfUrl) {
