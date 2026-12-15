@@ -14405,3 +14405,173 @@ export const generateFeeStructurePdf = async (
     };
 };
 
+export interface RetailEodSoldRow {
+    name: string;
+    sku: string;
+    openingStock: number;
+    receivedToday: number;
+    soldToday: number;
+    closingStock: number;
+    avgUnitPrice: number;
+    totalSales: number;
+}
+
+export const generateRetailEodSoldInventoryPdf = async (params: {
+    date: string;
+    storeName: string;
+    institution: any;
+    rows: RetailEodSoldRow[];
+    totals: {
+        distinctItems: number;
+        totalOpening: number;
+        totalReceived: number;
+        totalSold: number;
+        totalClosing: number;
+        totalRevenue: number;
+        totalTransactions: number;
+        paymentBreakdown: Record<string, number>;
+    };
+}): Promise<{ dataUri: string; filename: string; doc: any }> => {
+    const jspdfLib = getJsPdf();
+    if (!jspdfLib?.jsPDF) throw new Error('PDF library not loaded.');
+    const doc = new jspdfLib.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const pageW = doc.internal.pageSize.getWidth();
+    const margin = 14;
+
+    const { date, storeName, institution, rows, totals } = params;
+    const letterConfig = institution?.letterheadConfig || institution?.letterhead_config;
+    const headerImgUrl = letterConfig?.headerImageUrl || institution?.headerImageUrl || institution?.header_image_url || null;
+    const footerImgUrl = letterConfig?.footerImageUrl || institution?.footerImageUrl || institution?.footer_image_url || null;
+    const footerText = letterConfig?.footerText || institution?.footerText || '';
+    const logoImgUrl = institution?.logoUrl || institution?.logo_url || null;
+
+    const [headerImg, footerImg, logoImg] = await Promise.all([
+        headerImgUrl ? loadImage(headerImgUrl) : Promise.resolve(null),
+        footerImgUrl ? loadImage(footerImgUrl) : Promise.resolve(null),
+        logoImgUrl ? loadImage(logoImgUrl) : Promise.resolve(null),
+    ]);
+
+    const safeInst: any = {
+        name: institution?.name || 'Retail Store',
+        email: institution?.email || '',
+        phoneNumber: institution?.phoneNumber || institution?.phone || '',
+        ...institution,
+    };
+
+    let y = createPdfWithLetterhead(doc, '', {} as any, safeInst, logoImg, headerImg);
+    y = Math.max(y, headerImg ? y + 2 : 32);
+
+    // Title Banner
+    doc.setFillColor(15, 23, 42);
+    doc.roundedRect(margin, y, pageW - margin * 2, 14, 2, 2, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.text('END-OF-DAY SOLD ITEMS INVENTORY RECONCILIATION', pageW / 2, y + 6, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.text(`Date: ${date}   •   Store: ${storeName}   •   Transactions: ${totals.totalTransactions}`, pageW / 2, y + 11.2, { align: 'center' });
+    y += 19;
+
+    // Itemized Table
+    const head = [['Item Name', 'SKU', 'Opening', 'Rcvd', 'Sold', 'Closing', 'Unit Price', 'Sales Total (KES)']];
+    const body: any[][] = rows.map(r => [
+        r.name,
+        r.sku || '-',
+        r.openingStock.toLocaleString(),
+        r.receivedToday > 0 ? `+${r.receivedToday.toLocaleString()}` : '0',
+        r.soldToday.toLocaleString(),
+        r.closingStock.toLocaleString(),
+        Math.round(r.avgUnitPrice).toLocaleString(),
+        r.totalSales.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    ]);
+
+    body.push([
+        `TOTAL (${totals.distinctItems} Sold Items)`,
+        '',
+        totals.totalOpening.toLocaleString(),
+        totals.totalReceived > 0 ? `+${totals.totalReceived.toLocaleString()}` : '0',
+        totals.totalSold.toLocaleString(),
+        totals.totalClosing.toLocaleString(),
+        '',
+        totals.totalRevenue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    ]);
+
+    (doc as any).autoTable({
+        startY: y,
+        head,
+        body,
+        theme: 'grid',
+        margin: { left: margin, right: margin, bottom: 28 },
+        headStyles: { fillColor: [79, 70, 229], textColor: 255, fontSize: 8, fontStyle: 'bold' },
+        styles: { fontSize: 8, cellPadding: 2.4, textColor: [30, 41, 59] },
+        columnStyles: {
+            0: { fontStyle: 'bold' },
+            2: { halign: 'right' },
+            3: { halign: 'right' },
+            4: { halign: 'right', fontStyle: 'bold' },
+            5: { halign: 'right', fontStyle: 'bold' },
+            6: { halign: 'right' },
+            7: { halign: 'right', fontStyle: 'bold' },
+        },
+        didParseCell: (data: any) => {
+            if (data.section === 'body' && data.row.index === body.length - 1) {
+                data.cell.styles.fillColor = [238, 242, 255];
+                data.cell.styles.fontStyle = 'bold';
+            }
+        },
+    });
+
+    y = (doc as any).lastAutoTable.finalY + 8;
+
+    // Payment Method Summary Box
+    const payEntries = Object.entries(totals.paymentBreakdown || {}).filter(([, v]) => v > 0);
+    if (payEntries.length > 0) {
+        if (y > 235) {
+            doc.addPage();
+            y = 20;
+        }
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9);
+        doc.setTextColor(15, 23, 42);
+        doc.text('END-OF-DAY COLLECTION SUMMARY BY PAYMENT METHOD', margin, y);
+        y += 3;
+        (doc as any).autoTable({
+            startY: y,
+            head: [['Payment Method', 'Amount Collected (KES)']],
+            body: [
+                ...payEntries.map(([m, amt]) => [m.toUpperCase(), amt.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })]),
+                ['GRAND TOTAL REVENUE', totals.totalRevenue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })],
+            ],
+            theme: 'grid',
+            margin: { left: margin, right: margin, bottom: 28 },
+            headStyles: { fillColor: [15, 118, 110], textColor: 255, fontSize: 8.5, fontStyle: 'bold' },
+            styles: { fontSize: 8.5, cellPadding: 2.5 },
+            columnStyles: { 1: { halign: 'right', fontStyle: 'bold' } },
+            didParseCell: (data: any) => {
+                if (data.section === 'body' && data.row.index === payEntries.length) {
+                    data.cell.styles.fillColor = [240, 253, 250];
+                    data.cell.styles.fontStyle = 'bold';
+                }
+            },
+        });
+        y = (doc as any).lastAutoTable.finalY + 10;
+    }
+
+    // Sign-off lines
+    const sigY = Math.min(258, Math.max(y + 12, 236));
+    doc.setDrawColor(180, 180, 180);
+    doc.line(margin, sigY, margin + 58, sigY);
+    doc.line(pageW - margin - 58, sigY, pageW - margin, sigY);
+    doc.setFontSize(8);
+    doc.setTextColor(100, 116, 139);
+    doc.text('Cashier / Store Attendant Sign', margin, sigY + 4.5);
+    doc.text('Store Manager / Director Verification', pageW - margin, sigY + 4.5, { align: 'right' });
+
+    setupPdfFooter(doc, footerImg, footerText || `${safeInst.name} — End-of-Day Sold Inventory Report`);
+
+    const safeStore = String(storeName || 'All_Stores').replace(/[^a-zA-Z0-9_-]+/g, '_');
+    const filename = `EOD_Sold_Inventory_${safeStore}_${date}.pdf`;
+    return { dataUri: doc.output('datauristring'), filename, doc };
+};
+

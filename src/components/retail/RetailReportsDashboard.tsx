@@ -33,7 +33,7 @@ interface RetailReportsDashboardProps {
 }
 
 export function RetailReportsDashboard({ institutionId, users, isEducation, lockedStoreId }: RetailReportsDashboardProps) {
-    const [activeTab, setActiveTab] = useState<'revenue' | 'inventory' | 'agents' | 'statements' | 'inventory_reports' | 'issuance' | 'receipt' | 'pos_receipts'>('revenue');
+    const [activeTab, setActiveTab] = useState<'revenue' | 'inventory' | 'agents' | 'statements' | 'inventory_reports' | 'issuance' | 'receipt' | 'pos_receipts' | 'eod_sold'>('revenue');
     const [isLoading, setIsLoading] = useState(true);
     const [institution, setInstitution] = useState<Institution | null>(null);
 
@@ -1325,7 +1325,7 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
                         paymentMethod: requestType === 'void' ? (editingSale as any).paymentMethod : proposedPaymentMethod,
                         items: requestType === 'void' ? editingSale.items : proposedItems,
                         totalAmount: requestType === 'void' ? editingSale.totalAmount : proposedTotal,
-                        status: requestType === 'void' ? 'voided' : (editingSale.status || 'completed'),
+                        status: requestType === 'void' ? 'voided' : ((editingSale as any).status || 'completed'),
                         metadata: {
                             ...existingMeta,
                             pendingEditRequest: null,
@@ -1766,6 +1766,299 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
         );
     };
 
+    // ----------------------------------------------------------------
+    // END-OF-DAY (EOD) SOLD ITEMS INVENTORY RECONCILIATION
+    // ----------------------------------------------------------------
+    const EodSoldInventoryManager = () => {
+        const [eodDate, setEodDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
+        const [selectedStoreId, setSelectedStoreId] = useState<string>(lockedStoreId || 'all');
+        const [exportingEodPdf, setExportingEodPdf] = useState(false);
+
+        const toDateKey = (raw: any) => {
+            if (!raw) return '';
+            const s = String(raw);
+            return s.includes('T') ? s.split('T')[0] : s.slice(0, 10);
+        };
+
+        const storeScopedSales = validSales.filter(s => {
+            if (selectedStoreId === 'all') return true;
+            return (s.storeId || (s as any).store_id) === selectedStoreId;
+        });
+
+        const salesOnDate = storeScopedSales.filter(s => toDateKey(s.createdAt || (s as any).created_at) === eodDate);
+        const salesAfterDate = storeScopedSales.filter(s => {
+            const dk = toDateKey(s.createdAt || (s as any).created_at);
+            return dk && dk > eodDate;
+        });
+
+        // Compute sold quantities on EOD date + after EOD date (to back-calculate exact Opening & Closing stock)
+        const soldTodayMap = new Map<string, { itemId: string; name: string; soldQty: number; revenue: number }>();
+        const soldAfterMap = new Map<string, number>();
+        const paymentBreakdown: Record<string, number> = {};
+
+        salesOnDate.forEach(sale => {
+            const method = String((sale as any).paymentMethod || (sale as any).payment_method || 'cash').toLowerCase();
+            paymentBreakdown[method] = (paymentBreakdown[method] || 0) + Math.max(0, toSafeNum(sale.totalAmount ?? (sale as any).total_amount ?? 0));
+            const lineItems = Array.isArray(sale.items) ? sale.items : [];
+            lineItems.forEach((it: any) => {
+                const key = String(it.itemId || it.item_id || it.name || 'unknown');
+                const qty = Math.max(0, toSafeNum(it.quantity));
+                const price = Math.max(0, toSafeNum(it.unitPrice ?? it.price));
+                if (qty <= 0) return;
+                const existing = soldTodayMap.get(key) || { itemId: key, name: it.name || 'Item', soldQty: 0, revenue: 0 };
+                existing.soldQty += qty;
+                existing.revenue += qty * price;
+                soldTodayMap.set(key, existing);
+            });
+        });
+
+        salesAfterDate.forEach(sale => {
+            const lineItems = Array.isArray(sale.items) ? sale.items : [];
+            lineItems.forEach((it: any) => {
+                const key = String(it.itemId || it.item_id || it.name || 'unknown');
+                const qty = Math.max(0, toSafeNum(it.quantity));
+                if (qty <= 0) return;
+                soldAfterMap.set(key, (soldAfterMap.get(key) || 0) + qty);
+            });
+        });
+
+        // Stock receipts on EOD date & after EOD date
+        const receivedTodayMap = new Map<string, number>();
+        const receivedAfterMap = new Map<string, number>();
+        (stockReceipts || []).forEach((rec: any) => {
+            const dk = toDateKey(rec.receiptDate || rec.receipt_date || rec.createdAt || rec.created_at);
+            if (!dk || dk < eodDate) return;
+            const rItems = Array.isArray(rec.items) ? rec.items : [];
+            rItems.forEach((it: any) => {
+                const key = String(it.itemId || it.item_id || it.itemName || it.name || '');
+                const qty = Math.max(0, toSafeNum(it.quantity));
+                if (!key || qty <= 0) return;
+                if (dk === eodDate) receivedTodayMap.set(key, (receivedTodayMap.get(key) || 0) + qty);
+                else if (dk > eodDate) receivedAfterMap.set(key, (receivedAfterMap.get(key) || 0) + qty);
+            });
+        });
+
+        const invById = new Map<string, any>();
+        const invByName = new Map<string, any>();
+        inventory.forEach(item => {
+            if (item.id) invById.set(item.id, item);
+            if (item.name) invByName.set(item.name.trim().toLowerCase(), item);
+        });
+
+        const eodRows = Array.from(soldTodayMap.values())
+            .map(entry => {
+                const inv = invById.get(entry.itemId) || invByName.get(entry.name.trim().toLowerCase());
+                const currentStock = Math.max(0, toSafeNum(inv?.quantity));
+                const soldAfter = soldAfterMap.get(entry.itemId) || 0;
+                const rcvdToday = receivedTodayMap.get(entry.itemId) || 0;
+                const rcvdAfter = receivedAfterMap.get(entry.itemId) || 0;
+
+                // Closing(D) = Current + SoldAfter - ReceivedAfter
+                const closingStock = Math.max(0, currentStock + soldAfter - rcvdAfter);
+                // Opening(D) = Closing(D) + SoldToday - ReceivedToday
+                const openingStock = Math.max(0, closingStock + entry.soldQty - rcvdToday);
+
+                return {
+                    id: entry.itemId,
+                    name: inv?.name || entry.name,
+                    sku: inv?.sku || '-',
+                    openingStock,
+                    receivedToday: rcvdToday,
+                    soldToday: entry.soldQty,
+                    closingStock,
+                    avgUnitPrice: entry.soldQty > 0 ? entry.revenue / entry.soldQty : 0,
+                    totalSales: entry.revenue,
+                };
+            })
+            .sort((a, b) => b.totalSales - a.totalSales);
+
+        const totalOpening = eodRows.reduce((s, r) => s + r.openingStock, 0);
+        const totalReceived = eodRows.reduce((s, r) => s + r.receivedToday, 0);
+        const totalSold = eodRows.reduce((s, r) => s + r.soldToday, 0);
+        const totalClosing = eodRows.reduce((s, r) => s + r.closingStock, 0);
+        const totalRevenueEod = eodRows.reduce((s, r) => s + r.totalSales, 0);
+        const storeLabel = selectedStoreId === 'all'
+            ? 'All Stores'
+            : (stores.find(st => st.id === selectedStoreId)?.name || 'Selected Store');
+
+        const handleExportEodPdf = async (action: 'download' | 'print') => {
+            if (eodRows.length === 0) {
+                alert('No sold items recorded for the selected date.');
+                return;
+            }
+            setExportingEodPdf(true);
+            try {
+                const { doc, dataUri, filename } = await pdfService.generateRetailEodSoldInventoryPdf({
+                    date: eodDate,
+                    storeName: storeLabel,
+                    institution,
+                    rows: eodRows,
+                    totals: {
+                        distinctItems: eodRows.length,
+                        totalOpening,
+                        totalReceived,
+                        totalSold,
+                        totalClosing,
+                        totalRevenue: totalRevenueEod,
+                        totalTransactions: salesOnDate.length,
+                        paymentBreakdown,
+                    },
+                });
+                if (action === 'download') {
+                    doc.save(filename);
+                } else {
+                    const blob = await (await fetch(dataUri)).blob();
+                    window.open(URL.createObjectURL(blob), '_blank');
+                }
+            } catch (err: any) {
+                alert(err?.message || 'Failed to generate End-of-Day Sold Inventory PDF.');
+            } finally {
+                setExportingEodPdf(false);
+            }
+        };
+
+        return (
+            <div className="space-y-6">
+                {/* Controls Bar */}
+                <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+                    <div className="flex flex-wrap items-end gap-4">
+                        <div>
+                            <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Business Date</label>
+                            <input
+                                type="date"
+                                value={eodDate}
+                                onChange={e => setEodDate(e.target.value)}
+                                className="block mt-1 px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-black"
+                            />
+                        </div>
+                        {!lockedStoreId && stores.length > 0 && (
+                            <div>
+                                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Store / Branch</label>
+                                <select
+                                    value={selectedStoreId}
+                                    onChange={e => setSelectedStoreId(e.target.value)}
+                                    className="block mt-1 px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-black"
+                                >
+                                    <option value="all">All Stores</option>
+                                    {stores.map(st => <option key={st.id} value={st.id}>{st.name}</option>)}
+                                </select>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        <button
+                            type="button"
+                            disabled={exportingEodPdf || eodRows.length === 0}
+                            onClick={() => handleExportEodPdf('print')}
+                            className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 shadow"
+                        >
+                            <PrinterIcon className="w-4 h-4" />
+                            Preview / Print
+                        </button>
+                        <button
+                            type="button"
+                            disabled={exportingEodPdf || eodRows.length === 0}
+                            onClick={() => handleExportEodPdf('download')}
+                            className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 shadow-lg"
+                        >
+                            <DownloadIcon className="w-4 h-4" />
+                            {exportingEodPdf ? 'Generating...' : 'Download EOD PDF'}
+                        </button>
+                    </div>
+                </div>
+
+                {/* Summary KPI Strip */}
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+                    <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-100 dark:border-slate-700">
+                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Sold Items</p>
+                        <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{eodRows.length}</p>
+                        <p className="text-[10px] font-bold text-slate-400">{salesOnDate.length} receipts</p>
+                    </div>
+                    <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-100 dark:border-slate-700">
+                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Opening Stock</p>
+                        <p className="text-2xl font-black text-slate-700 dark:text-slate-200 mt-1">{totalOpening.toLocaleString()}</p>
+                        <p className="text-[10px] font-bold text-slate-400">units at start of day</p>
+                    </div>
+                    <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-100 dark:border-slate-700">
+                        <p className="text-[10px] font-black uppercase tracking-widest text-indigo-500">Units Sold</p>
+                        <p className="text-2xl font-black text-indigo-600 mt-1">{totalSold.toLocaleString()}</p>
+                        <p className="text-[10px] font-bold text-slate-400">{totalReceived > 0 ? `+${totalReceived} restocked` : 'deducted today'}</p>
+                    </div>
+                    <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-100 dark:border-slate-700">
+                        <p className="text-[10px] font-black uppercase tracking-widest text-emerald-500">Closing Stock</p>
+                        <p className="text-2xl font-black text-emerald-600 mt-1">{totalClosing.toLocaleString()}</p>
+                        <p className="text-[10px] font-bold text-slate-400">units remaining</p>
+                    </div>
+                    <div className="col-span-2 lg:col-span-1 bg-slate-900 text-white p-5 rounded-2xl shadow-lg">
+                        <p className="text-[10px] font-black uppercase tracking-widest text-indigo-300">EOD Sales Total</p>
+                        <p className="text-2xl font-black mt-1">KES {totalRevenueEod.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                        <p className="text-[10px] font-bold text-slate-400">{storeLabel}</p>
+                    </div>
+                </div>
+
+                {/* Itemized Sold-Only Opening vs Closing Table */}
+                <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm overflow-hidden">
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                            <thead>
+                                <tr className="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-700 text-[10px] font-black uppercase tracking-widest text-slate-400">
+                                    <th className="p-4">Sold Item</th>
+                                    <th className="p-4 text-right">Opening</th>
+                                    <th className="p-4 text-right">Received</th>
+                                    <th className="p-4 text-right">Sold</th>
+                                    <th className="p-4 text-right">Closing</th>
+                                    <th className="p-4 text-right">Avg Price</th>
+                                    <th className="p-4 text-right">Sales Total (KES)</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
+                                {eodRows.map(row => (
+                                    <tr key={row.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/30">
+                                        <td className="p-4">
+                                            <p className="font-black text-slate-900 dark:text-white">{row.name}</p>
+                                            <p className="text-[10px] font-mono text-slate-400">{row.sku}</p>
+                                        </td>
+                                        <td className="p-4 text-right font-bold text-slate-600 dark:text-slate-300">{row.openingStock.toLocaleString()}</td>
+                                        <td className="p-4 text-right font-bold text-teal-600">{row.receivedToday > 0 ? `+${row.receivedToday.toLocaleString()}` : '0'}</td>
+                                        <td className="p-4 text-right font-black text-indigo-600">{row.soldToday.toLocaleString()}</td>
+                                        <td className="p-4 text-right font-black text-emerald-600">{row.closingStock.toLocaleString()}</td>
+                                        <td className="p-4 text-right font-semibold text-slate-500">KES {Math.round(row.avgUnitPrice).toLocaleString()}</td>
+                                        <td className="p-4 text-right font-black text-slate-900 dark:text-white">
+                                            KES {row.totalSales.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        </td>
+                                    </tr>
+                                ))}
+                                {eodRows.length === 0 && (
+                                    <tr>
+                                        <td colSpan={7} className="p-14 text-center text-xs font-black uppercase tracking-widest text-slate-400">
+                                            No items were sold on {eodDate} for {storeLabel}.
+                                        </td>
+                                    </tr>
+                                )}
+                            </tbody>
+                            {eodRows.length > 0 && (
+                                <tfoot>
+                                    <tr className="bg-indigo-50/80 dark:bg-indigo-950/30 border-t-2 border-indigo-200 dark:border-indigo-900 font-black text-slate-900 dark:text-white">
+                                        <td className="p-4 uppercase">Summary Total ({eodRows.length} items)</td>
+                                        <td className="p-4 text-right">{totalOpening.toLocaleString()}</td>
+                                        <td className="p-4 text-right text-teal-600">{totalReceived > 0 ? `+${totalReceived.toLocaleString()}` : '0'}</td>
+                                        <td className="p-4 text-right text-indigo-600">{totalSold.toLocaleString()}</td>
+                                        <td className="p-4 text-right text-emerald-600">{totalClosing.toLocaleString()}</td>
+                                        <td className="p-4 text-right">—</td>
+                                        <td className="p-4 text-right text-indigo-700 dark:text-indigo-300">
+                                            KES {totalRevenueEod.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        </td>
+                                    </tr>
+                                </tfoot>
+                            )}
+                        </table>
+                    </div>
+                </div>
+            </div>
+        );
+    };
+
     if (isLoading) {
         return (
             <div className="flex items-center justify-center p-20">
@@ -1846,6 +2139,12 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
                             {pendingPosApprovalsCount}
                         </span>
                     )}
+                </button>
+                <button
+                    onClick={() => setActiveTab('eod_sold')}
+                    className={`flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'eod_sold' ? 'bg-white text-teal-600 shadow-md border border-teal-100' : 'text-slate-500 hover:text-teal-500'}`}
+                >
+                    <CheckCircleIcon className="w-4 h-4" /> EOD Sold Stock
                 </button>
             </div>
 
@@ -2113,6 +2412,9 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
 
                 {/* ----------------- POS RECEIPTS & APPROVALS TAB ----------------- */}
                 {activeTab === 'pos_receipts' && <PosReceiptsManager />}
+
+                {/* ----------------- END-OF-DAY SOLD INVENTORY TAB ----------------- */}
+                {activeTab === 'eod_sold' && <EodSoldInventoryManager />}
             </div>
         </div>
     );
