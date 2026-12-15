@@ -28,6 +28,7 @@ import { UserPlusIcon } from './icons/UserPlusIcon';
 import { CourierSignupModal } from './retail/CourierSignupModal';
 import { VehicleMarketplaceView } from './VehicleMarketplaceView';
 import { MarketplaceClientOnboardingModal } from './public/MarketplaceClientOnboardingModal';
+import { VendorRatingModal, VendorRatingBadge, VendorReview, computeVendorRatingsMap } from './retail/VendorRatingModal';
 
 interface PropertyMarketplaceViewProps {
     onInquire?: (listing: PMListing) => void;
@@ -55,6 +56,15 @@ export const PropertyMarketplaceView: React.FC<PropertyMarketplaceViewProps> = (
     const [retailProducts, setRetailProducts] = useState<RetailInventoryItem[]>([]);
     const [vehicleListings, setVehicleListings] = useState<CarListing[]>([]);
     const [institutions, setInstitutions] = useState<Institution[]>([]);
+    const [vendorReviews, setVendorReviews] = useState<VendorReview[]>([]);
+    const [ratingTarget, setRatingTarget] = useState<{
+        vendorId: string;
+        vendorName: string;
+        productId?: string;
+        productName?: string;
+        initialTab?: 'write' | 'list';
+    } | null>(null);
+    const vendorRatingsMap = React.useMemo(() => computeVendorRatingsMap(vendorReviews), [vendorReviews]);
     const [loading, setLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState('');
     const [searchCategory, setSearchCategory] = useState<'all' | 'retail' | 'properties' | 'vehicles'>('all');
@@ -478,11 +488,12 @@ export const PropertyMarketplaceView: React.FC<PropertyMarketplaceViewProps> = (
         const loadMarketplace = async () => {
             setLoading(true);
             try {
-                const [allListings, publishedRetailItems, globalCars, instList] = await Promise.all([
+                const [allListings, publishedRetailItems, globalCars, instList, allReviews] = await Promise.all([
                     apiService.fetchModuleRecords<PMListing>('pm_listings', 'ALL', undefined, { limit: propertyLimit }).catch(() => []),
                     apiService.fetchModuleRecords<RetailInventoryItem>('retail_inventory_items', 'ALL', undefined, { filter: { marketplace_enabled: true }, limit: Math.max(retailLimit, 60) }).catch(() => []),
                     apiService.fetchCarListings('ALL', 'all', { limit: vehicleLimit }).catch(() => []),
-                    apiService.fetchModuleRecords<Institution>('institutions', 'ALL').catch(() => [])
+                    apiService.fetchModuleRecords<Institution>('institutions', 'ALL').catch(() => []),
+                    apiService.fetchModuleRecords<VendorReview>('marketplace_vendor_reviews', 'ALL', undefined, { limit: 1000 }).catch(() => [])
                 ]);
                 const activeListings = (allListings || []).filter(l => l.status === 'Active' || l.status === 'Published');
 
@@ -511,6 +522,7 @@ export const PropertyMarketplaceView: React.FC<PropertyMarketplaceViewProps> = (
                 setRetailProducts(liveRetailItems);
                 setVehicleListings(cars);
                 setInstitutions(instList);
+                setVendorReviews(Array.isArray(allReviews) ? allReviews : []);
 
                 document.title = "Listfy Marketplace | Wholesale, Phones, Equipment & RFQ Sourcing";
                 const metaDesc = document.querySelector('meta[name="description"]');
@@ -1336,38 +1348,63 @@ export const PropertyMarketplaceView: React.FC<PropertyMarketplaceViewProps> = (
                                                     <span className="text-emerald-600 dark:text-emerald-400 font-bold">In Stock: {product.quantity || 1}</span>
                                                 </div>
 
-                                                {/* Seller / Verified Supplier + Vendor Store Link */}
-                                                <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500 pt-2 border-t border-slate-100 dark:border-slate-800">
-                                                    <div className="flex items-center gap-1.5 min-w-0">
-                                                        <span className="text-amber-500 shrink-0">⭐</span>
-                                                        {vendorStoreUrl ? (
-                                                            <a
-                                                                href={vendorStoreUrl}
-                                                                target="_blank"
-                                                                rel="noopener noreferrer"
-                                                                onClick={(e) => e.stopPropagation()}
-                                                                title={`Visit ${seller?.name || 'Vendor'} storefront`}
-                                                                className="truncate font-semibold text-slate-700 dark:text-slate-300 hover:text-[#FF6000] transition-colors"
-                                                            >
-                                                                {seller?.name || 'Verified Supplier'}
-                                                            </a>
-                                                        ) : (
-                                                            <span className="truncate font-semibold">{seller?.name || 'Verified Institutional Supplier'}</span>
-                                                        )}
-                                                    </div>
-                                                    {vendorStoreUrl && (
-                                                        <a
-                                                            href={vendorStoreUrl}
-                                                            target="_blank"
-                                                            rel="noopener noreferrer"
-                                                            onClick={(e) => e.stopPropagation()}
-                                                            className="shrink-0 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-orange-50 dark:bg-orange-950/40 text-[#FF6000] hover:bg-[#FF6000] hover:text-white font-black uppercase tracking-tight transition-colors"
-                                                            title={`Open ${seller?.name || 'vendor'} public shop`}
-                                                        >
-                                                            Visit Store ↗
-                                                        </a>
-                                                    )}
-                                                </div>
+                                                {/* Seller / Verified Supplier + Vendor Rating + Store Link */}
+                                                {(() => {
+                                                    const sellerId = String(product.institutionId || (product as any).institution_id || '');
+                                                    const sellerSummary = sellerId ? vendorRatingsMap[sellerId] : undefined;
+                                                    return (
+                                                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+                                                            <div className="flex items-center justify-between gap-1.5 text-[10px] text-slate-500">
+                                                                <div className="flex items-center gap-1 min-w-0">
+                                                                    {sellerId && sellerId !== 'GLOBAL' ? (
+                                                                        <VendorRatingBadge
+                                                                            compact
+                                                                            summary={sellerSummary}
+                                                                            onClick={(e) => {
+                                                                                e.stopPropagation();
+                                                                                setRatingTarget({
+                                                                                    vendorId: sellerId,
+                                                                                    vendorName: seller?.name || 'Verified Supplier',
+                                                                                    productId: product.id,
+                                                                                    productName: product.name,
+                                                                                    initialTab: sellerSummary && sellerSummary.count > 0 ? 'list' : 'write'
+                                                                                });
+                                                                            }}
+                                                                        />
+                                                                    ) : (
+                                                                        <span className="text-amber-500 shrink-0">⭐</span>
+                                                                    )}
+                                                                    {vendorStoreUrl ? (
+                                                                        <a
+                                                                            href={vendorStoreUrl}
+                                                                            target="_blank"
+                                                                            rel="noopener noreferrer"
+                                                                            onClick={(e) => e.stopPropagation()}
+                                                                            title={`Visit ${seller?.name || 'Vendor'} storefront`}
+                                                                            className="truncate font-semibold text-slate-700 dark:text-slate-300 hover:text-[#FF6000] transition-colors"
+                                                                        >
+                                                                            {seller?.name || 'Verified Supplier'}
+                                                                        </a>
+                                                                    ) : (
+                                                                        <span className="truncate font-semibold">{seller?.name || 'Verified Institutional Supplier'}</span>
+                                                                    )}
+                                                                </div>
+                                                                {vendorStoreUrl && (
+                                                                    <a
+                                                                        href={vendorStoreUrl}
+                                                                        target="_blank"
+                                                                        rel="noopener noreferrer"
+                                                                        onClick={(e) => e.stopPropagation()}
+                                                                        className="shrink-0 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-orange-50 dark:bg-orange-950/40 text-[#FF6000] hover:bg-[#FF6000] hover:text-white font-black uppercase tracking-tight transition-colors"
+                                                                        title={`Open ${seller?.name || 'vendor'} public shop`}
+                                                                    >
+                                                                        Store ↗
+                                                                    </a>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })()}
                                             </div>
 
                                             {/* Action Buttons */}
@@ -1860,18 +1897,54 @@ export const PropertyMarketplaceView: React.FC<PropertyMarketplaceViewProps> = (
 
                             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-600 dark:text-slate-400 py-3 border-y border-slate-100 dark:border-slate-800">
                                 <span>Availability: <strong className="text-emerald-600 dark:text-emerald-400">{selectedProduct.quantity || 1} units</strong></span>
-                                <div className="flex items-center gap-2">
-                                    <span>Supplier: <strong className="text-slate-900 dark:text-white">{getSeller(selectedProduct.institutionId || (selectedProduct as any).institution_id)?.name || 'Direct Vendor'}</strong></span>
-                                    {getVendorStoreUrl(selectedProduct) && (
-                                        <a
-                                            href={getVendorStoreUrl(selectedProduct)!}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-orange-50 dark:bg-orange-950/40 text-[#FF6000] hover:bg-[#FF6000] hover:text-white border border-orange-200 dark:border-orange-900/50 text-[10px] font-black uppercase tracking-wider transition-colors"
-                                        >
-                                            Visit Vendor Store ↗
-                                        </a>
-                                    )}
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {(() => {
+                                        const sellerId = String(selectedProduct.institutionId || (selectedProduct as any).institution_id || '');
+                                        const sellerObj = getSeller(sellerId);
+                                        const sellerSummary = sellerId ? vendorRatingsMap[sellerId] : undefined;
+                                        return (
+                                            <>
+                                                <span>Supplier: <strong className="text-slate-900 dark:text-white">{sellerObj?.name || 'Direct Vendor'}</strong></span>
+                                                {sellerId && sellerId !== 'GLOBAL' && (
+                                                    <>
+                                                        <VendorRatingBadge
+                                                            summary={sellerSummary}
+                                                            onClick={() => setRatingTarget({
+                                                                vendorId: sellerId,
+                                                                vendorName: sellerObj?.name || 'Direct Vendor',
+                                                                productId: selectedProduct.id,
+                                                                productName: selectedProduct.name,
+                                                                initialTab: sellerSummary && sellerSummary.count > 0 ? 'list' : 'write'
+                                                            })}
+                                                        />
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setRatingTarget({
+                                                                vendorId: sellerId,
+                                                                vendorName: sellerObj?.name || 'Direct Vendor',
+                                                                productId: selectedProduct.id,
+                                                                productName: selectedProduct.name,
+                                                                initialTab: 'write'
+                                                            })}
+                                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500 hover:text-white border border-amber-200 dark:border-amber-800 text-[10px] font-black uppercase tracking-wider transition-colors"
+                                                        >
+                                                            ★ Rate Vendor
+                                                        </button>
+                                                    </>
+                                                )}
+                                                {getVendorStoreUrl(selectedProduct) && (
+                                                    <a
+                                                        href={getVendorStoreUrl(selectedProduct)!}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-orange-50 dark:bg-orange-950/40 text-[#FF6000] hover:bg-[#FF6000] hover:text-white border border-orange-200 dark:border-orange-900/50 text-[10px] font-black uppercase tracking-wider transition-colors"
+                                                    >
+                                                        Visit Vendor Store ↗
+                                                    </a>
+                                                )}
+                                            </>
+                                        );
+                                    })()}
                                 </div>
                             </div>
 
@@ -2243,6 +2316,26 @@ export const PropertyMarketplaceView: React.FC<PropertyMarketplaceViewProps> = (
                     }
                 }}
             />
+
+            {/* Vendor Rating & Customer Reviews Modal */}
+            {ratingTarget && (
+                <VendorRatingModal
+                    isOpen={Boolean(ratingTarget)}
+                    onClose={() => setRatingTarget(null)}
+                    vendorId={ratingTarget.vendorId}
+                    vendorName={ratingTarget.vendorName}
+                    productId={ratingTarget.productId}
+                    productName={ratingTarget.productName}
+                    reviews={vendorReviews}
+                    initialTab={ratingTarget.initialTab}
+                    onReviewSaved={(saved) => {
+                        setVendorReviews(prev => {
+                            const filtered = prev.filter(r => r.id !== saved.id);
+                            return [saved, ...filtered];
+                        });
+                    }}
+                />
+            )}
         </div>
     );
 };

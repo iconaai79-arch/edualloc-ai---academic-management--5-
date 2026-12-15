@@ -621,6 +621,24 @@ const ensureEssentialSchema = async (pool: any) => {
             created_at TIMESTAMPTZ DEFAULT NOW()
         );
 
+        CREATE TABLE IF NOT EXISTS public.marketplace_vendor_reviews (
+            id TEXT PRIMARY KEY,
+            institution_id TEXT NOT NULL,
+            product_id TEXT,
+            product_name TEXT,
+            reviewer_name TEXT NOT NULL,
+            reviewer_phone TEXT,
+            rating INTEGER NOT NULL,
+            tags JSONB DEFAULT '[]'::jsonb,
+            comment TEXT,
+            verified_buyer BOOLEAN DEFAULT FALSE,
+            metadata JSONB DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ DEFAULT NOW(),
+            updated_at TIMESTAMPTZ DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_marketplace_vendor_reviews_inst
+            ON public.marketplace_vendor_reviews (institution_id, created_at DESC);
+
         -- Ensure commission_withdrawal_requests table and requested_at columns
         CREATE TABLE IF NOT EXISTS public.commission_withdrawal_requests (
             id TEXT PRIMARY KEY,
@@ -3932,7 +3950,8 @@ const TABLES_WITH_METADATA = new Set([
   'ds_payments',
   'vehicles',
   'transport_onboarding',
-  'vehicle_logs'
+  'vehicle_logs',
+  'marketplace_vendor_reviews'
 ]);
 
 const MODULE_ALIASES: Record<string, string> = {
@@ -5381,7 +5400,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           'commission_withdrawal_requests', 'pm_units', 'pm_leases', 'pm_inspections', 'pm_notices', 'pm_deposit_refunds', 'pm_utility_readings', 'branches',
           'pm_tenants', 'pm_landlords', 'pm_properties', 'pm_maintenance', 'pm_invoices', 'pm_payments', 'pm_meter_readings',
           'payroll_records', 'payroll_runs', 'his_expenditures',
-          'retail_marketplace_orders', 'client_onboarding'
+          'retail_marketplace_orders', 'client_onboarding', 'marketplace_vendor_reviews'
         ].includes(moduleName) || ['feedback_submissions', 'guest_feedback', 'guest_feedbacks'].includes(rawModuleName));
         const isPublicPatch = req.method === 'PATCH' && ([
           'institutions', 'users', 'vehicles', 'transport_onboarding', 'vehicle_logs',
@@ -5393,7 +5412,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           'inventory', 'observation_notes', 'student_attendances', 'student_conduct_records', 'teacher_lesson_plans', 'lesson_allocations', 'class_subject_allocations', 'enrollment_requests',
           'commission_withdrawal_requests', 'pm_units', 'pm_leases', 'pm_inspections', 'pm_notices', 'pm_deposit_refunds', 'pm_utility_readings', 'branches',
           'pm_tenants', 'pm_landlords', 'pm_properties', 'pm_maintenance', 'pm_invoices', 'pm_payments', 'pm_meter_readings',
-          'payroll_records', 'payroll_runs', 'his_expenditures'
+          'payroll_records', 'payroll_runs', 'his_expenditures', 'marketplace_vendor_reviews'
         ].includes(moduleName) || ['suppliers', 'security_alerts', 'visitors'].includes(rawModuleName));
         const isPublicDelete = req.method === 'DELETE' && ([
           'vehicles', 'transport_onboarding', 'vehicle_logs',
@@ -6143,7 +6162,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     'requisitions', 'suppliers', 'lpos', 'stock_transactions',
                     'institution_module_states',
                     'branches',
-                    'payroll_records', 'payroll_runs', 'his_expenditures',
+                    'payroll_records', 'payroll_runs', 'his_expenditures', 'marketplace_vendor_reviews',
                     'vehicles', 'vehicle_logs', 'transport_onboarding', 'transport_bills', 'ds_vehicles', 'institutions'
                 ].includes(moduleName);
                 const canUseDirectPg = Boolean(hasDirectPgConfig || !supabase || process.env.DATABASE_URL || process.env.POSTGRES_URL);

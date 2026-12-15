@@ -33,6 +33,7 @@ import { MarketplaceAiAdvisorModal } from './MarketplaceAiAdvisorModal';
 import { CreditCardIcon } from '../icons/CreditCardIcon';
 import { VehicleMarketplaceView } from '../VehicleMarketplaceView';
 import { AiSalesAgentWidget } from '../public/AiSalesAgentWidget';
+import { VendorRatingModal, VendorRatingBadge, VendorReview, computeVendorRatingsMap } from './VendorRatingModal';
 
 interface TenantStorefrontViewProps {
     institutionId: string;
@@ -54,6 +55,8 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
     const [minRamGb, setMinRamGb] = useState<number>(0);
     const [showAiAdvisor, setShowAiAdvisor] = useState(false);
     const [aiAdvisorTab, setAiAdvisorTab] = useState<'advisor' | 'compare'>('advisor');
+    const [vendorReviews, setVendorReviews] = useState<VendorReview[]>([]);
+    const [ratingModalState, setRatingModalState] = useState<{ open: boolean; initialTab: 'write' | 'list' }>({ open: false, initialTab: 'write' });
     const [compareIds, setCompareIds] = useState<string[]>([]);
     const toggleCompareId = (id: string) => {
         setCompareIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : prev.length >= 3 ? [...prev.slice(1), id] : [...prev, id]);
@@ -225,6 +228,10 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                     }
 
                     setRetailProducts(products);
+
+                    apiService.fetchModuleRecords<VendorReview>('marketplace_vendor_reviews', resolvedTenant.id, undefined, { limit: 300 })
+                        .then(revs => setVendorReviews(Array.isArray(revs) ? revs : []))
+                        .catch(() => {});
 
                     const filteredCars = (instCars || []).filter((c: any) => c.status === 'active' || c.status === 'Published' || c.status === 'Active');
                     setCarListings(filteredCars);
@@ -997,10 +1004,25 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                                     <span className="bg-[#FFF4EC] dark:bg-orange-950/40 text-[#FF6000] border border-[#FF6000]/30 text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full">
                                         {tenant.businessSubType || tenant.category || 'Retail Agency'}
                                     </span>
-                                    <span className="bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 border border-emerald-200 dark:border-emerald-800 text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full flex items-center gap-1">
-                                        <StarIcon className="w-3 h-3 text-amber-500 fill-amber-500" />
-                                        4.9 Verified Supplier
-                                    </span>
+                                    {(() => {
+                                        const ratingsMap = computeVendorRatingsMap(vendorReviews);
+                                        const summary = ratingsMap[tenant.id];
+                                        return (
+                                            <>
+                                                <VendorRatingBadge
+                                                    summary={summary}
+                                                    onClick={() => setRatingModalState({ open: true, initialTab: summary && summary.count > 0 ? 'list' : 'write' })}
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setRatingModalState({ open: true, initialTab: 'write' })}
+                                                    className="bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500 hover:text-white border border-amber-200 dark:border-amber-800 text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full flex items-center gap-1 transition-colors"
+                                                >
+                                                    ★ Rate Vendor
+                                                </button>
+                                            </>
+                                        );
+                                    })()}
                                 </div>
 
                                 <div className="flex flex-wrap items-center gap-4 text-xs font-semibold text-slate-500 dark:text-slate-400 mt-2.5">
@@ -2540,6 +2562,24 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                     openInquiry(prod);
                 }}
             />
+            {tenant && (
+                <VendorRatingModal
+                    isOpen={ratingModalState.open}
+                    onClose={() => setRatingModalState(prev => ({ ...prev, open: false }))}
+                    vendorId={tenant.id}
+                    vendorName={tenant.name}
+                    productId={selectedProduct?.id}
+                    productName={selectedProduct?.name}
+                    reviews={vendorReviews}
+                    initialTab={ratingModalState.initialTab}
+                    onReviewSaved={(saved) => {
+                        setVendorReviews(prev => {
+                            const filtered = prev.filter(r => r.id !== saved.id);
+                            return [saved, ...filtered];
+                        });
+                    }}
+                />
+            )}
         </div>
     );
 };
