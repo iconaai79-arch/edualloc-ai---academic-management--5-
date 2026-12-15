@@ -14536,10 +14536,10 @@ export const generateRetailEodSoldInventoryPdf = async (params: {
 
     y = (doc as any).lastAutoTable.finalY + 8;
 
-    // Vector Visual Chart: Top Sold Items Stock Movement (Opening vs Sold vs Closing)
-    const chartRows = rows.slice(0, 6);
+    // Vector Visual Chart: Vertical Grouped Column Chart (Opening vs Sold vs Closing)
+    const chartRows = rows.slice(0, 7);
     if (chartRows.length > 0) {
-        if (y > 205) {
+        if (y > 190) {
             doc.addPage();
             y = 20;
         }
@@ -14555,32 +14555,74 @@ export const generateRetailEodSoldInventoryPdf = async (params: {
         doc.setFillColor(148, 163, 184); doc.rect(margin, y, 3.5, 3, 'F'); doc.text('Opening', margin + 5, y + 2.6);
         doc.setFillColor(79, 70, 229); doc.rect(margin + 24, y, 3.5, 3, 'F'); doc.text('Sold Today', margin + 29, y + 2.6);
         doc.setFillColor(16, 185, 129); doc.rect(margin + 52, y, 3.5, 3, 'F'); doc.text('Closing', margin + 57, y + 2.6);
-        y += 6;
+        y += 7;
 
         const maxStock = Math.max(...chartRows.map(r => Math.max(r.openingStock, r.soldToday, r.closingStock)), 1);
-        const barAreaW = pageW - margin * 2 - 48;
-        chartRows.forEach(r => {
-            doc.setFont('helvetica', 'bold');
-            doc.setFontSize(7.5);
-            doc.setTextColor(30, 41, 59);
-            doc.text(String(r.name || '').slice(0, 24), margin, y + 4.5);
+        const chartLeft = margin + 10;
+        const chartRight = pageW - margin;
+        const chartW = chartRight - chartLeft;
+        const chartH = 42;
+        const chartTop = y;
+        const baseY = chartTop + chartH;
 
-            const x0 = margin + 46;
-            const openW = Math.max(1.5, (r.openingStock / maxStock) * barAreaW);
-            const soldW = Math.max(1.5, (r.soldToday / maxStock) * barAreaW);
-            const closeW = Math.max(r.closingStock > 0 ? 1.5 : 0.5, (r.closingStock / maxStock) * barAreaW);
-
-            doc.setFillColor(148, 163, 184); doc.rect(x0, y, openW, 2.2, 'F');
-            doc.setFillColor(79, 70, 229); doc.rect(x0, y + 2.6, soldW, 2.2, 'F');
-            doc.setFillColor(16, 185, 129); doc.rect(x0, y + 5.2, closeW, 2.2, 'F');
-
-            doc.setFont('helvetica', 'normal');
-            doc.setFontSize(6.5);
-            doc.setTextColor(100, 116, 139);
-            doc.text(`O:${r.openingStock} | S:${r.soldToday} | C:${r.closingStock}`, pageW - margin, y + 4.5, { align: 'right' });
-            y += 10;
+        // Y-axis gridlines (0%, 50%, 100%)
+        doc.setDrawColor(226, 232, 240);
+        doc.setFontSize(6.5);
+        doc.setTextColor(100, 116, 139);
+        [0, 0.5, 1].forEach(frac => {
+            const gy = baseY - frac * chartH;
+            doc.line(chartLeft, gy, chartRight, gy);
+            doc.text(String(Math.round(maxStock * frac)), chartLeft - 2, gy + 1.5, { align: 'right' });
         });
-        y += 4;
+
+        // Vertical axis & baseline
+        doc.setDrawColor(148, 163, 184);
+        doc.line(chartLeft, chartTop, chartLeft, baseY);
+        doc.line(chartLeft, baseY, chartRight, baseY);
+
+        // Vertical grouped columns per item
+        const groupSlotW = chartW / chartRows.length;
+        const barW = Math.min(5.5, (groupSlotW - 5) / 3);
+        const gap = 1;
+        const groupActualW = barW * 3 + gap * 2;
+
+        chartRows.forEach((r, idx) => {
+            const groupCenterX = chartLeft + groupSlotW * idx + groupSlotW / 2;
+            const startX = groupCenterX - groupActualW / 2;
+
+            const openH = Math.max(r.openingStock > 0 ? 1.8 : 0.4, (r.openingStock / maxStock) * (chartH - 4));
+            const soldH = Math.max(r.soldToday > 0 ? 1.8 : 0.4, (r.soldToday / maxStock) * (chartH - 4));
+            const closeH = Math.max(r.closingStock > 0 ? 1.8 : 0.4, (r.closingStock / maxStock) * (chartH - 4));
+
+            // Opening bar
+            doc.setFillColor(148, 163, 184);
+            doc.rect(startX, baseY - openH, barW, openH, 'F');
+            // Sold bar
+            doc.setFillColor(79, 70, 229);
+            doc.rect(startX + barW + gap, baseY - soldH, barW, soldH, 'F');
+            // Closing bar
+            doc.setFillColor(16, 185, 129);
+            doc.rect(startX + (barW + gap) * 2, baseY - closeH, barW, closeH, 'F');
+
+            // Value labels above bars
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(6);
+            doc.setTextColor(71, 85, 105);
+            doc.text(String(r.openingStock), startX + barW / 2, baseY - openH - 1, { align: 'center' });
+            doc.setTextColor(79, 70, 229);
+            doc.text(String(r.soldToday), startX + barW + gap + barW / 2, baseY - soldH - 1, { align: 'center' });
+            doc.setTextColor(16, 185, 129);
+            doc.text(String(r.closingStock), startX + (barW + gap) * 2 + barW / 2, baseY - closeH - 1, { align: 'center' });
+
+            // Item name centered below X-axis
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(6.5);
+            doc.setTextColor(30, 41, 59);
+            const shortName = String(r.name || '').split(' ').slice(0, 2).join(' ').slice(0, 14);
+            doc.text(shortName, groupCenterX, baseY + 4.5, { align: 'center' });
+        });
+
+        y = baseY + 11;
     }
 
     // Payment Method Summary Box + Stacked Bar Visual
