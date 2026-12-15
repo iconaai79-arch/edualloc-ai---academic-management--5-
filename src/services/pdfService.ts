@@ -14673,8 +14673,8 @@ export const generateRetailEodSoldInventoryPdf = async (params: {
         y = (doc as any).lastAutoTable.finalY + 10;
     }
 
-    // Sign-off lines
-    const sigY = Math.min(258, Math.max(y + 12, 236));
+    // Sign-off lines & Official Store Rubber Stamp
+    const sigY = Math.min(258, Math.max(y + 18, 236));
     doc.setDrawColor(180, 180, 180);
     doc.line(margin, sigY, margin + 58, sigY);
     doc.line(pageW - margin - 58, sigY, pageW - margin, sigY);
@@ -14682,6 +14682,17 @@ export const generateRetailEodSoldInventoryPdf = async (params: {
     doc.setTextColor(100, 116, 139);
     doc.text('Cashier / Store Attendant Sign', margin, sigY + 4.5);
     doc.text('Store Manager / Director Verification', pageW - margin, sigY + 4.5, { align: 'right' });
+
+    // Resolve and draw Official Store Stamp (uploaded stamp or auto-generated Kenyan official rubber stamp)
+    try {
+        const { stampLetterConfig, uploadedStampUrl } = getInstitutionStampSources(safeInst as Institution, null, false);
+        const stampImg = await resolvePdfStampImage(stampLetterConfig, uploadedStampUrl, date || new Date(), safeInst as Institution);
+        if (stampImg) {
+            drawPdfStampImage(doc, stampImg, pageW / 2, sigY - 8, 34, 34);
+        }
+    } catch (stampErr) {
+        console.warn('[pdfService] EOD report stamp skipped:', stampErr);
+    }
 
     setupPdfFooter(doc, footerImg, footerText || `${safeInst.name} — End-of-Day Sold Inventory Report`);
 

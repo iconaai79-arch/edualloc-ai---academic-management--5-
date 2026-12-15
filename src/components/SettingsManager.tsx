@@ -207,6 +207,13 @@ type SettingsTab = 'global_config' | 'general' | 'timetable' | 'calendar' | 'sub
 export const SettingsManager: React.FC<SettingsManagerProps> = (props) => {
     const isSuperAdmin = props.currentUser.role === 'super_admin' && !props.isAcademicsOfficer && !props.isCoop && !props.isInstitutionalView;
     const isRetailAgency = useMemo(() => RETAIL_SUBTYPES.includes(props.currentInstitution?.businessSubType || ''), [props.currentInstitution]);
+    const canManageBillingAndSms = useMemo(() => {
+        const r = String(props.currentUser?.role || '').toLowerCase().trim();
+        return (
+            ['admin', 'super_admin', 'director', 'managing_director', 'owner', 'manager', 'operations_manager', 'retail_agent', 'retail_admin', 'head_teacher', 'principal'].includes(r) ||
+            (typeof window !== 'undefined' && Boolean(localStorage.getItem('eduai_super_admin_session')))
+        );
+    }, [props.currentUser?.role]);
     const isAutoSales = useMemo(() => props.currentInstitution?.businessSubType?.toLowerCase().includes('car') || props.currentInstitution?.businessSubType?.toLowerCase().includes('auto'), [props.currentInstitution]);
 
     const isSchool = (props.currentInstitution?.institutionType === 'Education' && (props.currentInstitution?.category === 'Primary' || props.currentInstitution?.category === 'Secondary')) || (props.currentInstitution as any)?.institutionType === 'Primary' || (props.currentInstitution as any)?.institutionType === 'Secondary';
@@ -4478,10 +4485,11 @@ export const SettingsManager: React.FC<SettingsManagerProps> = (props) => {
                             {(() => {
                                 if (isRetailAgency || props.activeScope === 'inventory') {
                                     const filtered = ['profile', 'location', 'branding'];
-                                    if (props.currentUser.role === 'admin') {
+                                    if (canManageBillingAndSms) {
                                         filtered.push('billing');
                                         filtered.push('integrations');
                                         filtered.push('sms');
+                                        filtered.push('whatsapp');
                                     }
                                     return filtered;
                                 }
@@ -4490,7 +4498,7 @@ export const SettingsManager: React.FC<SettingsManagerProps> = (props) => {
                                     if (isDS) {
                                         filtered.push('security_policy');
                                     }
-                                    if (props.currentUser.role === 'admin' || isCoop) {
+                                    if (canManageBillingAndSms || isCoop) {
                                         filtered.push('billing');
                                         filtered.push('integrations');
                                         filtered.push('sms');
@@ -4500,7 +4508,7 @@ export const SettingsManager: React.FC<SettingsManagerProps> = (props) => {
                                     return filtered;
                                 }
                                 const subs = ['profile', 'exam_config', 'grading', 'subject_grouping', 'kcpe_scores', 'security_policy', 'location', 'branding'];
-                                if (props.currentUser.role === 'admin') { 
+                                if (canManageBillingAndSms) { 
                                     subs.push('billing'); 
                                     subs.push('integrations');
                                     subs.push('sms'); 
@@ -5197,7 +5205,7 @@ export const SettingsManager: React.FC<SettingsManagerProps> = (props) => {
                         {generalSubTab === 'grading' && <div className="animate-fade-in"><GradingSystemManager currentInstitution={props.currentInstitution} onUpdateInstitution={props.onUpdateInstitution} courses={props.courses} users={props.users} subjects={props.subjects} academicLevels={props.academicLevels} /></div>}
                         {generalSubTab === 'subject_grouping' && <div className="animate-fade-in"><SubjectGroupingManager currentInstitution={props.currentInstitution} onUpdateInstitution={props.onUpdateInstitution} academicLevels={props.academicLevels} courses={props.courses} subjects={props.subjects} /></div>}
                         {generalSubTab === 'kcpe_scores' && <div className="animate-fade-in"><KcpeScoresManager currentInstitution={props.currentInstitution} onUpdateInstitution={props.onUpdateInstitution} users={props.users} /></div>}
-                        {generalSubTab === 'billing' && props.currentUser.role === 'admin' && (
+                        {generalSubTab === 'billing' && canManageBillingAndSms && (
                             <div className="animate-fade-in">
                                 <SubscriptionManager
                                     institution={props.currentInstitution as Institution}
@@ -5834,7 +5842,7 @@ export const SettingsManager: React.FC<SettingsManagerProps> = (props) => {
                             </div>
                         )}
 
-                        {generalSubTab === 'sms' && props.currentUser.role === 'admin' && (
+                        {generalSubTab === 'sms' && canManageBillingAndSms && (
                             <div className="bg-white dark:bg-slate-800 p-8 rounded-[2.5rem] border border-slate-100 dark:border-slate-700 shadow-sm space-y-6 animate-fade-in">
                                 <div className="flex items-center gap-3 mb-2">
                                     <div className="p-2 bg-indigo-50 dark:bg-indigo-900/30 rounded-lg">
@@ -6095,7 +6103,7 @@ export const SettingsManager: React.FC<SettingsManagerProps> = (props) => {
                             </div>
                         )}
 
-                        {generalSubTab === 'whatsapp' && props.currentUser.role === 'admin' && (
+                        {generalSubTab === 'whatsapp' && canManageBillingAndSms && (
                             <div className="bg-white dark:bg-slate-800 p-8 rounded-[2.5rem] border border-slate-100 dark:border-slate-700 shadow-sm space-y-6 animate-fade-in">
                                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-700">
                                     <div className="flex items-center gap-3">
