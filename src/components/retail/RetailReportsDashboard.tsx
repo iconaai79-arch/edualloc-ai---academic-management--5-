@@ -1997,6 +1997,151 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
                     </div>
                 </div>
 
+                {/* Graphical Visualizations (Stock Movement, Top Revenue & Payment Mix Donut) */}
+                {eodRows.length > 0 && (() => {
+                    const topChartRows = eodRows.slice(0, 8);
+                    const maxStockVal = Math.max(
+                        ...topChartRows.map(r => Math.max(r.openingStock, r.closingStock, r.soldToday)),
+                        1
+                    );
+                    const maxRevVal = Math.max(...topChartRows.map(r => r.totalSales), 1);
+
+                    const payEntries = Object.entries(paymentBreakdown).filter(([, v]) => v > 0);
+                    const totalPayAmt = payEntries.reduce((s, [, v]) => s + v, 0) || 1;
+                    const donutColors = ['#10b981', '#4f46e5', '#f59e0b', '#ec4899', '#06b6d4', '#8b5cf6'];
+                    const radius = 42;
+                    const circumference = 2 * Math.PI * radius;
+                    let runningOffset = 0;
+
+                    return (
+                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                            {/* Chart 1: Opening vs Sold vs Closing Grouped Bar Chart */}
+                            <div className="lg:col-span-5 bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm space-y-4">
+                                <div className="flex items-center justify-between gap-2">
+                                    <div>
+                                        <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-white">
+                                            Stock Movement (Opening vs Sold vs Closing)
+                                        </h4>
+                                        <p className="text-[10px] font-bold text-slate-400">Top {topChartRows.length} sold items</p>
+                                    </div>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-3 text-[10px] font-black uppercase">
+                                    <span className="flex items-center gap-1.5 text-slate-500"><span className="w-2.5 h-2.5 rounded-sm bg-slate-300 dark:bg-slate-600 inline-block" /> Opening</span>
+                                    <span className="flex items-center gap-1.5 text-indigo-600"><span className="w-2.5 h-2.5 rounded-sm bg-indigo-500 inline-block" /> Sold</span>
+                                    <span className="flex items-center gap-1.5 text-emerald-600"><span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block" /> Closing</span>
+                                </div>
+                                <div className="h-44 flex items-end justify-between gap-2 pt-4 border-b border-slate-100 dark:border-slate-700 pb-1">
+                                    {topChartRows.map(row => {
+                                        const openH = Math.max(4, Math.round((row.openingStock / maxStockVal) * 100));
+                                        const soldH = Math.max(4, Math.round((row.soldToday / maxStockVal) * 100));
+                                        const closeH = Math.max(row.closingStock > 0 ? 4 : 2, Math.round((row.closingStock / maxStockVal) * 100));
+                                        return (
+                                            <div key={row.id} className="flex-1 flex flex-col items-center h-full justify-end group relative min-w-0">
+                                                <div className="absolute -top-9 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity bg-slate-900 text-white text-[9px] font-black px-2 py-1 rounded-lg whitespace-nowrap z-20 pointer-events-none shadow-lg">
+                                                    {row.name.slice(0, 18)}: O:{row.openingStock} • S:{row.soldToday} • C:{row.closingStock}
+                                                </div>
+                                                <div className="w-full flex items-end justify-center gap-0.5 h-32">
+                                                    <div className="w-2.5 bg-slate-300 dark:bg-slate-600 rounded-t-sm transition-all" style={{ height: `${openH}%` }} />
+                                                    <div className="w-2.5 bg-indigo-500 rounded-t-sm transition-all" style={{ height: `${soldH}%` }} />
+                                                    <div className="w-2.5 bg-emerald-500 rounded-t-sm transition-all" style={{ height: `${closeH}%` }} />
+                                                </div>
+                                                <span className="text-[9px] font-bold text-slate-500 dark:text-slate-400 truncate w-full text-center mt-1.5" title={row.name}>
+                                                    {row.name.split(' ').slice(0, 2).join(' ')}
+                                                </span>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            {/* Chart 2: Top Sold Items by Revenue */}
+                            <div className="lg:col-span-4 bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm space-y-4">
+                                <div>
+                                    <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-white">
+                                        Revenue Contribution
+                                    </h4>
+                                    <p className="text-[10px] font-bold text-slate-400">Top earning items on {eodDate}</p>
+                                </div>
+                                <div className="space-y-3">
+                                    {topChartRows.slice(0, 6).map(row => {
+                                        const pct = Math.max(4, Math.round((row.totalSales / maxRevVal) * 100));
+                                        const share = totalRevenueEod > 0 ? Math.round((row.totalSales / totalRevenueEod) * 100) : 0;
+                                        return (
+                                            <div key={row.id} className="space-y-1">
+                                                <div className="flex items-center justify-between gap-2 text-[11px]">
+                                                    <span className="font-bold text-slate-700 dark:text-slate-200 truncate">{row.name}</span>
+                                                    <span className="font-black text-indigo-600 dark:text-indigo-400 shrink-0">
+                                                        KES {Math.round(row.totalSales).toLocaleString()} ({share}%)
+                                                    </span>
+                                                </div>
+                                                <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-700 overflow-hidden">
+                                                    <div
+                                                        className="h-full rounded-full bg-gradient-to-r from-indigo-600 to-violet-500 transition-all duration-700"
+                                                        style={{ width: `${pct}%` }}
+                                                    />
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            {/* Chart 3: Payment Mix SVG Donut */}
+                            <div className="lg:col-span-3 bg-white dark:bg-slate-800 p-6 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col justify-between space-y-4">
+                                <div>
+                                    <h4 className="text-xs font-black uppercase tracking-wider text-slate-900 dark:text-white">
+                                        Payment Mix
+                                    </h4>
+                                    <p className="text-[10px] font-bold text-slate-400">Cash vs M-Pesa &amp; others</p>
+                                </div>
+                                <div className="flex items-center justify-center relative py-1">
+                                    <svg viewBox="0 0 110 110" className="w-32 h-32 -rotate-90">
+                                        <circle cx="55" cy="55" r={radius} fill="none" stroke="currentColor" strokeWidth="14" className="text-slate-100 dark:text-slate-700" />
+                                        {payEntries.map(([method, amt], idx) => {
+                                            const frac = amt / totalPayAmt;
+                                            const dash = frac * circumference;
+                                            const segOffset = runningOffset;
+                                            runningOffset += dash;
+                                            return (
+                                                <circle
+                                                    key={method}
+                                                    cx="55"
+                                                    cy="55"
+                                                    r={radius}
+                                                    fill="none"
+                                                    stroke={donutColors[idx % donutColors.length]}
+                                                    strokeWidth="14"
+                                                    strokeDasharray={`${dash} ${circumference - dash}`}
+                                                    strokeDashoffset={-segOffset}
+                                                />
+                                            );
+                                        })}
+                                    </svg>
+                                    <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
+                                        <span className="text-[9px] font-black uppercase text-slate-400">Total</span>
+                                        <span className="text-xs font-black text-slate-900 dark:text-white">
+                                            KES {Math.round(totalRevenueEod).toLocaleString()}
+                                        </span>
+                                    </div>
+                                </div>
+                                <div className="space-y-1.5">
+                                    {payEntries.map(([method, amt], idx) => (
+                                        <div key={method} className="flex items-center justify-between text-[11px]">
+                                            <span className="flex items-center gap-1.5 font-bold uppercase text-slate-600 dark:text-slate-300">
+                                                <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ backgroundColor: donutColors[idx % donutColors.length] }} />
+                                                {method}
+                                            </span>
+                                            <span className="font-black text-slate-900 dark:text-white">
+                                                {Math.round((amt / totalPayAmt) * 100)}% • KES {Math.round(amt).toLocaleString()}
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                    );
+                })()}
+
                 {/* Itemized Sold-Only Opening vs Closing Table */}
                 <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm overflow-hidden">
                     <div className="overflow-x-auto">

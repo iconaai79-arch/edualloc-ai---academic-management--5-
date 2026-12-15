@@ -14524,10 +14524,57 @@ export const generateRetailEodSoldInventoryPdf = async (params: {
 
     y = (doc as any).lastAutoTable.finalY + 8;
 
-    // Payment Method Summary Box
+    // Vector Visual Chart: Top Sold Items Stock Movement (Opening vs Sold vs Closing)
+    const chartRows = rows.slice(0, 6);
+    if (chartRows.length > 0) {
+        if (y > 205) {
+            doc.addPage();
+            y = 20;
+        }
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9);
+        doc.setTextColor(15, 23, 42);
+        doc.text('GRAPHICAL STOCK MOVEMENT SUMMARY (OPENING VS SOLD VS CLOSING)', margin, y);
+        y += 4;
+
+        // Legend
+        doc.setFontSize(7.5);
+        doc.setFont('helvetica', 'normal');
+        doc.setFillColor(148, 163, 184); doc.rect(margin, y, 3.5, 3, 'F'); doc.text('Opening', margin + 5, y + 2.6);
+        doc.setFillColor(79, 70, 229); doc.rect(margin + 24, y, 3.5, 3, 'F'); doc.text('Sold Today', margin + 29, y + 2.6);
+        doc.setFillColor(16, 185, 129); doc.rect(margin + 52, y, 3.5, 3, 'F'); doc.text('Closing', margin + 57, y + 2.6);
+        y += 6;
+
+        const maxStock = Math.max(...chartRows.map(r => Math.max(r.openingStock, r.soldToday, r.closingStock)), 1);
+        const barAreaW = pageW - margin * 2 - 48;
+        chartRows.forEach(r => {
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(7.5);
+            doc.setTextColor(30, 41, 59);
+            doc.text(String(r.name || '').slice(0, 24), margin, y + 4.5);
+
+            const x0 = margin + 46;
+            const openW = Math.max(1.5, (r.openingStock / maxStock) * barAreaW);
+            const soldW = Math.max(1.5, (r.soldToday / maxStock) * barAreaW);
+            const closeW = Math.max(r.closingStock > 0 ? 1.5 : 0.5, (r.closingStock / maxStock) * barAreaW);
+
+            doc.setFillColor(148, 163, 184); doc.rect(x0, y, openW, 2.2, 'F');
+            doc.setFillColor(79, 70, 229); doc.rect(x0, y + 2.6, soldW, 2.2, 'F');
+            doc.setFillColor(16, 185, 129); doc.rect(x0, y + 5.2, closeW, 2.2, 'F');
+
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(6.5);
+            doc.setTextColor(100, 116, 139);
+            doc.text(`O:${r.openingStock} | S:${r.soldToday} | C:${r.closingStock}`, pageW - margin, y + 4.5, { align: 'right' });
+            y += 10;
+        });
+        y += 4;
+    }
+
+    // Payment Method Summary Box + Stacked Bar Visual
     const payEntries = Object.entries(totals.paymentBreakdown || {}).filter(([, v]) => v > 0);
     if (payEntries.length > 0) {
-        if (y > 235) {
+        if (y > 225) {
             doc.addPage();
             y = 20;
         }
@@ -14535,7 +14582,21 @@ export const generateRetailEodSoldInventoryPdf = async (params: {
         doc.setFontSize(9);
         doc.setTextColor(15, 23, 42);
         doc.text('END-OF-DAY COLLECTION SUMMARY BY PAYMENT METHOD', margin, y);
-        y += 3;
+        y += 3.5;
+
+        // Stacked horizontal bar
+        const totalPay = payEntries.reduce((s, [, v]) => s + v, 0) || 1;
+        const barW = pageW - margin * 2;
+        const palette: Array<[number, number, number]> = [[16, 185, 129], [79, 70, 229], [245, 158, 11], [236, 72, 153], [6, 182, 212]];
+        let curX = margin;
+        payEntries.forEach(([, amt], idx) => {
+            const w = (amt / totalPay) * barW;
+            const [r, g, b] = palette[idx % palette.length];
+            doc.setFillColor(r, g, b);
+            doc.rect(curX, y, w, 4.5, 'F');
+            curX += w;
+        });
+        y += 7;
         (doc as any).autoTable({
             startY: y,
             head: [['Payment Method', 'Amount Collected (KES)']],
