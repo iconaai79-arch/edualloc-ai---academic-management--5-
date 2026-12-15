@@ -2595,155 +2595,142 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                                 );
                             })()}
 
-                            {/* Seasonal Flash Sale Controls (off by default — auto-activates & auto-expires) */}
+                            {/* 📱 Device & Camera Technical Specifications Editor (for Phones / Electronics) */}
                             {!isEducation && (() => {
-                                const fs = ((formData as any).metadata?.flashSale || {}) as {
-                                    enabled?: boolean;
-                                    label?: string;
-                                    flashPrice?: number;
-                                    startAt?: string;
-                                    endAt?: string;
-                                    maxUnits?: number;
-                                };
-                                const isFlashEnabled = Boolean(fs.enabled);
-                                const label = fs.label || '🎄 Festive Flash Sale';
-                                const flashPrice = Number(fs.flashPrice || 0);
-                                const srp = Number(formData.srpPrice || 0);
-                                const savingsPct = srp > 0 && flashPrice > 0 && flashPrice < srp
-                                    ? Math.round(((srp - flashPrice) / srp) * 100)
-                                    : 0;
-                                const toLocalInput = (iso?: string, offsetHours = 0) => {
-                                    const d = iso ? new Date(iso) : new Date(Date.now() + offsetHours * 3600 * 1000);
-                                    if (isNaN(d.getTime())) return '';
-                                    const pad = (n: number) => String(n).padStart(2, '0');
-                                    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-                                };
-                                const startAtVal = fs.startAt ? toLocalInput(fs.startAt) : toLocalInput(undefined, 0);
-                                const endAtVal = fs.endAt ? toLocalInput(fs.endAt) : toLocalInput(undefined, 72);
-                                const maxUnits = Number(fs.maxUnits || 0);
-
-                                const updateFlash = (patch: Partial<typeof fs>) => {
+                                const specs = ((formData as any).metadata?.specs || {}) as Record<string, string>;
+                                const hasAnySpec = Object.values(specs).some(v => Boolean(String(v || '').trim()));
+                                const isTechCat = /phone|mobile|tablet|laptop|computer|electronic|gadget/i.test(String(formData.category || ''));
+                                const updateSpec = (key: string, val: string) => {
                                     setFormData(prev => ({
                                         ...prev,
                                         metadata: {
                                             ...((prev as any).metadata || {}),
-                                            flashSale: {
-                                                enabled: isFlashEnabled,
-                                                label,
-                                                flashPrice,
-                                                startAt: fs.startAt || new Date().toISOString(),
-                                                endAt: fs.endAt || new Date(Date.now() + 72 * 3600 * 1000).toISOString(),
-                                                maxUnits,
-                                                ...patch
+                                            specs: {
+                                                ...(((prev as any).metadata?.specs) || {}),
+                                                [key]: val
                                             }
                                         }
                                     }));
                                 };
-
                                 return (
-                                    <div className="pt-4 border-t border-slate-100 dark:border-slate-700 space-y-3">
-                                        <div className="flex items-center justify-between gap-3">
+                                    <details open={hasAnySpec || isTechCat} className="pt-4 border-t border-slate-100 dark:border-slate-700 group">
+                                        <summary className="cursor-pointer list-none flex items-center justify-between gap-2 select-none">
                                             <div>
-                                                <label className="text-[10px] font-black uppercase tracking-widest text-rose-600 dark:text-rose-400 flex items-center gap-1.5">
-                                                    ⚡ Seasonal Flash Sale
-                                                </label>
+                                                <span className="text-[10px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400">
+                                                    📱 Device &amp; Camera Specifications
+                                                </span>
                                                 <p className="text-[10px] text-slate-400 font-medium mt-0.5">
-                                                    Time-limited deal with live countdown on Marketplace. Automatically reverts to normal price when expired.
+                                                    Auto-filled from Excel phone sheets and displayed on Marketplace spec cards &amp; AI comparisons.
                                                 </p>
                                             </div>
-                                            <button
-                                                type="button"
-                                                onClick={() => updateFlash({ enabled: !isFlashEnabled })}
-                                                className={`px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all shrink-0 ${
-                                                    isFlashEnabled
-                                                        ? 'bg-gradient-to-r from-rose-600 to-orange-500 text-white border-rose-500 shadow-sm'
-                                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'
-                                                }`}
-                                            >
-                                                {isFlashEnabled ? '⚡ Flash Sale Active' : 'No Flash Sale'}
-                                            </button>
-                                        </div>
-
-                                        {isFlashEnabled && (
-                                            <div className="p-4 rounded-2xl bg-rose-50/60 dark:bg-rose-950/20 border border-rose-200/70 dark:border-rose-900/40 space-y-3">
-                                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                                    <div className="space-y-1">
-                                                        <label className="text-[9px] font-black uppercase tracking-widest text-slate-500">
-                                                            Season / Campaign Title
-                                                        </label>
-                                                        <input
-                                                            type="text"
-                                                            list="flash-season-presets"
-                                                            value={label}
-                                                            onChange={e => updateFlash({ label: e.target.value })}
-                                                            placeholder="e.g. Festive Flash Sale"
-                                                            className="w-full px-3 py-2.5 bg-white dark:bg-slate-900 border border-rose-200 dark:border-slate-700 rounded-xl text-xs font-bold"
-                                                        />
-                                                        <datalist id="flash-season-presets">
-                                                            <option value="🎄 Festive Flash Sale" />
-                                                            <option value="🎒 Back-to-School Deal" />
-                                                            <option value="🔥 Black Friday Flash" />
-                                                            <option value="💸 Payday Flash Deal" />
-                                                            <option value="⚡ Weekend Mega Sale" />
-                                                            <option value="💝 Valentine's Special" />
-                                                            <option value="🐣 Easter Flash Sale" />
-                                                        </datalist>
-                                                    </div>
-
-                                                    <div className="space-y-1">
-                                                        <label className="text-[9px] font-black uppercase tracking-widest text-slate-500">
-                                                            Flash Sale Price (KES) {savingsPct > 0 ? `• Save ${savingsPct}%` : ''}
-                                                        </label>
-                                                        <input
-                                                            type="number"
-                                                            min={1}
-                                                            value={flashPrice || ''}
-                                                            onChange={e => updateFlash({ flashPrice: Math.max(0, Number(e.target.value) || 0) })}
-                                                            placeholder={srp > 0 ? `Below KES ${srp.toLocaleString()}` : 'Enter flash price'}
-                                                            className="w-full px-3 py-2.5 bg-white dark:bg-slate-900 border border-rose-200 dark:border-slate-700 rounded-xl text-xs font-black text-rose-600"
-                                                        />
-                                                        {srp > 0 && flashPrice >= srp && (
-                                                            <p className="text-[10px] font-bold text-amber-600">
-                                                                Set below selling price (KES {srp.toLocaleString()}) to activate discount.
-                                                            </p>
-                                                        )}
-                                                    </div>
-                                                </div>
-
-                                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                                                    <div className="space-y-1">
-                                                        <label className="text-[9px] font-black uppercase tracking-widest text-slate-500">Starts At</label>
-                                                        <input
-                                                            type="datetime-local"
-                                                            value={startAtVal}
-                                                            onChange={e => updateFlash({ startAt: e.target.value ? new Date(e.target.value).toISOString() : undefined })}
-                                                            className="w-full px-2.5 py-2 bg-white dark:bg-slate-900 border border-rose-200 dark:border-slate-700 rounded-xl text-[11px] font-bold"
-                                                        />
-                                                    </div>
-                                                    <div className="space-y-1">
-                                                        <label className="text-[9px] font-black uppercase tracking-widest text-slate-500">Ends At (Auto-Expiry)</label>
-                                                        <input
-                                                            type="datetime-local"
-                                                            value={endAtVal}
-                                                            onChange={e => updateFlash({ endAt: e.target.value ? new Date(e.target.value).toISOString() : undefined })}
-                                                            className="w-full px-2.5 py-2 bg-white dark:bg-slate-900 border border-rose-200 dark:border-slate-700 rounded-xl text-[11px] font-bold"
-                                                        />
-                                                    </div>
-                                                    <div className="space-y-1">
-                                                        <label className="text-[9px] font-black uppercase tracking-widest text-slate-500">Flash Unit Cap (0 = Unlimited)</label>
-                                                        <input
-                                                            type="number"
-                                                            min={0}
-                                                            value={maxUnits}
-                                                            onChange={e => updateFlash({ maxUnits: Math.max(0, Number(e.target.value) || 0) })}
-                                                            placeholder="0"
-                                                            className="w-full px-2.5 py-2 bg-white dark:bg-slate-900 border border-rose-200 dark:border-slate-700 rounded-xl text-xs font-black"
-                                                        />
-                                                    </div>
+                                            <span className="text-[10px] font-black uppercase text-slate-400 group-open:rotate-180 transition-transform">▼</span>
+                                        </summary>
+                                        <div className="mt-3 p-4 rounded-2xl bg-indigo-50/40 dark:bg-indigo-950/20 border border-indigo-100 dark:border-indigo-900/40 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                            <div>
+                                                <label className="text-[9px] font-black uppercase tracking-widest text-slate-500">Rear Camera System</label>
+                                                <input
+                                                    type="text"
+                                                    value={specs.rearCamera || ''}
+                                                    onChange={e => updateSpec('rearCamera', e.target.value)}
+                                                    placeholder="e.g. 200MP Main + 50MP UW + 50MP 5x"
+                                                    className="w-full mt-1 px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="text-[9px] font-black uppercase tracking-widest text-slate-500">Front Camera</label>
+                                                <input
+                                                    type="text"
+                                                    value={specs.frontCamera || ''}
+                                                    onChange={e => updateSpec('frontCamera', e.target.value)}
+                                                    placeholder="e.g. 32MP Wide / 18MP Center Stage"
+                                                    className="w-full mt-1 px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="text-[9px] font-black uppercase tracking-widest text-slate-500">Display Size &amp; Panel</label>
+                                                <div className="grid grid-cols-3 gap-1.5 mt-1">
+                                                    <input
+                                                        type="text"
+                                                        value={specs.displaySize || ''}
+                                                        onChange={e => updateSpec('displaySize', e.target.value)}
+                                                        placeholder='6.90"'
+                                                        className="col-span-1 px-2.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                                                    />
+                                                    <input
+                                                        type="text"
+                                                        value={specs.displayPanel || ''}
+                                                        onChange={e => updateSpec('displayPanel', e.target.value)}
+                                                        placeholder="LTPO OLED, 120Hz"
+                                                        className="col-span-2 px-2.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                                                    />
                                                 </div>
                                             </div>
-                                        )}
-                                    </div>
+                                            <div>
+                                                <label className="text-[9px] font-black uppercase tracking-widest text-slate-500">Processor / Chipset</label>
+                                                <input
+                                                    type="text"
+                                                    value={specs.processor || ''}
+                                                    onChange={e => updateSpec('processor', e.target.value)}
+                                                    placeholder="e.g. Snapdragon 8 Elite Gen 5"
+                                                    className="w-full mt-1 px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                                                />
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <div>
+                                                    <label className="text-[9px] font-black uppercase tracking-widest text-slate-500">RAM</label>
+                                                    <input
+                                                        type="text"
+                                                        value={specs.ramGb || ''}
+                                                        onChange={e => updateSpec('ramGb', e.target.value)}
+                                                        placeholder="e.g. 16GB"
+                                                        className="w-full mt-1 px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label className="text-[9px] font-black uppercase tracking-widest text-slate-500">Storage</label>
+                                                    <input
+                                                        type="text"
+                                                        value={specs.storageGb || ''}
+                                                        onChange={e => updateSpec('storageGb', e.target.value)}
+                                                        placeholder="e.g. 512GB / 1TB"
+                                                        className="w-full mt-1 px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                                                    />
+                                                </div>
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <div>
+                                                    <label className="text-[9px] font-black uppercase tracking-widest text-slate-500">Battery</label>
+                                                    <input
+                                                        type="text"
+                                                        value={specs.batteryMah || ''}
+                                                        onChange={e => updateSpec('batteryMah', e.target.value)}
+                                                        placeholder="e.g. 5,200 mAh"
+                                                        className="w-full mt-1 px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label className="text-[9px] font-black uppercase tracking-widest text-slate-500">Fast Charging</label>
+                                                    <input
+                                                        type="text"
+                                                        value={specs.fastChargingW || ''}
+                                                        onChange={e => updateSpec('fastChargingW', e.target.value)}
+                                                        placeholder="e.g. 60W"
+                                                        className="w-full mt-1 px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                                                    />
+                                                </div>
+                                            </div>
+                                            <div className="sm:col-span-2">
+                                                <label className="text-[9px] font-black uppercase tracking-widest text-slate-500">Operating System</label>
+                                                <input
+                                                    type="text"
+                                                    value={specs.os || ''}
+                                                    onChange={e => updateSpec('os', e.target.value)}
+                                                    placeholder="e.g. Android 16 (One UI 9) / iOS 27"
+                                                    className="w-full mt-1 px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold"
+                                                />
+                                            </div>
+                                        </div>
+                                    </details>
                                 );
                             })()}
 

@@ -10,7 +10,7 @@ import * as XLSX from 'xlsx';
 
 type RetailInventoryMappingField = 'name' | 'brand' | 'category' | 'subCategory' | 'sku' | 'barcode' | 'srpPrice' | 'costPrice' | 'quantity' | 'unit' | 'description';
 const ALL_RETAIL_MAPPING_FIELDS: RetailInventoryMappingField[] = ['name', 'brand', 'category', 'subCategory', 'sku', 'barcode', 'srpPrice', 'costPrice', 'quantity', 'unit', 'description'];
-const REQUIRED_RETAIL_MAPPING_FIELDS: RetailInventoryMappingField[] = ['name', 'srpPrice'];
+const REQUIRED_RETAIL_MAPPING_FIELDS: RetailInventoryMappingField[] = ['name'];
 
 interface SmartRetailInventoryImporterModalProps {
     onClose: () => void;
@@ -153,13 +153,13 @@ export const SmartRetailInventoryImporterModal: React.FC<SmartRetailInventoryImp
                     : (defaultCategory || 'General');
                 const subCategory = userMapping.subCategory ? String(row[userMapping.subCategory] ?? '').trim() : '';
 
-                const parsedPrice = parsePriceNum(row[userMapping.srpPrice!]);
-                const srpPrice = !isNaN(parsedPrice) ? Math.round(parsedPrice * (priceMultiplier || 1)) : NaN;
+                const parsedPrice = userMapping.srpPrice ? parsePriceNum(row[userMapping.srpPrice]) : 0;
+                const srpPrice = !isNaN(parsedPrice) && parsedPrice > 0 ? Math.round(parsedPrice * (priceMultiplier || 1)) : 0;
                 const parsedQty = userMapping.quantity ? parseFloat(String(row[userMapping.quantity] ?? '')) : defaultQuantity;
                 const quantity = !isNaN(parsedQty) ? parsedQty : defaultQuantity;
 
-                if (!fullName || !category || isNaN(srpPrice)) {
-                    throw new Error("Missing or invalid required fields (Name, Category, or Price).");
+                if (!fullName || !category) {
+                    throw new Error("Missing required fields (Model/Product Name or Category).");
                 }
 
                 const sku = userMapping.sku ? String(row[userMapping.sku] || '') : '';
@@ -167,30 +167,48 @@ export const SmartRetailInventoryImporterModal: React.FC<SmartRetailInventoryImp
                 const costPrice = userMapping.costPrice ? parsePriceNum(row[userMapping.costPrice]) || 0 : 0;
                 const unit = userMapping.unit ? String(row[userMapping.unit] || 'pcs') : 'pcs';
 
-                // Extract optional phone/hardware specs for faceted marketplace filtering
+                // Extract optional phone/hardware specs for faceted marketplace filtering & spec sheets
                 const os = findRowVal(row, /operating\s*system|^os$/);
                 const displaySize = findRowVal(row, /display\s*size/);
                 const displayPanel = findRowVal(row, /display\s*panel|refresh\s*rate/);
                 const processor = findRowVal(row, /processor|chipset|cpu/);
-                const ramGb = findRowVal(row, /^ram\b/);
-                const storageGb = findRowVal(row, /storage/);
+                const ramGbRaw = findRowVal(row, /^ram\b/);
+                const storageGbRaw = findRowVal(row, /storage/);
                 const rearCamera = findRowVal(row, /rear\s*camera/);
                 const frontCamera = findRowVal(row, /front\s*camera/);
-                const batteryMah = findRowVal(row, /battery/);
-                const fastChargingW = findRowVal(row, /charging/);
-                const hasSpecs = Boolean(os || displaySize || displayPanel || processor || ramGb || storageGb || rearCamera || batteryMah);
+                const batteryMahRaw = findRowVal(row, /battery/);
+                const fastChargingWRaw = findRowVal(row, /charging/);
+                const hasSpecs = Boolean(os || displaySize || displayPanel || processor || ramGbRaw || storageGbRaw || rearCamera || frontCamera || batteryMahRaw);
+
+                // Normalize storage (e.g. 1,024 -> 1TB, 2,048 -> 2TB)
+                const formatStorage = (raw: string) => {
+                    if (!raw) return '';
+                    if (/tb/i.test(raw)) return raw;
+                    const num = parseFloat(raw.replace(/[^0-9.]/g, ''));
+                    if (Number.isFinite(num) && num >= 1024 && num % 1024 === 0) {
+                        return `${num / 1024}TB`;
+                    }
+                    return /gb/i.test(raw) ? raw : `${raw}GB`;
+                };
+
+                // Extract primary rear camera MP (e.g. 200MP, 108MP, 50MP, 48MP)
+                const mpMatches = rearCamera ? rearCamera.match(/(\d+(?:\.\d+)?)\s*mp/gi) : null;
+                const maxRearMp = mpMatches
+                    ? Math.max(...mpMatches.map(m => parseFloat(m.replace(/[^0-9.]/g, '')) || 0))
+                    : 0;
 
                 const specsObj = hasSpecs ? {
                     ...(os ? { os } : {}),
-                    ...(displaySize ? { displaySize: `${displaySize}"` } : {}),
+                    ...(displaySize ? { displaySize: displaySize.includes('"') ? displaySize : `${displaySize}"` } : {}),
                     ...(displayPanel ? { displayPanel } : {}),
                     ...(processor ? { processor } : {}),
-                    ...(ramGb ? { ramGb: /gb/i.test(ramGb) ? ramGb : `${ramGb}GB` } : {}),
-                    ...(storageGb ? { storageGb: /gb|tb/i.test(storageGb) ? storageGb : `${storageGb}GB` } : {}),
+                    ...(ramGbRaw ? { ramGb: /gb/i.test(ramGbRaw) ? ramGbRaw : `${ramGbRaw}GB` } : {}),
+                    ...(storageGbRaw ? { storageGb: formatStorage(storageGbRaw) } : {}),
                     ...(rearCamera ? { rearCamera } : {}),
+                    ...(maxRearMp > 0 ? { rearCameraMp: `${maxRearMp}MP` } : {}),
                     ...(frontCamera ? { frontCamera } : {}),
-                    ...(batteryMah ? { batteryMah: /mah/i.test(batteryMah) ? batteryMah : `${batteryMah} mAh` } : {}),
-                    ...(fastChargingW ? { fastChargingW: /w/i.test(fastChargingW) ? fastChargingW : `${fastChargingW}W` } : {}),
+                    ...(batteryMahRaw ? { batteryMah: /mah/i.test(batteryMahRaw) ? batteryMahRaw : `${batteryMahRaw} mAh` } : {}),
+                    ...(fastChargingWRaw ? { fastChargingW: /w/i.test(fastChargingWRaw) ? fastChargingWRaw : `${fastChargingWRaw}W` } : {}),
                 } : undefined;
 
                 const mappedDesc = userMapping.description ? String(row[userMapping.description] || '') : '';
@@ -224,7 +242,7 @@ export const SmartRetailInventoryImporterModal: React.FC<SmartRetailInventoryImp
                         ...(specsObj ? { specs: specsObj } : {}),
                     },
                     institutionId,
-                    marketplaceEnabled: true,
+                    marketplaceEnabled: srpPrice > 0,
                     lastUpdated: new Date().toISOString()
                 });
 

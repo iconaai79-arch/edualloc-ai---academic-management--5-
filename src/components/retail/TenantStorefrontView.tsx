@@ -1415,6 +1415,34 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                                                 </p>
                                             )}
 
+                                            {/* Compact Hardware & Camera Spec Chips */}
+                                            {(() => {
+                                                const sp = getProductSpecs(product);
+                                                const camChip = sp.rearCameraMp || (sp.rearCamera ? String(sp.rearCamera).match(/\d+\s*MP/i)?.[0] : '');
+                                                const memChip = sp.ramGb && sp.storageGb ? `${sp.ramGb}/${sp.storageGb}` : (sp.ramGb || sp.storageGb || '');
+                                                const batChip = sp.batteryMah ? `${String(sp.batteryMah).replace(/\s*mAh/i, '')}mAh${sp.fastChargingW ? ` • ${sp.fastChargingW}` : ''}` : '';
+                                                if (!camChip && !memChip && !batChip) return null;
+                                                return (
+                                                    <div className="flex flex-wrap gap-1.5 mt-2">
+                                                        {camChip && (
+                                                            <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[9px] font-black">
+                                                                📷 {camChip}
+                                                            </span>
+                                                        )}
+                                                        {memChip && (
+                                                            <span className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-[9px] font-black">
+                                                                💾 {memChip}
+                                                            </span>
+                                                        )}
+                                                        {batChip && (
+                                                            <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[9px] font-black">
+                                                                🔋 {batChip}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })()}
+
                                             {/* Wholesale Tiered Price Preview */}
                                             <div className="mt-3 bg-[#FFF9F5] dark:bg-orange-950/20 p-2.5 rounded-2xl border border-orange-200/60 dark:border-orange-900/40">
                                                 <div className="flex items-baseline justify-between">
@@ -1701,6 +1729,36 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                                         {selectedProduct.description || 'Verified authentic wholesale stock from authorized agency catalog.'}
                                     </p>
                                 </div>
+
+                                {/* 📱 Full Technical Specifications Sheet (Camera, Display, Chipset, Battery, OS) */}
+                                {(() => {
+                                    const sp = getProductSpecs(selectedProduct);
+                                    const specRows = [
+                                        sp.rearCamera ? { icon: '📷', label: 'Rear Camera', value: sp.rearCamera } : null,
+                                        sp.frontCamera ? { icon: '🤳', label: 'Front Camera', value: sp.frontCamera } : null,
+                                        (sp.displaySize || sp.displayPanel) ? { icon: '🖥️', label: 'Display', value: [sp.displaySize, sp.displayPanel].filter(Boolean).join(' • ') } : null,
+                                        sp.processor ? { icon: '⚙️', label: 'Processor / Chipset', value: sp.processor } : null,
+                                        (sp.ramGb || sp.storageGb) ? { icon: '💾', label: 'Memory & Storage', value: [sp.ramGb ? `${sp.ramGb} RAM` : '', sp.storageGb ? `${sp.storageGb} Storage` : ''].filter(Boolean).join(' • ') } : null,
+                                        (sp.batteryMah || sp.fastChargingW) ? { icon: '🔋', label: 'Battery & Charging', value: [sp.batteryMah, sp.fastChargingW ? `${sp.fastChargingW} Fast Charge` : ''].filter(Boolean).join(' • ') } : null,
+                                        sp.os ? { icon: '📱', label: 'Operating System', value: sp.os } : null,
+                                    ].filter(Boolean) as Array<{ icon: string; label: string; value: string }>;
+                                    if (specRows.length === 0) return null;
+                                    return (
+                                        <div className="bg-slate-50 dark:bg-slate-900/70 p-5 rounded-3xl border border-slate-200/80 dark:border-slate-800 space-y-3">
+                                            <h4 className="text-xs font-black uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                                                📱 Full Technical Specifications
+                                            </h4>
+                                            <div className="divide-y divide-slate-200/70 dark:divide-slate-800">
+                                                {specRows.map(row => (
+                                                    <div key={row.label} className="py-2 flex flex-col sm:flex-row sm:items-start justify-between gap-1 text-xs">
+                                                        <span className="font-bold text-slate-400 shrink-0">{row.icon} {row.label}</span>
+                                                        <span className="font-bold text-slate-800 dark:text-slate-100 sm:text-right">{row.value}</span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    );
+                                })()}
 
                                 {/* Per-Product Pricing / Discount Box */}
                                 {(() => {
