@@ -60,7 +60,7 @@ const loadImage = (url: string | null | undefined, timeoutMs: number = 7000): Pr
                 clearTimeout(timer);
                 try {
                     pdfImageCache.set(safeUrl, img);
-                } catch (e) {}
+                } catch (e) { }
                 resolve(img);
             }
         };
@@ -77,7 +77,7 @@ const loadImage = (url: string | null | undefined, timeoutMs: number = 7000): Pr
                             if (!settled) {
                                 settled = true;
                                 clearTimeout(timer);
-                                try { pdfImageCache.set(safeUrl, svgImg); } catch (e) {}
+                                try { pdfImageCache.set(safeUrl, svgImg); } catch (e) { }
                                 resolve(svgImg);
                             }
                         };
@@ -91,7 +91,7 @@ const loadImage = (url: string | null | undefined, timeoutMs: number = 7000): Pr
                         };
                         svgImg.src = base64Fallback;
                         return;
-                    } catch (_) {}
+                    } catch (_) { }
                 }
 
                 if (!isDataOrBlob) {
@@ -102,7 +102,7 @@ const loadImage = (url: string | null | undefined, timeoutMs: number = 7000): Pr
                             clearTimeout(timer);
                             try {
                                 pdfImageCache.set(safeUrl, fallbackImg);
-                            } catch (e) {}
+                            } catch (e) { }
                             resolve(fallbackImg);
                         }
                     };
@@ -406,8 +406,8 @@ export const generateInvoicePdfDataUri = async (
     const doc = new lib.jsPDF();
 
     // Load branding configurations
-    const letterConfig = isPlatformInvoice 
-        ? companyDetails?.letterheadConfig 
+    const letterConfig = isPlatformInvoice
+        ? companyDetails?.letterheadConfig
         : (institution?.letterheadConfig || companyDetails?.letterheadConfig);
     const headerImgUrl = letterConfig?.headerImageUrl || institution?.letterheadConfig?.headerImageUrl || institution?.headerImageUrl || (institution as any)?.header_image_url || (institution as any)?.letterheadImageUrl || companyDetails?.letterheadConfig?.headerImageUrl || companyDetails?.headerImageUrl || (companyDetails as any)?.header_image_url || null;
     const footerImgUrl = letterConfig?.footerImageUrl || institution?.letterheadConfig?.footerImageUrl || institution?.footerImageUrl || (institution as any)?.footer_image_url || companyDetails?.letterheadConfig?.footerImageUrl || companyDetails?.footerImageUrl || (companyDetails as any)?.footer_image_url || null;
@@ -437,11 +437,11 @@ export const generateInvoicePdfDataUri = async (
 
     // Create Page Header with Letterhead Cascade
     const tableStartY = createPdfWithLetterhead(
-        doc, 
-        'SALES INVOICE', 
-        companyDetails, 
-        issuerInstitution, 
-        logoImg, 
+        doc,
+        'SALES INVOICE',
+        companyDetails,
+        issuerInstitution,
+        logoImg,
         headerImg
     );
     const margin = 14;
@@ -490,7 +490,7 @@ export const generateInvoicePdfDataUri = async (
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
     doc.setTextColor(71, 85, 105);
-    
+
     const student = (invoice as any).student;
     if (student) {
         doc.text('BILL TO (STUDENT)', pageWidth / 2 + 6, tableStartY + 1);
@@ -519,10 +519,10 @@ export const generateInvoicePdfDataUri = async (
 
     // Main line items table
     const head = [['#', 'DESCRIPTION / BILLABLE ITEM', 'QTY', `UNIT PRICE (${docCurrency})`, `TOTAL AMOUNT (${docCurrency})`]];
-    const rawItems: any[] = Array.isArray(invoice?.items) 
-        ? invoice.items 
-        : (typeof (invoice as any)?.items === 'string' 
-            ? (() => { try { return JSON.parse((invoice as any).items); } catch { return []; } })() 
+    const rawItems: any[] = Array.isArray(invoice?.items)
+        ? invoice.items
+        : (typeof (invoice as any)?.items === 'string'
+            ? (() => { try { return JSON.parse((invoice as any).items); } catch { return []; } })()
             : []);
 
     const body = rawItems.map((item: any, index: number) => {
@@ -570,9 +570,9 @@ export const generateInvoicePdfDataUri = async (
     doc.line(margin, finalY + 5, pageWidth - margin, finalY + 5);
 
     const invCurrency = invoice?.currency || 'KES';
-    const subtotalAmount = Number(invoice?.subtotal !== undefined 
-        ? invoice.subtotal 
-        : (rawItems.length > 0 
+    const subtotalAmount = Number(invoice?.subtotal !== undefined
+        ? invoice.subtotal
+        : (rawItems.length > 0
             ? rawItems.reduce((sum: number, it: any) => {
                 const qty = Number(it.quantity) || 1;
                 const amt = Number(it.amount);
@@ -586,11 +586,11 @@ export const generateInvoicePdfDataUri = async (
             : Number(invoice?.totalAmount || 0))) || 0;
 
     const taxRateVal = invoice?.taxRate !== undefined ? Number(invoice.taxRate) : 0;
-    const taxAmountVal = Number(invoice?.taxAmount !== undefined 
-        ? invoice.taxAmount 
+    const taxAmountVal = Number(invoice?.taxAmount !== undefined
+        ? invoice.taxAmount
         : Math.round((subtotalAmount * taxRateVal) / 100)) || 0;
-    const totalAmountVal = Number(invoice?.totalAmount !== undefined 
-        ? invoice.totalAmount 
+    const totalAmountVal = Number(invoice?.totalAmount !== undefined
+        ? invoice.totalAmount
         : (subtotalAmount + taxAmountVal)) || 0;
 
     doc.setFont('helvetica', 'normal');
@@ -612,7 +612,7 @@ export const generateInvoicePdfDataUri = async (
     const totalBoxY = finalY + 21;
     doc.setFillColor(239, 246, 255); // Indigo-50
     doc.roundedRect(pageWidth - margin - 80, totalBoxY, 80, 11, 1, 1, 'F');
-    
+
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.5);
     doc.setTextColor(79, 70, 229); // Indigo-600 (Primary accent)
@@ -628,7 +628,7 @@ export const generateInvoicePdfDataUri = async (
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(100, 116, 139);
-    const instructionsText = companyDetails?.paymentInstructions || 
+    const instructionsText = companyDetails?.paymentInstructions ||
         `Please complete settlement of this invoice using the official system Paybill:\nPaybill Number: ${companyDetails?.mpesaConfig?.paybillNumber || 'N/A'}  |  Account Name: [Institution Code / Invoice Number]`;
     const splitInstructions = doc.splitTextToSize(instructionsText, pageWidth - (margin * 2));
     doc.text(splitInstructions, margin, instructionsY + 6);
@@ -640,7 +640,7 @@ export const generateInvoicePdfDataUri = async (
         sigBaseY = 48;
     }
     drawPdfStampImage(doc, stampImg, pageWidth - margin - 25, sigBaseY - 12, 34, 34);
-    
+
     doc.setDrawColor(148, 163, 184); // Slate-400
     doc.setLineWidth(0.4);
     doc.line(pageWidth - margin - 50, sigBaseY + 6, pageWidth - margin, sigBaseY + 6);
@@ -691,7 +691,7 @@ const renderReceiptPageOnDoc = (
                 try {
                     const gState = new (doc as any).GState({ opacity: 0.08 });
                     (doc as any).setGState(gState);
-                } catch (_) {}
+                } catch (_) { }
             }
             doc.setFont('helvetica', 'bold');
             doc.setFontSize(60);
@@ -748,7 +748,7 @@ const renderReceiptPageOnDoc = (
     doc.setTextColor(30, 41, 59); // Slate-800
     doc.text(`Receipt Reference :  ${receipt?.receiptNumber || 'N/A'}`, margin + 6, tableStartY + 7);
     doc.text(`Payment Date      :  ${receipt?.paymentDate ? new Date(receipt.paymentDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'N/A'}`, margin + 6, tableStartY + 13);
-    
+
     // Payment status badge with colored background and text
     doc.text('Payment Status    :  ', margin + 6, tableStartY + 19);
     const badgeX = margin + 31;
@@ -799,7 +799,7 @@ const renderReceiptPageOnDoc = (
     let rawItems: any[] = [];
     const possibleItems = (receipt as any).allocations || (receipt as any).voteheadsBreakdown || (receipt as any).voteHeadBreakdown || (receipt as any).items || (receipt as any).voteheads;
     if (typeof possibleItems === 'string') {
-        try { rawItems = JSON.parse(possibleItems); } catch (e) {}
+        try { rawItems = JSON.parse(possibleItems); } catch (e) { }
     } else if (Array.isArray(possibleItems)) {
         rawItems = possibleItems;
     }
@@ -870,7 +870,7 @@ const renderReceiptPageOnDoc = (
     const totalBoxY = finalY + 18;
     doc.setFillColor(240, 253, 250); // Teal-50
     doc.roundedRect(pageWidth - margin - 80, totalBoxY, 80, 10, 1, 1, 'F');
-    
+
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     doc.setTextColor(13, 148, 136); // Teal-600
@@ -890,7 +890,7 @@ const renderReceiptPageOnDoc = (
 
     // Professional Stamp & Authorized Signature section (Bottom Left)
     const sigBaseY = pageHeight - 55;
-    
+
     // Draw fine stamp if available
     if (stampImg) {
         const stampWidth = 26;
@@ -898,11 +898,11 @@ const renderReceiptPageOnDoc = (
         // Draw centered on the line Y
         doc.addImage(stampImg, 'PNG', margin + 12, sigBaseY - 14, stampWidth, stampHeight);
     }
-    
+
     doc.setDrawColor(148, 163, 184); // Slate-400
     doc.setLineWidth(0.4);
     doc.line(margin, sigBaseY + 6, margin + 50, sigBaseY + 6);
-    
+
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(100, 116, 139);
@@ -946,7 +946,7 @@ export const generateReceiptPdfDataUri = async (
     const letterConfig = institution?.letterheadConfig || companyDetails?.letterheadConfig;
     const headerImg = letterConfig?.headerImageUrl ? await loadImage(letterConfig.headerImageUrl) : null;
     const footerImg = letterConfig?.footerImageUrl ? await loadImage(letterConfig.footerImageUrl) : null;
-    
+
     // Dynamic Kenyan Stamp generation matching physical rubber dater stamp (never fall back to Super Admin stamp for an institution)
     const { stampLetterConfig: receiptStampConfig, uploadedStampUrl: fallbackReceiptStampUrl } = getInstitutionStampSources(institution, companyDetails, false);
     if (studentInfo && studentInfo.photoUrl && !studentInfo.photoData && (letterConfig as any)?.showStudentPhotoOnStatements !== false) {
@@ -992,8 +992,8 @@ export const generateCombinedReceiptsPdfDataUri = async (
             name?: string;
             admNo?: string;
             studentClass?: string;
-        photoUrl?: string | null;
-        photoData?: string | null;
+            photoUrl?: string | null;
+            photoData?: string | null;
         };
     }>,
     institution: Institution,
@@ -1024,7 +1024,7 @@ export const generateCombinedReceiptsPdfDataUri = async (
             doc.addPage();
         }
         const entry = receiptEntries[i];
-        
+
         // Resolve dynamic stamp image for this receipt's payment date
         let currentStampImg = defaultStampImg;
         if (batchStampConfig?.showStamp !== false && batchStampConfig?.stampConfig?.mode !== 'none') {
@@ -1070,7 +1070,7 @@ export const generateCombinedReceiptsPdfDataUri = async (
                 const label = `${sName}${sAdm ? ` (${sAdm})` : ''} - #${rNum}`;
                 (doc as any).outline.add(null, label, { pageNumber: i + 1 });
             }
-        } catch (_) {}
+        } catch (_) { }
 
         if (onProgress) {
             onProgress(i + 1, total);
@@ -1095,8 +1095,8 @@ export const downloadCombinedReceiptsPdf = async (
             name?: string;
             admNo?: string;
             studentClass?: string;
-        photoUrl?: string | null;
-        photoData?: string | null;
+            photoUrl?: string | null;
+            photoData?: string | null;
         };
     }>,
     institution: Institution,
@@ -1178,7 +1178,7 @@ export const generateCarInvoicePdfDataUri = async (
             doc.setFont('helvetica', 'bold');
             doc.text('TOTAL PAYABLE:', pageWidth - margin - 85, finalY + 15);
             doc.text(`KES ${invoice.totalAmount?.toLocaleString()}`, pageWidth - margin, finalY + 15, { align: 'right' });
-            
+
             doc.setFontSize(10);
             doc.text('CLIENT DETAILS:', margin, finalY + 15);
             doc.setFont('helvetica', 'normal');
@@ -1275,7 +1275,7 @@ export const generateCarSaleAgreementPdfDataUri = async (
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(12);
     doc.text('1. PARTIES TO THE AGREEMENT', margin, tableStartY + 10);
-    
+
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(10);
     doc.text(`SELLER: ${institution.name}`, margin, tableStartY + 18);
@@ -1285,7 +1285,7 @@ export const generateCarSaleAgreementPdfDataUri = async (
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(12);
     doc.text('2. VEHICLE DESCRIPTION', margin, tableStartY + 45);
-    
+
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(10);
     doc.text(`Make/Model: ${listing.year} ${listing.make} ${listing.model}`, margin, tableStartY + 53);
@@ -1296,11 +1296,11 @@ export const generateCarSaleAgreementPdfDataUri = async (
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(12);
     doc.text('3. FINANCIAL TERMS', margin, tableStartY + 86);
-    
+
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(10);
     doc.text(`Total Sale Price: KES ${invoice.totalAmount?.toLocaleString()}`, margin, tableStartY + 94);
-    
+
     if (invoice.isInstallment) {
         doc.text(`Payment Mode: Installment Plan`, margin, tableStartY + 100);
         doc.text(`Frequency: ${invoice.installmentFrequency}`, margin, tableStartY + 106);
@@ -1364,12 +1364,12 @@ export const generateCarClientStatementPdfDataUri = async (
 
     // Combine invoices and payments, sort by date
     const transactions = [
-        ...invoices.map(inv => ({ 
-            date: inv.createdAt || '', 
-            ref: inv.invoiceNumber, 
-            desc: inv.registrationNumber ? `Vehicle Invoice (${inv.registrationNumber})` : 'Vehicle Invoice', 
-            amount: inv.totalAmount, 
-            type: 'debit' 
+        ...invoices.map(inv => ({
+            date: inv.createdAt || '',
+            ref: inv.invoiceNumber,
+            desc: inv.registrationNumber ? `Vehicle Invoice (${inv.registrationNumber})` : 'Vehicle Invoice',
+            amount: inv.totalAmount,
+            type: 'debit'
         })),
         ...payments.map(pay => ({ date: pay.paymentDate, ref: pay.receiptNumber, desc: `Payment - ${pay.paymentMethod}`, amount: pay.amount, type: 'credit' }))
     ].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
@@ -1511,7 +1511,7 @@ export const generateCarSalesSummaryPdf = async (
     // Summary boxes layout
     doc.setFillColor(248, 250, 252); // light slate background
     doc.rect(margin, tableStartY + 15, pageWidth - (margin * 2), 22, 'F');
-    
+
     doc.setFontSize(8);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(100, 116, 139);
@@ -1582,8 +1582,8 @@ export const generateQuotePdfDataUri = async (
     const doc = new lib.jsPDF();
 
     // Load branding configurations
-    const letterConfig = isPlatformInvoice 
-        ? companyDetails?.letterheadConfig 
+    const letterConfig = isPlatformInvoice
+        ? companyDetails?.letterheadConfig
         : (institution?.letterheadConfig || companyDetails?.letterheadConfig);
     const headerImgUrl = letterConfig?.headerImageUrl || institution?.letterheadConfig?.headerImageUrl || institution?.headerImageUrl || (institution as any)?.header_image_url || (institution as any)?.letterheadImageUrl || companyDetails?.letterheadConfig?.headerImageUrl || companyDetails?.headerImageUrl || (companyDetails as any)?.header_image_url || null;
     const footerImgUrl = letterConfig?.footerImageUrl || institution?.letterheadConfig?.footerImageUrl || institution?.footerImageUrl || (institution as any)?.footer_image_url || companyDetails?.letterheadConfig?.footerImageUrl || companyDetails?.footerImageUrl || (companyDetails as any)?.footer_image_url || null;
@@ -1613,11 +1613,11 @@ export const generateQuotePdfDataUri = async (
 
     // Create Page Header with Letterhead Cascade
     const tableStartY = createPdfWithLetterhead(
-        doc, 
-        'QUOTATION', 
-        companyDetails, 
-        issuerInstitution, 
-        logoImg, 
+        doc,
+        'QUOTATION',
+        companyDetails,
+        issuerInstitution,
+        logoImg,
         headerImg
     );
     const margin = 14;
@@ -1661,7 +1661,7 @@ export const generateQuotePdfDataUri = async (
     doc.text(`Quotation Reference:  ${quote?.invoiceNumber || 'N/A'}`, margin + 6, tableStartY + 7);
     const issueDateVal = quote?.issueDate || (quote as any)?.issue_date || (quote as any)?.createdAt;
     doc.text(`Issue Date          :  ${issueDateVal ? new Date(issueDateVal).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'N/A'}`, margin + 6, tableStartY + 13);
-    
+
     const dueDateVal = quote?.dueDate || (quote as any)?.due_date;
     const validUntil = dueDateVal ? new Date(dueDateVal) : (issueDateVal ? new Date(issueDateVal) : new Date());
     if (!dueDateVal && issueDateVal) validUntil.setDate(validUntil.getDate() + 30);
@@ -1689,10 +1689,10 @@ export const generateQuotePdfDataUri = async (
 
     // Main line items table
     const head = [['#', 'DESCRIPTION / ESTIMATED ITEM', 'QTY', `UNIT PRICE (${quoteCurrency})`, `TOTAL AMOUNT (${quoteCurrency})`]];
-    const rawItems: any[] = Array.isArray(quote?.items) 
-        ? quote.items 
-        : (typeof (quote as any)?.items === 'string' 
-            ? (() => { try { return JSON.parse((quote as any).items); } catch { return []; } })() 
+    const rawItems: any[] = Array.isArray(quote?.items)
+        ? quote.items
+        : (typeof (quote as any)?.items === 'string'
+            ? (() => { try { return JSON.parse((quote as any).items); } catch { return []; } })()
             : []);
 
     const body = rawItems.map((item: any, index: number) => {
@@ -1739,8 +1739,8 @@ export const generateQuotePdfDataUri = async (
     doc.setLineWidth(0.3);
     doc.line(margin, finalY + 5, pageWidth - margin, finalY + 5);
 
-    const subtotal = (quote as any)?.subtotal !== undefined 
-        ? Number((quote as any).subtotal) 
+    const subtotal = (quote as any)?.subtotal !== undefined
+        ? Number((quote as any).subtotal)
         : rawItems.reduce((sum: number, it: any) => {
             const qty = Number(it.quantity) || 1;
             const amt = Number(it.amount);
@@ -1752,11 +1752,11 @@ export const generateQuotePdfDataUri = async (
             return sum + lineAmt;
         }, 0);
     const taxRate = (quote as any)?.taxRate !== undefined ? Number((quote as any).taxRate) : Number((quote as any)?.tax_rate || 0);
-    const taxAmount = (quote as any)?.taxAmount !== undefined 
-        ? Number((quote as any).taxAmount) 
+    const taxAmount = (quote as any)?.taxAmount !== undefined
+        ? Number((quote as any).taxAmount)
         : Math.round((subtotal * taxRate) / 100);
-    const finalTotal = (quote as any)?.totalAmount !== undefined && (quote as any)?.taxRate !== undefined 
-        ? Number((quote as any).totalAmount) 
+    const finalTotal = (quote as any)?.totalAmount !== undefined && (quote as any)?.taxRate !== undefined
+        ? Number((quote as any).totalAmount)
         : (subtotal + taxAmount);
 
     doc.setFont('helvetica', 'normal');
@@ -1778,7 +1778,7 @@ export const generateQuotePdfDataUri = async (
     const totalBoxY = finalY + 21;
     doc.setFillColor(239, 246, 255); // Indigo-50
     doc.roundedRect(pageWidth - margin - 80, totalBoxY, 80, 11, 1, 1, 'F');
-    
+
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.5);
     doc.setTextColor(79, 70, 229); // Indigo-600 (Primary accent)
@@ -1792,7 +1792,7 @@ export const generateQuotePdfDataUri = async (
         sigBaseY = 48;
     }
     drawPdfStampImage(doc, stampImg, pageWidth - margin - 25, sigBaseY - 12, 34, 34);
-    
+
     doc.setDrawColor(148, 163, 184); // Slate-400
     doc.setLineWidth(0.4);
     doc.line(pageWidth - margin - 50, sigBaseY + 6, pageWidth - margin, sigBaseY + 6);
@@ -2088,7 +2088,7 @@ export const generateDSQuotationPdfDataUri = async (
 
     const head = [['#', 'FEE ITEM / VOTE HEAD', 'CATEGORY', 'AMOUNT (KES)']];
     const catName = targetCategory ? `${targetCategory.name} (${targetCategory.code})` : (lead.licenseTypeInterested || 'Class B');
-    
+
     // Resolve itemized vote heads from items argument or lead.items
     let quoteItems: Array<{ name: string; amount: number }> = [];
     if (Array.isArray(items) && items.length > 0) {
@@ -2335,7 +2335,7 @@ export const generateRetailReceiptPdf = async (
             const subtotal = Math.max(0, (saleData.totalAmount || 0) - carrierFee);
             const carrierLabel = saleData.carrierName || saleData.metadata?.carrierName || saleData.metadata?.carrier?.name || 'Carrier Fee';
             const carrierDest = saleData.carrierDestination || saleData.metadata?.carrierDestination || saleData.metadata?.carrier?.destination || '';
-            
+
             doc.setFontSize(8);
             doc.setFont('helvetica', 'normal');
             doc.text("Items Subtotal:", 25, yPos);
@@ -2382,7 +2382,7 @@ export const generateRetailReceiptPdf = async (
     // 6. Footer
     doc.setFont('helvetica', 'italic');
     centerText(isEducation ? "Issued for Academic Use Only" : "Thank you for your business!", yPos);
-doc.setFontSize(6);
+    doc.setFontSize(6);
     centerText("Powered by Eduai Automation", yPos);
 
     return doc.output('bloburl');
@@ -2417,13 +2417,13 @@ export const generateFinanceEposThermalReceiptPdfDataUri = async (
     institution: Institution,
     companyDetails: CompanyDetails,
     logoUrl: string | null,
-    extraMeta?: { 
+    extraMeta?: {
         studentClass?: string;
         photoUrl?: string | null;
-        photoData?: string | null; 
-        invoiceDetails?: any; 
-        isReprint?: boolean; 
-        previousBalance?: number; 
+        photoData?: string | null;
+        invoiceDetails?: any;
+        isReprint?: boolean;
+        previousBalance?: number;
         remainingBalance?: number;
         admNo?: string;
         studentAdmNo?: string;
@@ -2509,7 +2509,7 @@ export const generateFinanceEposThermalReceiptPdfDataUri = async (
     // 3. Key Transaction Details
     doc.setFontSize(7.5);
     doc.setFont('helvetica', 'normal');
-    
+
     const recNo = receipt.receiptNumber || receipt.id || 'REC-000';
     doc.text(`Receipt No: ${recNo}`, margin, yPos);
     yPos += 3.8;
@@ -2520,27 +2520,27 @@ export const generateFinanceEposThermalReceiptPdfDataUri = async (
 
     const payerName = (receipt as any).payerName || (receipt as any).studentName;
     const resolvedStudentName = extraMeta?.studentName || student?.name || (receipt as any).studentName || (receipt as any).student_name || payerName;
-    const resolvedAdm = extraMeta?.studentAdmNo || 
-                        extraMeta?.admNo || 
-                        extraMeta?.admissionNumber || 
-                        student?.admissionNumber || 
-                        (student as any)?.admission_number || 
-                        (student as any)?.admNo || 
-                        (student as any)?.adm_no || 
-                        (student as any)?.staffId || 
-                        (student as any)?.staff_id || 
-                        (student as any)?.customStudentId || 
-                        (student as any)?.registrationNumber || 
-                        (student as any)?.metadata?.admissionNumber || 
-                        (student as any)?.metadata?.admission_number || 
-                        (student as any)?.metadata?.admNo || 
-                        (student as any)?.metadata?.staffId || 
-                        (receipt as any)?.admissionNumber || 
-                        (receipt as any)?.admission_number || 
-                        (receipt as any)?.admNo || 
-                        (receipt as any)?.studentAdmissionNumber || 
-                        (receipt as any)?.metadata?.admissionNumber || 
-                        'N/A';
+    const resolvedAdm = extraMeta?.studentAdmNo ||
+        extraMeta?.admNo ||
+        extraMeta?.admissionNumber ||
+        student?.admissionNumber ||
+        (student as any)?.admission_number ||
+        (student as any)?.admNo ||
+        (student as any)?.adm_no ||
+        (student as any)?.staffId ||
+        (student as any)?.staff_id ||
+        (student as any)?.customStudentId ||
+        (student as any)?.registrationNumber ||
+        (student as any)?.metadata?.admissionNumber ||
+        (student as any)?.metadata?.admission_number ||
+        (student as any)?.metadata?.admNo ||
+        (student as any)?.metadata?.staffId ||
+        (receipt as any)?.admissionNumber ||
+        (receipt as any)?.admission_number ||
+        (receipt as any)?.admNo ||
+        (receipt as any)?.studentAdmissionNumber ||
+        (receipt as any)?.metadata?.admissionNumber ||
+        'N/A';
 
     if (student || resolvedStudentName) {
         doc.text(`Student: ${resolvedStudentName || 'N/A'}`, margin, yPos);
@@ -2567,19 +2567,19 @@ export const generateFinanceEposThermalReceiptPdfDataUri = async (
         yPos += 3.8;
     }
 
-    const resolvedAccountant = extraMeta?.accountantName || 
-                               extraMeta?.servedBy || 
-                               (receipt as any).accountantName || 
-                               (receipt as any).accountant || 
-                               (receipt as any).issuedBy || 
-                               (receipt as any).servedBy || 
-                               (receipt as any).cashier || 
-                               (receipt as any).cashierName || 
-                               (receipt as any).createdByName || 
-                               (receipt as any).metadata?.issuedBy || 
-                               (receipt as any).metadata?.accountantName || 
-                               (receipt as any).metadata?.servedBy || 
-                               '';
+    const resolvedAccountant = extraMeta?.accountantName ||
+        extraMeta?.servedBy ||
+        (receipt as any).accountantName ||
+        (receipt as any).accountant ||
+        (receipt as any).issuedBy ||
+        (receipt as any).servedBy ||
+        (receipt as any).cashier ||
+        (receipt as any).cashierName ||
+        (receipt as any).createdByName ||
+        (receipt as any).metadata?.issuedBy ||
+        (receipt as any).metadata?.accountantName ||
+        (receipt as any).metadata?.servedBy ||
+        '';
     if (resolvedAccountant) {
         doc.text(`Accountant: ${resolvedAccountant}`, margin, yPos);
         yPos += 3.8;
@@ -2605,10 +2605,10 @@ export const generateFinanceEposThermalReceiptPdfDataUri = async (
     doc.setFont('helvetica', 'normal');
     let rawItems = (receipt as any).items || (receipt as any).allocations || (receipt as any).voteheadsBreakdown || (receipt as any).voteHeadBreakdown;
     if (typeof rawItems === 'string') {
-        try { rawItems = JSON.parse(rawItems); } catch(e) {}
+        try { rawItems = JSON.parse(rawItems); } catch (e) { }
     }
-    const items = Array.isArray(rawItems) && rawItems.length > 0 
-        ? rawItems 
+    const items = Array.isArray(rawItems) && rawItems.length > 0
+        ? rawItems
         : [{ name: receipt.paidFor || 'Academic Tuition & School Fees', amount: receipt.amountPaid }];
 
     for (const item of items) {
@@ -2668,9 +2668,9 @@ export const generateFinanceEposThermalReceiptPdfDataUri = async (
         ? window.location.origin
         : ((institution as any)?.portalUrl || (institution as any)?.website || 'https://portal.eduai.co.ke');
 
-    const parentPortalUrl = extraMeta?.parentPortalUrl || 
-                            extraMeta?.portalUrl || 
-                            `${portalOrigin}/?view=parent-ledger&adm=${encodeURIComponent(resolvedAdm !== 'N/A' ? resolvedAdm : '')}&inst=${encodeURIComponent(institution?.id || '')}`;
+    const parentPortalUrl = extraMeta?.parentPortalUrl ||
+        extraMeta?.portalUrl ||
+        `${portalOrigin}/?view=parent-ledger&adm=${encodeURIComponent(resolvedAdm !== 'N/A' ? resolvedAdm : '')}&inst=${encodeURIComponent(institution?.id || '')}`;
 
     try {
         if (typeof window !== 'undefined' && (window as any).QRCode) {
@@ -2726,13 +2726,13 @@ export const downloadFinanceEposThermalReceiptPdf = async (
     institution: Institution,
     companyDetails: CompanyDetails,
     logoUrl: string | null,
-    extraMeta?: { 
+    extraMeta?: {
         studentClass?: string;
         photoUrl?: string | null;
-        photoData?: string | null; 
-        invoiceDetails?: any; 
-        isReprint?: boolean; 
-        previousBalance?: number; 
+        photoData?: string | null;
+        invoiceDetails?: any;
+        isReprint?: boolean;
+        previousBalance?: number;
         remainingBalance?: number;
         admNo?: string;
         studentAdmNo?: string;
@@ -3313,7 +3313,7 @@ export const generateRoomUtilizationPdf = async (
     const doc = new lib.jsPDF();
     const [headerImg, footerImg] = await Promise.all([loadImage(letterheadConfig?.headerImageUrl), loadImage(footerImageUrl)]);
     let yPos = setupPdfHeader(doc, headerImg);
-    
+
     doc.setFontSize(16);
     doc.setFont('helvetica', 'bold');
     doc.text(title, 14, yPos);
@@ -3326,17 +3326,17 @@ export const generateRoomUtilizationPdf = async (
             .join(', ');
 
         return [
-            d.room.name, 
-            d.room.capacity, 
+            d.room.name,
+            d.room.capacity,
             `${d.utilizationPercentage.toFixed(1)}%`,
             attribution || 'No active sessions'
         ];
     });
 
-    doc.autoTable({ 
-        startY: yPos, 
-        head, 
-        body, 
+    doc.autoTable({
+        startY: yPos,
+        head,
+        body,
         theme: 'grid',
         headStyles: { fillColor: [45, 55, 72], textColor: 255, fontSize: 9 },
         styles: { fontSize: 8 },
@@ -3682,22 +3682,22 @@ export const generateMasterCourseTimetablePdf = async (
                                 const breakObj = timetableSettings.breaks.find(b => b.status !== 'inactive' && b.startTime === slot.start);
                                 let colSpan = 1;
                                 if (breakObj) {
-                                  const breakEndMinutes = timeToMinutes(breakObj.endTime);
-                                  if (breakEndMinutes > slotEndMinutes) {
-                                      for (let k = i + 1; k < displaySlots.length; k++) {
-                                          if (timeToMinutes(displaySlots[k].start) < breakEndMinutes) {
-                                              colSpan++;
-                                          } else {
-                                              break;
-                                          }
-                                      }
-                                  }
+                                    const breakEndMinutes = timeToMinutes(breakObj.endTime);
+                                    if (breakEndMinutes > slotEndMinutes) {
+                                        for (let k = i + 1; k < displaySlots.length; k++) {
+                                            if (timeToMinutes(displaySlots[k].start) < breakEndMinutes) {
+                                                colSpan++;
+                                            } else {
+                                                break;
+                                            }
+                                        }
+                                    }
                                 }
-                                
-                                row.push({ 
-                                  content: breakText, 
-                                  colSpan, 
-                                  styles: { halign: 'center', valign: 'middle', fontSize: 9, fillColor: [240, 240, 240], fontStyle: 'bold', textColor: [150, 150, 150], cellPadding: 1 } 
+
+                                row.push({
+                                    content: breakText,
+                                    colSpan,
+                                    styles: { halign: 'center', valign: 'middle', fontSize: 9, fillColor: [240, 240, 240], fontStyle: 'bold', textColor: [150, 150, 150], cellPadding: 1 }
                                 });
                                 for (let k = 0; k < colSpan; k++) rowOccupiedSlots.add(slotStartMinutes + (k * cellSpanMinutes));
                                 i += colSpan - 1;
@@ -3903,16 +3903,16 @@ export const generateMasterCourseTimetablePdf = async (
                                 const breakObj = timetableSettings.breaks.find(b => b.status !== 'inactive' && b.startTime === slot.start);
                                 let colSpan = 1;
                                 if (breakObj) {
-                                  const breakEndMinutes = timeToMinutes(breakObj.endTime);
-                                  if (breakEndMinutes > slotEndMinutes) {
-                                      for (let k = i + 1; k < displaySlots.length; k++) {
-                                          if (timeToMinutes(displaySlots[k].start) < breakEndMinutes) {
-                                              colSpan++;
-                                          } else {
-                                              break;
-                                          }
-                                      }
-                                  }
+                                    const breakEndMinutes = timeToMinutes(breakObj.endTime);
+                                    if (breakEndMinutes > slotEndMinutes) {
+                                        for (let k = i + 1; k < displaySlots.length; k++) {
+                                            if (timeToMinutes(displaySlots[k].start) < breakEndMinutes) {
+                                                colSpan++;
+                                            } else {
+                                                break;
+                                            }
+                                        }
+                                    }
                                 }
 
                                 if (dIndex === 0) {
@@ -3942,7 +3942,7 @@ export const generateMasterCourseTimetablePdf = async (
                                     return s?.shortName || s?.code || 'N/A';
                                 }).join('\n---\n');
 
-                                const slotEndMinutes = timeToMinutes(periodHeaders[i].endTime); 
+                                const slotEndMinutes = timeToMinutes(periodHeaders[i].endTime);
                                 const maxEntryEndMinutes = Math.max(...entries.map(e => timeToMinutes(e.endTime)));
 
                                 // Calculate colSpan based on how many periods this lesson actually covers
@@ -4383,7 +4383,7 @@ export const generateMasterFacilityGridPdf = async (
                     const row: any[] = [room.name];
                     const rowOccupiedSlots = new Set<number>();
 
-                     for (let i = 0; i < displaySlots.length; i++) {
+                    for (let i = 0; i < displaySlots.length; i++) {
                         const slot = displaySlots[i];
                         const slotStartMinutes = timeToMinutes(slot.start);
                         if (rowOccupiedSlots.has(slotStartMinutes)) continue;
@@ -5048,26 +5048,26 @@ export const generateMemberLibraryHistoryPdf = async (
     const memberIdDisplay = (canonicalAdmNo && canonicalAdmNo !== '—')
         ? canonicalAdmNo
         : (member.staffId || (member as any).employeeNumber || '—');
-    
+
     const gradeLevel = (
-        (member as any).gradeLevel || 
-        (member as any).grade || 
-        (member as any).classLevel || 
+        (member as any).gradeLevel ||
+        (member as any).grade ||
+        (member as any).classLevel ||
         (member as any).className ||
-        (member as any).metadata?.gradeLevel || 
-        (member as any).metadata?.grade || 
-        (member as any).metadata?.class || 
+        (member as any).metadata?.gradeLevel ||
+        (member as any).metadata?.grade ||
+        (member as any).metadata?.class ||
         (member as any).metadata?.className ||
-        (member as any).studentClass || 
+        (member as any).studentClass ||
         ''
     ).toString().trim();
 
     const stream = (
-        (member as any).stream || 
-        (member as any).streamName || 
-        (member as any).metadata?.stream || 
-        (member as any).section || 
-        (member as any).metadata?.section || 
+        (member as any).stream ||
+        (member as any).streamName ||
+        (member as any).metadata?.stream ||
+        (member as any).section ||
+        (member as any).metadata?.section ||
         ''
     ).toString().trim();
 
@@ -5206,14 +5206,14 @@ export const generateMemberLibraryHistoryPdf = async (
 
     doc.setFontSize(10);
     doc.setFont('helvetica', 'bold');
-    
+
     const valText = `KES ${totalDue.toLocaleString()}`;
     const valWidth = doc.getTextWidth(valText);
     const labelText = 'TOTAL OUTSTANDING FINES: ';
-    
+
     doc.setTextColor(0, 0, 0); // Reset color
     doc.text(labelText, pageWidth - margin - valWidth - 4, finalY + 10, { align: 'right' });
-    
+
     if (totalDue > 0) {
         doc.setTextColor(200, 0, 0);
     } else {
@@ -5973,7 +5973,7 @@ export const generateTenantStatementPdf = async (
     const doc = new lib.jsPDF();
     const logoImg = await loadImage(logoUrl);
     const headerImg = await loadImage(letterheadConfig?.headerImageUrl || null);
-    
+
     // Header & Branding
     let yPos = createPdfWithLetterhead(doc, 'TENANT STATEMENT', {} as any, institution, logoImg, headerImg);
     const margin = 14;
@@ -6093,7 +6093,7 @@ export const generateLandlordStatementPdf = async (
     const doc = new lib.jsPDF();
     const logoImg = await loadImage(logoUrl);
     const headerImg = await loadImage(letterheadConfig?.headerImageUrl || null);
-    
+
     let yPos = createPdfWithLetterhead(doc, 'LANDLORD STATEMENT', {} as any, institution, logoImg, headerImg);
     const margin = 14;
     const pageWidth = doc.internal.pageSize.getWidth();
@@ -6122,9 +6122,9 @@ export const generateLandlordStatementPdf = async (
 
     // Expenses
     const landlordExpenses = (expenses || []).filter(e => {
-        return propertyIds.includes(e.propertyId) && 
-            (e.status === 'Approved' || e.status === 'Paid') && 
-            e.paymentDate >= startDate && 
+        return propertyIds.includes(e.propertyId) &&
+            (e.status === 'Approved' || e.status === 'Paid') &&
+            e.paymentDate >= startDate &&
             e.paymentDate <= endDate;
     });
 
@@ -6191,18 +6191,18 @@ export const generateLandlordStatementPdf = async (
     doc.setFontSize(11);
     doc.setFont('helvetica', 'bold');
     doc.text('SUMMARY OF COLLECTIONS & EXPENSES', margin, finalY);
-    
+
     doc.setFontSize(9);
     doc.setFont('helvetica', 'normal');
     doc.text('Total Gross Collected:', margin, finalY + 8);
     doc.text(`KES ${totalGross?.toLocaleString()}`, margin + 60, finalY + 8);
-    
+
     doc.text('Total Management Fees:', margin, finalY + 14);
     doc.text(`KES ${totalComm?.toLocaleString()}`, margin + 60, finalY + 14);
 
     doc.text('Total Property Expenses:', margin, finalY + 20);
     doc.text(`KES ${totalExpenses?.toLocaleString()}`, margin + 60, finalY + 20);
-    
+
     doc.setFont('helvetica', 'bold');
     doc.text('NET PAYOUT DUE:', margin, finalY + 28);
     doc.text(`KES ${netPayoutDue?.toLocaleString()}`, margin + 60, finalY + 28);
@@ -6221,7 +6221,7 @@ export const generateLpoPdf = async (
     if (!lib) throw new Error("jsPDF library not available.");
     const doc = new lib.jsPDF();
     const logoImg = await loadImage(logoUrl);
-    
+
     // Header & Letterhead
     const tableStartY = createPdfWithLetterhead(doc, 'PURCHASE ORDER', companyDetails, institution, logoImg);
     const margin = 14;
@@ -6289,7 +6289,7 @@ export const generateLpoPdf = async (
     const authY = finalY + 30;
     doc.line(margin, authY, margin + 60, authY);
     doc.text('Authorized Signature', margin, authY + 5);
-    
+
     doc.line(pageWidth - margin - 60, authY, pageWidth - margin, authY);
     doc.text('Supplier Acceptance', pageWidth - margin, authY + 5, { align: 'right' });
 
@@ -6310,11 +6310,11 @@ export const generateParentInKindLpoPdf = async (
 
     // Resolve branding configurations (letterhead banner, stamp, footer)
     const letterConfig = institution?.letterheadConfig || companyDetails?.letterheadConfig;
-    const resolvedLetterheadUrl = letterheadUrl 
-        || letterConfig?.headerImageUrl 
-        || (institution as any)?.letterheadUrl 
-        || (institution as any)?.letterhead_url 
-        || companyDetails?.letterheadConfig?.headerImageUrl 
+    const resolvedLetterheadUrl = letterheadUrl
+        || letterConfig?.headerImageUrl
+        || (institution as any)?.letterheadUrl
+        || (institution as any)?.letterhead_url
+        || companyDetails?.letterheadConfig?.headerImageUrl
         || null;
 
     const logoImg = await loadImage(logoUrl || institution?.logoUrl || null);
@@ -6536,17 +6536,17 @@ export const generateRetailSalesStatementPdf = async (
     let nextY = 60;
     doc.setFontSize(18);
     doc.setFont('helvetica', 'bold');
-    const title = type === 'general' 
-        ? 'General Sales Statement' 
-        : type === 'store' 
-        ? `Sales Statement: ${target?.name}` 
-        : type === 'student'
-        ? `Student Issuance Statement: ${target?.name}`
-        : type === 'teacher'
-        ? `Teacher Issuance Statement: ${target?.name}`
-        : `Agent Sales Statement: ${target?.name}`;
+    const title = type === 'general'
+        ? 'General Sales Statement'
+        : type === 'store'
+            ? `Sales Statement: ${target?.name}`
+            : type === 'student'
+                ? `Student Issuance Statement: ${target?.name}`
+                : type === 'teacher'
+                    ? `Teacher Issuance Statement: ${target?.name}`
+                    : `Agent Sales Statement: ${target?.name}`;
     doc.text(title.toUpperCase(), margin, nextY);
-    
+
     nextY += 8;
     doc.setFontSize(10);
     doc.setFont('helvetica', 'normal');
@@ -6556,7 +6556,7 @@ export const generateRetailSalesStatementPdf = async (
 
     nextY += 15;
     const head = [['Date', 'Description', 'Store', 'Payment', 'Amount (KES)']];
-    
+
     let body = [];
     if (sales.length > 0) {
         body = sales.map(s => [
@@ -6564,7 +6564,7 @@ export const generateRetailSalesStatementPdf = async (
             `Sale - ${s.customerName || 'Walk-in Customer'}`,
             institution.name,
             s.paymentMethod,
-            s.totalAmount?.toLocaleString()
+            Number(s.totalAmount ?? (s as any).total_amount ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
         ]);
     } else {
         body = [['-', 'No transactions found for the selected period', '-', '-', '0.00']];
@@ -6583,17 +6583,20 @@ export const generateRetailSalesStatementPdf = async (
     });
 
     const finalY = (doc as any).lastAutoTable?.finalY || nextY + 20;
-    const totalRevenue = sales.reduce((acc, s) => acc + s.totalAmount, 0);
+    const totalRevenue = sales.reduce((acc, s) => {
+        const amt = Number(s.totalAmount ?? (s as any).total_amount ?? 0);
+        return acc + (Number.isFinite(amt) ? amt : 0);
+    }, 0);
 
     nextY = finalY + 15;
     doc.setFillColor(245, 247, 250);
     doc.rect(margin, nextY, pageWidth - (margin * 2), 20, 'F');
-    
+
     doc.setFontSize(12);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(45, 55, 72);
     doc.text('TOTAL REVENUE:', margin + 10, nextY + 13);
-    doc.text(`KES ${totalRevenue?.toLocaleString()}`, pageWidth - margin - 10, nextY + 13, { align: 'right' });
+    doc.text(`KES ${totalRevenue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, pageWidth - margin - 10, nextY + 13, { align: 'right' });
 
     return doc.output('datauristring');
 };
@@ -6618,7 +6621,7 @@ export const generateRetailInventoryReportPdf = async (
     doc.setFontSize(18);
     doc.setFont('helvetica', 'bold');
     doc.text('INVENTORY VALUATION REPORT', margin, nextY);
-    
+
     nextY += 8;
     doc.setFontSize(10);
     doc.setFont('helvetica', 'normal');
@@ -6717,7 +6720,7 @@ export const generatePMInvoicePdfDataUri = async (
     doc.text('INVOICE #:', pageWidth - margin - 50, yPos);
     doc.text('DATE:', pageWidth - margin - 50, yPos + 5);
     doc.text('DUE DATE:', pageWidth - margin - 50, yPos + 10);
-    
+
     doc.setFont('helvetica', 'normal');
     doc.text(invoice.invoiceNumber, pageWidth - margin, yPos, { align: 'right' });
     doc.text(new Date(invoice.issueDate).toLocaleDateString(), pageWidth - margin, yPos + 5, { align: 'right' });
@@ -6738,7 +6741,7 @@ export const generatePMInvoicePdfDataUri = async (
 
     const finalY = (doc as any).lastAutoTable.finalY;
     const pageHeight = doc.internal.pageSize.getHeight();
-    
+
     const rentAmount = invoice.amount || 0;
     const openingBalance = invoice.openingBalance || 0;
     const totalDue = rentAmount + openingBalance;
@@ -6761,21 +6764,21 @@ export const generatePMInvoicePdfDataUri = async (
         doc.setTextColor(80, 80, 80);
         doc.text('Rent Amount:', margin, currentY);
         doc.text(`KES ${rentAmount.toLocaleString()}`, pageWidth - margin, currentY, { align: 'right' });
-        
+
         // Draw Arrears Row
         currentY += 7;
         doc.setFont('helvetica', 'bold');
         doc.setTextColor(220, 38, 38); // Red color for arrears
         doc.text('Arrears (Balance B/F):', margin, currentY);
         doc.text(`KES ${openingBalance.toLocaleString()}`, pageWidth - margin, currentY, { align: 'right' });
-        
+
         // Draw Total Row
         currentY += 8;
         doc.setFontSize(14);
         doc.setTextColor(0, 0, 0);
         doc.text('TOTAL AMOUNT DUE:', margin, currentY);
         doc.text(`KES ${totalDue.toLocaleString()}`, pageWidth - margin, currentY, { align: 'right' });
-        
+
         // Offset contentY so landlord details are positioned correctly below
         contentY = currentY - 15;
     } else {
@@ -6861,7 +6864,7 @@ export const generatePMReceiptPdfDataUri = async (
 
     const finalY = (doc as any).lastAutoTable.finalY;
     const pageHeight = doc.internal.pageSize.getHeight();
-    
+
     // We need about 45pt space for Amount Received + Thank You note
     let contentY = finalY;
     if (finalY + 45 > pageHeight - margin) {
@@ -6956,7 +6959,7 @@ export const generateConsolidatedPMReceiptPdfDataUri = async (
 
     const finalY = (doc as any).lastAutoTable.finalY;
     const pageHeight = doc.internal.pageSize.getHeight();
-    
+
     let contentY = finalY;
     if (finalY + 45 > pageHeight - margin) {
         doc.addPage();
@@ -7085,7 +7088,7 @@ export const generatePMExpenseVoucherPdf = async (
     if (voucher.payeePhone) {
         doc.text(`Phone: ${voucher.payeePhone}`, margin + 4, yPos + 17);
     }
-    
+
     // Payment Mode Info
     doc.text(`Method: ${voucher.paymentMethod}`, pageWidth - margin - 50, yPos + 12);
     if (voucher.reference) {
@@ -7111,7 +7114,7 @@ export const generatePMExpenseVoucherPdf = async (
     doc.setLineWidth(0.1);
     doc.line(margin, yPos, margin, yPos + 22);
     doc.line(pageWidth - margin, yPos, pageWidth - margin, yPos + 22);
-    
+
     doc.setFont('helvetica', 'bold');
     doc.text(voucher.category, margin + 4, yPos + 6);
     doc.setFont('helvetica', 'normal');
@@ -7151,25 +7154,25 @@ export const generatePMExpenseVoucherPdf = async (
     doc.setFontSize(8);
     doc.setFont('helvetica', 'normal');
     doc.setDrawColor(150, 150, 150);
-    
+
     // Lines for signatures
     const sigWidth = 38;
     const sigSpacing = 10;
-    
+
     // Prepared by
     doc.line(margin, sigY, margin + sigWidth, sigY);
     doc.text('PREPARED BY / CASHIER', margin + 2, sigY + 4);
-    
+
     // Checked by
     let currentX = margin + sigWidth + sigSpacing;
     doc.line(currentX, sigY, currentX + sigWidth, sigY);
     doc.text('CHECKED BY / ACCT', currentX + 2, sigY + 4);
-    
+
     // Approved by
     currentX = currentX + sigWidth + sigSpacing;
     doc.line(currentX, sigY, currentX + sigWidth, sigY);
     doc.text(`APPROVED BY / ADMIN${voucher.approvedBy ? ` (${voucher.approvedBy})` : ''}`, currentX + 2, sigY + 4);
-    
+
     // Received by (Payee)
     currentX = currentX + sigWidth + sigSpacing;
     doc.line(currentX, sigY, currentX + sigWidth, sigY);
@@ -7222,7 +7225,7 @@ export const generateExpenseVoucherPdf = async (
     doc.setFont('helvetica', 'normal');
     doc.text(`Name: ${expense.payeeName || 'N/A'}`, margin + 4, yPos + 12);
     doc.text(`Method: ${expense.paymentMethod || 'Cash'}`, pageWidth - margin - 60, yPos + 12);
-    
+
     // Checked if cheque or transaction reference is present
     if (expense.referenceNumber && expense.referenceNumber.startsWith('PV-')) {
         // Prefix of voucher number, don't show as reference
@@ -7249,7 +7252,7 @@ export const generateExpenseVoucherPdf = async (
     doc.setLineWidth(0.1);
     doc.line(margin, yPos, margin, yPos + 22);
     doc.line(pageWidth - margin, yPos, pageWidth - margin, yPos + 22);
-    
+
     doc.setFont('helvetica', 'bold');
     doc.text(`Votehead charged: ${voteHeadName || 'General / Unspecified'}`, margin + 4, yPos + 6);
     doc.setFont('helvetica', 'normal');
@@ -7289,25 +7292,25 @@ export const generateExpenseVoucherPdf = async (
     doc.setFontSize(8);
     doc.setFont('helvetica', 'normal');
     doc.setDrawColor(150, 150, 150);
-    
+
     // Lines for signatures
     const sigWidth = 38;
     const sigSpacing = 10;
-    
+
     // Prepared by
     doc.line(margin, sigY, margin + sigWidth, sigY);
     doc.text(`PREPARED BY: ${expense.recordedBy || 'Accountant'}`, margin + 2, sigY + 4);
-    
+
     // Checked by
     let currentX = margin + sigWidth + sigSpacing;
     doc.line(currentX, sigY, currentX + sigWidth, sigY);
     doc.text('CHECKED BY / ACCT', currentX + 2, sigY + 4);
-    
+
     // Approved by
     currentX = currentX + sigWidth + sigSpacing;
     doc.line(currentX, sigY, currentX + sigWidth, sigY);
     doc.text(`APPROVED BY: ${expense.approvedBy || 'Admin'}`, currentX + 2, sigY + 4);
-    
+
     // Received by (Payee)
     currentX = currentX + sigWidth + sigSpacing;
     if (expense.signatureData || (expense as any).signature_data) {
@@ -7384,7 +7387,7 @@ export const generateBankAdvicePdf = async (
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(10);
     doc.text(`Date: ${new Date(params.paymentDate).toLocaleDateString()}`, pageWidth - margin, yPos, { align: 'right' });
-    
+
     doc.setFont('helvetica', 'bold');
     doc.text('TO:', margin, yPos);
     yPos += 5;
@@ -7395,40 +7398,40 @@ export const generateBankAdvicePdf = async (
         yPos += 5;
         doc.text(`${params.sourceBankAccount.branchName.toUpperCase()} BRANCH`, margin, yPos);
     }
-    
+
     yPos += 12;
-    
+
     // Subject line
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11);
     const subject = `RE: SALARY DISBURSEMENT ADVICE FOR THE MONTH OF ${params.period.toUpperCase()}`;
     doc.text(subject, margin, yPos);
     doc.line(margin, yPos + 1.5, margin + doc.getTextWidth(subject), yPos + 1.5);
-    
+
     yPos += 10;
-    
+
     // Body paragraph
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(10);
     const totalAmount = params.staffDetails.reduce((sum, item) => sum + (item.netPay || 0), 0);
-    
+
     const bodyText = `We hereby authorize you to debit our account number ${params.sourceBankAccount?.accountNumber || '___________'} (${params.sourceBankAccount?.accountName || '___________'}) and disburse salaries for the month of ${params.period} amounting to KES ${totalAmount.toLocaleString()} (Kenya Shillings ${convertNumberToWords(totalAmount)}) to the individual employee bank accounts listed in the schedule below. Enclosed is our Cheque No: ${params.chequeNumber || '___________'} drawn on the same account for the total sum.`;
-    
+
     const splitBody = doc.splitTextToSize(bodyText, pageWidth - (margin * 2));
     doc.text(splitBody, margin, yPos);
-    
+
     // Table Y start based on split body length
     yPos += (splitBody.length * 5) + 6;
-    
+
     // Table Headers
     const headers = ['S/No', 'Employee Name', 'Bank Name', 'Branch', 'Account Number', 'Net Amount'];
     const colWidths = [12, 50, 35, 30, 35, 20]; // total = 182
-    
+
     doc.setFillColor(240, 240, 240);
     doc.rect(margin, yPos, pageWidth - (margin * 2), 7, 'F');
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
-    
+
     let currentX = margin;
     headers.forEach((h, idx) => {
         const align = idx === 5 ? 'right' : 'left';
@@ -7436,9 +7439,9 @@ export const generateBankAdvicePdf = async (
         doc.text(h, currentX + offset, yPos + 5, { align });
         currentX += colWidths[idx];
     });
-    
+
     yPos += 7;
-    
+
     // Table Rows
     doc.setFont('helvetica', 'normal');
     params.staffDetails.forEach((row, i) => {
@@ -7460,14 +7463,14 @@ export const generateBankAdvicePdf = async (
             yPos += 7;
             doc.setFont('helvetica', 'normal');
         }
-        
+
         let rowX = margin;
         // Alternating fill color
         if (i % 2 === 1) {
             doc.setFillColor(250, 250, 250);
             doc.rect(margin, yPos, pageWidth - (margin * 2), 7, 'F');
         }
-        
+
         doc.text(String(i + 1), rowX + 2, yPos + 5);
         rowX += colWidths[0];
         doc.text(row.staffName, rowX + 2, yPos + 5);
@@ -7479,41 +7482,41 @@ export const generateBankAdvicePdf = async (
         doc.text(row.accountNumber, rowX + 2, yPos + 5);
         rowX += colWidths[4];
         doc.text(Number(row.netPay || 0).toLocaleString(), rowX + colWidths[5] - 2, yPos + 5, { align: 'right' });
-        
+
         yPos += 7;
     });
-    
+
     // Totals Row
     doc.setFillColor(245, 245, 245);
     doc.rect(margin, yPos, pageWidth - (margin * 2), 8, 'F');
     doc.setFont('helvetica', 'bold');
     doc.text('TOTAL SALARY PAYMENTS', margin + 2, yPos + 6);
     doc.text(`KES ${totalAmount.toLocaleString()}`, pageWidth - margin - 2, yPos + 6, { align: 'right' });
-    
+
     yPos += 15;
-    
+
     // Signatures
     if (yPos > pageHeight - 35) {
         doc.addPage();
         yPos = 25;
     }
-    
+
     doc.setFont('helvetica', 'bold');
     doc.text(`For ${params.institution.name.toUpperCase()}`, margin, yPos);
-    
+
     yPos += 15;
-    
+
     // Two authorized signatory signature lines side by side
     const sigWidth = 70;
     const sigSpacing = 20;
-    
+
     let sigX = margin;
     doc.line(sigX, yPos, sigX + sigWidth, yPos);
     doc.text('AUTHORIZED SIGNATORY 1', sigX, yPos + 4);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.text('Designation: School Head / Principal', sigX, yPos + 8);
-    
+
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     sigX = sigX + sigWidth + sigSpacing;
@@ -7522,7 +7525,7 @@ export const generateBankAdvicePdf = async (
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.text('Designation: Board Treasurer / Director', sigX, yPos + 8);
-    
+
     return doc.output('datauristring');
 };
 
@@ -7623,7 +7626,7 @@ export const generateOphthalPrescriptionPdf = async (
     if (!lib) throw new Error("jsPDF library not available.");
     const doc = new lib.jsPDF();
     const logoImg = await loadImage(logoUrl);
-    
+
     const margin = 14;
     const pageWidth = doc.internal.pageSize.getWidth();
     let yPos = margin;
@@ -7638,7 +7641,7 @@ export const generateOphthalPrescriptionPdf = async (
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
     doc.text(institution.name || 'Clinical Unit', pageWidth - margin, yPos + 5, { align: 'right' });
-    
+
     doc.setFontSize(9);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(100);
@@ -7648,14 +7651,14 @@ export const generateOphthalPrescriptionPdf = async (
     yPos += 35;
     doc.setDrawColor(200);
     doc.line(margin, yPos, pageWidth - margin, yPos);
-    
+
     // 2. Title & Date
     yPos += 15;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(22);
     doc.setTextColor(0);
     doc.text("OPTICAL PRESCRIPTION", margin, yPos);
-    
+
     doc.setFontSize(9);
     doc.text(`DATE: ${new Date().toLocaleDateString()}`, pageWidth - margin, yPos, { align: 'right' });
 
@@ -7746,10 +7749,10 @@ export const generateCoopSettlementSchedulePdf = async (
         theme: 'grid',
         headStyles: { fillColor: [45, 55, 72] },
         styles: { fontSize: 8 },
-        columnStyles: { 
-            2: { halign: 'center' }, 
-            3: { halign: 'right' }, 
-            4: { halign: 'right' }, 
+        columnStyles: {
+            2: { halign: 'center' },
+            3: { halign: 'right' },
+            4: { halign: 'right' },
             5: { halign: 'right' },
             6: { halign: 'right', fontStyle: 'bold' }
         }
@@ -7977,12 +7980,12 @@ export const generateInventoryAnalyticsPdfDataUri = async (
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
     doc.text("AI INTELLIGENCE INSIGHT", margin + 5, yPos + 8);
-    
+
     doc.setTextColor(71, 85, 105);
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(9);
-    const insightText = criticalSkus > 3 
-        ? "Current low stock levels in key categories may disrupt operations within 14 days. Recommend prioritizing restock for items below reorder thresholds." 
+    const insightText = criticalSkus > 3
+        ? "Current low stock levels in key categories may disrupt operations within 14 days. Recommend prioritizing restock for items below reorder thresholds."
         : "Inventory levels are currently optimized. Focus on reconciling high-frequency issuance items to maintain accuracy.";
     const splitInsight = doc.splitTextToSize(insightText, pageWidth - (margin * 2) - 15);
     doc.text(splitInsight, margin + 5, yPos + 15);
@@ -7999,7 +8002,7 @@ export const generateInventoryAnalyticsPdfDataUri = async (
     const categoryData = Object.entries(inventory.reduce((acc, i) => {
         acc[i.category] = (acc[i.category] || 0) + (i.quantity * (i.price || 0));
         return acc;
-    }, {} as Record<string, number>)).sort((a,b) => b[1]-a[1]).slice(0, 10);
+    }, {} as Record<string, number>)).sort((a, b) => b[1] - a[1]).slice(0, 10);
 
     const catHead = [['Category', 'Valuation (KES)', 'Contribution (%)']];
     const catBody = categoryData.map(([cat, val]) => [
@@ -8029,15 +8032,15 @@ export const generateInventoryAnalyticsPdfDataUri = async (
     const issuanceData = Object.entries(issuanceHistory.reduce((acc, txn) => {
         acc[txn.itemName] = (acc[txn.itemName] || 0) + txn.quantity;
         return acc;
-    }, {} as Record<string, number>)).sort((a,b) => b[1]-a[1]).slice(0, 5);
+    }, {} as Record<string, number>)).sort((a, b) => b[1] - a[1]).slice(0, 5);
 
     const issueHead = [['Item Name', 'Quantity Issued', 'Relative Velocity']];
     const maxQty = Math.max(1, ...issuanceData.map(d => d[1]));
-    
+
     const issueBody = issuanceData.map(([item, qty]) => [
         item.toUpperCase(),
         qty?.toLocaleString(),
-        '|'.repeat(Math.round((qty/maxQty) * 20)) // Simple text-based bar
+        '|'.repeat(Math.round((qty / maxQty) * 20)) // Simple text-based bar
     ]);
 
     doc.autoTable({
@@ -8179,7 +8182,7 @@ export const generateFarmerStatementPdf = async (
     doc.setFillColor(248, 250, 252); // Slate-50
     doc.setDrawColor(226, 232, 240); // Slate-200
     doc.roundedRect(margin, yPos, pageWidth - (margin * 2), 35, 2, 2, 'FD');
-    
+
     let cardY = yPos + 8;
     doc.setFont('helvetica', 'bold');
     doc.text("FARMER DETAILS", margin + 5, cardY);
@@ -8192,7 +8195,7 @@ export const generateFarmerStatementPdf = async (
     doc.text(`Route/Area: ${farmer.location || 'Main'}`, pageWidth / 2, cardY);
     cardY += 5;
     doc.text(`Status: ${farmer.status?.toUpperCase() || 'ACTIVE'}`, margin + 5, cardY);
-    
+
     yPos += 45;
 
     // Summary Table
@@ -8314,7 +8317,7 @@ export const generateRiderStatementPdf = async (
     doc.setFillColor(248, 250, 252);
     doc.setDrawColor(226, 232, 240);
     doc.roundedRect(margin, yPos, pageWidth - (margin * 2), 30, 2, 2, 'FD');
-    
+
     let cardY = yPos + 8;
     doc.setFont('helvetica', 'bold');
     doc.text("RIDER DETAILS", margin + 5, cardY);
@@ -8325,7 +8328,7 @@ export const generateRiderStatementPdf = async (
     cardY += 5;
     doc.text(`License No: ${rider.licenseNumber || 'N/A'}`, margin + 5, cardY);
     doc.text(`Vehicle: ${rider.vehiclePlate || rider.vehicleNumber || 'N/A'}`, pageWidth / 2, cardY);
-    
+
     yPos += 40;
 
     // Summary Table
@@ -8475,7 +8478,7 @@ export const generatePaymentSchedulePdf = async (
 
     const total = filteredPayouts.reduce((sum, p) => sum + p.netPayout, 0);
     yPos = (doc as any).lastAutoTable.finalY + 10;
-    
+
     doc.setFontSize(12);
     doc.setFont('helvetica', 'bold');
     doc.text(`TOTAL SETTLEMENT: KES ${total?.toLocaleString()}`, pageWidth - margin, yPos, { align: 'right' });
@@ -8562,7 +8565,7 @@ export const generatePharmacyExpiryReportPdf = async (
     ]);
 
     let yPos = setupPdfHeader(doc, headerImg);
-    
+
     doc.setFontSize(18);
     doc.setFont('helvetica', 'bold');
     doc.text("PHARMACY RISK AUDIT: EXPIRY LEDGER", 14, yPos);
@@ -8639,7 +8642,7 @@ export const generatePharmacyStaffPayslipPdf = async (
     // Staff Details Card
     doc.setFillColor(248, 250, 252);
     doc.roundedRect(14, yPos, pageWidth - 28, 40, 3, 3, 'F');
-    
+
     let detailsY = yPos + 10;
     doc.setFont('helvetica', 'bold');
     doc.text("EMPLOYEE INFORMATION", 20, detailsY);
@@ -8670,7 +8673,7 @@ export const generatePharmacyStaffPayslipPdf = async (
     yPos = (doc as any).lastAutoTable.finalY + 30;
     doc.text("---------------------------------", 14, yPos);
     doc.text("Employee Signature", 14, yPos + 5);
-    
+
     doc.text("---------------------------------", pageWidth - 70, yPos);
     doc.text("Director Signature", pageWidth - 70, yPos + 5);
 
@@ -8692,7 +8695,7 @@ export const generatePharmacyReceiptPdf = async (
 ): Promise<string> => {
     const lib = getJsPdf();
     if (!lib) throw new Error("jsPDF library not available.");
-    
+
     // Receipt size is typically smaller/narrower
     const doc = new lib.jsPDF({
         unit: 'mm',
@@ -8749,11 +8752,11 @@ export const generatePharmacyReceiptPdf = async (
         const invItem = inventory.find(i => i.id === item.medicationId);
         const name = invItem?.name || 'Medication';
         const splitName = doc.splitTextToSize(name, 40);
-        
+
         doc.text(splitName, margin, yPos);
         doc.text(item.quantity.toString(), pageWidth - 35, yPos, { align: 'right' });
         doc.text(item.totalPrice?.toLocaleString(), pageWidth - margin, yPos, { align: 'right' });
-        
+
         yPos += (splitName.length * 4) + 1;
     });
 
@@ -8815,13 +8818,13 @@ export const generatePharmacySalesReportPdf = async (
     // Executive Summary
     doc.setFillColor(79, 70, 229, 0.05);
     doc.roundedRect(margin, yPos, pageWidth - (margin * 2), 35, 3, 3, 'F');
-    
+
     let summaryY = yPos + 10;
     doc.setFontSize(10);
     doc.setFont('helvetica', 'bold');
     doc.text("EXECUTIVE PERFORMANCE SUMMARY", margin + 5, summaryY);
     summaryY += 8;
-    
+
     doc.setFont('helvetica', 'normal');
     const summaryData = [
         [`Total Transactions: ${sales.length}`, `Gross Revenue: KES ${totalRevenue?.toLocaleString()}`],
@@ -8985,7 +8988,7 @@ export const generateDetailedPharmacySalesReportPdf = async (
 
     const totalRevenue = sales.reduce((sum, s) => sum + Number(s.totalAmount), 0);
     yPos = (doc as any).lastAutoTable.finalY + 10;
-    
+
     doc.setFontSize(12);
     doc.setFont('helvetica', 'bold');
     doc.text(`TOTAL REVENUE FOR PERIOD: KES ${totalRevenue?.toLocaleString()}`, pageWidth - margin, yPos, { align: 'right' });
@@ -9077,7 +9080,7 @@ export const generateStudentIdCardPdf = async (
     const photoHeight = 25;
     const photoX = 6;
     const photoY = 17;
-    
+
     // Draw photo border
     doc.setDrawColor(200, 200, 200);
     doc.setLineWidth(0.3);
@@ -9134,7 +9137,7 @@ export const generateStudentIdCardPdf = async (
     nameLines.forEach((line: string, index: number) => {
         doc.text(line, detailsX, detailY + (index * 3));
     });
-    
+
     detailY += (nameLines.length * 3) + 1.5;
 
     doc.setTextColor(107, 114, 128); // Gray 500
@@ -9159,7 +9162,7 @@ export const generateStudentIdCardPdf = async (
     doc.setTextColor(17, 24, 39);
     doc.setFontSize(7);
     doc.setFont('helvetica', 'bold');
-    
+
     const courseCode = student.metadata?.courseCode || 'N/A';
     doc.text(courseCode, detailsX, detailY, { maxWidth: maxNameWidth });
 
@@ -9282,7 +9285,7 @@ export const generateEventReportPdf = async (
     feedbackPins.forEach(p => {
         const r = Number(p.rating);
         if (r >= 1 && r <= 5) {
-            distribution[r as 1|2|3|4|5]++;
+            distribution[r as 1 | 2 | 3 | 4 | 5]++;
         }
     });
 
@@ -9341,7 +9344,7 @@ export const generateEventReportPdf = async (
     doc.text(`Total Invited (Passes)  :  ${totalInvited}`, margin + 6, startY + 13);
     doc.text(`Turnout (Check-in Rate) :  ${turnoutRate}% (${checkedInCount} checked-in)`, margin + 6, startY + 19);
     doc.text(`Total Expected Turnout  :  ${totalExpectedTurnout} (accompanying guests: ${totalAccompanyingGuests})`, margin + 6, startY + 25);
-    
+
     // Column 2
     doc.text(`RSVP Accepted :  ${acceptedCount}`, pageWidth / 2 + 10, startY + 13);
     doc.text(`RSVP Declined :  ${declinedCount}`, pageWidth / 2 + 10, startY + 19);
@@ -9609,7 +9612,7 @@ We confirm that this student has been vetted by our administration and is recomm
     });
 
     const finalY2 = (doc as any).lastAutoTable.finalY || (yPosPage2 + 25);
-    
+
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
     doc.text(`Total Billed: KES ${totalInvoiced.toLocaleString()}.00`, margin, finalY2 + 10);
@@ -9636,7 +9639,7 @@ We confirm that this student has been vetted by our administration and is recomm
     const marksBody = studentMarks.map((m, idx) => {
         const assess = assessments.find(a => a.id === m.assessmentId);
         const subj = assess ? subjects.find(s => s.id === assess.subjectId) : null;
-        
+
         // Calculate standard grade from percentage if rubric grade isn't present
         let displayGrade = m.rubricGrade || '—';
         if (!m.rubricGrade && m.marks !== null && assess?.maxMarks) {
@@ -9692,7 +9695,7 @@ export const generateTransferLetterPdf = async (
     if (!lib) throw new Error("jsPDF library not available.");
     const doc = new lib.jsPDF();
     const logoImg = await loadImage(logoUrl);
-    
+
     const margin = 14;
     const pageWidth = doc.internal.pageSize.getWidth();
     let yPos = margin;
@@ -9707,7 +9710,7 @@ export const generateTransferLetterPdf = async (
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
     doc.text(institution.name || 'EduPulse Wellness Unit', pageWidth - margin, yPos + 5, { align: 'right' });
-    
+
     doc.setFontSize(9);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(100);
@@ -9717,14 +9720,14 @@ export const generateTransferLetterPdf = async (
     yPos += 35;
     doc.setDrawColor(200);
     doc.line(margin, yPos, pageWidth - margin, yPos);
-    
+
     // 2. Title & Date
     yPos += 15;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(20);
     doc.setTextColor(220, 38, 38); // Urgent red for emergencies
     doc.text("EMERGENCY MEDICAL TRANSFER LETTER", margin, yPos);
-    
+
     doc.setFontSize(9);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(0);
@@ -9750,7 +9753,7 @@ export const generateTransferLetterPdf = async (
     doc.setFontSize(11);
     doc.text("1. PATIENT DEMOGRAPHICS & CRITICAL HISTORY", margin, yPos);
     yPos += 5;
-    
+
     const infoHead = [['Field', 'Detail', 'Field', 'Detail']];
     const infoBody = [
         ['Full Name', patient.fullName.toUpperCase(), 'Date of Birth', patient.dob || 'Not Set'],
@@ -9766,9 +9769,9 @@ export const generateTransferLetterPdf = async (
         theme: 'grid',
         headStyles: { fillColor: [45, 55, 72], textColor: 255, halign: 'left' },
         styles: { fontSize: 9, cellPadding: 6 },
-        columnStyles: { 
-            0: { fontStyle: 'bold', fillColor: [245, 245, 245], width: 35 }, 
-            2: { fontStyle: 'bold', fillColor: [245, 245, 245], width: 35 } 
+        columnStyles: {
+            0: { fontStyle: 'bold', fillColor: [245, 245, 245], width: 35 },
+            2: { fontStyle: 'bold', fillColor: [245, 245, 245], width: 35 }
         }
     });
 
@@ -9781,13 +9784,13 @@ export const generateTransferLetterPdf = async (
     yPos += 5;
 
     const medHistoryHead = [['Allergies (Severe / Known)', 'Chronic Medical Conditions']];
-    
-    const allergyList = patient.allergies && patient.allergies.length > 0 
-        ? patient.allergies.map(a => `• ${a.toUpperCase()}`).join('\n') 
+
+    const allergyList = patient.allergies && patient.allergies.length > 0
+        ? patient.allergies.map(a => `• ${a.toUpperCase()}`).join('\n')
         : '• NO KNOWN ALLERGIES';
-        
-    const chronicList = patient.chronicConditions && patient.chronicConditions.length > 0 
-        ? patient.chronicConditions.map(c => `• ${c.toUpperCase()}`).join('\n') 
+
+    const chronicList = patient.chronicConditions && patient.chronicConditions.length > 0
+        ? patient.chronicConditions.map(c => `• ${c.toUpperCase()}`).join('\n')
         : '• NO CHRONIC CONDITIONS REGISTERED';
 
     doc.autoTable({
@@ -9808,7 +9811,7 @@ export const generateTransferLetterPdf = async (
     yPos += 5;
 
     const vitalsHead = [['Vital Parameter', 'Value', 'Status / Remarks']];
-    const vitalsBody = vitals && vitals.length > 0 
+    const vitalsBody = vitals && vitals.length > 0
         ? vitals.map(v => [v.label, `${v.value} ${v.unit || ''}`, v.trend || 'Normal'])
         : [['No vital statistics registered prior to dispatch', '-', '-']];
 
@@ -9827,10 +9830,10 @@ export const generateTransferLetterPdf = async (
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11);
     doc.text("4. DISPATCH REFERRAL NOTES & OBSERVATIONS", margin, yPos);
-    
+
     yPos += 5;
     const splitNotes = doc.splitTextToSize(`Reason for Transfer:\n${reasonForTransfer || 'N/A'}\n\nClinical Observations:\n${nurseNotes || 'None recorded'}`, pageWidth - (margin * 2) - 10);
-    
+
     doc.autoTable({
         body: [[splitNotes]],
         startY: yPos,
@@ -9839,7 +9842,7 @@ export const generateTransferLetterPdf = async (
     });
 
     yPos = (doc as any).lastAutoTable.finalY + 25;
-    
+
     if (yPos > doc.internal.pageSize.getHeight() - 40) {
         doc.addPage();
         yPos = margin + 30;
@@ -9848,7 +9851,7 @@ export const generateTransferLetterPdf = async (
     doc.setDrawColor(200);
     doc.line(margin, yPos, margin + 70, yPos);
     doc.line(pageWidth - margin - 70, yPos, pageWidth - margin, yPos);
-    
+
     doc.setFontSize(8);
     doc.setFont('helvetica', 'bold');
     doc.text("PREPARED BY (SCHOOL NURSE / OFFICER):", margin, yPos + 5);
@@ -9911,7 +9914,7 @@ export const generateStudentVotersCardsPdf = async (
         if (logoImg) {
             try {
                 doc.addImage(logoImg, 'PNG', 3, 2, 8, 8);
-            } catch (_) {}
+            } catch (_) { }
         }
 
         // Details Panel on the left side
@@ -10151,13 +10154,13 @@ export const generateStaffPayslipPdf = async (
     doc.roundedRect(14, yPos, pageWidth - 28, 38, 3, 3, 'F');
     doc.setDrawColor(226, 232, 240);
     doc.roundedRect(14, yPos, pageWidth - 28, 38, 3, 3, 'S');
-    
+
     let detailsY = yPos + 7;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
     doc.text("EMPLOYEE & BANKING DETAILS", 20, detailsY);
     detailsY += 6;
-    
+
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     const staffIdCode = staff.staffId || (staff as any).staff_id || meta.staffId || meta.nationalId || staff.id.substring(0, 12);
@@ -10235,7 +10238,7 @@ export const generateStaffPayslipPdf = async (
             const g = parseInt(hex.substring(2, 4), 16);
             const b = parseInt(hex.substring(4, 6), 16);
             if (!isNaN(r) && !isNaN(g) && !isNaN(b)) primaryRGB = [r, g, b];
-        } catch (e) {}
+        } catch (e) { }
     }
 
     doc.autoTable({
@@ -10341,7 +10344,7 @@ export const generateBulkStaffPayslipsPdf = async (
             const g = parseInt(hex.substring(2, 4), 16);
             const b = parseInt(hex.substring(4, 6), 16);
             if (!isNaN(r) && !isNaN(g) && !isNaN(b)) primaryRGB = [r, g, b];
-        } catch (e) {}
+        } catch (e) { }
     }
 
     const footerText = letterheadConfig?.footerMessage || `${institution.name} — Confidential Payroll Document`;
@@ -10377,13 +10380,13 @@ export const generateBulkStaffPayslipsPdf = async (
         doc.roundedRect(14, yPos, pageWidth - 28, 38, 3, 3, 'F');
         doc.setDrawColor(226, 232, 240);
         doc.roundedRect(14, yPos, pageWidth - 28, 38, 3, 3, 'S');
-        
+
         let detailsY = yPos + 7;
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(8.5);
         doc.text("EMPLOYEE & BANKING DETAILS", 20, detailsY);
         detailsY += 6;
-        
+
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(8);
         const staffIdCode = staff.staffId || (staff as any).staff_id || meta.staffId || meta.nationalId || staff.id.substring(0, 12);
@@ -10562,7 +10565,7 @@ export const generateStaffP9Pdf = async (
     // Staff Details Card
     doc.setFillColor(248, 250, 252);
     doc.roundedRect(14, yPos, pageWidth - 28, 25, 2, 2, 'F');
-    
+
     let detailsY = yPos + 7;
     doc.setFont('helvetica', 'bold');
     doc.text("EMPLOYEE TAXPAYER DETAILS", 20, detailsY);
@@ -10579,8 +10582,8 @@ export const generateStaffP9Pdf = async (
     ];
 
     const head = [[
-        'Month', 'Basic Pay', 'Allowances', 'Gross Pay', 
-        'NSSF', 'SHIF', 'Housing Levy', 
+        'Month', 'Basic Pay', 'Allowances', 'Gross Pay',
+        'NSSF', 'SHIF', 'Housing Levy',
         'Taxable Income', 'PAYE Charged', 'Relief', 'Net PAYE'
     ]];
 
@@ -10752,8 +10755,8 @@ export const generateBulkStaffP9Pdf = async (
         yPos += 26;
 
         const head = [[
-            'Month', 'Basic Pay', 'Allowances', 'Gross Pay', 
-            'NSSF', 'SHIF', 'Housing Levy', 
+            'Month', 'Basic Pay', 'Allowances', 'Gross Pay',
+            'NSSF', 'SHIF', 'Housing Levy',
             'Taxable Income', 'PAYE Charged', 'Relief', 'Net PAYE'
         ]];
 
@@ -11247,7 +11250,7 @@ export const generateBulkStatutoryReportPdf = async (
     });
 
     yPos = (doc as any).lastAutoTable.finalY + 12;
-    doc.setFillColor(240, 253, 250); 
+    doc.setFillColor(240, 253, 250);
     doc.roundedRect(14, yPos, pageWidth - 28, 28, 2, 2, 'F');
 
     let complianceY = yPos + 7;
@@ -11421,7 +11424,7 @@ export const generatePMInspectionPdf = async (
     doc.setFontSize(10);
     doc.text(`Name: ${tenant.name}`, margin, yPos);
     doc.text(`Hse no: ${unit.unitNumber}`, pageWidth - margin - 60, yPos);
-    
+
     yPos += 8;
     doc.text(`Estate: ${property.name}`, margin, yPos);
     doc.text(`Date: ${new Date(inspection.inspectionDate).toLocaleDateString()}`, pageWidth - margin - 60, yPos);
@@ -11515,24 +11518,24 @@ export const generatePMInspectionPdf = async (
     // Signatures
     doc.setFontSize(9);
     doc.text(`Inspected by (Agent): ${inspection.inspectedBy || '_________________'}   Sign: _________________`, margin, yPos);
-    
+
     yPos += 8;
     doc.text(`Checked by: ${details.checkedBy || '_________________'}   Sign: _________________`, margin, yPos);
 
     yPos += 10;
     doc.text("To be filled by The tenant:", margin, yPos);
-    
+
     yPos += 6;
     doc.setFont('helvetica', 'normal');
     doc.text(`Confirmed By: ${tenant.name}   Sign: _________________`, margin, yPos);
-    
+
     yPos += 8;
     doc.text(`Id No: ${details.tenantIdNo || '_________________'}   Tel: ${details.tenantTel || tenant.phoneNumber || '_________________'}`, margin, yPos);
 
     yPos += 12;
     doc.setFont('helvetica', 'bold');
     doc.text("To be filled by official agent after the above named tenant cleared the above items:", margin, yPos);
-    
+
     yPos += 6;
     doc.setFont('helvetica', 'normal');
     doc.text("Cleared & Confirmed By: _________________   Sign: _________________   Date: _________________", margin, yPos);
@@ -11665,7 +11668,7 @@ export const generatePMDepositRefundPdf = async (
     doc.setFont('helvetica', 'normal');
     doc.text("a) Rent Arrears", margin + 4, yPos);
     doc.text(`KES ${refund.rentArrearsDeduction.toLocaleString()}`, pageWidth - margin, yPos, { align: 'right' });
-    
+
     yPos += 6;
     doc.text("b) Utility Arrears", margin + 4, yPos);
     doc.text(`KES ${refund.utilityArrearsDeduction.toLocaleString()}`, pageWidth - margin, yPos, { align: 'right' });
@@ -11777,7 +11780,7 @@ export const generateTeacherAttendanceReportPdf = async (
 
     doc.setFontSize(9);
     doc.setFont('helvetica', 'normal');
-    
+
     const totalCheckins = stats.morningOnTime + stats.morningLate + stats.afternoonOnTime + stats.afternoonLate;
     const onTimeTotal = stats.morningOnTime + stats.afternoonOnTime;
     const punctuality = totalCheckins > 0 ? ((onTimeTotal / totalCheckins) * 100).toFixed(1) + "%" : "100%";
@@ -11791,11 +11794,11 @@ export const generateTeacherAttendanceReportPdf = async (
 
     const head = [['Date', 'Teacher', 'Morning Check-In', 'Afternoon Check-In']];
     const body = data.map(item => {
-        const morningStr = item.morningCheckInTime 
+        const morningStr = item.morningCheckInTime
             ? `${item.morningCheckInTime} (${item.morningCheckInStatus})`
             : item.morningOverdue ? 'Overdue (Absent)' : 'Pending';
-            
-        const afternoonStr = item.afternoonCheckInTime 
+
+        const afternoonStr = item.afternoonCheckInTime
             ? `${item.afternoonCheckInTime} (${item.afternoonCheckInStatus})`
             : item.afternoonOverdue ? 'Overdue (Absent)' : 'Pending';
 
@@ -11874,7 +11877,7 @@ export const generatePatientHistoryPdf = async (
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
     doc.text(institution.name || 'EduPulse Wellness Unit', pageWidth - margin, yPos + 5, { align: 'right' });
-    
+
     doc.setFontSize(9);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(100);
@@ -11891,7 +11894,7 @@ export const generatePatientHistoryPdf = async (
     doc.setFontSize(18);
     doc.setTextColor(30, 41, 59); // Slate-800
     doc.text("PATIENT CLINICAL HISTORY DOSSIER", margin, yPos);
-    
+
     doc.setFontSize(9);
     doc.setTextColor(120);
     doc.text(`Generated: ${new Date().toLocaleString()}`, pageWidth - margin, yPos, { align: 'right' });
@@ -11921,9 +11924,9 @@ export const generatePatientHistoryPdf = async (
         theme: 'grid',
         headStyles: { fillColor: [71, 85, 105], textColor: 255 }, // Slate-600
         styles: { fontSize: 8.5, cellPadding: 5 },
-        columnStyles: { 
-            0: { fontStyle: 'bold', fillColor: [248, 250, 252], width: 35 }, 
-            2: { fontStyle: 'bold', fillColor: [248, 250, 252], width: 35 } 
+        columnStyles: {
+            0: { fontStyle: 'bold', fillColor: [248, 250, 252], width: 35 },
+            2: { fontStyle: 'bold', fillColor: [248, 250, 252], width: 35 }
         }
     });
 
@@ -12011,7 +12014,7 @@ export const generatePatientHistoryPdf = async (
         const rxHead = [['Date / Ref', 'Prescribed Medications', 'Notes / Status', 'Attending Doctor']];
         const rxBody = prescriptions.map(rx => {
             const rxDate = rx.createdAt || rx.created_at ? new Date(rx.createdAt || rx.created_at).toLocaleDateString() : '—';
-            const medDetails = (rx.items || []).map((m: any) => 
+            const medDetails = (rx.items || []).map((m: any) =>
                 `• ${m.drugName} (${m.dosage} - ${m.frequency} for ${m.duration}) [Qty: ${m.quantity}]`
             ).join('\n') || 'No items listed';
 
@@ -12047,7 +12050,7 @@ export const resolveStudentAdmissionNo = (student: any): string => {
 
     let meta = student.metadata;
     if (typeof meta === 'string' && meta.trim().startsWith('{')) {
-        try { meta = JSON.parse(meta); } catch {}
+        try { meta = JSON.parse(meta); } catch { }
     }
 
     const candidates = [
@@ -12131,16 +12134,16 @@ export const generateStudentStatementPdfDataUri = async (
         ? institution.letterheadConfig
         : undefined;
     const letterConfig = instLetterConfig || companyDetails?.letterheadConfig;
-    const letterheadUrl = letterConfig?.headerImageUrl 
-        || (institution as any)?.letterheadUrl 
-        || (institution as any)?.letterhead_url 
-        || companyDetails?.letterheadConfig?.headerImageUrl 
+    const letterheadUrl = letterConfig?.headerImageUrl
+        || (institution as any)?.letterheadUrl
+        || (institution as any)?.letterhead_url
+        || companyDetails?.letterheadConfig?.headerImageUrl
         || (companyDetails as any)?.letterheadUrl;
-    
-    const footerUrl = letterConfig?.footerImageUrl 
-        || (institution as any)?.footerImageUrl 
-        || (institution as any)?.footer_image_url 
-        || companyDetails?.letterheadConfig?.footerImageUrl 
+
+    const footerUrl = letterConfig?.footerImageUrl
+        || (institution as any)?.footerImageUrl
+        || (institution as any)?.footer_image_url
+        || companyDetails?.letterheadConfig?.footerImageUrl
         || (companyDetails as any)?.footerImageUrl;
 
     const headerImg = letterheadUrl ? await loadImage(letterheadUrl) : null;
@@ -12446,7 +12449,7 @@ export const generateClassListPdf = async (
     // Meta bar
     doc.setFillColor(241, 245, 249);
     doc.roundedRect(margin, yPos, pageWidth - (margin * 2), 10, 2, 2, 'F');
-    
+
     doc.setFontSize(8);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(71, 85, 105);
@@ -12461,7 +12464,7 @@ export const generateClassListPdf = async (
         const grade = s.metadata?.gradeLevel || s.gradeLevel || s.user?.metadata?.gradeLevel || '—';
         const stream = s.metadata?.stream || s.stream || s.user?.metadata?.stream || '—';
         const gender = s.gender || s.user?.gender || '—';
-        
+
         // Parent info
         const parentName = s.metadata?.parentName || s.metadata?.parents?.[0]?.name || s.parentName || '—';
         const parentPhone = s.metadata?.parentPhone || s.metadata?.parents?.[0]?.phone || s.parentPhone || '—';
@@ -12729,7 +12732,7 @@ export const generateExternalLabRequisitionPdf = async (
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
     doc.text(institution?.name || 'QUANTUM HEALTHCARE & DIAGNOSTICS', margin, 15);
-    
+
     doc.setFontSize(8);
     doc.setFont('helvetica', 'normal');
     doc.text('EXTERNAL DIAGNOSTIC LABORATORY REQUISITION & SPECIMEN TRANSFER SLIP', margin, 21);
@@ -12776,7 +12779,7 @@ export const generateExternalLabRequisitionPdf = async (
     // Box 1: Patient Information
     doc.setFillColor(241, 245, 249);
     doc.roundedRect(margin, currentY, colWidth, 42, 3, 3, 'F');
-    
+
     doc.setFontSize(9);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(30, 41, 59);
@@ -12940,7 +12943,7 @@ export const generateExternalPrescriptionPdf = async (
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
     doc.text(institution?.name || 'QUANTUM HEALTHCARE MEDICAL CENTRE', margin, 15);
-    
+
     doc.setFontSize(8);
     doc.setFont('helvetica', 'normal');
     doc.text('OFFICIAL EXTERNAL PRESCRIPTION & CHEMIST PURCHASE ADVICE NOTE', margin, 21);
@@ -12980,7 +12983,7 @@ export const generateExternalPrescriptionPdf = async (
     // Box 1: Patient Information
     doc.setFillColor(241, 245, 249);
     doc.roundedRect(margin, currentY, colWidth, 40, 3, 3, 'F');
-    
+
     doc.setFontSize(9);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(30, 41, 59);
@@ -13080,7 +13083,7 @@ export const generateExternalPrescriptionPdf = async (
     doc.text('PRESCRIBING DOCTOR SIGNATURE & OFFICIAL STAMP', margin, currentY);
     doc.setFont('helvetica', 'normal');
     doc.text(`Dr. ${prescription.doctorName || 'Attending Physician'} (Reg No: ${prescription.doctorLicense || 'MPDB-10042'})`, margin, currentY + 6);
-    
+
     doc.setDrawColor(203, 213, 225);
     doc.setLineDashPattern([2, 2], 0);
     doc.line(margin, currentY + 20, margin + 75, currentY + 20);
@@ -13200,7 +13203,7 @@ export const generateExternalPrescriptionEposThermalPdf = async (
         yPos += 4;
         doc.text(`   Duration: ${item.duration || '5 Days'} | Qty: ${item.quantity || 1}`, margin, yPos);
         yPos += 4;
-        
+
         doc.setFont('helvetica', 'bold');
         doc.text(`   Status: [BUY OUTSIDE - KES 0 UNBILLED]`, margin, yPos);
         yPos += 5;
@@ -13581,20 +13584,20 @@ export const generateMontessoriAssessmentReportPdfDataUri = async (
     const contentWidth = pageWidth - (margin * 2); // 186
 
     const schoolName = (institution?.name || 'BUSY BUMBLES NURSERY SCHOOL').toUpperCase();
-    
+
     // Resolve institutional branding (Letterhead banner, logo, footer image, official stamp)
     const letterConfig = institution?.letterheadConfig;
-    const letterheadUrl = letterConfig?.headerImageUrl 
-        || (institution as any)?.letterheadUrl 
-        || (institution as any)?.letterhead_url 
+    const letterheadUrl = letterConfig?.headerImageUrl
+        || (institution as any)?.letterheadUrl
+        || (institution as any)?.letterhead_url
         || null;
-    const footerUrl = letterConfig?.footerImageUrl 
-        || (institution as any)?.footerImageUrl 
-        || (institution as any)?.footer_image_url 
+    const footerUrl = letterConfig?.footerImageUrl
+        || (institution as any)?.footerImageUrl
+        || (institution as any)?.footer_image_url
         || null;
-    const stampUrl = letterConfig?.stampImageUrl 
-        || (institution as any)?.stampImageUrl 
-        || (institution as any)?.stamp_image_url 
+    const stampUrl = letterConfig?.stampImageUrl
+        || (institution as any)?.stampImageUrl
+        || (institution as any)?.stamp_image_url
         || null;
 
     const [logoImg, headerImg, footerImg, stampImg] = await Promise.all([
@@ -14097,7 +14100,7 @@ export const generateMontessoriAssessmentReportPdfDataUri = async (
             const stampW = 22;
             const stampH = (stampImg.height * stampW) / stampImg.width;
             doc.addImage(stampImg, 'PNG', headX + sigBoxWidth - stampW - 3, curY + 2, stampW, Math.min(stampH, 20));
-        } catch (e) {}
+        } catch (e) { }
     }
 
     curY += sigHeight + 6;

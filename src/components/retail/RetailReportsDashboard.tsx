@@ -366,13 +366,14 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
         const [isProcessing, setIsProcessing] = useState(false);
 
         const getFilteredSales = () => {
-            return sales.filter(s => {
-                const date = s.createdAt.split('T')[0];
-                const inRange = date >= startDate && date <= endDate;
+            return validSales.filter(s => {
+                const rawCreated = s.createdAt || (s as any).created_at || '';
+                const date = rawCreated ? String(rawCreated).split('T')[0] : '';
+                const inRange = !date || (date >= startDate && date <= endDate);
                 if (!inRange) return false;
 
-                if (targetType === 'store' && targetId) return s.storeId === targetId;
-                if (targetType === 'agent' && targetId) return s.agentId === targetId;
+                if (targetType === 'store' && targetId) return (s.storeId || (s as any).store_id) === targetId;
+                if (targetType === 'agent' && targetId) return (s.agentId || (s as any).agent_id) === targetId;
                 if (targetType === 'student' && targetId) {
                     return (s as any).metadata?.studentId === targetId || s.customerId === targetId;
                 }
@@ -524,7 +525,9 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
                                 <p className="text-[10px] font-black text-indigo-600 uppercase tracking-widest italic">
                                     {isEducation ? 'Total Issued Value' : 'Total Revenue'}
                                 </p>
-                                <p className="text-2xl font-black text-slate-900 dark:text-white italic">KES {filteredSales.reduce((acc, s) => acc + s.totalAmount, 0)?.toLocaleString()}</p>
+                                <p className="text-2xl font-black text-slate-900 dark:text-white italic">
+                                    KES {filteredSales.reduce((acc, s) => acc + Math.max(0, toSafeNum(s.totalAmount ?? (s as any).total_amount ?? 0)), 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </p>
                             </div>
                         </div>
 
@@ -552,7 +555,7 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
                                                 <span className="px-2 py-1 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 rounded-lg text-[8px] font-black uppercase tracking-widest">{t.paymentMethod}</span>
                                             </td>
                                             <td className="p-6 text-right text-sm font-black text-emerald-600 italic">
-                                                KES {t.totalAmount?.toLocaleString()}
+                                                KES {toSafeNum(t.totalAmount ?? (t as any).total_amount ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                             </td>
                                         </tr>
                                     ))}
@@ -583,11 +586,11 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
             )
             : inventory;
 
-        const totalUnitsCount = filteredInventory.reduce((sum, item) => sum + (item.quantity || 0), 0);
-        const costBasis = filteredInventory.reduce((sum, item) => sum + ((item.costPrice || 0) * (item.quantity || 0)), 0);
-        const retailVal = filteredInventory.reduce((sum, item) => sum + ((item.srpPrice || 0) * (item.quantity || 0)), 0);
+        const totalUnitsCount = filteredInventory.reduce((sum, item) => sum + Math.max(0, toSafeNum(item.quantity)), 0);
+        const costBasis = filteredInventory.reduce((sum, item: any) => sum + (firstPos(item.costPrice, item.cost_price, item.basePrice) * Math.max(0, toSafeNum(item.quantity))), 0);
+        const retailVal = filteredInventory.reduce((sum, item: any) => sum + (firstPos(item.srpPrice, item.srp_price, item.sellingPrice, item.basePrice, item.price, item.costPrice) * Math.max(0, toSafeNum(item.quantity))), 0);
         const profit = retailVal - costBasis;
-        const criticalItems = filteredInventory.filter(item => (item.quantity || 0) <= (item.reorderLevel || 5));
+        const criticalItems = filteredInventory.filter(item => Math.max(0, toSafeNum(item.quantity)) <= toSafeNum(item.reorderLevel || 5));
         const marginPercent = retailVal > 0 ? ((profit / retailVal) * 100).toFixed(1) : '0.0';
 
         const handleDownloadReport = async () => {
