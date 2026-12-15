@@ -36,6 +36,32 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
     const [activeTab, setActiveTab] = useState<'revenue' | 'inventory' | 'agents' | 'statements' | 'inventory_reports' | 'issuance' | 'receipt' | 'pos_receipts' | 'eod_sold'>('revenue');
     const [overviewRange, setOverviewRange] = useState<'today' | '7d' | '30d' | 'month' | 'all'>('30d');
     const [isLoading, setIsLoading] = useState(true);
+    const tabsScrollRef = React.useRef<HTMLDivElement>(null);
+    const [canScrollTabsLeft, setCanScrollTabsLeft] = useState(false);
+    const [canScrollTabsRight, setCanScrollTabsRight] = useState(true);
+
+    const updateTabScrollArrows = React.useCallback(() => {
+        const el = tabsScrollRef.current;
+        if (!el) return;
+        setCanScrollTabsLeft(el.scrollLeft > 4);
+        setCanScrollTabsRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+    }, []);
+
+    useEffect(() => {
+        const timer = setTimeout(updateTabScrollArrows, 100);
+        window.addEventListener('resize', updateTabScrollArrows);
+        return () => {
+            clearTimeout(timer);
+            window.removeEventListener('resize', updateTabScrollArrows);
+        };
+    }, [updateTabScrollArrows, isLoading]);
+
+    const scrollTabsBy = (delta: number) => {
+        const el = tabsScrollRef.current;
+        if (!el) return;
+        el.scrollBy({ left: delta, behavior: 'smooth' });
+        setTimeout(updateTabScrollArrows, 250);
+    };
     const [institution, setInstitution] = useState<Institution | null>(null);
 
     // Data State
@@ -2226,8 +2252,23 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
                 </p>
             </div>
 
-            {/* Navigation */}
-            <div className="flex bg-slate-100 dark:bg-slate-800 p-1.5 rounded-2xl w-fit overflow-x-auto no-scrollbar max-w-full">
+            {/* Navigation with Left / Right Scroll Arrows */}
+            <div className="relative flex items-center gap-2 max-w-full">
+                {canScrollTabsLeft && (
+                    <button
+                        type="button"
+                        onClick={() => scrollTabsBy(-220)}
+                        title="Scroll tabs left"
+                        className="shrink-0 w-9 h-9 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-indigo-500 hover:text-indigo-600 shadow-sm flex items-center justify-center font-black text-lg transition-all"
+                    >
+                        ‹
+                    </button>
+                )}
+                <div
+                    ref={tabsScrollRef}
+                    onScroll={updateTabScrollArrows}
+                    className="flex bg-slate-100 dark:bg-slate-800 p-1.5 rounded-2xl overflow-x-auto no-scrollbar flex-1 min-w-0"
+                >
                 <button
                     onClick={() => setActiveTab('revenue')}
                     className={`flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'revenue' ? 'bg-white text-indigo-600 shadow-md border border-indigo-100' : 'text-slate-500 hover:text-indigo-500'}`}
@@ -2292,6 +2333,18 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
                 >
                     <CheckCircleIcon className="w-4 h-4" /> EOD Sold Stock
                 </button>
+                </div>
+                {canScrollTabsRight && (
+                    <button
+                        type="button"
+                        onClick={() => scrollTabsBy(220)}
+                        title="More tabs on right"
+                        className="shrink-0 px-3 h-9 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-md flex items-center justify-center gap-1 text-[10px] font-black uppercase tracking-wider transition-all"
+                    >
+                        <span>More</span>
+                        <span className="text-base leading-none">›</span>
+                    </button>
+                )}
             </div>
 
             {/* Content Area */}
