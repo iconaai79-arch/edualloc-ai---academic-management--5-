@@ -1696,14 +1696,38 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                                                         {isDirty && <div className="w-1.5 h-1.5 bg-amber-500 rounded-full mx-auto mt-0.5 animate-pulse" title="Unsaved changes" />}
                                                     </td>
 
-                                                    {/* Name - inline editable */}
+                                                    {/* Name + Clickable Photo Gallery Trigger */}
                                                     <td className="px-1 py-1">
                                                         <div className="flex items-center gap-2">
-                                                            <div className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-900 overflow-hidden flex-shrink-0">
-                                                                {item.imageUrl
-                                                                    ? <img loading="lazy" src={item.imageUrl} alt={item.name} className="w-full h-full object-cover" />
-                                                                    : <Package className="w-full h-full p-1.5 text-slate-300" />}
-                                                            </div>
+                                                            {(() => {
+                                                                const gallery = getItemGallery(item);
+                                                                const cover = gallery[0] || item.imageUrl;
+                                                                return (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => openEdit(item)}
+                                                                        title={`Edit Photos (${gallery.length}/5) & Details for ${item.name}`}
+                                                                        className="relative w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-indigo-500 overflow-hidden flex-shrink-0 group/thumb transition-all"
+                                                                    >
+                                                                        {cover ? (
+                                                                            <img loading="lazy" src={cover} alt={item.name} className="w-full h-full object-cover" />
+                                                                        ) : (
+                                                                            <div className="w-full h-full flex flex-col items-center justify-center text-slate-400 group-hover/thumb:text-indigo-600">
+                                                                                <ImageIcon className="w-4 h-4" />
+                                                                                <span className="text-[7px] font-black uppercase leading-none mt-0.5">+Photo</span>
+                                                                            </div>
+                                                                        )}
+                                                                        <div className="absolute inset-0 bg-slate-950/60 opacity-0 group-hover/thumb:opacity-100 transition-opacity flex items-center justify-center text-white">
+                                                                            <ImageIcon className="w-4 h-4" />
+                                                                        </div>
+                                                                        {gallery.length > 0 && (
+                                                                            <span className="absolute bottom-0.5 right-0.5 px-1 rounded bg-indigo-600 text-white text-[7px] font-black leading-tight">
+                                                                                {gallery.length}/5
+                                                                            </span>
+                                                                        )}
+                                                                    </button>
+                                                                );
+                                                            })()}
                                                             <input
                                                                 type="text"
                                                                 value={item.name}
@@ -1847,9 +1871,17 @@ export function RetailInventoryManager({ institutionId, currentInstitution, stor
                                                         </button>
                                                     </td>
 
-                                                    {/* Actions (History & Delete) */}
+                                                    {/* Actions (Edit/Photos, History & Delete) */}
                                                     <td className="px-1 py-1 text-center">
                                                         <div className="flex items-center justify-center gap-1">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openEdit(item)}
+                                                                className="p-1.5 text-indigo-500 hover:text-indigo-700 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 rounded-lg transition-all"
+                                                                title={`Edit Item, Photos (up to 5), Specs & Discounts for ${item.name}`}
+                                                            >
+                                                                <Pencil className="w-3.5 h-3.5" />
+                                                            </button>
                                                             <button
                                                                 onClick={() => setHistoryModalItem(item)}
                                                                 className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-slate-700 rounded-lg transition-all"
