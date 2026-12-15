@@ -4359,7 +4359,7 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                         mpesaConfig={props.companyDetails?.mpesaConfig}
                         smsConfig={props.smsConfig}
                         onRefreshData={props.onRefreshData}
-                        moduleContext={(isCoop ? 'cooperative' : (isAutoMarket ? 'auto_marketplace' : (isRetailAgency ? 'agrovet' : isChurch ? 'church' : isLogistics ? 'logistics' : 'school'))) as any}
+                        moduleContext={(isCoop ? 'cooperative' : (isAutoMarket ? 'auto_marketplace' : (isRetailAgency ? 'retail' : isChurch ? 'church' : isLogistics ? 'logistics' : 'school'))) as any}
                         courses={props.courses || []}
                     />
                 )}

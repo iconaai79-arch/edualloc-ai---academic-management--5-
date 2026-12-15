@@ -32,7 +32,7 @@ interface CommunicationsManagerProps {
     mpesaConfig?: MpesaConfig;
     smsConfig?: SmsConfig;
     onRefreshData?: () => void;
-    moduleContext?: 'school' | 'carwash' | 'property' | 'agrovet' | 'cooperative' | 'church' | 'auto_marketplace';
+    moduleContext?: 'school' | 'carwash' | 'property' | 'agrovet' | 'retail' | 'cooperative' | 'church' | 'auto_marketplace';
     companyDetails?: any;
     transactions?: MpesaTransaction[];
     studentEnrollments?: any[];
@@ -1744,21 +1744,25 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
                         >
                             Purchases
                         </button>
-                        <button
-                            onClick={() => setActiveTab('parent_inbox')}
-                            className={`text-xs font-black uppercase tracking-widest pb-1 border-b-2 transition-all ${activeTab === 'parent_inbox' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-400 hover:text-slate-600'}`}
-                        >
-                            Parent Inbox {parentInboxCount > 0 && <span className="ml-1 bg-indigo-600 text-white text-[8px] px-1.5 py-0.5 rounded-full">{parentInboxCount}</span>}
-                        </button>
-                        <button
-                            onClick={() => setActiveTab('parent_adoption')}
-                            className={`text-xs font-black uppercase tracking-widest pb-1 border-b-2 transition-all ${activeTab === 'parent_adoption' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-400 hover:text-slate-600'}`}
-                        >
-                            Parent Adoption
-                        </button>
+                        {moduleContext === 'school' && (
+                            <>
+                                <button
+                                    onClick={() => setActiveTab('parent_inbox')}
+                                    className={`text-xs font-black uppercase tracking-widest pb-1 border-b-2 transition-all ${activeTab === 'parent_inbox' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-400 hover:text-slate-600'}`}
+                                >
+                                    Parent Inbox {parentInboxCount > 0 && <span className="ml-1 bg-indigo-600 text-white text-[8px] px-1.5 py-0.5 rounded-full">{parentInboxCount}</span>}
+                                </button>
+                                <button
+                                    onClick={() => setActiveTab('parent_adoption')}
+                                    className={`text-xs font-black uppercase tracking-widest pb-1 border-b-2 transition-all ${activeTab === 'parent_adoption' ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-400 hover:text-slate-600'}`}
+                                >
+                                    Parent Adoption
+                                </button>
+                            </>
+                        )}
                     </div>
                 </div>
-                {(smsBalance !== undefined || ['admin', 'head_teacher', 'hod', 'tto', 'dos', 'deputy', 'super_admin', 'academics_officer', 'boarding_master', 'property_admin', 'carwash_admin', 'agrovet_admin', 'transport_admin'].includes(currentUser?.role || '')) && (
+                {(smsBalance !== undefined || ['admin', 'head_teacher', 'hod', 'tto', 'dos', 'deputy', 'super_admin', 'academics_officer', 'boarding_master', 'property_admin', 'carwash_admin', 'agrovet_admin', 'transport_admin', 'retail_agent', 'retail_admin', 'director', 'manager'].includes(currentUser?.role || '')) && (
                     <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-900/40 px-4 py-2 rounded-xl border border-slate-100 dark:border-slate-700">
                         <span className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Balance</span>
                         <span className={`text-sm font-black ${(smsBalance || 0) < 50 ? 'text-amber-500' : 'text-slate-900 dark:text-white'}`}>
@@ -1836,7 +1840,7 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
                                     <span className={`w-2.5 h-2.5 rounded-full ${waStatus?.isConnected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
                                     <span className="font-bold">
                                         {waStatus?.isConnected
-                                            ? `WhatsApp Gateway Online (+${waStatus.phoneNumber || 'School Handset'})`
+                                            ? `WhatsApp Gateway Online (+${waStatus.phoneNumber || (moduleContext === 'retail' ? 'Store Handset' : 'School Handset')})`
                                             : 'WhatsApp Gateway Unpaired / Demo Mode (Messages will queue in audit logs)'}
                                     </span>
                                 </div>
@@ -1849,7 +1853,15 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
                         <div>
                             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">Recipient Group</label>
                             <select value={recipientTarget} onChange={handleRecipientTargetChange} className="form-select mt-1" aria-label="Select recipient group">
-                                {moduleContext === 'carwash' ? (
+                                {moduleContext === 'retail' ? (
+                                    <>
+                                        <option value="individual">Individual Customer / Staff</option>
+                                        <option value="all_customers">All Retail Customers</option>
+                                        <option value="all_staff">All Store Staff &amp; Sales Agents</option>
+                                        <option value="phone_contacts">📱 Import from Phone Address Book</option>
+                                        <option value="csv_contacts">📁 Upload CSV / File Contacts</option>
+                                    </>
+                                ) : moduleContext === 'carwash' ? (
                                     <>
                                         <option value="individual">Individual Recipient</option>
                                         <option value="all_staff">All Staff</option>
@@ -1933,15 +1945,22 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
                                     <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 mr-1">
                                         Insert Field:
                                     </span>
-                                    {[
-                                        { label: '+ Adm No', tag: '{adm}' },
-                                        { label: '+ Name', tag: '{name}' },
-                                        { label: '+ Grade', tag: '{grade}' },
-                                        { label: '+ Stream', tag: '{stream}' },
-                                        { label: '+ Parent Name', tag: '{parent_name}' },
-                                        { label: '+ Phone', tag: '{phone}' },
-                                        { label: '+ School', tag: '{school}' },
-                                    ].map(f => (
+                                    {(moduleContext === 'retail'
+                                        ? [
+                                            { label: '+ Customer Name', tag: '{name}' },
+                                            { label: '+ Phone', tag: '{phone}' },
+                                            { label: '+ Store Name', tag: '{school}' },
+                                        ]
+                                        : [
+                                            { label: '+ Adm No', tag: '{adm}' },
+                                            { label: '+ Name', tag: '{name}' },
+                                            { label: '+ Grade', tag: '{grade}' },
+                                            { label: '+ Stream', tag: '{stream}' },
+                                            { label: '+ Parent Name', tag: '{parent_name}' },
+                                            { label: '+ Phone', tag: '{phone}' },
+                                            { label: '+ School', tag: '{school}' },
+                                        ]
+                                    ).map(f => (
                                         <button
                                             key={f.tag}
                                             type="button"
@@ -1957,25 +1976,65 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
                                     <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 mr-1">
                                         Insert Link:
                                     </span>
-                                    {transportPortalUrl && (
-                                        <button
-                                            type="button"
-                                            onClick={() => insertAtCursor(transportPortalUrl)}
-                                            className="px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 text-[11px] font-bold hover:bg-sky-100 transition-colors"
-                                            title={transportPortalUrl}
-                                        >
-                                            🚌 Transport &amp; Verification Link
-                                        </button>
-                                    )}
-                                    {portalHomeUrl && (
-                                        <button
-                                            type="button"
-                                            onClick={() => insertAtCursor(portalHomeUrl)}
-                                            className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold hover:bg-emerald-100 transition-colors"
-                                            title={portalHomeUrl}
-                                        >
-                                            🏫 School Portal Link
-                                        </button>
+                                    {moduleContext === 'retail' ? (
+                                        <>
+                                            {typeof window !== 'undefined' && currentInstitution && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const shopUrl = `${window.location.origin}/?shop=${(currentInstitution as any).slug || currentInstitution.id}`;
+                                                        insertAtCursor(shopUrl);
+                                                    }}
+                                                    className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold hover:bg-emerald-100 transition-colors"
+                                                >
+                                                    🛍️ Online Shop Link
+                                                </button>
+                                            )}
+                                            <button
+                                                type="button"
+                                                onClick={() => setMessage(`Hi {name}, ⚡ FLASH SALE is LIVE at {school}! Enjoy special seasonal discounts on top products today. Shop now or visit our store!`)}
+                                                className="px-2.5 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-[11px] font-bold hover:bg-rose-100 transition-colors"
+                                            >
+                                                ⚡ Flash Sale Promo
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setMessage(`Hi {name}, your order at {school} is ready for pickup/delivery! Thank you for shopping with us.`)}
+                                                className="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold hover:bg-indigo-100 transition-colors"
+                                            >
+                                                📦 Order Ready
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setMessage(`Hi {name}, 🆕 Fresh stock has just arrived at {school}! Visit us today or browse our online store before stock runs out.`)}
+                                                className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-[11px] font-bold hover:bg-amber-100 transition-colors"
+                                            >
+                                                🆕 New Arrival
+                                            </button>
+                                        </>
+                                    ) : (
+                                        <>
+                                            {transportPortalUrl && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => insertAtCursor(transportPortalUrl)}
+                                                    className="px-2.5 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 text-[11px] font-bold hover:bg-sky-100 transition-colors"
+                                                    title={transportPortalUrl}
+                                                >
+                                                    🚌 Transport &amp; Verification Link
+                                                </button>
+                                            )}
+                                            {portalHomeUrl && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => insertAtCursor(portalHomeUrl)}
+                                                    className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold hover:bg-emerald-100 transition-colors"
+                                                    title={portalHomeUrl}
+                                                >
+                                                    🏫 School Portal Link
+                                                </button>
+                                            )}
+                                        </>
                                     )}
                                     <button
                                         type="button"
