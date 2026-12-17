@@ -625,9 +625,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     steps.push({ step: 'Token Acquisition', status: 'ERROR', detail: tokenErr.message });
                 }
 
-                // Step 2 – Probe NCBA V2 Hakikisha validation endpoint (safe, non-debiting per v3.1 Section 6)
-                const transferPath = '/api/v1/MobileB2WValidation/validate-account';
-                const fullTransferUrl = `${rootBase}${transferPath}`;
+                // Step 2 – Probe NCBA V2 Hakikisha validation endpoint (safe, non-debiting), with 404 fallback to MobileMoneyTransfer
+                let transferPath = '/api/v1/MobileB2WValidation/validate-account';
+                let fullTransferUrl = `${rootBase}${transferPath}`;
                 try {
                     const transferHeaders: Record<string, string> = {
                         'Ocp-Apim-Subscription-Key': subscriptionKey,
@@ -642,12 +642,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                         provider: 'safaricom',
                         msisdn: '254700000000'
                     };
-                    const probeRes = await fetch(fullTransferUrl, {
+                    let probeRes = await fetch(fullTransferUrl, {
                         method: 'POST',
                         headers: transferHeaders,
                         body: JSON.stringify(probePayload),
                         signal: AbortSignal.timeout(10000)
                     });
+                    if (probeRes.status === 404) {
+                        transferPath = '/api/v1/MobileMoneyTransfer/mobilemoneytransfer';
+                        fullTransferUrl = `${rootBase}${transferPath}`;
+                        probeRes = await fetch(fullTransferUrl, {
+                            method: 'POST',
+                            headers: transferHeaders,
+                            body: JSON.stringify({ debitAmount: '0', mobileNumber: '254700000000' }),
+                            signal: AbortSignal.timeout(10000)
+                        });
+                    }
                     const probeStatus = probeRes.status;
                     let probeBody = '';
                     try { probeBody = await probeRes.text(); } catch (_) {}
@@ -814,7 +824,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 }
 
                 // Section 7.5 payload (Rule R10: never include callbackUrl)
-                const payload = {
+                const b2wPayload = {
                     validationId: resolvedValidationId,
                     provider: activeProvider,
                     amount: amtStr,
@@ -826,7 +836,37 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     narration: cleanNarration,
                 };
 
-                let apiResult = await callOpenBankingApi('/api/v1/MobileB2WPayment/mobileb2wpayment', payload);
+                // Legacy / Prod Open Banking M-Pesa Payment payload (CLIENT OPEN BANKING UAT GUIDE Section: MPESA PAYMENT)
+                const legacyMpesaPayload = {
+                    beneficiaryName: resolvedCustomerName || formattedPhone,
+                    date: new Date().toISOString().split('T')[0],
+                    debitAccount: activeDebitAccount,
+                    debitAmount: amtStr,
+                    mobileNumber: formattedPhone,
+                    transactionNarration: cleanNarration,
+                    uniqueReferenceNumber: ref,
+                };
+
+                let payload: any = b2wPayload;
+                let usedEndpoint = '/api/v1/MobileB2WPayment/mobileb2wpayment';
+                let apiResult: any = null;
+
+                if (!isMock) {
+                    try {
+                        apiResult = await callOpenBankingApi('/api/v1/MobileB2WPayment/mobileb2wpayment', b2wPayload);
+                    } catch (b2wErr: any) {
+                        const errMsg = String(b2wErr?.message || '');
+                        const is404 = errMsg.includes('(404)') || errMsg.toLowerCase().includes('resource not found');
+                        if (is404 && activeProvider === 'safaricom') {
+                            console.warn(`[NCBA OpenBanking] /api/v1/MobileB2WPayment/mobileb2wpayment returned 404 on ${rootBase}. Falling back to /api/v1/MobileMoneyTransfer/mobilemoneytransfer...`);
+                            payload = legacyMpesaPayload;
+                            usedEndpoint = '/api/v1/MobileMoneyTransfer/mobilemoneytransfer';
+                            apiResult = await callOpenBankingApi('/api/v1/MobileMoneyTransfer/mobilemoneytransfer', legacyMpesaPayload);
+                        } else {
+                            throw b2wErr;
+                        }
+                    }
+                }
 
                 if (isMock || !apiResult) {
                     apiResult = {
@@ -861,7 +901,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                 ...payload,
                                 beneficiaryName: resolvedCustomerName,
                                 provider: 'ncba_open_banking',
-                                rail: 'B2W',
+                                rail: usedEndpoint.includes('MobileMoneyTransfer') ? 'MobileMoneyTransfer' : 'B2W',
+                                endpointUsed: usedEndpoint,
                                 debitAccount: activeDebitAccount,
                                 ftReference: bankRef,
                                 clientReference: ref,
@@ -881,6 +922,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     isDuplicate: classification.isDuplicate,
                     ftReference: bankRef,
                     clientReference: ref,
+                    endpointUsed: usedEndpoint,
                     data: apiResult.data,
                     message: classification.message,
                     statusCode: apiResult.statusCode || 200,
@@ -903,10 +945,37 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
                 let apiResult: any = null;
                 if (!isMock) {
-                    apiResult = await callOpenBankingApi('/api/v1/MobileB2WValidation/validate-account', {
-                        provider,
-                        msisdn: phone
-                    });
+                    try {
+                        apiResult = await callOpenBankingApi('/api/v1/MobileB2WValidation/validate-account', {
+                            provider,
+                            msisdn: phone
+                        });
+                    } catch (valErr: any) {
+                        const errMsg = String(valErr?.message || '');
+                        if (errMsg.includes('(404)') || errMsg.toLowerCase().includes('resource not found')) {
+                            try {
+                                apiResult = await callOpenBankingApi('/api/v1/MobileMoneyTransfer/validate', { msisdn: phone });
+                            } catch (legacyValErr: any) {
+                                const legacyMsg = String(legacyValErr?.message || '');
+                                if (legacyMsg.includes('(404)') || legacyMsg.toLowerCase().includes('resource not found')) {
+                                    apiResult = {
+                                        statusCode: 200,
+                                        succeeded: true,
+                                        validationId: '',
+                                        customerMsisdn: phone,
+                                        customerName: '',
+                                        minimumPaymentAmount: 50.0,
+                                        validationSkipped: true,
+                                        note: 'M-Pesa validation endpoint is not mounted on this NCBA gateway (404). Direct /api/v1/MobileMoneyTransfer/mobilemoneytransfer does not require validationId.'
+                                    };
+                                } else {
+                                    throw legacyValErr;
+                                }
+                            }
+                        } else {
+                            throw valErr;
+                        }
+                    }
                 }
 
                 if (isMock || !apiResult) {
