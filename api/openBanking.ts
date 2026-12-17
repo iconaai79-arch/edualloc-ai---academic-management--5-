@@ -40,23 +40,68 @@ const formatAmount2dp = (val: any): string => {
     return n.toFixed(2);
 };
 
-// Classify synchronous payment API responses (NCBA V2 v3.1 Sections 4 & 9.2)
+// Classify synchronous payment API responses (NCBA V2 v3.1 Sections 4 & 9.2 + Legacy v1 MobileMoneyTransfer)
 const classifySyncPaymentResponse = (apiResult: any, httpStatus = 200) => {
-    const resCode = String(apiResult?.resultCode ?? apiResult?.resErrorCode ?? apiResult?.resResultCode ?? apiResult?.ErrorCode ?? '').trim();
+    const resCode = String(
+        apiResult?.resultCode ??
+        apiResult?.ResultCode ??
+        apiResult?.resErrorCode ??
+        apiResult?.ResErrorCode ??
+        apiResult?.resResultCode ??
+        apiResult?.ErrorCode ??
+        apiResult?.errorCode ??
+        apiResult?.ResponseCode ??
+        apiResult?.responseCode ??
+        apiResult?.data?.resultCode ??
+        apiResult?.data?.errorCode ??
+        ''
+    ).trim();
     const isDuplicate = resCode === '115';
     const ftReference = String(
         apiResult?.txnReferenceNo ||
+        apiResult?.TxnReferenceNo ||
         apiResult?.resCoreReferenceNo ||
         apiResult?.data?.bankRef ||
+        apiResult?.data?.referenceNumber ||
         apiResult?.CoreReference ||
+        apiResult?.coreReference ||
+        apiResult?.referenceNumber ||
+        apiResult?.ReferenceNumber ||
+        apiResult?.bankRef ||
         ''
     ).trim();
     const clientReference = String(
         apiResult?.cbxReferenceNumber ||
+        apiResult?.CbxReferenceNumber ||
         apiResult?.resCbxReferenceNo ||
         apiResult?.hdrTranId ||
         apiResult?.data?.channelRef ||
         apiResult?.TransactionId ||
+        apiResult?.transactionId ||
+        apiResult?.uniqueReferenceNumber ||
+        ''
+    ).trim();
+
+    const extractedMsg = String(
+        apiResult?.message ||
+        apiResult?.Message ||
+        apiResult?.statusDescription ||
+        apiResult?.StatusDescription ||
+        apiResult?.description ||
+        apiResult?.Description ||
+        apiResult?.errorMessage ||
+        apiResult?.ErrorMessage ||
+        apiResult?.responseDescription ||
+        apiResult?.ResponseDescription ||
+        apiResult?.resultDescription ||
+        apiResult?.ResultDescription ||
+        apiResult?.title ||
+        apiResult?.detail ||
+        apiResult?.error ||
+        apiResult?.data?.message ||
+        apiResult?.data?.description ||
+        (apiResult?.errors ? JSON.stringify(apiResult.errors) : '') ||
+        apiResult?.rawText ||
         ''
     ).trim();
 
@@ -69,15 +114,20 @@ const classifySyncPaymentResponse = (apiResult: any, httpStatus = 200) => {
             ftReference,
             clientReference,
             errorShape: 'E4',
-            message: apiResult?.statusDescription || apiResult?.message || 'Duplicate client reference (code 115) — already processed; reconcile on original FT.',
+            message: extractedMsg || 'Duplicate client reference (code 115) — already processed; reconcile on original FT.',
         };
     }
 
-    const familyASuccess = apiResult?.resultCode === '000';
-    const familyBSuccess = apiResult?.resErrorCode === '000';
-    const familyCSuccess = apiResult?.succeeded === true && (!apiResult?.statusCode || Number(apiResult.statusCode) === 200);
+    const isZeroSuccessCode = resCode === '000' || resCode === '00' || resCode === '0';
+    const statusText = String(apiResult?.status || apiResult?.Status || apiResult?.data?.status || '').trim().toUpperCase();
+    const isExplicitSuccessFlag =
+        (apiResult?.succeeded === true || apiResult?.Succeeded === true || apiResult?.success === true || apiResult?.isSuccess === true) &&
+        (!apiResult?.statusCode || Number(apiResult.statusCode) === 200);
+    const isStatusSuccess =
+        (statusText === 'SUCCESS' || statusText === 'SUCCESSFUL' || statusText === 'ACCEPTED' || statusText === 'OK') &&
+        (!resCode || isZeroSuccessCode);
 
-    if (familyASuccess || familyBSuccess || familyCSuccess) {
+    if (isZeroSuccessCode || isExplicitSuccessFlag || isStatusSuccess) {
         return {
             statusClass: 'accepted' as const,
             accepted: true,
@@ -86,13 +136,26 @@ const classifySyncPaymentResponse = (apiResult: any, httpStatus = 200) => {
             ftReference,
             clientReference,
             errorShape: null,
-            message: apiResult?.statusDescription || apiResult?.message || 'Accepted and posted (awaiting final status via callback or Transaction Checker).',
+            message: extractedMsg || 'Accepted and posted (awaiting final status via callback or Transaction Checker).',
         };
     }
 
     let errorShape = 'E3';
     if (apiResult?.succeeded === false && Number(apiResult?.statusCode) === 422) errorShape = 'E1';
     else if (httpStatus === 400 || Number(apiResult?.status) === 400) errorShape = 'E2';
+
+    const rawSnippet = (() => {
+        try {
+            const s = JSON.stringify(apiResult);
+            return s && s !== '{}' ? s.slice(0, 400) : '';
+        } catch (_) {
+            return '';
+        }
+    })();
+
+    const finalRejectMessage = extractedMsg
+        ? (resCode ? `[Code ${resCode}] ${extractedMsg}` : extractedMsg)
+        : (rawSnippet ? `Rejected at submission — Bank response: ${rawSnippet}` : 'Rejected at submission (empty response from bank)');
 
     return {
         statusClass: 'rejected' as const,
@@ -102,7 +165,7 @@ const classifySyncPaymentResponse = (apiResult: any, httpStatus = 200) => {
         ftReference,
         clientReference,
         errorShape,
-        message: apiResult?.message || apiResult?.statusDescription || apiResult?.title || apiResult?.ErrorMessage || 'Rejected at submission',
+        message: finalRejectMessage,
     };
 };
 
