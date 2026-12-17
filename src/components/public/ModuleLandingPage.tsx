@@ -5,7 +5,7 @@ import {
     Fingerprint, Bus, Check, Zap, Building2, HelpCircle, ExternalLink,
     Users, Award, Car, Stethoscope, Home, ShoppingBag, Sprout,
     Fuel, Wrench, Scale, HardHat, Truck, Compass, Globe, Megaphone, Briefcase,
-    Camera, QrCode, Lock, Unlock, Download
+    Camera, QrCode, Lock, Unlock, Download, Phone, Mail, MessageCircle, X
 } from 'lucide-react';
 import {
     EDUCATION_MODULES_ORDER,
@@ -535,6 +535,15 @@ export const ModuleLandingPage: React.FC<ModuleLandingPageProps> = ({
     const data = MODULE_LANDING_CATALOG[slug];
     const theme = ACCENT_MAP[data.accentColor];
     const [openFaq, setOpenFaq] = useState<number | null>(0);
+    const [supportMenuOpen, setSupportMenuOpen] = useState(false);
+
+    const SUPPORT_PHONE_DISPLAY = '0723 348 912';
+    const SUPPORT_PHONE_E164 = '+254723348912';
+    const SUPPORT_WA_NUMBER = '254723348912';
+    const SUPPORT_EMAIL = 'support@eduai.co.ke';
+    const whatsappUrl = `https://wa.me/${SUPPORT_WA_NUMBER}?text=${encodeURIComponent(
+        data.demoMessage || `Hello EduAI team, I would like more information about ${data.name}.`
+    )}`;
 
     useEffect(() => {
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -882,10 +891,16 @@ export const ModuleLandingPage: React.FC<ModuleLandingPageProps> = ({
                 <div className="max-w-5xl mx-auto px-4 sm:px-6">
                     <div className={`rounded-[2.5rem] p-8 sm:p-12 border ${theme.border} bg-gradient-to-br ${theme.softBg} text-center space-y-5 shadow-sm`}>
                         <h2 className="text-2xl sm:text-4xl font-black text-slate-950 tracking-tight">
-                            Ready to Modernize Your School’s {data.shortName}?
+                            {data.category === 'Education'
+                                ? `Ready to Modernize Your School’s ${data.shortName}?`
+                                : slug === 'event_photos'
+                                    ? 'Ready to Launch Your Event Photo Studio?'
+                                    : `Ready to Modernize Your ${data.shortName}?`}
                         </h2>
                         <p className="text-sm sm:text-base text-slate-600 max-w-2xl mx-auto">
-                            Book a 15-minute live walkthrough tailored to your school, or create your account and start onboarding today.
+                            {data.category === 'Education'
+                                ? 'Book a 15-minute live walkthrough tailored to your school, or create your account and start onboarding today.'
+                                : 'Book a 15-minute live walkthrough tailored to your business, or create your account and start onboarding today.'}
                         </p>
                         <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
                             <button
@@ -901,17 +916,63 @@ export const ModuleLandingPage: React.FC<ModuleLandingPageProps> = ({
                                 onClick={() => onRegister(data.registerModuleId)}
                                 className="px-7 py-3.5 rounded-2xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-900 text-sm font-black shadow-sm"
                             >
-                                Create School Account
+                                {data.category === 'Education'
+                                    ? 'Create School Account'
+                                    : slug === 'event_photos'
+                                        ? 'Create Studio Account'
+                                        : 'Create Free Account'}
                             </button>
+                        </div>
+
+                        {/* Direct Support & Contact Strip */}
+                        <div className="pt-4 mt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-center gap-x-6 gap-y-2.5 text-xs font-bold text-slate-700">
+                            <span className="text-slate-500 uppercase tracking-wider text-[10px] font-black">Need Help? Talk to Us:</span>
+                            <a
+                                href={`tel:${SUPPORT_PHONE_E164}`}
+                                className="inline-flex items-center gap-1.5 hover:text-indigo-600 transition-colors"
+                            >
+                                <Phone className="w-3.5 h-3.5 text-indigo-600" />
+                                <span>{SUPPORT_PHONE_DISPLAY}</span>
+                            </a>
+                            <a
+                                href={whatsappUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1.5 text-emerald-700 hover:text-emerald-800 transition-colors"
+                            >
+                                <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
+                                <span>WhatsApp Live Chat</span>
+                            </a>
+                            <a
+                                href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`${data.shortName} Inquiry`)}`}
+                                className="inline-flex items-center gap-1.5 hover:text-indigo-600 transition-colors"
+                            >
+                                <Mail className="w-3.5 h-3.5 text-indigo-600" />
+                                <span>{SUPPORT_EMAIL}</span>
+                            </a>
                         </div>
                     </div>
                 </div>
             </section>
 
             {/* Footer */}
-            <footer className="border-t border-slate-200 bg-slate-50 py-8">
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 font-semibold">
-                    <span>© {new Date().getFullYear()} EduAI Automation Network • {data.shortName}</span>
+            <footer className="border-t border-slate-200 bg-slate-50 py-8 pb-24 sm:pb-8">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-slate-500 font-semibold">
+                    <div className="flex flex-col sm:flex-row items-center gap-2 sm:gap-4 text-center sm:text-left">
+                        <span>© {new Date().getFullYear()} EduAI Automation Network • {data.shortName}</span>
+                        <span className="hidden sm:inline text-slate-300">|</span>
+                        <div className="flex flex-wrap items-center justify-center gap-3 text-slate-600">
+                            <a href={`tel:${SUPPORT_PHONE_E164}`} className="inline-flex items-center gap-1 hover:text-slate-900">
+                                <Phone className="w-3 h-3" /> {SUPPORT_PHONE_DISPLAY}
+                            </a>
+                            <a href={`mailto:${SUPPORT_EMAIL}`} className="inline-flex items-center gap-1 hover:text-slate-900">
+                                <Mail className="w-3 h-3" /> {SUPPORT_EMAIL}
+                            </a>
+                            <a href={whatsappUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-emerald-700 hover:text-emerald-800 font-bold">
+                                <MessageCircle className="w-3 h-3" /> WhatsApp
+                            </a>
+                        </div>
+                    </div>
                     <div className="flex items-center gap-4">
                         <button type="button" onClick={onBackToShowcase} className="hover:text-slate-900">Home Showcase</button>
                         <button type="button" onClick={onLogin} className="hover:text-slate-900">Portal Login</button>
@@ -919,6 +980,78 @@ export const ModuleLandingPage: React.FC<ModuleLandingPageProps> = ({
                     </div>
                 </div>
             </footer>
+
+            {/* Floating Bottom-Right WhatsApp & Quick Support Widget */}
+            <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-2.5">
+                {supportMenuOpen && (
+                    <div className="w-72 rounded-2xl bg-white border border-slate-200 shadow-2xl shadow-slate-900/15 overflow-hidden animate-fadeIn">
+                        <div className="bg-emerald-600 text-white px-4 py-3 flex items-center justify-between">
+                            <div>
+                                <p className="text-xs font-black uppercase tracking-wider">EduAI Support</p>
+                                <p className="text-[11px] text-emerald-100">Typically replies in a few minutes</p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setSupportMenuOpen(false)}
+                                className="p-1 rounded-lg hover:bg-white/15 transition-colors"
+                                aria-label="Close support menu"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+                        <div className="p-3 space-y-2 text-xs">
+                            <a
+                                href={whatsappUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="flex items-center gap-3 p-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-bold transition-colors"
+                            >
+                                <span className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                                    <MessageCircle className="w-4 h-4" />
+                                </span>
+                                <div className="min-w-0">
+                                    <p className="font-black text-emerald-950">Chat on WhatsApp</p>
+                                    <p className="text-[11px] text-emerald-700 truncate">{SUPPORT_PHONE_DISPLAY} • Instant Reply</p>
+                                </div>
+                            </a>
+                            <a
+                                href={`tel:${SUPPORT_PHONE_E164}`}
+                                className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-800 font-bold transition-colors"
+                            >
+                                <span className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                                    <Phone className="w-4 h-4" />
+                                </span>
+                                <div className="min-w-0">
+                                    <p className="font-black text-slate-900">Call Support</p>
+                                    <p className="text-[11px] text-slate-500 truncate">{SUPPORT_PHONE_DISPLAY}</p>
+                                </div>
+                            </a>
+                            <a
+                                href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`${data.shortName} Inquiry`)}`}
+                                className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-800 font-bold transition-colors"
+                            >
+                                <span className="w-8 h-8 rounded-lg bg-slate-800 text-white flex items-center justify-center shrink-0">
+                                    <Mail className="w-4 h-4" />
+                                </span>
+                                <div className="min-w-0">
+                                    <p className="font-black text-slate-900">Email Support</p>
+                                    <p className="text-[11px] text-slate-500 truncate">{SUPPORT_EMAIL}</p>
+                                </div>
+                            </a>
+                        </div>
+                    </div>
+                )}
+
+                <button
+                    type="button"
+                    onClick={() => setSupportMenuOpen(v => !v)}
+                    className="inline-flex items-center gap-2 px-4 py-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xl shadow-emerald-600/30 transition-all active:scale-95"
+                    aria-label="Open support and WhatsApp chat"
+                >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>Need Help? Chat</span>
+                </button>
+            </div>
         </div>
     );
 };

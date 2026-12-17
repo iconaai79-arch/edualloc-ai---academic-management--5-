@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     Camera, Check, Download, Flag, Lock, LogIn, Phone, Search, ShoppingBag,
-    Sparkles, X, ArrowLeft, Loader2, CheckCircle2, AlertCircle, Calendar, ScanFace, Printer, Plus, Minus, Truck
+    Sparkles, X, ArrowLeft, Loader2, CheckCircle2, AlertCircle, Calendar, ScanFace, Printer, Plus, Minus, Truck, Mail, MessageCircle
 } from 'lucide-react';
 import { apiService } from '../../services/apiService';
 import { photoMarketplaceService, priceCart } from '../../services/photoMarketplaceService';
@@ -1374,6 +1374,44 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                     </div>
                 </div>
             )}
+
+            {/* Support Contact Footer Strip */}
+            <footer className="border-t border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 py-5 px-4 mt-8">
+                <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+                    <span className="font-bold">Need help with photo downloads, M-Pesa, or Studio registration?</span>
+                    <div className="flex flex-wrap items-center justify-center gap-4 font-bold">
+                        <a href="tel:+254723348912" className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-200 hover:text-indigo-600">
+                            <Phone className="w-3.5 h-3.5 text-indigo-600" />
+                            <span>0723 348 912</span>
+                        </a>
+                        <a
+                            href="https://wa.me/254723348912?text=Hello%20EduAI%20Support%2C%20I%20need%20help%20with%20Event%20Photo%20Marketplace."
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 hover:text-emerald-800"
+                        >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>WhatsApp Support</span>
+                        </a>
+                        <a href={`mailto:${companyDetails?.email || 'support@eduai.co.ke'}`} className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-200 hover:text-indigo-600">
+                            <Mail className="w-3.5 h-3.5 text-indigo-600" />
+                            <span>{companyDetails?.email || 'support@eduai.co.ke'}</span>
+                        </a>
+                    </div>
+                </div>
+            </footer>
+
+            {/* Floating WhatsApp Help Button (positioned above mobile/cart bar) */}
+            <a
+                href="https://wa.me/254723348912?text=Hello%20EduAI%20Support%2C%20I%20need%20help%20with%20Event%20Photo%20Marketplace."
+                target="_blank"
+                rel="noreferrer"
+                className="fixed bottom-20 right-4 z-40 inline-flex items-center gap-2 px-3.5 py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-lg shadow-emerald-600/30 transition-all active:scale-95"
+                aria-label="WhatsApp Support"
+            >
+                <MessageCircle className="w-4 h-4" />
+                <span className="hidden sm:inline">WhatsApp Support</span>
+            </a>
         </div>
     );
 };
