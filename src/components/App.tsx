@@ -9316,6 +9316,50 @@ NOTIFY pgrst, 'reload schema';
         );
     }
 
+    // ── EARLY ESCAPE: Public Showcase / Marketing Landing Page (skip boot & suspense spinners) ──
+    const showcaseParams = new URLSearchParams(window.location.search);
+    const hasSpecialShowcaseParam =
+        showcaseParams.has('demo') ||
+        showcaseParams.has('kiosk') ||
+        showcaseParams.get('view') === 'kiosk' ||
+        showcaseParams.get('view') === 'security_kiosk' ||
+        window.location.pathname.includes('/kiosk');
+    if (showMarketing && !currentUser && !isTransitioning && !hasSpecialShowcaseParam) {
+        return (
+            <Suspense fallback={<div className="min-h-screen bg-white" />}>
+                <MarketingLandingPage
+                    onLogin={() => setShowMarketing(false)}
+                    onBookDemo={(ctx?: any) => { setDemoModuleContext(ctx || 'general'); setShowBookDemo(true); }}
+                    onOpenModule={(slug: ModuleSlug) => {
+                        if (slug === 'transport') {
+                            setBypassTransportLanding(false);
+                            if (typeof window !== 'undefined') window.history.pushState({}, '', '/transport');
+                            setShowMarketing(false);
+                        } else {
+                            setActiveModuleLanding(slug);
+                            if (typeof window !== 'undefined') window.history.pushState({}, '', `/${slug}`);
+                        }
+                    }}
+                    onOpenStore={() => { setShowMarketing(false); setShowMarketplace(true); }}
+                    onLaunchSimulator={handleLaunchSimulator}
+                    onRegister={(modId: any) => {
+                        setRegistrationModuleId(modId);
+                        setLoginInitialView('register');
+                        setShowMarketing(false);
+                    }}
+                />
+                {showBookDemo && (
+                    <Suspense fallback={null}>
+                        <BookDemoModal
+                            moduleContext={demoModuleContext}
+                            onClose={() => setShowBookDemo(false)}
+                        />
+                    </Suspense>
+                )}
+            </Suspense>
+        );
+    }
+
     const isPhotoPathRoute =
         typeof window !== 'undefined' && (
             /^\/(?:event[_-]photos|photo-marketplace|photographers|photos)(?:\/|$)/i.test(window.location.pathname) ||
@@ -9601,7 +9645,7 @@ NOTIFY pgrst, 'reload schema';
             )}
             <div className="min-h-screen bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-sans flex flex-col">
                 {showMarketing ? (
-                    <Suspense fallback={<SystemPulseLoader message="Loading EduAI Showcase..." />}>
+                    <Suspense fallback={<div className="min-h-screen bg-white" />}>
                         <MarketingLandingPage 
                             onLogin={() => setShowMarketing(false)}
                             onBookDemo={(ctx?: any) => { setDemoModuleContext(ctx || 'general'); setShowBookDemo(true); }}
