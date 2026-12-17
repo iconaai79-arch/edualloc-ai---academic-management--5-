@@ -180,6 +180,7 @@ import {
 import { SystemLatencyMonitor } from './telemetry/SystemLatencyMonitor';
 const SuperAdminAdoptionMonitor = React.lazy(() => import('./superadmin/SuperAdminAdoptionMonitor').then(m => ({ default: m.SuperAdminAdoptionMonitor })));
 const PhotoMarketplaceSettingsPanel = React.lazy(() => import('./superadmin/PhotoMarketplaceSettingsPanel').then(m => ({ default: m.PhotoMarketplaceSettingsPanel })));
+const SuperAdminTreasuryPanel = React.lazy(() => import('./superadmin/SuperAdminTreasuryPanel').then(m => ({ default: m.SuperAdminTreasuryPanel })));
 
 export interface SuperAdminViewProps {
     institutions: Institution[];
@@ -597,7 +598,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = (props: SuperAdminV
 
     const { success, error: toastError, info: toastInfo } = useToast();
 
-    const [activeTab, setActiveTab] = useState<'dashboard' | 'institutions' | 'adoption' | 'photo_marketplace' | 'hospitality' | 'auto_marketplace' | 'external_module' | 'interactions' | 'reports' | 'portal_links' | 'all_users' | 'academics' | 'communications' | 'settings' | 'migration' | 'user_activity' | 'demo_requests' | 'lead_scout' | 'campaigns' | 'financials' | 'integrations' | 'marketing' | 'expenses' | 'pocket_money' | 'latency' | 'dahua_biometrics'>(() => {
+    const [activeTab, setActiveTab] = useState<'dashboard' | 'treasury' | 'institutions' | 'adoption' | 'photo_marketplace' | 'hospitality' | 'auto_marketplace' | 'external_module' | 'interactions' | 'reports' | 'portal_links' | 'all_users' | 'academics' | 'communications' | 'settings' | 'migration' | 'user_activity' | 'demo_requests' | 'lead_scout' | 'campaigns' | 'financials' | 'integrations' | 'marketing' | 'expenses' | 'pocket_money' | 'latency' | 'dahua_biometrics'>(() => {
         const params = new URLSearchParams(window.location.search);
         const view = params.get('view');
         if (view === 'showroom' || params.get('showroom')) return 'auto_marketplace';
@@ -2203,6 +2204,7 @@ Please change it after login.`;
 
     const tabs = [
         { key: 'dashboard', label: 'Dashboard', icon: <ChartPieIcon className="w-5 h-5 mr-2" /> },
+        { key: 'treasury', label: 'Treasury & Statements', icon: <BanknotesIcon className="w-5 h-5 mr-2 text-emerald-400" /> },
         { key: 'institutions', label: 'Institutions', icon: <BuildingOfficeIcon className="w-5 h-5 mr-2" /> },
         { key: 'adoption', label: 'Adoption Monitor', icon: <ArrowTrendingUpIcon className="w-5 h-5 mr-2" /> },
         { key: 'photo_marketplace', label: 'Photo Marketplace', icon: <Camera className="w-5 h-5 mr-2 text-amber-400" /> },
@@ -8251,6 +8253,11 @@ Please change it after login.`;
                             ncbaConfig={companyDetails?.ncbaConfig}
                             onLogAction={onLogAction}
                         />
+                    </React.Suspense>
+                )}
+                {activeTab === 'treasury' && (
+                    <React.Suspense fallback={<div className="p-12 text-center text-sm font-bold text-slate-400">Loading Treasury &amp; Wallet Statements...</div>}>
+                        <SuperAdminTreasuryPanel currentUser={currentUser} />
                     </React.Suspense>
                 )}
             </main>
