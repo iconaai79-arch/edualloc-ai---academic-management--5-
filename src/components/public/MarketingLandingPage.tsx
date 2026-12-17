@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Sparkles, ArrowRight, ShieldCheck, Zap, CheckCircle2, ChevronDown,
+  Sparkles, ArrowRight, ShieldCheck, Zap, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight,
   Building2, ShoppingCart, Stethoscope, Car, Globe, CreditCard,
   Menu, X, ExternalLink, Play, Layers, Users, Lock, Unlock, Smartphone, Camera, QrCode, Download
 } from 'lucide-react';
@@ -141,6 +141,98 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
   const [liveTicker, setLiveTicker] = useState(0);
   const [sandboxTab, setSandboxTab] = useState<'finance' | 'timetable'>('finance');
   const [moduleFilter, setModuleFilter] = useState<'all' | 'Education' | 'Enterprise'>('all');
+  const [bannerSlide, setBannerSlide] = useState(0);
+  const [bannerPaused, setBannerPaused] = useState(false);
+  const [bannerTilt, setBannerTilt] = useState({ rx: 0, ry: 0 });
+
+  const HERO_BANNER_SLIDES = [
+    {
+      id: 'school_os',
+      badge: 'Flagship School OS',
+      title: 'Zero-Leakage M-Pesa Fees, AI Timetables & CBC Reports',
+      subtitle: 'Reconcile Paybill & Bank feeds in seconds, scan vouchers with AI, and run every department from one unified cloud.',
+      gradient: 'from-slate-950 via-indigo-950 to-slate-900',
+      accentText: 'text-indigo-300',
+      badgeClass: 'bg-indigo-500/20 border-indigo-400/30 text-indigo-200',
+      primaryCta: 'Explore Finance',
+      primaryModule: 'finance' as ModuleSlug,
+      secondaryCta: 'Book Live Demo',
+      image: '/showcase/modules/finance.jpg',
+      metricTop: 'KES 4.82M',
+      metricTopLabel: 'Auto-Reconciled Today',
+      metricBottom: '0 Clashes • 1,840 Lessons Solved',
+      tag: 'CPA Audit-Ready',
+    },
+    {
+      id: 'event_photos',
+      badge: 'New • Studio OS + Print Labs',
+      title: 'Event Photo Marketplace: Soft Copies, Prints & Selfie Search',
+      subtitle: 'Auto-watermarked QR galleries, 4×6/A4/Frame print checkout, Partner Print Labs, and instant M-Pesa & NCBA payouts.',
+      gradient: 'from-slate-950 via-rose-950 to-indigo-950',
+      accentText: 'text-rose-300',
+      badgeClass: 'bg-rose-500/20 border-rose-400/30 text-rose-200',
+      primaryCta: 'Explore Studio OS',
+      primaryModule: 'event_photos' as ModuleSlug,
+      secondaryCta: 'Open Live Gallery',
+      secondaryHref: typeof window !== 'undefined' && ['www.eduai.co.ke', 'eduai.co.ke', 'www.edual.co.ke', 'edual.co.ke'].includes(window.location.hostname.toLowerCase()) ? 'https://portal.eduai.co.ke/?view=photos' : '/?view=photos',
+      image: '/showcase/photos/african-wedding.jpg',
+      fannedPhotos: [
+        '/showcase/photos/african-wedding.jpg',
+        '/showcase/photos/african-graduation.jpg',
+        '/showcase/photos/african-beach-holiday.jpg',
+      ],
+      metricTop: 'Selfie AI',
+      metricTopLabel: 'Private Face Search',
+      metricBottom: 'M-Pesa Unlock • 85/15 NCBA Split',
+      tag: 'Live Galleries',
+    },
+    {
+      id: 'transport_biometrics',
+      badge: 'Safety & Fleet Command',
+      title: 'Live School Bus GPS & Face ID Biometric Gate Alerts',
+      subtitle: 'Parents receive instant WhatsApp & SMS notifications on bus boarding, drop-off, and school gate check-in.',
+      gradient: 'from-slate-950 via-emerald-950 to-slate-900',
+      accentText: 'text-emerald-300',
+      badgeClass: 'bg-emerald-500/20 border-emerald-400/30 text-emerald-200',
+      primaryCta: 'Explore Transport',
+      primaryModule: 'transport' as ModuleSlug,
+      secondaryCta: 'Biometric Gate',
+      secondaryModule: 'attendance' as ModuleSlug,
+      image: '/showcase/modules/transport.jpg',
+      metricTop: 'Bus KDG 412B',
+      metricTopLabel: '38 / 38 Students Verified',
+      metricBottom: 'Parent Arrival SMS Sent ✓',
+      tag: 'Real-Time GPS',
+    },
+    {
+      id: 'enterprise_suite',
+      badge: `${SHOWCASE_MODULES_ORDER.length} Connected Verticals`,
+      title: 'Beyond Schools: Hospitals, Property, Retail POS & SACCOs',
+      subtitle: 'Deploy SHA-ready Healthcare (HIS), Property Rent Ledgers, Driving Schools, Cooperatives, and Retail Agencies.',
+      gradient: 'from-slate-950 via-violet-950 to-slate-900',
+      accentText: 'text-violet-300',
+      badgeClass: 'bg-violet-500/20 border-violet-400/30 text-violet-200',
+      primaryCta: 'Healthcare (HIS)',
+      primaryModule: 'his' as ModuleSlug,
+      secondaryCta: 'Browse All Modules',
+      secondaryHref: '#modules',
+      image: '/showcase/modules/his.jpg',
+      metricTop: `${SHOWCASE_MODULES_ORDER.length}+ Modules`,
+      metricTopLabel: 'One Unified Platform',
+      metricBottom: 'Multi-Branch • M-Pesa & NCBA Ready',
+      tag: 'Enterprise Cloud',
+    },
+  ];
+
+  useEffect(() => {
+    if (bannerPaused) return;
+    const id = window.setInterval(() => {
+      setBannerSlide(prev => (prev + 1) % HERO_BANNER_SLIDES.length);
+    }, 5500);
+    return () => window.clearInterval(id);
+  }, [bannerPaused, HERO_BANNER_SLIDES.length]);
+
+  const activeSlide = HERO_BANNER_SLIDES[bannerSlide];
 
   const visibleModuleSlugs: ModuleSlug[] =
     moduleFilter === 'Education'
@@ -379,11 +471,195 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
         )}
       </header>
 
+      {/* ── Compact 3D-Tilt Interactive Showcase Banner Slider ── */}
+      <section
+        className="relative bg-slate-950 border-b border-slate-800/80 overflow-hidden"
+        onMouseEnter={() => setBannerPaused(true)}
+        onMouseLeave={() => { setBannerPaused(false); setBannerTilt({ rx: 0, ry: 0 }); }}
+        onMouseMove={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          const x = (e.clientX - rect.left) / rect.width - 0.5;
+          const y = (e.clientY - rect.top) / rect.height - 0.5;
+          setBannerTilt({ rx: Number((-y * 8).toFixed(2)), ry: Number((x * 10).toFixed(2)) });
+        }}
+      >
+        <div className={`relative bg-gradient-to-r ${activeSlide.gradient} transition-all duration-700`}>
+          {/* Ambient 3D Glow Orbs */}
+          <div className="absolute -top-20 -left-16 w-72 h-72 rounded-full bg-indigo-500/20 blur-3xl pointer-events-none" />
+          <div className="absolute -bottom-24 right-10 w-80 h-80 rounded-full bg-rose-500/15 blur-3xl pointer-events-none" />
+
+          <div className="relative max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center min-h-[210px]">
+              {/* Left: Slide Copy & CTAs */}
+              <div className="lg:col-span-7 space-y-3 text-left">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[10px] font-black uppercase tracking-widest ${activeSlide.badgeClass}`}>
+                    <Sparkles className="w-3 h-3" />
+                    {activeSlide.badge}
+                  </span>
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                    0{bannerSlide + 1} / 0{HERO_BANNER_SLIDES.length}
+                  </span>
+                </div>
+
+                <h2 className="text-xl sm:text-2xl lg:text-[1.75rem] font-black text-white tracking-tight leading-tight">
+                  {activeSlide.title}
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-xl">
+                  {activeSlide.subtitle}
+                </p>
+
+                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => handleModuleClick(activeSlide.primaryModule)}
+                    className="px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-slate-950 text-xs font-black shadow-lg inline-flex items-center gap-1.5 transition-all active:scale-95"
+                  >
+                    <span>{activeSlide.primaryCta}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+
+                  {'secondaryHref' in activeSlide && activeSlide.secondaryHref ? (
+                    <a
+                      href={activeSlide.secondaryHref}
+                      className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs font-black inline-flex items-center gap-1.5 transition-all"
+                    >
+                      <span>{activeSlide.secondaryCta}</span>
+                    </a>
+                  ) : 'secondaryModule' in activeSlide && activeSlide.secondaryModule ? (
+                    <button
+                      type="button"
+                      onClick={() => handleModuleClick(activeSlide.secondaryModule!)}
+                      className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs font-black inline-flex items-center gap-1.5 transition-all"
+                    >
+                      <span>{activeSlide.secondaryCta}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onBookDemo?.(activeSlide.primaryModule)}
+                      className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs font-black inline-flex items-center gap-1.5 transition-all"
+                    >
+                      <span>{activeSlide.secondaryCta}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Right: Interactive 3D-Tilted Stage */}
+              <div className="lg:col-span-5 hidden sm:flex justify-center lg:justify-end" style={{ perspective: '1100px' }}>
+                <div
+                  className="relative w-full max-w-[400px] h-[190px] transition-transform duration-300 ease-out"
+                  style={{
+                    transform: `rotateX(${bannerTilt.rx}deg) rotateY(${bannerTilt.ry}deg)`,
+                    transformStyle: 'preserve-3d',
+                  }}
+                >
+                  {/* Back 3D Glass Shadow Plate */}
+                  <div
+                    className="absolute inset-2 rounded-2xl bg-gradient-to-tr from-indigo-500/30 to-rose-500/20 border border-white/15 blur-[1px]"
+                    style={{ transform: 'translateZ(-24px) translateY(10px) scale(0.97)' }}
+                  />
+
+                  {/* Main 3D Showcase Surface */}
+                  {'fannedPhotos' in activeSlide && activeSlide.fannedPhotos ? (
+                    <div className="relative h-full w-full rounded-2xl bg-slate-900/80 border border-white/15 backdrop-blur-xl p-3 flex items-center justify-center gap-2.5 shadow-2xl overflow-hidden">
+                      {activeSlide.fannedPhotos.map((src, idx) => (
+                        <div
+                          key={src}
+                          className="relative w-28 h-36 rounded-xl overflow-hidden border border-white/20 shadow-xl transition-transform duration-500"
+                          style={{
+                            transform:
+                              idx === 0
+                                ? 'rotate(-7deg) translateY(4px)'
+                                : idx === 2
+                                  ? 'rotate(7deg) translateY(4px)'
+                                  : 'scale(1.06) translateY(-4px)',
+                          }}
+                        >
+                          <img src={src} alt="Event photo preview" className="w-full h-full object-cover" />
+                          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-transparent to-transparent" />
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="relative h-full w-full rounded-2xl overflow-hidden border border-white/20 shadow-2xl bg-slate-900">
+                      <img
+                        src={activeSlide.image}
+                        alt={activeSlide.title}
+                        className="w-full h-full object-cover opacity-80"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-tr from-slate-950/85 via-slate-950/35 to-transparent" />
+                      <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-slate-950/75 backdrop-blur border border-white/15 text-[10px] font-black uppercase tracking-wider text-white">
+                        {activeSlide.tag}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Floating 3D Foreground Metric Chip (Top-Right) */}
+                  <div
+                    className="absolute -top-3 -right-3 px-3 py-2 rounded-xl bg-white/95 text-slate-950 shadow-2xl border border-white/60 backdrop-blur"
+                    style={{ transform: 'translateZ(36px)' }}
+                  >
+                    <p className="text-xs font-black leading-none">{activeSlide.metricTop}</p>
+                    <p className="text-[9px] font-bold text-slate-500 mt-0.5">{activeSlide.metricTopLabel}</p>
+                  </div>
+
+                  {/* Floating 3D Foreground Status Pill (Bottom-Left) */}
+                  <div
+                    className="absolute -bottom-3 left-3 px-3 py-1.5 rounded-full bg-slate-900/95 text-emerald-300 border border-emerald-400/30 shadow-xl backdrop-blur text-[10px] font-black flex items-center gap-1.5"
+                    style={{ transform: 'translateZ(28px)' }}
+                  >
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                    <span>{activeSlide.metricBottom}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Slider Controls & Progress Dots */}
+            <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-1.5">
+                {HERO_BANNER_SLIDES.map((sl, idx) => (
+                  <button
+                    key={sl.id}
+                    type="button"
+                    onClick={() => setBannerSlide(idx)}
+                    className={`h-1.5 rounded-full transition-all duration-300 ${
+                      bannerSlide === idx ? 'w-8 bg-white' : 'w-2 bg-white/30 hover:bg-white/55'
+                    }`}
+                    aria-label={`Show slide ${idx + 1}: ${sl.badge}`}
+                  />
+                ))}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setBannerSlide(prev => (prev - 1 + HERO_BANNER_SLIDES.length) % HERO_BANNER_SLIDES.length)}
+                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white border border-white/10 transition-colors"
+                  aria-label="Previous slide"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBannerSlide(prev => (prev + 1) % HERO_BANNER_SLIDES.length)}
+                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white border border-white/10 transition-colors"
+                  aria-label="Next slide"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* ── Modern Light SaaS Hero ── */}
       <section id="top" className="relative overflow-hidden bg-gradient-to-b from-indigo-50/60 via-white to-white border-b border-slate-100">
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[900px] h-[380px] bg-gradient-to-r from-indigo-200/30 via-sky-200/20 to-emerald-200/30 blur-3xl pointer-events-none" />
 
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 py-16 sm:py-24 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 pt-10 pb-16 sm:pt-14 sm:pb-20 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
           <div className="lg:col-span-7 space-y-6 text-left">
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-indigo-200/80 shadow-sm text-xs font-black text-indigo-700">
               <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
