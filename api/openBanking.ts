@@ -1558,6 +1558,58 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     const resObj: any = await callOpenBankingApi(checkerPath, undefined, 'GET', { returnHttpStatus: true });
                     httpStatus = resObj?.httpStatus ?? 200;
                     checkerBody = resObj?.body ?? {};
+
+                    // Fallback on 404 (e.g. /prod/openbankingapigateway doesn't mount V2 TransactionChecker or ref is a client ref OB-...)
+                    if (httpStatus === 404) {
+                        try {
+                            const statusResObj: any = await callOpenBankingApi('/api/v1/TransactionStatusQuery/transactionstatusquery', {
+                                country: sanitizeVal(req.body.country || defaultCountry),
+                                transactionId: txnReferenceNo
+                            }, 'POST', { returnHttpStatus: true });
+                            const stHttp = statusResObj?.httpStatus ?? 200;
+                            const stBody = statusResObj?.body ?? {};
+                            if (stHttp >= 200 && stHttp < 300 && stBody && typeof stBody === 'object') {
+                                const coreRef = String(stBody.CoreReference || stBody.coreReference || stBody.txnReferenceNo || '').trim();
+                                const errCode = String(stBody.ErrorCode ?? stBody.errorCode ?? stBody.resultCode ?? '').trim();
+                                const errMsg = String(stBody.ErrorMessage || stBody.errorMessage || stBody.statusDescription || stBody.message || '').trim();
+                                // If we got a real FT CoreReference, try TransactionChecker once with it
+                                if (coreRef && coreRef !== txnReferenceNo) {
+                                    const retryPath = `/api/v1/TransactionChecker/transactions/${encodeURIComponent(coreRef)}/${encodeURIComponent(activeDebit)}`;
+                                    const retryObj: any = await callOpenBankingApi(retryPath, undefined, 'GET', { returnHttpStatus: true });
+                                    if ((retryObj?.httpStatus ?? 404) !== 404) {
+                                        httpStatus = retryObj?.httpStatus ?? 200;
+                                        checkerBody = retryObj?.body ?? {};
+                                    } else {
+                                        httpStatus = 200;
+                                        checkerBody = {
+                                            cbxReferenceNumber: String(stBody.TransactionId || txnReferenceNo),
+                                            txnReferenceNo: coreRef,
+                                            transactionStatus: errCode === '000' ? 'Completed' : (errMsg || 'Pending'),
+                                            isSuccessful: errCode === '000',
+                                            thirdPartyId: String(stBody.ThirdPartyId || stBody.mpesaReceipt || stBody.ReceiptNumber || ''),
+                                            thirdPartyStatus: errMsg || errCode,
+                                            sourceEndpoint: '/api/v1/TransactionStatusQuery/transactionstatusquery',
+                                            rawStatusQuery: stBody
+                                        };
+                                    }
+                                } else if (errCode || errMsg) {
+                                    httpStatus = 200;
+                                    checkerBody = {
+                                        cbxReferenceNumber: String(stBody.TransactionId || txnReferenceNo),
+                                        txnReferenceNo: coreRef || txnReferenceNo,
+                                        transactionStatus: errCode === '000' ? 'Completed' : (errMsg || `Code ${errCode}`),
+                                        isSuccessful: errCode === '000',
+                                        thirdPartyId: String(stBody.ThirdPartyId || stBody.mpesaReceipt || stBody.ReceiptNumber || ''),
+                                        thirdPartyStatus: errMsg || errCode,
+                                        sourceEndpoint: '/api/v1/TransactionStatusQuery/transactionstatusquery',
+                                        rawStatusQuery: stBody
+                                    };
+                                }
+                            }
+                        } catch (statusFallbackErr: any) {
+                            console.warn('[NCBA TransactionChecker] TransactionStatusQuery fallback failed:', statusFallbackErr?.message || statusFallbackErr);
+                        }
+                    }
                 }
 
                 const classified = classifyTransactionCheckerResponse(checkerBody, httpStatus);
