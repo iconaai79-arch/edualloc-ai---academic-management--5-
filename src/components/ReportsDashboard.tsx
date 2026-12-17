@@ -365,7 +365,7 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = (props) => {
         courseSizes = new Map()
     } = props;
 
-    const isRetailAgency = RETAIL_SUBTYPES.includes(currentInstitution?.businessSubType || '');
+    const isRetailAgency = !['sacco', 'cooperative', 'financial / sacco'].includes((currentInstitution?.institutionType || '').toLowerCase()) && RETAIL_SUBTYPES.includes(currentInstitution?.businessSubType || '');
     const isAutoSales = currentInstitution?.businessSubType?.toLowerCase().includes('car') || currentInstitution?.businessSubType?.toLowerCase().includes('auto');
     const isDS = currentInstitution?.institutionType === 'Driving School' || currentInstitution?.category === 'Driving School' || currentInstitution?.institutionType?.toLowerCase().includes('driving school');
     const isHeritage = useMemo(() => {

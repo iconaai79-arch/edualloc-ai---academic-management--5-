@@ -908,13 +908,16 @@ export const UserManager: React.FC<UserManagerProps> = (props) => {
         isAdding: isAddingProp = false, onAddExtensionRequest, isDS: isDSProp, defaultRole
     } = props;
     const isDS = Boolean(isDSProp || isDSInstitution(currentInstitution) || currentInstitution?.institutionType === 'Driving School');
+    const isSaccoOrCoop = ['sacco', 'cooperative', 'financial / sacco'].includes((currentInstitution?.institutionType || '').toLowerCase());
     const isRetailAgency = isRetailAgencyProp ?? (
-        RETAIL_SUBTYPES.map(s => s.toLowerCase()).includes((currentInstitution?.businessSubType || '').toLowerCase()) ||
-        RETAIL_SUBTYPES.map(s => s.toLowerCase()).includes((currentInstitution?.institutionType || '').toLowerCase()) ||
-        RETAIL_SUBTYPES.map(s => s.toLowerCase()).includes((currentInstitution?.category || '').toLowerCase()) ||
-        (currentInstitution?.businessSubType || '').toLowerCase().includes('retail') ||
-        (currentInstitution?.institutionType || '').toLowerCase().includes('retail') ||
-        (currentInstitution?.category || '').toLowerCase().includes('retail')
+        !isSaccoOrCoop && (
+            RETAIL_SUBTYPES.map(s => s.toLowerCase()).includes((currentInstitution?.businessSubType || '').toLowerCase()) ||
+            RETAIL_SUBTYPES.map(s => s.toLowerCase()).includes((currentInstitution?.institutionType || '').toLowerCase()) ||
+            RETAIL_SUBTYPES.map(s => s.toLowerCase()).includes((currentInstitution?.category || '').toLowerCase()) ||
+            (currentInstitution?.businessSubType || '').toLowerCase().includes('retail') ||
+            (currentInstitution?.institutionType || '').toLowerCase().includes('retail') ||
+            (currentInstitution?.category || '').toLowerCase().includes('retail')
+        )
     );
 
     const [activeTab, setActiveTab] = useState<'staff' | 'student' | 'customer' | 'visitors'>(showOnly as any || 'staff');

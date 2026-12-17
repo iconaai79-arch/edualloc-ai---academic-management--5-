@@ -83,7 +83,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({ user, departments,
     return list;
   }, [currentInstitution, isSuperAdmin]);
 
-  const isRetailAgency = RETAIL_SUBTYPES.includes(currentInstitution?.businessSubType || '');
+  const isRetailAgency = !['sacco', 'cooperative', 'financial / sacco'].includes((currentInstitution?.institutionType || '').toLowerCase()) && RETAIL_SUBTYPES.includes(currentInstitution?.businessSubType || '');
   const isSchool = isSchoolInstitution(currentInstitution);
   const isHigherEd = isHigherEdInstitution(currentInstitution);
   const isEdu = isSchool || isHigherEd;

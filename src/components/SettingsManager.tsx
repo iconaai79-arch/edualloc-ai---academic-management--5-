@@ -207,7 +207,11 @@ type SettingsTab = 'global_config' | 'general' | 'timetable' | 'calendar' | 'sub
 
 export const SettingsManager: React.FC<SettingsManagerProps> = (props) => {
     const isSuperAdmin = props.currentUser.role === 'super_admin' && !props.isAcademicsOfficer && !props.isCoop && !props.isInstitutionalView;
-    const isRetailAgency = useMemo(() => RETAIL_SUBTYPES.includes(props.currentInstitution?.businessSubType || ''), [props.currentInstitution]);
+    const isRetailAgency = useMemo(() => {
+        const instType = (props.currentInstitution?.institutionType || '').toLowerCase();
+        if (instType === 'sacco' || instType === 'cooperative' || instType === 'financial / sacco') return false;
+        return RETAIL_SUBTYPES.includes(props.currentInstitution?.businessSubType || '');
+    }, [props.currentInstitution]);
     const canManageBillingAndSms = useMemo(() => {
         const r = String(props.currentUser?.role || '').toLowerCase().trim();
         return (

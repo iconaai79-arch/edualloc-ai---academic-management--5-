@@ -89,7 +89,7 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
     React.useEffect(() => { setLocalSmsBalance(smsBalanceProp); }, [smsBalanceProp]);
     const smsBalance = localSmsBalance ?? smsBalanceProp;
     const isRetailAgency = useMemo(() => {
-        if (currentInstitution?.institutionType === 'Church') return false;
+        if (['Church', 'SACCO', 'Cooperative'].includes(currentInstitution?.institutionType || '')) return false;
         if (moduleContext === 'auto_marketplace') return true;
         const subType = currentInstitution?.businessSubType || '';
         const type = currentInstitution?.institutionType || '';

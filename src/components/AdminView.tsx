@@ -1091,8 +1091,36 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
         return role === 'dos' || role === 'director_of_studies' || roles.includes('dos') || roles.includes('director_of_studies');
     }, [props.activeRole, props.currentUser?.role, (props.currentUser as any)?.roles]);
 
+    const isFinancialSacco = useMemo(() => {
+        if (isLogistics) return false;
+        const type = (props.currentInstitution?.institutionType || '').toLowerCase();
+        const subType = (props.currentInstitution?.businessSubType || '').toLowerCase();
+        const cat = (props.currentInstitution?.category || '').toLowerCase();
+        const role = (props.activeRole || props.currentUser?.role || '').toLowerCase();
+        return (
+            type === 'sacco' ||
+            type === 'financial / sacco' ||
+            subType === 'sacco' ||
+            subType === 'financial sacco' ||
+            subType === 'savings & credit' ||
+            cat === 'sacco' ||
+            role === 'sacco_officer' ||
+            role === 'sacco_admin'
+        );
+    }, [props.currentInstitution, props.activeRole, props.currentUser?.role, isLogistics]);
+
     const isRetailAgency = useMemo(() => {
-        if (isCampaign || props.currentInstitution?.institutionType === 'Church' || props.currentInstitution?.institutionType === 'Hospitality' || props.currentInstitution?.institutionType === 'Car Showroom' || isAutoMarket || isLaw) return false;
+        if (
+            isFinancialSacco ||
+            isCampaign ||
+            props.currentInstitution?.institutionType === 'SACCO' ||
+            (props.currentInstitution?.institutionType as any) === 'Cooperative' ||
+            props.currentInstitution?.institutionType === 'Church' ||
+            props.currentInstitution?.institutionType === 'Hospitality' ||
+            props.currentInstitution?.institutionType === 'Car Showroom' ||
+            isAutoMarket ||
+            isLaw
+        ) return false;
         const subType = (props.currentInstitution?.businessSubType || '').toLowerCase();
         const type = (props.currentInstitution?.institutionType || '').toLowerCase();
         const cat = (props.currentInstitution?.category || '').toLowerCase();
@@ -1102,15 +1130,15 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                RETAIL_SUBTYPES.map(s => s.toLowerCase()).includes(cat) ||
                subType.includes('retail') || type.includes('retail') || cat.includes('retail') ||
                role === 'retail_agent' || role === 'field_agent';
-    }, [props.currentInstitution, isAutoMarket, isLaw, props.activeRole, props.currentUser?.role]);
+    }, [props.currentInstitution, isFinancialSacco, isCampaign, isAutoMarket, isLaw, props.activeRole, props.currentUser?.role]);
 
     const isChurch = useMemo(() => {
         return props.currentInstitution?.institutionType === 'Church' || props.currentInstitution?.businessSubType === 'Church';
     }, [props.currentInstitution]);
 
     const isCoop = useMemo(() => {
-        // Logistics, Transport SACCOs, and Community/Chama savings groups must never be misclassified as agricultural farmer cooperatives
-        if (isLogistics || isCommunity) return false;
+        // Logistics, Financial SACCOs, Transport SACCOs, and Community/Chama savings groups must never be misclassified as agricultural farmer cooperatives
+        if (isLogistics || isCommunity || isFinancialSacco) return false;
 
         const type = props.currentInstitution?.institutionType;
         const subType = props.currentInstitution?.businessSubType?.toLowerCase() || '';
@@ -1132,12 +1160,12 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                 setActiveTab('community');
             } else if (isLogistics || role === 'transport_admin') {
                 setActiveTab('logistics');
+            } else if (isFinancialSacco || role === 'sacco_officer' || role === 'sacco_admin' || institutionType === 'SACCO' || businessSubType === 'SACCO') {
+                setActiveTab('sacco');
             } else if (role === 'cooperative_manager' || role === 'coop_chairman' || role === 'coop_admin' || isCoop) {
                 setActiveTab('farmers');
             } else if (role === 'agrovet_admin' || institutionType === 'Agrovet' || businessSubType === 'Agrovet') {
                 setActiveTab('agrovet');
-            } else if (role === 'sacco_officer' || institutionType === 'SACCO' || businessSubType === 'SACCO') {
-                setActiveTab('sacco');
             } else if (role === 'mechanic_admin' || (isBusiness && (businessSubType === 'Car Service' || businessSubType === 'Mechanic'))) {
                 setActiveTab('car_service');
                 if (role === 'mechanic_admin') {
@@ -1397,6 +1425,16 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                 { id: 'users', label: 'Staff & Team', icon: <UserGroupIcon className="w-5 h-5 mr-2" /> },
                 { id: 'reports', label: 'Financial Reports', icon: <ChartBarIcon className="w-5 h-5 mr-2" /> },
                 { id: 'settings', label: 'Company Settings', icon: <Cog8ToothIcon className="w-5 h-5 mr-2" /> },
+            ];
+        }
+
+        if (isFinancialSacco) {
+            return [
+                { id: 'sacco', label: 'SACCO Operations', icon: <CreditCardIcon className="w-5 h-5 mr-2" /> },
+                { id: 'users', label: 'Members & Staff', icon: <UserGroupIcon className="w-5 h-5 mr-2" /> },
+                { id: 'comms', label: 'Communications', icon: <ChatBubbleBottomCenterTextIcon className="w-5 h-5 mr-2" /> },
+                { id: 'reports', label: 'Financial Analytics', icon: <ChartBarIcon className="w-5 h-5 mr-2" /> },
+                { id: 'settings', label: 'SACCO Settings', icon: <Cog8ToothIcon className="w-5 h-5 mr-2" /> },
             ];
         }
 
@@ -3163,7 +3201,7 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                         onUpdateInstitution={props.onUpdateInstitution}
                     />
                 )}
-                {activeTab === 'dashboard' && !isCoop && !isDS && !isBC && !isAutoMarket && !isCampaign && !isLaw && !isInvoicing && !isLogistics && activeScope !== 'ds' && activeScope !== 'bc' && (
+                {activeTab === 'dashboard' && !isCoop && !isFinancialSacco && !isDS && !isBC && !isAutoMarket && !isCampaign && !isLaw && !isInvoicing && !isLogistics && activeScope !== 'ds' && activeScope !== 'bc' && (
                     <div className="space-y-6">
                         {isCampaign ? (
                             <div className="animate-fade-in">
@@ -4647,11 +4685,18 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                     />
                 )}
 
-                {activeTab === 'sacco' && !isCoop && (
-                    <div className="bg-white dark:bg-slate-800 p-8 rounded-[2.5rem] shadow-sm border border-slate-100 dark:border-slate-700 min-h-[60vh] flex flex-col items-center justify-center text-center">
-                        <CreditCardIcon className="w-16 h-16 text-indigo-600 mb-4 animate-pulse" />
-                        <h2 className="text-2xl font-black uppercase tracking-tighter mb-2">SACCO Portal</h2>
-                        <p className="text-slate-500 max-w-md">Manage farmer savings, process loan applications, and track repayments via automated milk deductions.</p>
+                {(activeTab === 'sacco' || (isFinancialSacco && activeTab === 'dashboard')) && !isCoop && props.currentInstitution && (
+                    <div className="animate-fade-in-up">
+                        <EduStaffSaccoManager
+                            institution={props.currentInstitution}
+                            currentUser={props.currentUser}
+                            users={props.users || []}
+                            isSuperAdmin={true}
+                            onAdminsUpdated={setStaffSaccoAdmins}
+                            smsConfig={props.smsConfig as any}
+                            onSendSms={props.onSendSms as any}
+                            onLogAction={props.onLogAction}
+                        />
                     </div>
                 )}
 
