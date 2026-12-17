@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import type { TeacherWallet, ConvenienceFeeConfig, WalletTransaction } from '../types';
 import { walletService } from '../services/walletService';
+import { TransactionOtpModal, type TransactionOtpRequest } from './common/TransactionOtpModal';
 
 interface TeacherWalletCardProps {
     teacherId: string;
@@ -33,6 +34,7 @@ export const TeacherWalletCard: React.FC<TeacherWalletCardProps> = ({
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
     const [successMsg, setSuccessMsg] = useState<string | null>(null);
+    const [pendingWithdrawOtp, setPendingWithdrawOtp] = useState<TransactionOtpRequest | null>(null);
 
     // History States
     const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
@@ -93,6 +95,39 @@ export const TeacherWalletCard: React.FC<TeacherWalletCardProps> = ({
         setIsWithdrawModalOpen(true);
     };
 
+    const executeAuthorizedWithdrawal = async (otpAuthorizationToken: string) => {
+        setPendingWithdrawOtp(null);
+        setIsSubmitting(true);
+        setErrorMsg(null);
+        setSuccessMsg(null);
+        try {
+            const result = await walletService.withdrawTeacherWalletToMpesa({
+                institutionId,
+                teacherId,
+                amount: withdrawAmount,
+                phoneNumber,
+                notes: `Remedial Earnings Cash-Out for ${teacherName}`,
+                otpAuthorizationToken
+            });
+
+            if (result.success) {
+                setSuccessMsg(result.message);
+                await loadWalletData();
+                if (onBalanceChange) onBalanceChange();
+                setTimeout(() => {
+                    setIsWithdrawModalOpen(false);
+                    setSuccessMsg(null);
+                }, 2500);
+            } else {
+                setErrorMsg(result.message);
+            }
+        } catch (err: any) {
+            setErrorMsg(err.message || 'Withdrawal failed. Please check network.');
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
+
     const handleExecuteWithdrawal = async (e: React.FormEvent) => {
         e.preventDefault();
         setErrorMsg(null);
@@ -113,32 +148,16 @@ export const TeacherWalletCard: React.FC<TeacherWalletCardProps> = ({
             return;
         }
 
-        setIsSubmitting(true);
-        try {
-            const result = await walletService.withdrawTeacherWalletToMpesa({
-                institutionId,
-                teacherId,
-                amount: withdrawAmount,
-                phoneNumber,
-                notes: `Remedial Earnings Cash-Out for ${teacherName}`
-            });
-
-            if (result.success) {
-                setSuccessMsg(result.message);
-                await loadWalletData();
-                if (onBalanceChange) onBalanceChange();
-                setTimeout(() => {
-                    setIsWithdrawModalOpen(false);
-                    setSuccessMsg(null);
-                }, 2500);
-            } else {
-                setErrorMsg(result.message);
-            }
-        } catch (err: any) {
-            setErrorMsg(err.message || 'Withdrawal failed. Please check network.');
-        } finally {
-            setIsSubmitting(false);
-        }
+        setPendingWithdrawOtp({
+            actorUserId: teacherId,
+            actorRole: 'lecturer',
+            institutionId,
+            transferType: 'b2c',
+            amount: feeBreakdown.netAmount > 0 ? feeBreakdown.netAmount : withdrawAmount,
+            recipient: phoneNumber,
+            purpose: 'Teacher E-Wallet M-Pesa Withdrawal',
+            fallbackPhone: defaultPhone || wallet?.mpesaPhoneNumber || phoneNumber
+        });
     };
 
     return (
@@ -461,6 +480,13 @@ export const TeacherWalletCard: React.FC<TeacherWalletCardProps> = ({
                     </div>
                 </div>
             )}
+
+            <TransactionOtpModal
+                isOpen={!!pendingWithdrawOtp}
+                request={pendingWithdrawOtp}
+                onClose={() => setPendingWithdrawOtp(null)}
+                onAuthorized={executeAuthorizedWithdrawal}
+            />
         </>
     );
 };

@@ -65,6 +65,7 @@ import { StudentSubscriptionPlanManager } from './common/StudentSubscriptionPlan
 import { SuperAdminPocketMoneyManager } from './SuperAdminPocketMoneyManager';
 import { SuperAdminRenewalAutomationPanel } from './SuperAdminRenewalAutomationPanel';
 import { ScanToPayQrModal } from './common/ScanToPayQrModal';
+import { TransactionOtpModal, type TransactionOtpRequest } from './common/TransactionOtpModal';
 import { QrCodeIcon } from './icons/QrCodeIcon';
 import { MpesaIcon } from './icons/MpesaIcon';
 import { CurrencyIcon } from './icons/CurrencyIcon';
@@ -1560,51 +1561,30 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = (props: SuperAdminV
         }
     };
 
-    const handleExecuteFundsTransfer = async () => {
-        const debitAcc = (localNcbaConfig.debitAccount || '').trim();
-        if (!debitAcc) {
-            alert('Debit Account Number is required in the NCBA Open Banking configuration.');
-            return;
-        }
-        const recipient = ncbaTransferRecipient.trim();
-        if (!recipient) {
-            alert(ncbaTransferType === 'b2c' 
-                ? 'Please enter a recipient M-Pesa phone number (e.g. 2547XXXXXXXX).' 
-                : 'Please enter a destination NCBA Account Number.');
-            return;
-        }
-        const amt = Number(ncbaTransferAmount);
-        if (!amt || amt <= 0) {
-            alert('Please enter a valid transfer amount.');
-            return;
-        }
-        if (ncbaTransferType === 'b2c' && amt < 50) {
-            alert('NCBA Open Banking B2C requires a minimum transfer amount of KES 50.');
-            return;
-        }
+    const [pendingTransferOtp, setPendingTransferOtp] = useState<{
+        request: TransactionOtpRequest;
+        payload: {
+            transferType: 'b2c' | 'ift';
+            recipient: string;
+            amount: number;
+            beneficiaryName: string;
+            narration: string;
+            debitAccount: string;
+        };
+    } | null>(null);
 
-        const typeLabel = ncbaTransferType === 'b2c' ? 'M-Pesa B2C Payout' : 'Internal NCBA Bank Transfer';
-        const confirmMsg = `⚠️ REAL FUNDS TRANSFER CONFIRMATION ⚠️\n\n` +
-            `Action: Real Outward Money Transfer\n` +
-            `Type: ${typeLabel}\n` +
-            `Source Account: ${debitAcc}\n` +
-            `Destination: ${recipient} (${ncbaBeneficiaryName || 'Beneficiary'})\n` +
-            `Amount: KES ${amt.toLocaleString()}\n` +
-            `Narration: ${ncbaTransferNarration}\n\n` +
-            `Are you sure you want to proceed? Real money will be debited immediately.`;
-
-        if (!window.confirm(confirmMsg)) return;
-
+    const executeAuthorizedFundsTransfer = async (otpAuthorizationToken: string) => {
+        if (!pendingTransferOtp) return;
+        const { payload } = pendingTransferOtp;
+        setPendingTransferOtp(null);
         setIsExecutingTransfer(true);
         setNcbaTransferResult(null);
         try {
             const res = await apiService.testNcbaFundsTransfer({
-                transferType: ncbaTransferType,
-                recipient,
-                amount: amt,
-                beneficiaryName: ncbaBeneficiaryName,
-                narration: ncbaTransferNarration,
-                debitAccount: debitAcc
+                ...payload,
+                requireOtp: true,
+                otpAuthorizationToken,
+                actorUserId: props.currentUser?.id
             }, localNcbaConfig);
 
             setNcbaTransferResult(res);
@@ -1628,6 +1608,53 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = (props: SuperAdminV
         } finally {
             setIsExecutingTransfer(false);
         }
+    };
+
+    const handleExecuteFundsTransfer = async () => {
+        const debitAcc = (localNcbaConfig.debitAccount || '').trim();
+        if (!debitAcc) {
+            alert('Debit Account Number is required in the NCBA Open Banking configuration.');
+            return;
+        }
+        const recipient = ncbaTransferRecipient.trim();
+        if (!recipient) {
+            alert(ncbaTransferType === 'b2c' 
+                ? 'Please enter a recipient M-Pesa phone number (e.g. 2547XXXXXXXX).' 
+                : 'Please enter a destination NCBA Account Number.');
+            return;
+        }
+        const amt = Number(ncbaTransferAmount);
+        if (!amt || amt <= 0) {
+            alert('Please enter a valid transfer amount.');
+            return;
+        }
+        if (ncbaTransferType === 'b2c' && amt < 50) {
+            alert('NCBA Open Banking B2C requires a minimum transfer amount of KES 50.');
+            return;
+        }
+
+        const typeLabel = ncbaTransferType === 'b2c' ? 'NCBA M-Pesa B2C Payout' : 'Internal NCBA Bank Transfer (IFT)';
+        setPendingTransferOtp({
+            request: {
+                actorUserId: props.currentUser?.id,
+                actorRole: 'super_admin',
+                institutionId: 'GLOBAL',
+                transferType: ncbaTransferType,
+                amount: amt,
+                recipient,
+                purpose: typeLabel,
+                fallbackPhone: props.currentUser?.phoneNumber || companyDetails?.phone,
+                fallbackEmail: props.currentUser?.email || companyDetails?.email
+            },
+            payload: {
+                transferType: ncbaTransferType,
+                recipient,
+                amount: amt,
+                beneficiaryName: ncbaBeneficiaryName,
+                narration: ncbaTransferNarration,
+                debitAccount: debitAcc
+            }
+        });
     };
 
     const handleCheckTransactionChecker = async (ftOverride?: string) => {
@@ -10487,6 +10514,12 @@ Please change it after login.`;
                 onClose={() => setShowScanToPayModal(false)}
                 companyDetails={companyDetails}
                 mpesaConfig={localMpesaConfig}
+            />
+            <TransactionOtpModal
+                isOpen={!!pendingTransferOtp}
+                request={pendingTransferOtp?.request || null}
+                onClose={() => setPendingTransferOtp(null)}
+                onAuthorized={executeAuthorizedFundsTransfer}
             />
             <FullSqlImportModal
                 isOpen={isSqlImportModalOpen}

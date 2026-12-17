@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import type { User, Institution, CompanyDetails, MpesaTransaction, Invoice, Role, CommissionWithdrawalRequest, ResellerSmsTransaction, ResellerSubscriptionOrder, TrialExtensionLog } from '../types';
 import { ResellerSubscriptionPackagesManager } from './ResellerSubscriptionPackagesManager';
 import { ResellerConfigurationManager, type ResellerOnboardingDefaults } from './ResellerConfigurationManager';
+import { TransactionOtpModal, type TransactionOtpRequest } from './common/TransactionOtpModal';
 import { apiService } from '../services/apiService';
 import { BuySMSModal } from './BuySMSModal';
 import { BuildingOfficeIcon } from './icons/BuildingOfficeIcon';
@@ -118,6 +119,7 @@ const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
     const [withdrawNotes, setWithdrawNotes] = useState('');
     const [withdrawAccount, setWithdrawAccount] = useState('');
     const [isSubmittingWithdrawal, setIsSubmittingWithdrawal] = useState(false);
+    const [pendingWithdrawalOtp, setPendingWithdrawalOtp] = useState<TransactionOtpRequest | null>(null);
 
     // New Tenant Form State
     const [newTenantName, setNewTenantName] = useState('');
@@ -511,11 +513,8 @@ const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
         { role: 'coop_admin', label: 'Cooperative Module', icon: <TruckIcon className="w-6 h-6" />, color: 'bg-blue-50 text-blue-600' }
     ];
 
-    const handleRequestWithdrawal = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (withdrawAmount <= 0) return alert("Please enter a valid amount.");
-        if (withdrawAmount > pendingPayout) return alert("You cannot withdraw more than your pending payout.");
-
+    const executeAuthorizedResellerWithdrawal = async () => {
+        setPendingWithdrawalOtp(null);
         setIsSubmittingWithdrawal(true);
         try {
             const request: CommissionWithdrawalRequest = {
@@ -535,13 +534,31 @@ const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
             setWithdrawAmount(0);
             setWithdrawNotes('');
             setWithdrawAccount('');
-            alert("Withdrawal request submitted successfully. It will be processed by the Super Admin.");
+            alert("Withdrawal request authorized and submitted successfully. It will be processed by the Super Admin.");
         } catch (error: any) {
             console.error("Withdrawal Request Failed:", error);
             alert(`Failed to submit request: ${error.message}`);
         } finally {
             setIsSubmittingWithdrawal(false);
         }
+    };
+
+    const handleRequestWithdrawal = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (withdrawAmount <= 0) return alert("Please enter a valid amount.");
+        if (withdrawAmount > pendingPayout) return alert("You cannot withdraw more than your pending payout.");
+
+        setPendingWithdrawalOtp({
+            actorUserId: currentUser?.id,
+            actorRole: currentUser?.role || 'reseller',
+            institutionId: targetResellerId,
+            transferType: 'reseller_withdrawal',
+            amount: withdrawAmount,
+            recipient: withdrawAccount || currentInstitution?.phoneNumber || 'Reseller Account',
+            purpose: 'Reseller Commission Wallet Withdrawal',
+            fallbackPhone: currentUser?.phoneNumber || currentInstitution?.phoneNumber,
+            fallbackEmail: currentUser?.email || currentInstitution?.email
+        });
     };
 
     const filteredTenants = tenants.filter(t =>
@@ -1812,6 +1829,13 @@ const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
                     </div>
                 </div>
             )}
+
+            <TransactionOtpModal
+                isOpen={!!pendingWithdrawalOtp}
+                request={pendingWithdrawalOtp}
+                onClose={() => setPendingWithdrawalOtp(null)}
+                onAuthorized={executeAuthorizedResellerWithdrawal}
+            />
         </div >
     );
 };

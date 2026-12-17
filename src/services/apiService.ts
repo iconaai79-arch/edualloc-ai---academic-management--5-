@@ -9082,6 +9082,48 @@ export const apiService = {
             return { success: false, message: e.message || 'B2C Auth probe failed — network error.' };
         }
     },
+    async requestTransactionOtp(params: {
+        actorUserId?: string;
+        actorRole?: string;
+        institutionId?: string;
+        transferType: string;
+        amount: number;
+        recipient: string;
+        purpose?: string;
+        fallbackPhone?: string;
+        fallbackEmail?: string;
+    }) {
+        try {
+            const response = await fetch('/api/openBanking?action=requestTransactionOtp', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(params)
+            });
+            return await response.json();
+        } catch (e: any) {
+            return { success: false, message: e.message || 'Failed to request verification OTP.' };
+        }
+    },
+    async verifyTransactionOtp(params: {
+        challengeId: string;
+        otpCode: string;
+        otpToken?: string;
+        actorUserId?: string;
+        transferType: string;
+        amount: number;
+        recipient: string;
+    }) {
+        try {
+            const response = await fetch('/api/openBanking?action=verifyTransactionOtp', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(params)
+            });
+            return await response.json();
+        } catch (e: any) {
+            return { success: false, message: e.message || 'Failed to verify OTP.' };
+        }
+    },
     async testNcbaFundsTransfer(params: {
         transferType: 'b2c' | 'ift';
         recipient: string;
@@ -9089,10 +9131,18 @@ export const apiService = {
         beneficiaryName?: string;
         narration?: string;
         debitAccount?: string;
+        otpAuthorizationToken?: string;
+        requireOtp?: boolean;
+        actorUserId?: string;
     }, config?: any) {
         try {
             const action = params.transferType === 'ift' ? 'ift' : 'b2cMpesa';
-            let body: any = { config };
+            let body: any = {
+                config,
+                requireOtp: params.requireOtp,
+                otpAuthorizationToken: params.otpAuthorizationToken,
+                actorUserId: params.actorUserId
+            };
             if (params.transferType === 'ift') {
                 body = {
                     ...body,

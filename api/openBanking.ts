@@ -1,5 +1,6 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@supabase/supabase-js';
+import crypto from 'crypto';
 
 // Self-contained Supabase service client factory
 const getSupabase = () => {
@@ -38,6 +39,108 @@ const formatAmount2dp = (val: any): string => {
     const n = Number(val);
     if (!Number.isFinite(n)) return '0.00';
     return n.toFixed(2);
+};
+
+// -----------------------------------------------------------------------------
+// TRANSACTION OTP SECURITY HELPERS (NCBA Disbursements & All Wallet Payouts)
+// -----------------------------------------------------------------------------
+const getTxOtpSecret = () =>
+    process.env.TRANSACTION_OTP_SECRET ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.VITE_SUPABASE_SERVICE_ROLE_KEY ||
+    'edualloc-tx-otp-hmac-secret-v1';
+
+const hashTxOtpCode = (challengeId: string, code: string) =>
+    crypto.createHmac('sha256', getTxOtpSecret()).update(`${challengeId}:${String(code || '').trim()}`).digest('hex');
+
+const buildTxFingerprint = (params: {
+    transferType?: string;
+    amount?: number | string;
+    recipient?: string;
+    actorUserId?: string;
+}) => {
+    const tType = String(params.transferType || 'payout').trim().toLowerCase();
+    const amt = formatAmount2dp(params.amount ?? 0);
+    const rec = String(params.recipient || '').replace(/\s+/g, '').toLowerCase();
+    const actor = String(params.actorUserId || 'anonymous').trim();
+    return `${actor}|${tType}|${amt}|${rec}`;
+};
+
+const signTxToken = (payload: Record<string, any>): string => {
+    const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+    const sig = crypto.createHmac('sha256', getTxOtpSecret()).update(encoded).digest('base64url');
+    return `${encoded}.${sig}`;
+};
+
+const verifySignedTxToken = (token: string): Record<string, any> | null => {
+    if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+    const [encoded, sig] = token.split('.');
+    if (!encoded || !sig) return null;
+    const expected = crypto.createHmac('sha256', getTxOtpSecret()).update(encoded).digest('base64url');
+    try {
+        const a = Buffer.from(sig);
+        const b = Buffer.from(expected);
+        if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+        return JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    } catch (_) {
+        return null;
+    }
+};
+
+const maskPhoneDisplay = (phone?: string | null): string => {
+    const clean = String(phone || '').replace(/\D/g, '');
+    if (clean.length < 7) return clean ? '***' : '';
+    return `${clean.slice(0, 4)}****${clean.slice(-3)}`;
+};
+
+const maskEmailDisplay = (email?: string | null): string => {
+    const s = String(email || '').trim();
+    const at = s.indexOf('@');
+    if (at <= 1) return s ? '***' : '';
+    return `${s.slice(0, 2)}***${s.slice(at)}`;
+};
+
+const resolveRequestOrigin = (req: VercelRequest): string => {
+    const proto = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim();
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    if (!host) return 'https://edualloc.com';
+    return `${host.includes('localhost') || host.includes('127.0.0.1') ? 'http' : proto}://${host}`;
+};
+
+const verifyDisbursementOtpGate = (
+    reqBody: any,
+    expected: { transferType: string; amount: number | string; recipient: string; actorUserId?: string },
+    isMockMode: boolean
+): { ok: boolean; error?: string } => {
+    if (isMockMode) return { ok: true };
+    const shouldEnforce = Boolean(reqBody?.requireOtp) || Boolean(reqBody?.otpAuthorizationToken);
+    if (!shouldEnforce) return { ok: true };
+
+    const authToken = String(reqBody?.otpAuthorizationToken || '').trim();
+    if (!authToken) {
+        return { ok: false, error: 'OTP verification is required before disbursing real funds. Please request and verify an OTP first.' };
+    }
+
+    const decoded = verifySignedTxToken(authToken);
+    if (!decoded || decoded.kind !== 'tx_otp_auth') {
+        return { ok: false, error: 'Invalid OTP authorization token. Please request a fresh OTP.' };
+    }
+    if (!decoded.exp || Date.now() > Number(decoded.exp)) {
+        return { ok: false, error: 'OTP authorization expired. Please request a new OTP to authorize this transaction.' };
+    }
+
+    const expectedAmt = formatAmount2dp(expected.amount);
+    const expectedRec = String(expected.recipient || '').replace(/\s+/g, '').toLowerCase();
+    const tokenAmt = formatAmount2dp(decoded.amount);
+    const tokenRec = String(decoded.recipient || '').replace(/\s+/g, '').toLowerCase();
+
+    if (expectedAmt !== tokenAmt) {
+        return { ok: false, error: `OTP was authorized for KES ${tokenAmt}, not KES ${expectedAmt}. Please request a new OTP.` };
+    }
+    if (expectedRec && tokenRec && expectedRec !== tokenRec && !expectedRec.endsWith(tokenRec.slice(-9)) && !tokenRec.endsWith(expectedRec.slice(-9))) {
+        return { ok: false, error: 'OTP recipient mismatch. Please request a new OTP for this recipient.' };
+    }
+    return { ok: true };
 };
 
 // Classify synchronous payment API responses (NCBA V2 v3.1 Sections 4 & 9.2 + Legacy v1 MobileMoneyTransfer)
@@ -855,6 +958,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
                 const amtNum = Number(rawAmt);
                 const amtStr = formatAmount2dp(amtNum);
+
+                // Server-side Transaction OTP Enforcement Gate
+                const otpGate = verifyDisbursementOtpGate(req.body, {
+                    transferType: 'b2c',
+                    amount: amtNum,
+                    recipient: formattedPhone,
+                    actorUserId: req.body.actorUserId
+                }, isMock);
+                if (!otpGate.ok) {
+                    return res.status(403).json({
+                        success: false,
+                        requiresOtp: true,
+                        message: otpGate.error
+                    });
+                }
                 const ref = sanitizeVal(channelRef || uniqueReferenceNumber || `OB-${Date.now()}-${Math.floor(Math.random() * 1000)}`);
                 const cleanNarration = sanitizeVal(narration || transactionNarration || 'EduAlloc Payout').slice(0, 30);
                 const activeDebitAccount = sanitizeVal(req.body.debitAccount || debitAccount);
@@ -1138,6 +1256,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 const ref = sanitizeVal(req.body.transactionId || `OB-${Date.now()}-IFT`);
                 const amtStr = formatAmount2dp(amount);
 
+                const iftOtpGate = verifyDisbursementOtpGate(req.body, {
+                    transferType: 'ift',
+                    amount,
+                    recipient: String(creditAccountNumber || ''),
+                    actorUserId: req.body.actorUserId
+                }, isMock);
+                if (!iftOtpGate.ok) {
+                    return res.status(403).json({ success: false, requiresOtp: true, message: iftOtpGate.error });
+                }
+
                 const payload = {
                     Country: sanitizeVal(req.body.country || defaultCountry),
                     TransactionID: ref,
@@ -1198,6 +1326,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 const activeDebit = sanitizeVal(req.body.debitAccountNumber || debitAccount);
                 const ref = sanitizeVal(req.body.transactionId || `OB-${Date.now()}-EFT`);
                 const activeCif = sanitizeVal(req.body.senderCif || senderCif || (activeDebit ? activeDebit.slice(0, 6) : ''));
+
+                const eftOtpGate = verifyDisbursementOtpGate(req.body, {
+                    transferType: 'eft',
+                    amount,
+                    recipient: String(beneficiaryAccountNumber || ''),
+                    actorUserId: req.body.actorUserId
+                }, isMock);
+                if (!eftOtpGate.ok) {
+                    return res.status(403).json({ success: false, requiresOtp: true, message: eftOtpGate.error });
+                }
 
                 const payload = {
                     Amount: formatAmount2dp(amount),
@@ -1263,6 +1401,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 const activeDebit = sanitizeVal(req.body.senderAccountNumber || debitAccount);
                 const ref = sanitizeVal(req.body.transactionId || req.body.channelReference || `OB-${Date.now()}-PESA`);
                 const activeCif = sanitizeVal(req.body.senderCif || senderCif || (activeDebit ? activeDebit.slice(0, 6) : ''));
+
+                const pesaOtpGate = verifyDisbursementOtpGate(req.body, {
+                    transferType: 'pesalink',
+                    amount,
+                    recipient: String(beneficiaryAccountNumber || ''),
+                    actorUserId: req.body.actorUserId
+                }, isMock);
+                if (!pesaOtpGate.ok) {
+                    return res.status(403).json({ success: false, requiresOtp: true, message: pesaOtpGate.error });
+                }
 
                 // Rule R2: send identical value in TransactionID & channelReference; Rule R10: never send callbackUrl
                 const payload = {
@@ -1334,6 +1482,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 const activeDebit = sanitizeVal(req.body.senderAccountNumber || debitAccount);
                 const ref = sanitizeVal(req.body.transactionId || `OB-${Date.now()}-RTGS`);
                 const activeCif = sanitizeVal(req.body.senderCif || senderCif || (activeDebit ? activeDebit.slice(0, 6) : ''));
+
+                const rtgsOtpGate = verifyDisbursementOtpGate(req.body, {
+                    transferType: 'rtgs',
+                    amount,
+                    recipient: String(beneficiaryAccountNumber || ''),
+                    actorUserId: req.body.actorUserId
+                }, isMock);
+                if (!rtgsOtpGate.ok) {
+                    return res.status(403).json({ success: false, requiresOtp: true, message: rtgsOtpGate.error });
+                }
 
                 const payload = {
                     BeneficiaryAccountNumber: beneficiaryAccountNumber,
@@ -1690,6 +1848,343 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 return res.status(200).json({
                     success: apiResult.ErrorCode === '000',
                     ...apiResult
+                });
+            }
+
+            // 10. Request Transaction Authorization OTP (SMS to Registered Phone + Email to Registered Email)
+            case 'requestTransactionOtp': {
+                const actorUserId = sanitizeVal(req.body.actorUserId || '');
+                const actorRole = sanitizeVal(req.body.actorRole || '').toLowerCase();
+                const transferType = sanitizeVal(req.body.transferType || 'payout');
+                const amount = Number(req.body.amount || 0);
+                const recipient = sanitizeVal(req.body.recipient || '');
+                const purposeLabel = sanitizeVal(req.body.purpose || 'Funds Disbursement');
+
+                if (!amount || amount <= 0) {
+                    return res.status(400).json({ success: false, message: 'A valid transaction amount is required to issue an OTP.' });
+                }
+
+                // Resolve registered phone & email strictly server-side from Supabase
+                let registeredPhone = '';
+                let registeredEmail = '';
+                let actorName = '';
+
+                if (supabase) {
+                    try {
+                        if (actorUserId) {
+                            const { data: userRow } = await supabase
+                                .from('users')
+                                .select('id, name, email, phone_number, phoneNumber, role')
+                                .eq('id', actorUserId)
+                                .maybeSingle();
+                            if (userRow) {
+                                actorName = String(userRow.name || '');
+                                registeredEmail = String(userRow.email || '').trim();
+                                registeredPhone = String(userRow.phone_number || userRow.phoneNumber || '').trim();
+                            }
+                        }
+
+                        // Super Admin fallback: also check companyDetails in system_settings if phone or email is missing on user row
+                        if ((!registeredPhone || !registeredEmail) && (actorRole === 'super_admin' || !actorUserId)) {
+                            const { data: settingsRow } = await supabase
+                                .from('system_settings')
+                                .select('data')
+                                .eq('id', 1)
+                                .maybeSingle();
+                            const cd = settingsRow?.data?.companyDetails || settingsRow?.data || {};
+                            if (!registeredPhone) {
+                                registeredPhone = String(cd.phone || cd.phoneNumber || cd.supportPhone || '').trim();
+                            }
+                            if (!registeredEmail) {
+                                registeredEmail = String(cd.email || cd.supportEmail || '').trim();
+                            }
+                        }
+
+                        // Institution fallback: if still missing phone/email and institutionId provided, check institution record
+                        if ((!registeredPhone || !registeredEmail) && institutionId && institutionId !== 'GLOBAL' && institutionId !== 'SYSTEM') {
+                            const { data: instRow } = await supabase
+                                .from('institutions')
+                                .select('name, email, phone_number, phoneNumber')
+                                .eq('id', institutionId)
+                                .maybeSingle();
+                            if (instRow) {
+                                if (!registeredPhone) registeredPhone = String(instRow.phone_number || instRow.phoneNumber || '').trim();
+                                if (!registeredEmail) registeredEmail = String(instRow.email || '').trim();
+                            }
+                        }
+                    } catch (lookupErr: any) {
+                        console.warn('[Transaction OTP] Profile lookup warning:', lookupErr?.message || lookupErr);
+                    }
+                }
+
+                // Fallback to passed profile only if DB lookup couldn't find any (e.g. offline/local dev)
+                if (!registeredPhone && req.body.fallbackPhone) registeredPhone = sanitizeVal(req.body.fallbackPhone);
+                if (!registeredEmail && req.body.fallbackEmail) registeredEmail = sanitizeVal(req.body.fallbackEmail);
+
+                if (!registeredPhone && !registeredEmail) {
+                    return res.status(400).json({
+                        success: false,
+                        message: 'No registered phone number or email found for your account. Please update your profile before authorizing payouts.'
+                    });
+                }
+
+                const otpCode = String(crypto.randomInt(100000, 999999));
+                const challengeId = `OTP-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+                const expiresAtMs = Date.now() + 5 * 60 * 1000; // 5 minutes
+                const expiresAt = new Date(expiresAtMs).toISOString();
+                const fingerprint = buildTxFingerprint({ transferType, amount, recipient, actorUserId });
+                const codeHash = hashTxOtpCode(challengeId, otpCode);
+                const formattedAmt = formatAmount2dp(amount);
+
+                const otpToken = signTxToken({
+                    kind: 'tx_otp_challenge',
+                    challengeId,
+                    codeHash,
+                    fingerprint,
+                    amount: formattedAmt,
+                    recipient,
+                    transferType,
+                    actorUserId,
+                    exp: expiresAtMs
+                });
+
+                // Persist challenge in Supabase ncba_transactions for atomic single-use & attempt tracking
+                if (supabase) {
+                    try {
+                        await supabase.from('ncba_transactions').insert({
+                            institution_id: institutionId && institutionId !== 'GLOBAL' && institutionId !== 'SYSTEM' ? institutionId : null,
+                            transaction_id: challengeId,
+                            reference_id: challengeId,
+                            type: 'tx_otp_challenge',
+                            amount,
+                            phone: registeredPhone ? formatKenyanPhone(registeredPhone) : null,
+                            status: 'pending',
+                            metadata: {
+                                codeHash,
+                                fingerprint,
+                                actorUserId,
+                                actorRole,
+                                transferType,
+                                recipient,
+                                purposeLabel,
+                                maskedPhone: maskPhoneDisplay(registeredPhone),
+                                maskedEmail: maskEmailDisplay(registeredEmail),
+                                expiresAt,
+                                attempts: 0,
+                                usedAt: null
+                            }
+                        });
+                    } catch (persistErr: any) {
+                        console.warn('[Transaction OTP] Challenge DB persist warning:', persistErr?.message || persistErr);
+                    }
+                }
+
+                const origin = resolveRequestOrigin(req);
+                const smsText = `EduAlloc Security OTP: ${otpCode}. Use this code to authorize ${purposeLabel} of KES ${Number(amount).toLocaleString()} to ${recipient || 'beneficiary'}. Expires in 5 minutes. Do NOT share this code.`;
+                const emailSubject = `Transaction Authorization OTP (${otpCode}) — KES ${Number(amount).toLocaleString()}`;
+                const emailHtml = `
+                    <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:16px;background:#ffffff;">
+                        <h2 style="margin:0 0 8px;color:#0f172a;font-size:18px;">Transaction Authorization Required</h2>
+                        <p style="margin:0 0 16px;color:#475569;font-size:14px;">Hello ${actorName || 'Authorizer'}, use the one-time verification code below to authorize this disbursement:</p>
+                        <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:12px;padding:18px;text-align:center;margin:16px 0;">
+                            <div style="font-size:32px;font-weight:900;letter-spacing:8px;color:#4f46e5;">${otpCode}</div>
+                            <div style="font-size:11px;color:#64748b;margin-top:6px;">Valid for 5 minutes • Single-use</div>
+                        </div>
+                        <table style="width:100%;font-size:13px;color:#334155;border-collapse:collapse;">
+                            <tr><td style="padding:6px 0;color:#64748b;">Purpose:</td><td style="padding:6px 0;font-weight:700;text-align:right;">${purposeLabel}</td></tr>
+                            <tr><td style="padding:6px 0;color:#64748b;">Amount:</td><td style="padding:6px 0;font-weight:700;text-align:right;">KES ${Number(amount).toLocaleString()}</td></tr>
+                            <tr><td style="padding:6px 0;color:#64748b;">Recipient:</td><td style="padding:6px 0;font-weight:700;text-align:right;">${recipient || 'N/A'}</td></tr>
+                            <tr><td style="padding:6px 0;color:#64748b;">Channel:</td><td style="padding:6px 0;font-weight:700;text-align:right;">${transferType.toUpperCase()}</td></tr>
+                        </table>
+                        <p style="margin:18px 0 0;font-size:12px;color:#dc2626;">If you did not initiate this transfer, ignore this email and secure your account immediately.</p>
+                    </div>
+                `;
+
+                const sentVia: string[] = [];
+                const deliveryErrors: string[] = [];
+                const dispatchJobs: Promise<void>[] = [];
+
+                if (registeredPhone) {
+                    const formattedSmsPhone = formatKenyanPhone(registeredPhone);
+                    dispatchJobs.push((async () => {
+                        try {
+                            const smsRes = await fetch(`${origin}/api/integrations`, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                    action: 'sendSms',
+                                    recipient: formattedSmsPhone,
+                                    message: smsText,
+                                    institutionId: institutionId || 'GLOBAL',
+                                    isOtp: true,
+                                    isSystemMessage: true
+                                }),
+                                signal: AbortSignal.timeout(10000)
+                            });
+                            const smsJson = await smsRes.json().catch(() => ({} as any));
+                            if (smsRes.ok && smsJson?.success !== false) {
+                                sentVia.push('SMS');
+                            } else {
+                                deliveryErrors.push(`SMS: ${smsJson?.message || `HTTP ${smsRes.status}`}`);
+                            }
+                        } catch (smsErr: any) {
+                            deliveryErrors.push(`SMS: ${smsErr?.message || 'Failed'}`);
+                        }
+                    })());
+                }
+
+                if (registeredEmail) {
+                    dispatchJobs.push((async () => {
+                        try {
+                            const emailRes = await fetch(`${origin}/api/integrations`, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                    action: 'sendEmail',
+                                    to: registeredEmail,
+                                    recipient: registeredEmail,
+                                    subject: emailSubject,
+                                    html: emailHtml,
+                                    text: smsText,
+                                    institutionId: institutionId || 'GLOBAL',
+                                    isOtp: true,
+                                    isSystemMessage: true
+                                }),
+                                signal: AbortSignal.timeout(10000)
+                            });
+                            const emailJson = await emailRes.json().catch(() => ({} as any));
+                            if (emailRes.ok && emailJson?.success !== false) {
+                                sentVia.push('Email');
+                            } else {
+                                deliveryErrors.push(`Email: ${emailJson?.message || `HTTP ${emailRes.status}`}`);
+                            }
+                        } catch (emailErr: any) {
+                            deliveryErrors.push(`Email: ${emailErr?.message || 'Failed'}`);
+                        }
+                    })());
+                }
+
+                await Promise.all(dispatchJobs);
+
+                if (sentVia.length === 0) {
+                    return res.status(502).json({
+                        success: false,
+                        message: `Failed to deliver OTP to your registered phone/email. ${deliveryErrors.join(' | ')}`
+                    });
+                }
+
+                return res.status(200).json({
+                    success: true,
+                    challengeId,
+                    otpToken,
+                    maskedPhone: maskPhoneDisplay(registeredPhone),
+                    maskedEmail: maskEmailDisplay(registeredEmail),
+                    sentVia,
+                    expiresAt,
+                    message: `OTP sent via ${sentVia.join(' & ')} (${[maskPhoneDisplay(registeredPhone), maskEmailDisplay(registeredEmail)].filter(Boolean).join(' / ')})`
+                });
+            }
+
+            // 11. Verify Transaction Authorization OTP (returns single-use short-lived authorization token)
+            case 'verifyTransactionOtp': {
+                const challengeId = sanitizeVal(req.body.challengeId || '');
+                const otpCode = String(req.body.otpCode || '').replace(/\D/g, '').trim();
+                const otpToken = String(req.body.otpToken || '').trim();
+                const actorUserId = sanitizeVal(req.body.actorUserId || '');
+                const transferType = sanitizeVal(req.body.transferType || 'payout');
+                const amount = Number(req.body.amount || 0);
+                const recipient = sanitizeVal(req.body.recipient || '');
+
+                if (!challengeId || otpCode.length !== 6) {
+                    return res.status(400).json({ success: false, message: 'Please enter the 6-digit verification code.' });
+                }
+
+                const expectedFingerprint = buildTxFingerprint({ transferType, amount, recipient, actorUserId });
+                const submittedHash = hashTxOtpCode(challengeId, otpCode);
+                let verified = false;
+
+                // Primary check: Supabase ncba_transactions row (atomic replay + attempt protection)
+                if (supabase) {
+                    try {
+                        const { data: row } = await supabase
+                            .from('ncba_transactions')
+                            .select('id, status, metadata')
+                            .eq('transaction_id', challengeId)
+                            .eq('type', 'tx_otp_challenge')
+                            .maybeSingle();
+
+                        if (row) {
+                            const meta = (row.metadata && typeof row.metadata === 'object') ? row.metadata : {};
+                            if (row.status === 'used' || meta.usedAt) {
+                                return res.status(400).json({ success: false, message: 'This OTP has already been used. Please request a new code.' });
+                            }
+                            if (meta.expiresAt && Date.now() > new Date(meta.expiresAt).getTime()) {
+                                return res.status(400).json({ success: false, message: 'This OTP has expired. Please request a new code.' });
+                            }
+                            const attempts = Number(meta.attempts || 0);
+                            if (attempts >= 5) {
+                                return res.status(429).json({ success: false, message: 'Too many invalid attempts. Please request a new OTP.' });
+                            }
+                            if (meta.fingerprint && meta.fingerprint !== expectedFingerprint) {
+                                return res.status(400).json({ success: false, message: 'Transaction details changed after OTP was issued. Please request a new OTP.' });
+                            }
+                            if (meta.codeHash !== submittedHash) {
+                                await supabase.from('ncba_transactions').update({
+                                    metadata: { ...meta, attempts: attempts + 1 }
+                                }).eq('id', row.id);
+                                return res.status(400).json({ success: false, message: `Invalid verification code. ${Math.max(0, 4 - attempts)} attempt(s) remaining.` });
+                            }
+
+                            // Consume OTP atomically
+                            await supabase.from('ncba_transactions').update({
+                                status: 'used',
+                                metadata: { ...meta, usedAt: new Date().toISOString() }
+                            }).eq('id', row.id);
+                            verified = true;
+                        }
+                    } catch (dbVerifyErr: any) {
+                        console.warn('[Transaction OTP] DB verification warning:', dbVerifyErr?.message || dbVerifyErr);
+                    }
+                }
+
+                // Secondary stateless signed-token fallback if DB row wasn't persisted
+                if (!verified && otpToken) {
+                    const decoded = verifySignedTxToken(otpToken);
+                    if (!decoded || decoded.kind !== 'tx_otp_challenge' || decoded.challengeId !== challengeId) {
+                        return res.status(400).json({ success: false, message: 'Invalid OTP session. Please request a new code.' });
+                    }
+                    if (Date.now() > Number(decoded.exp || 0)) {
+                        return res.status(400).json({ success: false, message: 'This OTP has expired. Please request a new code.' });
+                    }
+                    if (decoded.fingerprint !== expectedFingerprint) {
+                        return res.status(400).json({ success: false, message: 'Transaction details changed after OTP was issued. Please request a new OTP.' });
+                    }
+                    if (decoded.codeHash !== submittedHash) {
+                        return res.status(400).json({ success: false, message: 'Invalid verification code. Please double-check and try again.' });
+                    }
+                    verified = true;
+                }
+
+                if (!verified) {
+                    return res.status(400).json({ success: false, message: 'Verification session not found or expired. Please request a new OTP.' });
+                }
+
+                // Issue short-lived (2 minute) transaction-bound authorization token
+                const otpAuthorizationToken = signTxToken({
+                    kind: 'tx_otp_auth',
+                    challengeId,
+                    actorUserId,
+                    transferType,
+                    amount: formatAmount2dp(amount),
+                    recipient,
+                    exp: Date.now() + 2 * 60 * 1000
+                });
+
+                return res.status(200).json({
+                    success: true,
+                    otpAuthorizationToken,
+                    verifiedAt: new Date().toISOString(),
+                    message: 'OTP verified. Transaction authorized.'
                 });
             }
 

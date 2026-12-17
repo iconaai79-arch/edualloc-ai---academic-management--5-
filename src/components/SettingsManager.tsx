@@ -78,6 +78,7 @@ import { UserGroupIcon } from './icons/UserGroupIcon';
 import { ChartBarIcon } from './icons/ChartBarIcon';
 import { CalculatorIcon } from './icons/CalculatorIcon';
 import { ConvenienceFeeSettingsModal } from './superadmin/ConvenienceFeeSettingsModal';
+import { TransactionOtpModal, type TransactionOtpRequest } from './common/TransactionOtpModal';
 
 interface SettingsManagerProps {
     currentUser: User;
@@ -259,6 +260,11 @@ export const SettingsManager: React.FC<SettingsManagerProps> = (props) => {
     const [loadingBcCourses, setLoadingBcCourses] = useState(false);
     const [isGeneratingBcFee, setIsGeneratingBcFee] = useState(false);
     const [isStampModalOpen, setIsStampModalOpen] = useState(false);
+    const [pendingInstTransferOtp, setPendingInstTransferOtp] = useState<{
+        debitAcc: string;
+        phone: string;
+        request: TransactionOtpRequest;
+    } | null>(null);
 
     const handleAddBcInstallment = () => {
         setBcInstallments(prev => [...prev, { label: `Installment ${prev.length + 1}`, amount: 5000 }]);
@@ -5525,7 +5531,7 @@ export const SettingsManager: React.FC<SettingsManagerProps> = (props) => {
 
                                                 <button
                                                     type="button"
-                                                    onClick={async () => {
+                                                    onClick={() => {
                                                         const debitAcc = (localInstNcbaConfig.debitAccount || '').trim();
                                                         if (!debitAcc) {
                                                             alert('Please enter Debit Account Number in your NCBA configuration first.');
@@ -5536,37 +5542,21 @@ export const SettingsManager: React.FC<SettingsManagerProps> = (props) => {
                                                             alert('Please enter a recipient M-Pesa phone number in the field above.');
                                                             return;
                                                         }
-                                                        const confirmMsg = `⚠️ REAL FUNDS TRANSFER CONFIRMATION ⚠️\n\nDebit Account: ${debitAcc}\nRecipient Phone: ${phone}\nAmount: KES 50\n\nExecute real M-Pesa B2C payout? Real funds will be debited immediately.`;
-                                                        if (!window.confirm(confirmMsg)) return;
-
-                                                        setIsTestingNcba(true);
-                                                        try {
-                                                            const res = await apiService.testNcbaFundsTransfer({
+                                                        setPendingInstTransferOtp({
+                                                            debitAcc,
+                                                            phone,
+                                                            request: {
+                                                                actorUserId: props.currentUser?.id,
+                                                                actorRole: props.currentUser?.role,
+                                                                institutionId: props.currentInstitution?.id || props.currentUser?.institutionId,
                                                                 transferType: 'b2c',
-                                                                recipient: phone,
                                                                 amount: 50,
-                                                                beneficiaryName: 'Institution Test Payout',
-                                                                narration: 'Test Outward Transfer',
-                                                                debitAccount: debitAcc
-                                                            }, localInstNcbaConfig);
-
-                                                            const ftRef = res.ftReference || res.data?.bankRef || res.txnReferenceNo || '';
-                                                            const clientRef = res.clientReference || res.data?.channelRef || '';
-                                                            if (ftRef) setLastNcbaFtRef(ftRef);
-
-                                                            if (res.isDuplicate) {
-                                                                alert(`⚠️ Duplicate Reference (Code 115) — Already Processed\n\nOriginal FT Reference: ${ftRef || 'N/A'}\nClient Ref: ${clientRef || 'N/A'}\nStatus: ${res.message || 'Already processed'}`);
-                                                            } else if (res.success || res.succeeded) {
-                                                                const ref = ftRef || clientRef || 'ACCEPTED';
-                                                                alert(`✅ Transfer Accepted & Posted (Pending Final Confirmation)\n\nFT Reference: ${ref}${clientRef && clientRef !== ref ? `\nClient Ref: ${clientRef}` : ''}\nStatus: ${res.message || 'Accepted'}\n\nPer NCBA V2 Rule R11, click "Check Final Status (Transaction Checker)" below or await callback for final confirmation.`);
-                                                            } else {
-                                                                alert(`❌ Transfer Rejected by Bank: ${res.message || JSON.stringify(res)}`);
+                                                                recipient: phone,
+                                                                purpose: 'Institution NCBA B2C Test Payout',
+                                                                fallbackPhone: props.currentUser?.phoneNumber || props.currentInstitution?.phoneNumber,
+                                                                fallbackEmail: props.currentUser?.email || props.currentInstitution?.email
                                                             }
-                                                        } catch (err: any) {
-                                                            alert(`Transfer Error: ${err.message}`);
-                                                        } finally {
-                                                            setIsTestingNcba(false);
-                                                        }
+                                                        });
                                                     }}
                                                     disabled={isTestingNcba}
                                                     className="sm:col-span-2 h-12 px-6 bg-slate-900 hover:bg-black text-emerald-400 border border-emerald-500/40 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2 shadow-sm"
@@ -7187,6 +7177,48 @@ export const SettingsManager: React.FC<SettingsManagerProps> = (props) => {
                 letterheadConfig={props.letterheadConfig}
                 onSaveConfig={(updatedConfig) => {
                     props.onSaveLetterheadConfig?.(updatedConfig);
+                }}
+            />
+
+            <TransactionOtpModal
+                isOpen={!!pendingInstTransferOtp}
+                request={pendingInstTransferOtp?.request || null}
+                onClose={() => setPendingInstTransferOtp(null)}
+                onAuthorized={async (otpAuthorizationToken) => {
+                    if (!pendingInstTransferOtp) return;
+                    const { debitAcc, phone } = pendingInstTransferOtp;
+                    setPendingInstTransferOtp(null);
+                    setIsTestingNcba(true);
+                    try {
+                        const res = await apiService.testNcbaFundsTransfer({
+                            transferType: 'b2c',
+                            recipient: phone,
+                            amount: 50,
+                            beneficiaryName: 'Institution Test Payout',
+                            narration: 'Test Outward Transfer',
+                            debitAccount: debitAcc,
+                            requireOtp: true,
+                            otpAuthorizationToken,
+                            actorUserId: props.currentUser?.id
+                        }, localInstNcbaConfig);
+
+                        const ftRef = res.ftReference || res.data?.bankRef || res.txnReferenceNo || '';
+                        const clientRef = res.clientReference || res.data?.channelRef || '';
+                        if (ftRef) setLastNcbaFtRef(ftRef);
+
+                        if (res.isDuplicate) {
+                            alert(`⚠️ Duplicate Reference (Code 115) — Already Processed\n\nOriginal FT Reference: ${ftRef || 'N/A'}\nClient Ref: ${clientRef || 'N/A'}\nStatus: ${res.message || 'Already processed'}`);
+                        } else if (res.success || res.succeeded) {
+                            const ref = ftRef || clientRef || 'ACCEPTED';
+                            alert(`✅ Transfer Accepted & Posted (Pending Final Confirmation)\n\nFT Reference: ${ref}${clientRef && clientRef !== ref ? `\nClient Ref: ${clientRef}` : ''}\nStatus: ${res.message || 'Accepted'}\n\nPer NCBA V2 Rule R11, click "Check Final Status (Transaction Checker)" below or await callback for final confirmation.`);
+                        } else {
+                            alert(`❌ Transfer Rejected by Bank: ${res.message || JSON.stringify(res)}`);
+                        }
+                    } catch (err: any) {
+                        alert(`Transfer Error: ${err.message}`);
+                    } finally {
+                        setIsTestingNcba(false);
+                    }
                 }}
             />
 

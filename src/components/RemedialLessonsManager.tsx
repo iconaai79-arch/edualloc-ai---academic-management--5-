@@ -6,6 +6,7 @@ import { RemedialOpeningBalancesModal } from './RemedialOpeningBalancesModal';
 import { DuplicateRemedialSessionsModal } from './DuplicateRemedialSessionsModal';
 import { detectDuplicateRemedialSessions } from '../utils/remedialDuplicateUtils';
 import { SchoolFloatWalletCard } from './Finance/SchoolFloatWalletCard';
+import { TransactionOtpModal, type TransactionOtpRequest } from './common/TransactionOtpModal';
 import { walletService } from '../services/walletService';
 import { apiService, safeLocalStorage, invalidateModuleCache } from '../services/apiService';
 import { saveSchoolCommunication } from '../utils/parentCommsStorage';
@@ -8677,17 +8678,15 @@ export const RemedialLessonsManager: React.FC<RemedialLessonsManagerProps> = ({
         }
     };
 
-    // Instant Disburse to Teacher E-Wallet from School Float
-    const handleDisburseToTeacherWallet = async (batch: { teacherId: string; teacherName: string; totalAmount: number; totalHours: number; sessionIds: string[] }) => {
-        if (!institutionId) {
-            alert('Institution context missing');
-            return;
-        }
+    const [pendingWalletDisburseOtp, setPendingWalletDisburseOtp] = useState<{
+        batch: { teacherId: string; teacherName: string; totalAmount: number; totalHours: number; sessionIds: string[] };
+        request: TransactionOtpRequest;
+    } | null>(null);
 
-        if (!window.confirm(`Disburse KES ${batch.totalAmount.toLocaleString()} directly into ${batch.teacherName}'s E-Wallet from School Float?\n\nThis will debit the school float and credit the teacher's wallet instantly with zero transfer fees.`)) {
-            return;
-        }
-
+    const executeAuthorizedDisburseToTeacherWallet = async () => {
+        if (!pendingWalletDisburseOtp || !institutionId) return;
+        const { batch } = pendingWalletDisburseOtp;
+        setPendingWalletDisburseOtp(null);
         try {
             const res = await walletService.disburseToTeacherWallet({
                 institutionId,
@@ -8717,6 +8716,29 @@ export const RemedialLessonsManager: React.FC<RemedialLessonsManagerProps> = ({
         } catch (err: any) {
             alert(err.message || 'Failed to disburse to teacher wallet.');
         }
+    };
+
+    // Instant Disburse to Teacher E-Wallet from School Float (OTP-gated)
+    const handleDisburseToTeacherWallet = async (batch: { teacherId: string; teacherName: string; totalAmount: number; totalHours: number; sessionIds: string[] }) => {
+        if (!institutionId) {
+            alert('Institution context missing');
+            return;
+        }
+
+        setPendingWalletDisburseOtp({
+            batch,
+            request: {
+                actorUserId: currentUser?.id,
+                actorRole: currentUser?.role,
+                institutionId,
+                transferType: 'wallet_disbursement',
+                amount: batch.totalAmount,
+                recipient: batch.teacherName,
+                purpose: `School Float -> Teacher E-Wallet (${batch.teacherName})`,
+                fallbackPhone: currentUser?.phoneNumber,
+                fallbackEmail: currentUser?.email
+            }
+        });
     };
 
     // 1. Report: Teacher Payouts Ledger Data
@@ -24180,6 +24202,12 @@ export const RemedialLessonsManager: React.FC<RemedialLessonsManagerProps> = ({
             </div>,
             document.body
         )}
+        <TransactionOtpModal
+            isOpen={!!pendingWalletDisburseOtp}
+            request={pendingWalletDisburseOtp?.request || null}
+            onClose={() => setPendingWalletDisburseOtp(null)}
+            onAuthorized={executeAuthorizedDisburseToTeacherWallet}
+        />
         </>
     );
 };

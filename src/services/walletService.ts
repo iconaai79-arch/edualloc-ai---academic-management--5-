@@ -588,6 +588,7 @@ export class WalletService {
         amount: number;
         phoneNumber: string;
         notes?: string;
+        otpAuthorizationToken?: string;
     }): Promise<{ 
         success: boolean; 
         message: string; 
@@ -596,7 +597,7 @@ export class WalletService {
         netDisbursedMpesa?: number; 
         newBalance?: number 
     }> {
-        const { institutionId, teacherId, amount, phoneNumber, notes } = params;
+        const { institutionId, teacherId, amount, phoneNumber, notes, otpAuthorizationToken } = params;
 
         if (amount <= 0) {
             return { success: false, message: 'Withdrawal amount must be greater than zero.' };
@@ -639,8 +640,9 @@ export class WalletService {
                                 paymentReason: notes || 'Teacher Wallet Withdrawal',
                                 institutionId: institutionId,
                                 uniqueReferenceNumber: extRef,
-                                reference: extRef
-                            });
+                                reference: extRef,
+                                ...(otpAuthorizationToken ? { requireOtp: true, otpAuthorizationToken, actorUserId: teacherId } : {})
+                            } as any);
                             const b2cRef = b2cRes?.referenceNumber || b2cRes?.transactionId || b2cRes?.data?.channelRef || b2cRes?.data?.bankRef || b2cRes?.data?.id;
                             if (b2cRef) {
                                 b2cNotice = ` (NCBA Ref: ${b2cRef})`;
