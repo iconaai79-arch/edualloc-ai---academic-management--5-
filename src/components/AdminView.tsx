@@ -96,6 +96,7 @@ const AscTimetableLessonAttendanceManager = lazy(() => import('./AscTimetableLes
 import { ModuleAccessGuard } from './ModuleAccessGuard';
 const RemedialLessonsManager = lazy(() => import('./RemedialLessonsManager').then(m => ({ default: m.RemedialLessonsManager })));
 import { EduStaffSaccoManager, getLocalStaffSaccoAdmins, fetchStaffSaccoAdmins, EduSaccoAdminAssignment } from './Finance/EduStaffSaccoManager';
+import { SaccoAnalyticsAndProductsPanel } from './Finance/SaccoAnalyticsAndProductsPanel';
 import { ChurchDenominationProvider } from './church/ChurchDenominationProvider';
 
 import { DocumentTextIcon } from './icons/DocumentTextIcon';
@@ -4708,6 +4709,16 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                     </div>
                 )}
 
+                {activeTab === 'settings' && !isCoop && isFinancialSacco && props.currentInstitution && (
+                    <SaccoAnalyticsAndProductsPanel
+                        mode="loan_products"
+                        institution={props.currentInstitution}
+                        currentUser={props.currentUser}
+                        onSendSms={props.onSendSms as any}
+                        onLogAction={props.onLogAction}
+                    />
+                )}
+
                 {activeTab === 'settings' && !isCoop && (
                     <SettingsManager
                         {...props}
@@ -5156,7 +5167,15 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
 
                 {activeTab === 'reports' && !isCoop && (
                     <div className="animate-fade-in-up">
-                        {isRetailAgency ? (
+                        {isFinancialSacco && props.currentInstitution ? (
+                            <SaccoAnalyticsAndProductsPanel
+                                mode="analytics"
+                                institution={props.currentInstitution}
+                                currentUser={props.currentUser}
+                                onSendSms={props.onSendSms as any}
+                                onLogAction={props.onLogAction}
+                            />
+                        ) : isRetailAgency ? (
                             <RetailReportsDashboard
                                 institutionId={props.currentInstitution?.id || ''}
                                 users={props.users || []}
