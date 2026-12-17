@@ -670,6 +670,9 @@ export const App: React.FC = () => {
         try {
             const params = new URLSearchParams(window.location.search);
             if (params.get('resetToken')) return 'reset_password';
+            if (params.get('view') === 'register' || (params.get('module') && !params.get('demo') && params.get('view') !== 'showcase')) {
+                return 'register';
+            }
             
             const hostname = window.location.hostname;
              const isSpecializedSubdomain = hostname.includes('drivingschool') || hostname.includes('urbands') || hostname.includes('transport') || hostname.includes('shuttle') || hostname.includes('community') || hostname.includes('showroom');
@@ -729,8 +732,9 @@ export const App: React.FC = () => {
             
             const isAlumnaeDeepLink = params.get('school') || params.get('alumnae') || params.get('view') === 'alumnae_register' || params.get('view') === 'alumnae_social' || params.get('view') === 'alumnae_portal';
             const isPasswordReset = !!params.get('resetToken');
+            const isAuthDeepLink = params.get('view') === 'login' || params.get('view') === 'register' || (!!params.get('module') && !params.get('demo') && params.get('view') !== 'showcase');
             
-            return !currentUser && !showMarketplace && !showCommunityHub && !showGuestPortal && !showGuestFeedback && !showTenantStore && !showDrivingSchoolPortal && !isAlumnaeDeepLink && !isPasswordReset && !isLessonManageLink;
+            return !currentUser && !showMarketplace && !showCommunityHub && !showGuestPortal && !showGuestFeedback && !showTenantStore && !showDrivingSchoolPortal && !isAlumnaeDeepLink && !isPasswordReset && !isLessonManageLink && !isAuthDeepLink;
         } catch (e) {
             return !currentUser && !window.location.search.includes('resetToken');
         }
@@ -8852,11 +8856,13 @@ NOTIFY pgrst, 'reload schema';
         );
     }
 
-    // ── EARLY ESCAPE: Open Event Photo Marketplace (?view=photos, ?view=photos&slug=..., /photos, /event_photos, /event-photos) ──
+    // ── EARLY ESCAPE: Open Event Photo Marketplace (?view=photos, ?view=photos&slug=..., /photos, /photos/:slug, /event_photos/:slug, /event-photos/:slug) ──
+    // Bare /event_photos and /event-photos (without an event slug) fall through to ModuleLandingPage so visitors see the full service overview & Register button.
     const photoUrlParams = new URLSearchParams(window.location.search);
     const isDirectPhotosPath =
         photoUrlParams.get('view') === 'photos' ||
-        /^\/(?:photos|event[_-]photos)(?:\/|$)/i.test(window.location.pathname);
+        /^\/photos(?:\/|$)/i.test(window.location.pathname) ||
+        /^\/event[_-]photos\/.+/i.test(window.location.pathname);
     if (isDirectPhotosPath) {
         const pathSlug = /^\/(?:photos|event[_-]photos)\//i.test(window.location.pathname)
             ? decodeURIComponent(window.location.pathname.replace(/^\/(?:photos|event[_-]photos)\//i, '').replace(/\/$/, ''))
@@ -8869,6 +8875,9 @@ NOTIFY pgrst, 'reload schema';
                     companyDetails={companyDetails}
                     onOpenLogin={() => {
                         window.location.href = `${window.location.origin}/?view=login`;
+                    }}
+                    onOpenRegister={() => {
+                        window.location.href = `${window.location.origin}/?view=register&module=event_photos`;
                     }}
                 />
             </Suspense>

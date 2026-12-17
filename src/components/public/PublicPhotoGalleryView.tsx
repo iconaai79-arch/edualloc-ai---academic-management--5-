@@ -17,6 +17,7 @@ interface Props {
     currentUser?: User | null;
     companyDetails?: CompanyDetails;
     onOpenLogin?: () => void;
+    onOpenRegister?: () => void;
 }
 
 interface PublicEvent {
@@ -97,6 +98,7 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
     currentUser,
     companyDetails,
     onOpenLogin,
+    onOpenRegister,
 }) => {
     const [mode, setMode] = useState<'gallery' | 'studio'>(() => {
         const params = new URLSearchParams(window.location.search);
@@ -740,10 +742,10 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                                     Login
                                 </button>
                                 <button
-                                    onClick={() => onOpenLogin ? onOpenLogin() : (window.location.href = `${window.location.origin}/?view=login`)}
-                                    className="hidden sm:inline-flex px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider"
+                                    onClick={() => onOpenRegister ? onOpenRegister() : (window.location.href = `${window.location.origin}/?view=register&module=event_photos`)}
+                                    className="inline-flex px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider"
                                 >
-                                    Sell Photos
+                                    Register Studio
                                 </button>
                             </>
                         )}
