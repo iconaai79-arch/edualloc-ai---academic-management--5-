@@ -125,6 +125,7 @@ const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
     const [newTenantPhone, setNewTenantPhone] = useState('');
     const [newTenantType, setNewTenantType] = useState<Institution['institutionType']>('Education');
     const [newTenantCategory, setNewTenantCategory] = useState('Primary');
+    const [newTenantSchoolOwnership, setNewTenantSchoolOwnership] = useState<'Public' | 'Private'>('Public');
     const [newTenantSubType, setNewTenantSubType] = useState<Institution['businessSubType']>('');
     const [newTenantMonthlyPrice, setNewTenantMonthlyPrice] = useState(companyDetails.subscriptionConfig.defaultMonthlyPrice);
     const [newTenantQuarterlyPrice, setNewTenantQuarterlyPrice] = useState(companyDetails.subscriptionConfig.defaultQuarterlyPrice || companyDetails.subscriptionConfig.defaultMonthlyPrice * 3);
@@ -234,14 +235,19 @@ const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
 
         try {
             // Step 1: Prepare Institution
+            const resolvedCategory = newTenantCategory || newTenantSubType || '';
             const newInst: Institution = {
                 id: tenantId,
                 name: newTenantName,
                 email: newTenantEmail,
                 phoneNumber: newTenantPhone,
                 institutionType: newTenantType,
-                category: newTenantCategory,
-                businessSubType: newTenantSubType,
+                category: resolvedCategory,
+                ...(newTenantType === 'Education' ? {
+                    schoolOwnership: newTenantSchoolOwnership,
+                    school_ownership: newTenantSchoolOwnership
+                } : {}),
+                businessSubType: newTenantSubType || resolvedCategory,
                 status: 'trial',
                 trialEndsAt: new Date(Date.now() + (onboardingDefaults?.defaultTrialDays || 14) * 24 * 60 * 60 * 1000).toISOString(),
                 institutionCode: generateAlphanumericCode(6),
@@ -296,6 +302,7 @@ const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
             setNewTenantPhone('');
             setNewTenantType('Education');
             setNewTenantCategory('Primary');
+            setNewTenantSchoolOwnership('Public');
             setNewTenantSubType('');
             setNewTenantMonthlyPrice(companyDetails.subscriptionConfig.defaultMonthlyPrice);
             setNewTenantQuarterlyPrice(companyDetails.subscriptionConfig.defaultQuarterlyPrice || companyDetails.subscriptionConfig.defaultMonthlyPrice * 3);
@@ -1197,15 +1204,15 @@ const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
             {
                 isAddTenantModalOpen && (
                     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
-                        <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden animate-scale-in">
-                            <div className="p-6 border-b border-slate-100 flex justify-between items-center bg-slate-50">
+                        <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden animate-scale-in">
+                            <div className="p-6 border-b border-slate-100 flex justify-between items-center bg-slate-50 shrink-0">
                                 <h3 className="text-xl font-bold text-slate-800">Onboard New Client</h3>
                                 <button onClick={() => setIsAddTenantModalOpen(false)} className="text-slate-400 hover:text-slate-600">
                                     <span className="sr-only">Close</span>
                                     <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                                 </button>
                             </div>
-                            <form onSubmit={handleCreateTenant} className="p-6 space-y-4">
+                            <form onSubmit={handleCreateTenant} className="p-6 space-y-4 overflow-y-auto flex-1">
                                 <div>
                                     <label className="block text-sm font-medium text-slate-700 mb-1">Client / Institution Name</label>
                                     <input
@@ -1241,48 +1248,177 @@ const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-slate-700 mb-1">Institution Type</label>
+                                    <label className="block text-sm font-medium text-slate-700 mb-1">Institution Group / Module Type</label>
                                     <select
                                         value={newTenantType}
                                         onChange={(e) => {
-                                            const val = e.target.value as any;
+                                            const val = e.target.value as Institution['institutionType'];
                                             setNewTenantType(val);
-                                            if (val === 'Business') {
-                                                setNewTenantSubType('Agrovet');
-                                            } else {
-                                                setNewTenantSubType('');
-                                                setNewTenantCategory('');
-                                            }
+                                            const defaultCategoryMap: Record<string, string> = {
+                                                'Education': 'Primary',
+                                                'HIS': 'Hospital/Clinic',
+                                                'Business': 'Agrovet',
+                                                'Maize Miller': 'Commercial Maize Miller',
+                                                'Logistics': 'Cargo & Delivery',
+                                                'Community': 'Chama/Savings Group',
+                                                'Political Campaign': 'Political Campaign Management',
+                                                'Church': 'Protestant',
+                                                'Broadcaster': 'TV/Radio Station',
+                                                'Hospitality': 'Hotel & Resort',
+                                                'Driving School': 'Driving School',
+                                                'Beauty College': 'Beauty College',
+                                                'IELTS Academy': 'IELTS Academy',
+                                                'Restaurant': 'Restaurant & Cafe POS',
+                                                'Constituency': 'Constituency',
+                                                'Agrovet': 'Agrovet',
+                                                'Property Management': 'Property Management',
+                                                'Pharmacy': 'Pharmacy',
+                                                'Fuel Station': 'Fuel Station',
+                                                'Retail': 'Retail',
+                                                'Car Showroom': 'Car Showroom',
+                                                'Construction': 'Construction',
+                                                'Invoicing': 'Invoicing',
+                                                'Billing Services': 'Billing Services'
+                                            };
+                                            const nextCat = defaultCategoryMap[val] || '';
+                                            setNewTenantCategory(nextCat);
+                                            setNewTenantSubType(nextCat);
                                         }}
-                                        className="w-full border border-slate-300 rounded-xl px-4 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all"
+                                        className="w-full border border-slate-300 rounded-xl px-4 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all font-medium"
                                     >
-                                        <option value="Education">School / College / University</option>
-                                        <option value="HIS">Health Information System (HIS)</option>
-                                        <option value="Business">General Business</option>
-                                        <option value="Cooperative">Cooperative / SACCO</option>
-                                        <option value="Agrovet">Agrovet</option>
-                                        <option value="Church">Church / Ministry</option>
-                                        <option value="Property Management">Property Management</option>
-                                        <option value="Pharmacy">Pharmacy</option>
+                                        <option value="Education">Education Sector (School / College / University)</option>
+                                        <option value="HIS">Health Sector (HIS)</option>
+                                        <option value="Pharmacy">Pharmacy / Chemist</option>
+                                        <option value="Business">Business Ecosystem (POS / Retail / Specialty)</option>
+                                        <option value="Retail">Retail Store / Supermarket</option>
+                                        <option value="Maize Miller">Maize Milling &amp; Grain Processing</option>
+                                        <option value="Cooperative">Agriculture / Cooperative</option>
+                                        <option value="SACCO">Financial / SACCO</option>
+                                        <option value="Agrovet">Agrovet (Agricultural Supplies)</option>
+                                        <option value="Property Management">Property Management (Rent / Leases)</option>
+                                        <option value="Law Firm">Legal / Law Firm</option>
+                                        <option value="Logistics">Transport &amp; Logistics</option>
+                                        <option value="Fuel Station">Fuel &amp; Energy Station</option>
+                                        <option value="Car Showroom">Car Showroom / Automotive Sales</option>
+                                        <option value="Construction">Construction &amp; Civil Works</option>
+                                        <option value="Community">Community &amp; Politics</option>
+                                        <option value="Political Campaign">Political / Election Campaign Hub</option>
+                                        <option value="Church">Religious / Church</option>
+                                        <option value="Broadcaster">Media / Broadcaster (TV &amp; Radio)</option>
+                                        <option value="Hospitality">Tourism &amp; Hospitality</option>
+                                        <option value="Restaurant">Restaurant &amp; Cafe POS</option>
+                                        <option value="Driving School">Driving School</option>
+                                        <option value="Beauty College">Beauty College</option>
+                                        <option value="IELTS Academy">IELTS &amp; Language Training Academy</option>
+                                        <option value="Constituency">Constituency (NG-CDF)</option>
+                                        <option value="Invoicing">Invoicing &amp; Billing Services</option>
                                     </select>
                                 </div>
 
                                 {newTenantType === 'Education' && (
+                                    <div className="animate-fade-in space-y-3">
+                                        <div>
+                                            <label className="block text-sm font-medium text-slate-700 mb-1">Education Level / Category</label>
+                                            <select
+                                                value={newTenantCategory || 'Primary'}
+                                                onChange={(e) => { setNewTenantCategory(e.target.value); setNewTenantSubType(e.target.value); }}
+                                                className="w-full border border-indigo-200 bg-indigo-50/30 rounded-xl px-4 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all font-medium"
+                                                required
+                                            >
+                                                <option value="Kindergarten">Kindergarten / Playgroup</option>
+                                                <option value="ECD">ECD Center</option>
+                                                <option value="Primary">Primary School</option>
+                                                <option value="Secondary">Secondary School</option>
+                                                <option value="International">International School</option>
+                                                <option value="College">College</option>
+                                                <option value="TVET">TVET / Vocational</option>
+                                                <option value="Institute">Vocational Institute</option>
+                                                <option value="Polytechnic">Polytechnic</option>
+                                                <option value="Driving School">Driving School</option>
+                                                <option value="University">University</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-medium text-slate-700 mb-1">School Ownership (Finance Modules)</label>
+                                            <select
+                                                value={newTenantSchoolOwnership}
+                                                onChange={(e) => setNewTenantSchoolOwnership(e.target.value as 'Public' | 'Private')}
+                                                className="w-full border border-indigo-200 bg-indigo-50/30 rounded-xl px-4 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all font-medium"
+                                            >
+                                                <option value="Public">Public School (GoK Capitation &amp; Bursaries Enabled)</option>
+                                                <option value="Private">Private School (No GoK Capitation / Bursaries)</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {newTenantType === 'HIS' && (
                                     <div className="animate-fade-in">
-                                        <label className="block text-sm font-medium text-slate-700 mb-1">Education Category</label>
+                                        <label className="block text-sm font-medium text-slate-700 mb-1">Health Sector Category</label>
                                         <select
-                                            value={newTenantCategory}
-                                            onChange={(e) => setNewTenantCategory(e.target.value)}
+                                            value={newTenantCategory || 'Hospital/Clinic'}
+                                            onChange={(e) => { setNewTenantCategory(e.target.value); setNewTenantSubType(e.target.value); }}
                                             className="w-full border border-indigo-200 bg-indigo-50/30 rounded-xl px-4 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all font-medium"
                                             required
                                         >
-                                            <option value="Primary">Primary School</option>
-                                            <option value="Secondary">Secondary School</option>
-                                            <option value="University">University</option>
-                                            <option value="College">College</option>
-                                            <option value="Institute">Vocational Institute</option>
-                                            <option value="Polytechnic">Polytechnic</option>
-                                            <option value="ECD">ECD / Kindergarten</option>
+                                            <option value="Hospital/Clinic">Hospital / Clinic (Standard)</option>
+                                            <option value="Dental">Dental Clinic</option>
+                                            <option value="Eye">Eye Care / Ophthalmology</option>
+                                            <option value="Ear">Ear, Nose &amp; Throat (ENT)</option>
+                                        </select>
+                                    </div>
+                                )}
+
+                                {(newTenantType === 'Maize Miller' || newTenantType === 'Milling') && (
+                                    <div className="animate-fade-in">
+                                        <label className="block text-sm font-medium text-slate-700 mb-1">Milling &amp; Processing Scale</label>
+                                        <select
+                                            value={newTenantCategory || 'Commercial Maize Miller'}
+                                            onChange={(e) => { setNewTenantCategory(e.target.value); setNewTenantSubType(e.target.value); }}
+                                            className="w-full border border-indigo-200 bg-indigo-50/30 rounded-xl px-4 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all font-medium"
+                                            required
+                                        >
+                                            <option value="Commercial Maize Miller">Commercial Maize Miller (Roller Mill / Sifted Grade 1 &amp; 2)</option>
+                                            <option value="Posho & Roller Mill">Posho &amp; Roller Mill (Medium &amp; Custom Milling)</option>
+                                            <option value="Grain Aggregator & Feeds Manufacturer">Grain Aggregator &amp; Feeds Manufacturer (Intake + Feeds)</option>
+                                            <option value="Agro-Processing Cooperative">Agro-Processing Cooperative (Farmer Grain Intake)</option>
+                                        </select>
+                                    </div>
+                                )}
+
+                                {newTenantType === 'Logistics' && (
+                                    <div className="animate-fade-in">
+                                        <label className="block text-sm font-medium text-slate-700 mb-1">Logistics Niche / Focus</label>
+                                        <select
+                                            value={newTenantCategory || 'Cargo & Delivery'}
+                                            onChange={(e) => { setNewTenantCategory(e.target.value); setNewTenantSubType(e.target.value); }}
+                                            className="w-full border border-indigo-200 bg-indigo-50/30 rounded-xl px-4 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all font-medium"
+                                            required
+                                        >
+                                            <option value="Cargo & Delivery">Logistics &amp; Cargo Delivery</option>
+                                            <option value="Staff Shuttle">Corporate / Staff Shuttle</option>
+                                            <option value="Educational Transport">Educational Transport</option>
+                                            <option value="Public Transport">Public / Private Hire Services</option>
+                                            <option value="SACCO Savings">SACCO Savings &amp; Transport</option>
+                                        </select>
+                                    </div>
+                                )}
+
+                                {newTenantType === 'Community' && (
+                                    <div className="animate-fade-in">
+                                        <label className="block text-sm font-medium text-slate-700 mb-1">Community Focus Area</label>
+                                        <select
+                                            value={newTenantCategory || 'Chama/Savings Group'}
+                                            onChange={(e) => { setNewTenantCategory(e.target.value); setNewTenantSubType(e.target.value); }}
+                                            className="w-full border border-indigo-200 bg-indigo-50/30 rounded-xl px-4 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all font-medium"
+                                            required
+                                        >
+                                            <option value="Chama/Savings Group">Self Help / Savings Group (Chama)</option>
+                                            <option value="Estate/Neighborhood">Estate / Neighborhood Management</option>
+                                            <option value="NGO/Foundation">NGO / Social Foundation</option>
+                                            <option value="Resource Center">Community Hub / Resource Center</option>
+                                            <option value="Relief/Social Work">Social Work / Welfare Relief</option>
+                                            <option value="Political Campaign">Political Campaign Management</option>
                                         </select>
                                     </div>
                                 )}
@@ -1292,16 +1428,89 @@ const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
                                         <label className="block text-sm font-medium text-slate-700 mb-1">Business Category / Niche</label>
                                         <select
                                             value={newTenantSubType || 'General'}
-                                            onChange={(e) => setNewTenantSubType(e.target.value as any)}
+                                            onChange={(e) => { setNewTenantSubType(e.target.value as any); setNewTenantCategory(e.target.value); }}
                                             className="w-full border border-indigo-200 bg-indigo-50/30 rounded-xl px-4 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all font-medium"
                                             required
                                         >
+                                            <option value="Maize Miller">Maize Miller &amp; Grain Processing</option>
                                             <option value="Agrovet">Agrovet (Agricultural Supplies)</option>
+                                            <option value="Fuel Station">Fuel &amp; Energy Station (Multi-Pump/IoT)</option>
+                                            <option value="Industrial Logistics">Industrial Logistics &amp; Heavy Fleet</option>
+                                            <option value="Civil Manufacturing">Civil Manufacturing Yard (Infrastructure)</option>
                                             <option value="Property Management">Property Management (Rent/Leases)</option>
+                                            <option value="Retail Agency">Retail Agency (Commission Based)</option>
                                             <option value="Car Wash">Car Wash / Service Center</option>
+                                            <option value="Car Sales">Car Sales / Automotive Marketplace</option>
                                             <option value="Hardware">Hardware Store</option>
                                             <option value="Pharmacy">Pharmacy / Chemist</option>
                                             <option value="General">General Retail / Business</option>
+                                        </select>
+                                    </div>
+                                )}
+
+                                {newTenantType === 'Church' && (
+                                    <div className="animate-fade-in">
+                                        <label className="block text-sm font-medium text-slate-700 mb-1">Church Tradition (Denomination)</label>
+                                        <select
+                                            value={newTenantCategory || 'Protestant'}
+                                            onChange={(e) => { setNewTenantCategory(e.target.value); setNewTenantSubType(e.target.value); }}
+                                            className="w-full border border-indigo-200 bg-indigo-50/30 rounded-xl px-4 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all font-medium"
+                                            required
+                                        >
+                                            <option value="Catholic">Catholic (Sacramental/SCC)</option>
+                                            <option value="Protestant">Protestant (Evangelical/Cell Groups)</option>
+                                            <option value="Orthodox">Orthodox (Holy Mysteries/Fasting Calendar)</option>
+                                        </select>
+                                    </div>
+                                )}
+
+                                {newTenantType === 'Hospitality' && (
+                                    <div className="animate-fade-in">
+                                        <label className="block text-sm font-medium text-slate-700 mb-1">Tourism Specialization</label>
+                                        <select
+                                            value={newTenantCategory || 'Hotel & Resort'}
+                                            onChange={(e) => { setNewTenantCategory(e.target.value); setNewTenantSubType(e.target.value); }}
+                                            className="w-full border border-indigo-200 bg-indigo-50/30 rounded-xl px-4 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all font-medium"
+                                            required
+                                        >
+                                            <option value="Safari operator">Safari &amp; Tour Operator</option>
+                                            <option value="Hotel & Resort">Hotel &amp; Luxury Resort</option>
+                                            <option value="Travel Agency">Travel &amp; Booking Agency</option>
+                                            <option value="Airbnb/Rental">Vacation Rental / Airbnb</option>
+                                        </select>
+                                    </div>
+                                )}
+
+                                {newTenantType === 'Restaurant' && (
+                                    <div className="animate-fade-in">
+                                        <label className="block text-sm font-medium text-slate-700 mb-1">Restaurant Dining Category</label>
+                                        <select
+                                            value={newTenantCategory || 'Restaurant & Cafe POS'}
+                                            onChange={(e) => { setNewTenantCategory(e.target.value); setNewTenantSubType(e.target.value); }}
+                                            className="w-full border border-indigo-200 bg-indigo-50/30 rounded-xl px-4 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all font-medium"
+                                            required
+                                        >
+                                            <option value="Restaurant & Cafe POS">Restaurant &amp; Cafe POS</option>
+                                            <option value="Fast Food / Eatery">Fast Food / Takeaway Eatery</option>
+                                            <option value="Bar & Lounge POS">Bar &amp; Lounge POS</option>
+                                            <option value="Coffee Shop / Bakery">Coffee Shop &amp; Bakery</option>
+                                        </select>
+                                    </div>
+                                )}
+
+                                {newTenantType === 'Political Campaign' && (
+                                    <div className="animate-fade-in">
+                                        <label className="block text-sm font-medium text-slate-700 mb-1">Campaign Strategy Focus</label>
+                                        <select
+                                            value={newTenantCategory || 'Political Campaign Management'}
+                                            onChange={(e) => { setNewTenantCategory(e.target.value); setNewTenantSubType(e.target.value); }}
+                                            className="w-full border border-indigo-200 bg-indigo-50/30 rounded-xl px-4 py-2 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all font-medium"
+                                            required
+                                        >
+                                            <option value="Political Campaign Management">Campaign Strategy Hub</option>
+                                            <option value="Voter Outreach Hub">Voter Outreach &amp; Field Hub</option>
+                                            <option value="Lead Scouting AI">AI Prospect &amp; Lead Scouting</option>
+                                            <option value="Campaign Fundraising">Fundraising &amp; Donor Hub</option>
                                         </select>
                                     </div>
                                 )}

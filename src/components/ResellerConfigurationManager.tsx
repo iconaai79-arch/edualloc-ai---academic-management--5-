@@ -841,13 +841,32 @@ export const ResellerConfigurationManager: React.FC<ResellerConfigurationManager
                                 onChange={e => setOnboardingDefaults(prev => ({ ...prev, defaultInstitutionType: e.target.value as any }))}
                                 className="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-xs font-bold"
                             >
-                                <option value="Education">Education (Schools &amp; Colleges)</option>
-                                <option value="Business">Business / Retail</option>
-                                <option value="HIS">Hospital / Clinic (HIS)</option>
-                                <option value="Pharmacy">Pharmacy</option>
-                                <option value="Driving School">Driving School</option>
+                                <option value="Education">Education Sector (Schools &amp; Colleges)</option>
+                                <option value="HIS">Health Sector (HIS)</option>
+                                <option value="Pharmacy">Pharmacy / Chemist</option>
+                                <option value="Business">Business Ecosystem (POS / Retail / Specialty)</option>
+                                <option value="Retail">Retail Store / Supermarket</option>
+                                <option value="Maize Miller">Maize Milling &amp; Grain Processing</option>
+                                <option value="Cooperative">Agriculture / Cooperative</option>
+                                <option value="SACCO">Financial / SACCO</option>
+                                <option value="Agrovet">Agrovet (Agricultural Supplies)</option>
                                 <option value="Property Management">Property Management</option>
-                                <option value="SACCO">SACCO / Cooperative</option>
+                                <option value="Law Firm">Legal / Law Firm</option>
+                                <option value="Logistics">Transport &amp; Logistics</option>
+                                <option value="Fuel Station">Fuel &amp; Energy Station</option>
+                                <option value="Car Showroom">Car Showroom / Automotive Sales</option>
+                                <option value="Construction">Construction &amp; Civil Works</option>
+                                <option value="Community">Community &amp; Politics</option>
+                                <option value="Political Campaign">Political / Election Campaign Hub</option>
+                                <option value="Church">Religious / Church</option>
+                                <option value="Broadcaster">Media / Broadcaster</option>
+                                <option value="Hospitality">Tourism &amp; Hospitality</option>
+                                <option value="Restaurant">Restaurant &amp; Cafe POS</option>
+                                <option value="Driving School">Driving School</option>
+                                <option value="Beauty College">Beauty College</option>
+                                <option value="IELTS Academy">IELTS &amp; Language Training Academy</option>
+                                <option value="Constituency">Constituency (NG-CDF)</option>
+                                <option value="Invoicing">Invoicing &amp; Billing Services</option>
                             </select>
                         </div>
                         <div>
