@@ -254,7 +254,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
             </button>
 
             {isOpen && (
-                <div className="origin-top-right absolute right-0 mt-2 w-80 sm:w-96 rounded-md shadow-xl bg-white dark:bg-slate-800 ring-1 ring-black ring-opacity-5 focus:outline-none z-50 overflow-hidden">
+                <div className="origin-top-right absolute right-0 mt-2 w-80 sm:w-96 rounded-md shadow-xl bg-white dark:bg-slate-800 ring-1 ring-black ring-opacity-5 focus:outline-none z-[140] overflow-hidden">
                     <div className="flex justify-between items-center px-4 py-3 bg-slate-50 dark:bg-slate-700/50 border-b border-slate-200 dark:border-slate-700">
                         <span className="text-sm font-semibold text-slate-900 dark:text-white">Notifications</span>
                         {unreadCount > 0 && (
@@ -326,7 +326,15 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                                                     )}
 
                                                     <p className={`text-sm ${!notification.isRead ? 'font-bold text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-300'}`}>
-                                                        {notification.message || (isVisitorNotif && visitorDetails ? `${visitorDetails.visitorName} has arrived at the security gate to see you.` : 'New notification')}
+                                                        {notification.message ||
+                                                            (notification as any).body ||
+                                                            (notification as any).description ||
+                                                            (notification as any).title ||
+                                                            (notification as any).text ||
+                                                            (notification as any).content ||
+                                                            notification.metadata?.message ||
+                                                            notification.metadata?.title ||
+                                                            (isVisitorNotif && visitorDetails ? `${visitorDetails.visitorName} has arrived at the security gate to see you.` : 'System notification')}
                                                     </p>
 
                                                     {isVisitorNotif && visitorDetails?.purpose && !notification.message?.toLowerCase().includes(visitorDetails.purpose.toLowerCase()) && (

@@ -2551,7 +2551,7 @@ Please change it after login.`;
     return (
         <div className="min-h-screen bg-[#020617] text-slate-100 p-6 md:p-10 font-sans selection:bg-indigo-500/30">
             {/* ── Cyber Command Header ── */}
-            <div className="sticky top-0 z-[100] flex flex-col md:flex-row items-center justify-between mb-12 p-3 bg-slate-900/40 backdrop-blur-3xl border border-white/5 rounded-[2.5rem] shadow-2xl shadow-indigo-500/10 gap-6">
+            <div className="sticky top-0 z-30 flex flex-col md:flex-row items-center justify-between mb-12 p-3 bg-slate-900/40 backdrop-blur-3xl border border-white/5 rounded-[2.5rem] shadow-2xl shadow-indigo-500/10 gap-6">
                 <div className="flex items-center gap-6 px-6">
                     <div className="w-14 h-14 bg-indigo-600 rounded-2xl flex items-center justify-center shadow-2xl shadow-indigo-500/40">
                         <ShieldCheckIcon className="w-8 h-8 text-white" />
