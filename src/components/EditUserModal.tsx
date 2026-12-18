@@ -91,8 +91,9 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({ user, departments,
   const isCoop = useMemo(() => {
     if (typeof isCoopProp === 'boolean') return isCoopProp;
     const type = currentInstitution?.institutionType;
+    if (type === 'SACCO' || (type as string)?.toLowerCase() === 'financial / sacco') return false;
     const subType = currentInstitution?.businessSubType?.toLowerCase() || '';
-    return type === 'Cooperative' || type === 'SACCO' || type === 'Agrovet' || subType.includes('coop') || subType.includes('sacco') || subType.includes('dairy') || subType.includes('tea') || subType.includes('coffee') || subType.includes('sugar');
+    return type === 'Cooperative' || type === 'Agrovet' || subType.includes('coop') || subType.includes('dairy') || subType.includes('tea') || subType.includes('coffee') || subType.includes('sugar');
   }, [currentInstitution, isCoopProp]);
 
   const isPm = useMemo(() => {

@@ -101,6 +101,22 @@ export function isHISInstitution(institution: Partial<Institution> | null | unde
            name.includes('hospital') || name.includes('clinic') || name.includes('medical center') || name.includes('dispensary') || name.includes('health center') || name.includes('health system');
 }
 
+export function isFinancialSaccoInstitution(institution: Institution | null | undefined): boolean {
+    if (!institution) return false;
+    const type = String(institution.institutionType || '').toLowerCase();
+    const subType = String(institution.businessSubType || '').toLowerCase();
+    const cat = String((institution as any).category || '').toLowerCase();
+    if (type === 'logistics' || subType.includes('transport') || subType.includes('matatu')) return false;
+    return (
+        type === 'sacco' ||
+        type === 'financial / sacco' ||
+        subType === 'sacco' ||
+        subType === 'financial sacco' ||
+        subType === 'savings & credit' ||
+        cat === 'sacco'
+    );
+}
+
 /**
  * Returns the set of valid staff/personnel roles for a given institution.
  */
@@ -110,10 +126,27 @@ export function getRolesForInstitution(institution: Institution | null | undefin
     const type = institution?.institutionType;
     const subType = institution?.businessSubType?.toLowerCase() || '';
 
-    // Cooperative, SACCO, Agrovet
-    const isCoop = type === 'Cooperative' || type === 'SACCO' || type === 'Agrovet' || 
-                   (type as string)?.toLowerCase() === 'cooperative' || (type as string)?.toLowerCase() === 'sacco' ||
-                   subType.includes('coop') || subType.includes('dairy') || subType.includes('sacco') ||
+    // Standalone Financial SACCO (Savings & Credit) — distinct from agricultural cooperatives
+    if (isFinancialSaccoInstitution(institution)) {
+        return [
+            'sacco_admin',
+            'sacco_officer',
+            'finance',
+            'finance_officer',
+            'accountant',
+            'admin',
+            'managing_director',
+            'hr_officer',
+            'reception',
+            'staff',
+            'member',
+        ];
+    }
+
+    // Cooperative, Agrovet
+    const isCoop = type === 'Cooperative' || type === 'Agrovet' || 
+                   (type as string)?.toLowerCase() === 'cooperative' ||
+                   subType.includes('coop') || subType.includes('dairy') ||
                    subType.includes('agrovet') || subType.includes('tea') || subType.includes('coffee') ||
                    subType.includes('sugar');
 
@@ -532,21 +565,33 @@ export function formatRoleDisplayName(role: Role | string, institution?: Institu
     }
 
     // Cooperative, SACCO, Agrovet context check
+    if (isFinancialSaccoInstitution(institution)) {
+        switch (role as string) {
+            case 'sacco_admin': return 'SACCO Chairperson / Admin';
+            case 'sacco_officer': return 'Credit / Loan Officer';
+            case 'finance': return 'SACCO Treasurer';
+            case 'finance_officer': return 'Treasury & Disbursements Officer';
+            case 'accountant': return 'SACCO Accountant / Auditor';
+            case 'admin': return 'SACCO Manager';
+            case 'managing_director': return 'CEO / General Manager';
+            case 'hr_officer': return 'Board Secretary / HR';
+            case 'reception': return 'Member Services Desk';
+            case 'staff': return 'SACCO Operations Staff';
+            case 'member': return 'SACCO Member';
+        }
+    }
+
     const name = institution?.name?.toLowerCase() || '';
     const isCooperative = institution?.institutionType === 'Cooperative' || 
-                         institution?.institutionType === 'SACCO' || 
                          institution?.institutionType === 'Agrovet' || 
                          (institution?.institutionType as string)?.toLowerCase() === 'cooperative' || 
-                         (institution?.institutionType as string)?.toLowerCase() === 'sacco' ||
                          subType.includes('coop') || 
                          subType.includes('dairy') || 
-                         subType.includes('sacco') || 
                          subType.includes('agrovet') ||
                          subType.includes('tea') || 
                          subType.includes('coffee') || 
                          subType.includes('sugar') ||
-                         name.includes('coop') ||
-                         name.includes('sacco');
+                         name.includes('coop');
 
     if (isCooperative) {
         switch (role) {

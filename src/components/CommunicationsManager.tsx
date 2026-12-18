@@ -88,13 +88,20 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
     // Keep local balance in sync whenever the prop changes
     React.useEffect(() => { setLocalSmsBalance(smsBalanceProp); }, [smsBalanceProp]);
     const smsBalance = localSmsBalance ?? smsBalanceProp;
+    const isFinancialSacco = useMemo(() => {
+        const type = String(currentInstitution?.institutionType || '').toLowerCase();
+        const subType = String(currentInstitution?.businessSubType || '').toLowerCase();
+        const cat = String((currentInstitution as any)?.category || '').toLowerCase();
+        if (type === 'logistics' || subType.includes('transport') || subType.includes('matatu')) return false;
+        return type === 'sacco' || type === 'financial / sacco' || subType === 'sacco' || subType === 'financial sacco' || subType === 'savings & credit' || cat === 'sacco';
+    }, [currentInstitution]);
     const isRetailAgency = useMemo(() => {
-        if (['Church', 'SACCO', 'Cooperative'].includes(currentInstitution?.institutionType || '')) return false;
+        if (isFinancialSacco || ['Church', 'SACCO', 'Cooperative'].includes(currentInstitution?.institutionType || '')) return false;
         if (moduleContext === 'auto_marketplace') return true;
         const subType = currentInstitution?.businessSubType || '';
         const type = currentInstitution?.institutionType || '';
         return RETAIL_SUBTYPES.includes(subType) || RETAIL_SUBTYPES.includes(type);
-    }, [currentInstitution, moduleContext]);
+    }, [currentInstitution, moduleContext, isFinancialSacco]);
     const isChurch = useMemo(() => currentInstitution?.institutionType === 'Church', [currentInstitution]);
     const [isBuySMSModalOpen, setIsBuySMSModalOpen] = useState(false);
     const [selectedTransactionForReceipt, setSelectedTransactionForReceipt] = useState<MpesaTransaction | null>(null);
@@ -620,8 +627,15 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
                 return user ? [user] : [];
             }
             case 'all_staff':
+                if (isFinancialSacco) {
+                    return baseUsers.filter(u => !['member', 'student', 'customer', 'lead'].includes(String(u.role || '').toLowerCase()));
+                }
                 return (moduleContext === 'school' || isChurch) ? baseUsers.filter(u => u.role !== 'student' && u.role !== 'member' && u.role !== 'church_member') : baseUsers.filter(u => String(u.role) !== 'customer' && String(u.role) !== 'lead');
             case 'all_students': {
+                if (isFinancialSacco) {
+                    const explicitMembers = baseUsers.filter(u => ['member', 'student', 'customer'].includes(String(u.role || '').toLowerCase()));
+                    return explicitMembers.length > 0 ? explicitMembers : baseUsers;
+                }
                 const map = new Map<string, User>();
                 baseUsers.filter(u => u.role === 'student' || u.role === 'member' || u.role === 'church_member').forEach(u => map.set(u.id, u));
                 allStudentsList.forEach(s => map.set(s.id, s));
@@ -1718,7 +1732,7 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
 
             <div className="flex items-center justify-between mb-6">
                 <div className="flex flex-col gap-1">
-                    <h3 className="text-xl font-semibold">{isRetailAgency ? 'Communications Hub' : 'Broadcaster'}</h3>
+                    <h3 className="text-xl font-semibold">{isFinancialSacco ? 'SACCO Communications Hub' : isRetailAgency ? 'Communications Hub' : 'Broadcaster'}</h3>
                     <div className="flex gap-4 mt-1">
                         <button
                             onClick={() => setActiveTab('compose')}
@@ -1891,10 +1905,14 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
                                     </>
                                 ) : (
                                     <>
-                                        <option value="individual">{isChurch ? 'Individual Member/Worker' : 'Individual User'}</option>
+                                        <option value="individual">{isFinancialSacco ? 'Individual Member / Official' : isChurch ? 'Individual Member/Worker' : 'Individual User'}</option>
                                         {isSuperAdminView && <option value="institution">By Institution</option>}
-                                        <option value="all_staff">{isChurch ? 'All Church Workers/Staff' : 'All Staff'}</option>
-                                        {isRetailAgency ? (
+                                        <option value="all_staff">{isFinancialSacco ? 'All SACCO Officials & Staff' : isChurch ? 'All Church Workers/Staff' : 'All Staff'}</option>
+                                        {isFinancialSacco ? (
+                                            <>
+                                                <option value="all_students">All SACCO Members</option>
+                                            </>
+                                        ) : isRetailAgency ? (
                                             <>
                                                 <option value="all_retail_agents">All Retail Agents</option>
                                                 <option value="all_field_agents">All Field Agents</option>
@@ -1945,21 +1963,27 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
                                     <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 mr-1">
                                         Insert Field:
                                     </span>
-                                    {(moduleContext === 'retail'
+                                    {(isFinancialSacco
                                         ? [
-                                            { label: '+ Customer Name', tag: '{name}' },
+                                            { label: '+ Member Name', tag: '{name}' },
                                             { label: '+ Phone', tag: '{phone}' },
-                                            { label: '+ Store Name', tag: '{school}' },
+                                            { label: '+ SACCO Name', tag: '{school}' },
                                         ]
-                                        : [
-                                            { label: '+ Adm No', tag: '{adm}' },
-                                            { label: '+ Name', tag: '{name}' },
-                                            { label: '+ Grade', tag: '{grade}' },
-                                            { label: '+ Stream', tag: '{stream}' },
-                                            { label: '+ Parent Name', tag: '{parent_name}' },
-                                            { label: '+ Phone', tag: '{phone}' },
-                                            { label: '+ School', tag: '{school}' },
-                                        ]
+                                        : moduleContext === 'retail'
+                                            ? [
+                                                { label: '+ Customer Name', tag: '{name}' },
+                                                { label: '+ Phone', tag: '{phone}' },
+                                                { label: '+ Store Name', tag: '{school}' },
+                                            ]
+                                            : [
+                                                { label: '+ Adm No', tag: '{adm}' },
+                                                { label: '+ Name', tag: '{name}' },
+                                                { label: '+ Grade', tag: '{grade}' },
+                                                { label: '+ Stream', tag: '{stream}' },
+                                                { label: '+ Parent Name', tag: '{parent_name}' },
+                                                { label: '+ Phone', tag: '{phone}' },
+                                                { label: '+ School', tag: '{school}' },
+                                            ]
                                     ).map(f => (
                                         <button
                                             key={f.tag}
@@ -1974,9 +1998,40 @@ export const CommunicationsManager: React.FC<CommunicationsManagerProps> = ({
 
                                 <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-200/70 dark:border-slate-700/50">
                                     <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 mr-1">
-                                        Insert Link:
+                                        {isFinancialSacco ? 'SACCO Templates:' : 'Insert Link:'}
                                     </span>
-                                    {moduleContext === 'retail' ? (
+                                    {isFinancialSacco ? (
+                                        <>
+                                            <button
+                                                type="button"
+                                                onClick={() => setMessage(`Dear {name}, friendly reminder to remit your monthly savings contribution to {school}. Thank you for saving with us!`)}
+                                                className="px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold hover:bg-emerald-100 transition-colors"
+                                            >
+                                                💰 Savings Reminder
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setMessage(`Dear {name}, your monthly loan installment with {school} is due. Please remit payment via M-Pesa/Bank to keep your loan account in good standing.`)}
+                                                className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-[11px] font-bold hover:bg-amber-100 transition-colors"
+                                            >
+                                                📑 Loan Repayment Reminder
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setMessage(`Dear {name}, you are invited to the {school} Annual General Meeting (AGM). Your attendance and participation are highly valued.`)}
+                                                className="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold hover:bg-indigo-100 transition-colors"
+                                            >
+                                                🏛️ AGM Notice
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setMessage(`Dear {name}, annual dividends and interest on deposits from {school} have been declared and credited to your member account!`)}
+                                                className="px-2.5 py-1 rounded-lg bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 text-teal-700 dark:text-teal-300 text-[11px] font-bold hover:bg-teal-100 transition-colors"
+                                            >
+                                                ✅ Dividend Notice
+                                            </button>
+                                        </>
+                                    ) : moduleContext === 'retail' ? (
                                         <>
                                             {typeof window !== 'undefined' && currentInstitution && (
                                                 <button
