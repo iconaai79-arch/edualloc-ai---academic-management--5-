@@ -127,7 +127,7 @@ export const SaccoAnalyticsAndProductsPanel: React.FC<SaccoAnalyticsAndProductsP
     });
 
     // Analytics sub-tabs & filters
-    const [reportTab, setReportTab] = useState<'defaulters' | 'statements' | 'portfolio' | 'savings'>('defaulters');
+    const [reportTab, setReportTab] = useState<'defaulters' | 'statements' | 'portfolio' | 'savings' | 'board_pack'>('defaulters');
     const [search, setSearch] = useState('');
     const [loanStatusFilter, setLoanStatusFilter] = useState<'ALL' | 'active' | 'pending_approval' | 'cleared' | 'rejected'>('ALL');
     const [selectedMemberId, setSelectedMemberId] = useState<string>('');
@@ -676,6 +676,7 @@ export const SaccoAnalyticsAndProductsPanel: React.FC<SaccoAnalyticsAndProductsP
                     ['statements', 'Member Statements'],
                     ['portfolio', `Loan Portfolio (${loans.length})`],
                     ['savings', `Savings & Dividends (${members.length})`],
+                    ['board_pack', 'Board & AGM Pack (SASRA)'],
                 ] as const).map(([key, label]) => (
                     <button
                         key={key}
@@ -1037,6 +1038,126 @@ export const SaccoAnalyticsAndProductsPanel: React.FC<SaccoAnalyticsAndProductsP
                     </div>
                 </div>
             )}
+
+            {/* REPORT 5: BOARD & AGM FINANCIAL PACK (SASRA RATIOS & TOP 10) */}
+            {reportTab === 'board_pack' && (() => {
+                const ldrPct = kpis.totalDeposits > 0 ? (kpis.outstandingPortfolio / kpis.totalDeposits) * 100 : 0;
+                const liquidityCushion = kpis.totalDeposits - kpis.outstandingPortfolio;
+                const coreCapitalRatio = kpis.totalDeposits > 0 ? (kpis.totalShares / kpis.totalDeposits) * 100 : 0;
+                const topSavers = [...members].sort((a, b) => (b.savingsBalance + b.shareCapital) - (a.savingsBalance + a.shareCapital)).slice(0, 10);
+                const topBorrowers = [...loans].filter(l => l.status === 'active').sort((a, b) => b.balanceRemaining - a.balanceRemaining).slice(0, 10);
+
+                const printBoardPack = () => {
+                    const w = window.open('', '_blank', 'width=1024,height=780');
+                    if (!w) return;
+                    w.document.write(`<!doctype html><html><head><title>${institution.name} — Board & AGM Financial Pack</title>
+                    <style>
+                        body{font-family:system-ui,-apple-system,sans-serif;color:#0f172a;padding:28px;font-size:12px}
+                        .hdr{border-bottom:2px solid #4f46e5;padding-bottom:12px;margin-bottom:18px;display:flex;justify-content:space-between}
+                        .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:20px}
+                        .card{border:1px solid #e2e8f0;border-radius:10px;padding:12px;background:#f8fafc}
+                        .lbl{font-size:10px;text-transform:uppercase;color:#64748b;font-weight:700}
+                        .val{font-size:16px;font-weight:900;margin-top:4px}
+                        table{width:100%;border-collapse:collapse;font-size:11px;margin-top:8px;margin-bottom:18px}
+                        th{background:#1e293b;color:#fff;text-align:left;padding:7px 8px;font-size:10px;text-transform:uppercase}
+                        td{border-bottom:1px solid #e2e8f0;padding:6px 8px}
+                    </style></head><body>
+                        <div class="hdr">
+                            <div><div style="font-size:20px;font-weight:900">${institution.name} — BOARD &amp; AGM FINANCIAL PACK</div><div style="color:#64748b;font-size:11px">SASRA Prudential Ratios &amp; Portfolio Summary</div></div>
+                            <div style="text-align:right;font-size:11px;color:#475569">As of: ${new Date().toLocaleDateString('en-KE', { year: 'numeric', month: 'long', day: '2-digit' })}</div>
+                        </div>
+                        <div class="grid">
+                            <div class="card"><div class="lbl">Core Capital (Share Capital)</div><div class="val">${fmtKES(kpis.totalShares)}</div><div style="font-size:10px;color:#64748b">${coreCapitalRatio.toFixed(1)}% of Deposits</div></div>
+                            <div class="card"><div class="lbl">Loan-to-Deposit Ratio (LDR)</div><div class="val" style="color:${ldrPct <= 80 ? '#059669' : '#dc2626'}">${ldrPct.toFixed(1)}%</div><div style="font-size:10px;color:#64748b">SASRA Healthy: ≤ 80%</div></div>
+                            <div class="card"><div class="lbl">Liquidity Cushion</div><div class="val" style="color:${liquidityCushion >= 0 ? '#059669' : '#dc2626'}">${fmtKES(liquidityCushion)}</div><div style="font-size:10px;color:#64748b">Deposits − Active Loans</div></div>
+                            <div class="card"><div class="lbl">Portfolio at Risk (PAR)</div><div class="val" style="color:${kpis.parPercent <= 5 ? '#059669' : '#dc2626'}">${kpis.parPercent.toFixed(1)}%</div><div style="font-size:10px;color:#64748b">SASRA Target: ≤ 5%</div></div>
+                        </div>
+                        <h3>Top 10 Savers</h3>
+                        <table><thead><tr><th>Member</th><th>Member #</th><th style="text-align:right">Share Capital</th><th style="text-align:right">Savings</th><th style="text-align:right">Total Equity</th></tr></thead>
+                        <tbody>${topSavers.map(m => `<tr><td>${m.name}</td><td>${m.memberNumber}</td><td style="text-align:right">${fmtKES(m.shareCapital)}</td><td style="text-align:right">${fmtKES(m.savingsBalance)}</td><td style="text-align:right;font-weight:700">${fmtKES(m.shareCapital + m.savingsBalance)}</td></tr>`).join('') || '<tr><td colspan="5" style="text-align:center">No members yet.</td></tr>'}</tbody></table>
+                        <h3>Top 10 Active Borrowers</h3>
+                        <table><thead><tr><th>Member</th><th>Product</th><th style="text-align:right">Principal</th><th style="text-align:right">Paid</th><th style="text-align:right">Balance</th></tr></thead>
+                        <tbody>${topBorrowers.map(l => `<tr><td>${l.memberName} (${l.memberNumber})</td><td>${l.productName}</td><td style="text-align:right">${fmtKES(l.principal)}</td><td style="text-align:right">${fmtKES(l.amountPaid)}</td><td style="text-align:right;font-weight:700;color:#dc2626">${fmtKES(l.balanceRemaining)}</td></tr>`).join('') || '<tr><td colspan="5" style="text-align:center">No active loans.</td></tr>'}</tbody></table>
+                        <script>window.onload=function(){window.print();}</script>
+                    </body></html>`);
+                    w.document.close();
+                };
+
+                return (
+                    <div className="space-y-5">
+                        <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 p-5 flex flex-wrap items-center justify-between gap-3 shadow-sm">
+                            <div>
+                                <h3 className="text-sm font-black text-slate-900 dark:text-white">SASRA Prudential Ratios &amp; Board Executive Pack</h3>
+                                <p className="text-[11px] text-slate-500">Ready-to-print board &amp; AGM financial health indicators.</p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={printBoardPack}
+                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black"
+                            >
+                                <Printer className="w-3.5 h-3.5" /> Print Board / AGM PDF Pack
+                            </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                            <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-4">
+                                <p className="text-[10px] font-black uppercase text-slate-400">Core Capital (Shares)</p>
+                                <p className="text-xl font-black text-slate-900 dark:text-white mt-1">{fmtKES(kpis.totalShares)}</p>
+                                <p className="text-[11px] text-slate-500 mt-0.5">{coreCapitalRatio.toFixed(1)}% of Total Deposits</p>
+                            </div>
+                            <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-4">
+                                <p className="text-[10px] font-black uppercase text-slate-400">Loan-to-Deposit Ratio</p>
+                                <p className={`text-xl font-black mt-1 ${ldrPct <= 80 ? 'text-emerald-600' : 'text-rose-600'}`}>{ldrPct.toFixed(1)}%</p>
+                                <p className="text-[11px] text-slate-500 mt-0.5">Benchmark: ≤ 80% healthy</p>
+                            </div>
+                            <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-4">
+                                <p className="text-[10px] font-black uppercase text-slate-400">Net Liquidity Cushion</p>
+                                <p className={`text-xl font-black mt-1 ${liquidityCushion >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>{fmtKES(liquidityCushion)}</p>
+                                <p className="text-[11px] text-slate-500 mt-0.5">Deposits − Active Loan Book</p>
+                            </div>
+                            <div className="bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-4">
+                                <p className="text-[10px] font-black uppercase text-slate-400">Portfolio at Risk (PAR)</p>
+                                <p className={`text-xl font-black mt-1 ${kpis.parPercent <= 5 ? 'text-emerald-600' : 'text-rose-600'}`}>{kpis.parPercent.toFixed(1)}%</p>
+                                <p className="text-[11px] text-slate-500 mt-0.5">SASRA Target: ≤ 5%</p>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                            <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 p-4 shadow-sm">
+                                <h4 className="text-xs font-black uppercase tracking-wider text-slate-500 mb-3">Top 10 Savers</h4>
+                                <div className="space-y-2 text-xs">
+                                    {topSavers.length === 0 ? <p className="text-slate-400 text-center py-6">No members yet.</p> : topSavers.map((m, idx) => (
+                                        <div key={m.id} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/50">
+                                            <div>
+                                                <span className="font-black text-indigo-600 mr-2">#{idx + 1}</span>
+                                                <span className="font-bold text-slate-900 dark:text-white">{m.name}</span>
+                                                <span className="text-[10px] text-slate-400 ml-1.5">({m.memberNumber})</span>
+                                            </div>
+                                            <span className="font-mono font-black text-emerald-600">{fmtKES(m.savingsBalance + m.shareCapital)}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 p-4 shadow-sm">
+                                <h4 className="text-xs font-black uppercase tracking-wider text-slate-500 mb-3">Top 10 Active Borrowers</h4>
+                                <div className="space-y-2 text-xs">
+                                    {topBorrowers.length === 0 ? <p className="text-slate-400 text-center py-6">No active loans.</p> : topBorrowers.map((l, idx) => (
+                                        <div key={l.id} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/50">
+                                            <div>
+                                                <span className="font-black text-rose-600 mr-2">#{idx + 1}</span>
+                                                <span className="font-bold text-slate-900 dark:text-white">{l.memberName}</span>
+                                                <span className="text-[10px] text-slate-400 ml-1.5">({l.productName})</span>
+                                            </div>
+                                            <span className="font-mono font-black text-rose-600">{fmtKES(l.balanceRemaining)}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
         </div>
     );
 };

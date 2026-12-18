@@ -221,6 +221,7 @@ const HealthCoreView = safeLazy(() => import('./his/HealthCoreView').then((m: an
 const ModernPharmacyManager = safeLazy(() => import('./his/ModernPharmacyManager').then((m: any) => ({ default: m?.ModernPharmacyManager || m?.default || m })));
 const CarServiceView = safeLazy(() => import('./carservice/CarServiceView').then((m: any) => ({ default: m?.CarServiceView || m?.default || m })));
 const StaffSaccoSelfServicePanel = safeLazy(() => import('./Finance/StaffSaccoSelfServicePanel').then((m: any) => ({ default: m?.StaffSaccoSelfServicePanel || m?.default || m })));
+const PublicSaccoWalkInPortal = safeLazy(() => import('./public/PublicSaccoWalkInPortal').then((m: any) => ({ default: m?.PublicSaccoWalkInPortal || m?.default || m })));
 
 
 
@@ -8849,6 +8850,19 @@ NOTIFY pgrst, 'reload schema';
         return (
             <Suspense fallback={<div className="min-h-screen bg-slate-950 flex items-center justify-center"><div className="w-12 h-12 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin"></div></div>}>
                 <PublicPocketMoneyPayPage shortCode={pocketPayCode} companyDetails={companyDetails} />
+            </Suspense>
+        );
+    }
+
+    // ── EARLY ESCAPE: Public Financial SACCO Walk-In Member & Loan Inquiry Portal (?view=sacco-join&inst=...) ──
+    const saccoJoinParams = new URLSearchParams(window.location.search);
+    if (saccoJoinParams.get('view') === 'sacco-join' && saccoJoinParams.get('inst')) {
+        return (
+            <Suspense fallback={<div className="min-h-screen bg-slate-950" />}>
+                <PublicSaccoWalkInPortal
+                    institutionId={saccoJoinParams.get('inst')!}
+                    institutionName={saccoJoinParams.get('name') || 'Financial SACCO'}
+                />
             </Suspense>
         );
     }

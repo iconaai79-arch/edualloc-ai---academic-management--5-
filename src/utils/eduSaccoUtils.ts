@@ -143,6 +143,10 @@ export const normalizeSaccoLoan = (raw: any, fallbackInstId = 'default_inst'): a
         disbursementRef: raw.disbursementRef ?? raw.disbursement_ref ?? undefined,
         disbursedAt: raw.disbursedAt ?? raw.disbursed_at ?? undefined,
         approvedBy: raw.approvedBy ?? raw.approved_by ?? undefined,
+        collateralType: raw.collateralType ?? raw.collateral_type ?? 'none',
+        collateralDescription: raw.collateralDescription ?? raw.collateral_description ?? undefined,
+        collateralValue: Math.max(0, parseSaccoNum(raw.collateralValue ?? raw.collateral_value, 0)),
+        latePenaltyRatePct: Math.max(0, parseSaccoNum(raw.latePenaltyRatePct ?? raw.late_penalty_rate_pct, 5)),
         purpose: raw.purpose ?? undefined,
         createdAt: String(raw.createdAt || raw.created_at || new Date().toISOString()),
     };
@@ -168,6 +172,91 @@ export const normalizeSaccoTransaction = (raw: any, fallbackInstId = 'default_in
         recordedBy: String(raw.recordedBy || raw.recorded_by || 'System'),
         createdAt: String(raw.createdAt || raw.created_at || new Date().toISOString()),
     };
+};
+
+export interface SaccoAmortizationRow {
+    installmentNo: number;
+    dueDate: string;
+    principalPart: number;
+    interestPart: number;
+    totalDue: number;
+    remainingBalance: number;
+    latePenalty: number;
+    status: 'PAID' | 'OVERDUE' | 'UPCOMING';
+}
+
+/**
+ * Generates a month-by-month loan amortization schedule with paid/overdue status and late penalties.
+ */
+export const buildSaccoAmortizationSchedule = (loan: {
+    principal: number;
+    interestRate: number;
+    interestType: 'reducing' | 'flat';
+    months: number;
+    monthlyInstallment: number;
+    totalRepayable: number;
+    amountPaid: number;
+    disbursedAt?: string;
+    createdAt?: string;
+    latePenaltyRatePct?: number;
+}): SaccoAmortizationRow[] => {
+    const months = Math.max(1, Math.floor(loan.months || 1));
+    const principal = Math.max(0, Number(loan.principal || 0));
+    const rate = Math.max(0, Number(loan.interestRate || 0)) / 100;
+    const penaltyPct = Math.max(0, Number(loan.latePenaltyRatePct ?? 5)) / 100;
+    const startDate = new Date(loan.disbursedAt || loan.createdAt || Date.now());
+    const now = new Date();
+
+    let remainingPrincipal = principal;
+    let remainingPaidPool = Math.max(0, Number(loan.amountPaid || 0));
+    const rows: SaccoAmortizationRow[] = [];
+
+    for (let i = 1; i <= months; i++) {
+        const due = new Date(startDate);
+        due.setMonth(due.getMonth() + i);
+
+        let interestPart = 0;
+        let principalPart = 0;
+        if (loan.interestType === 'flat') {
+            interestPart = Math.round(principal * rate * 100) / 100;
+            principalPart = Math.round((principal / months) * 100) / 100;
+        } else {
+            interestPart = Math.round(remainingPrincipal * rate * 100) / 100;
+            principalPart = Math.round(Math.max(0, (loan.monthlyInstallment || (principal / months)) - interestPart) * 100) / 100;
+            if (i === months || principalPart > remainingPrincipal) {
+                principalPart = Math.round(remainingPrincipal * 100) / 100;
+            }
+        }
+        const totalDue = Math.round((principalPart + interestPart) * 100) / 100;
+        remainingPrincipal = Math.max(0, Math.round((remainingPrincipal - principalPart) * 100) / 100);
+
+        let status: 'PAID' | 'OVERDUE' | 'UPCOMING' = 'UPCOMING';
+        let latePenalty = 0;
+        if (remainingPaidPool >= totalDue - 1) {
+            status = 'PAID';
+            remainingPaidPool = Math.max(0, remainingPaidPool - totalDue);
+        } else if (due < now) {
+            status = 'OVERDUE';
+            const unpaidSlice = Math.max(0, totalDue - remainingPaidPool);
+            remainingPaidPool = 0;
+            latePenalty = Math.round(unpaidSlice * penaltyPct * 100) / 100;
+        } else {
+            remainingPaidPool = 0;
+        }
+
+        rows.push({
+            installmentNo: i,
+            dueDate: due.toISOString(),
+            principalPart,
+            interestPart,
+            totalDue,
+            remainingBalance: remainingPrincipal,
+            latePenalty,
+            status,
+        });
+    }
+
+    return rows;
 };
 
 /**

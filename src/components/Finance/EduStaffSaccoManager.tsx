@@ -18,6 +18,7 @@ import {
     normalizeSaccoLoan,
     normalizeSaccoTransaction,
     generateNextSaccoMemberNumber,
+    buildSaccoAmortizationSchedule,
 } from '../../utils/eduSaccoUtils';
 
 export interface EduSaccoMember {
@@ -88,6 +89,10 @@ export interface EduSaccoLoan {
     disbursedAt?: string;
     approvedBy?: string;
     purpose?: string;
+    collateralType?: 'none' | 'logbook' | 'title_deed' | 'payslip' | 'group_guarantee' | 'chattel';
+    collateralDescription?: string;
+    collateralValue?: number;
+    latePenaltyRatePct?: number;
     createdAt: string;
 }
 
@@ -363,6 +368,65 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
     const [isLoanModalOpen, setIsLoanModalOpen] = useState(false);
     const [loanMemberId, setLoanMemberId] = useState('');
     const [loanProductId, setLoanProductId] = useState(products[0]?.id || '');
+    const [loanCollateralType, setLoanCollateralType] = useState<'none' | 'logbook' | 'title_deed' | 'payslip' | 'group_guarantee' | 'chattel'>('none');
+    const [loanCollateralDesc, setLoanCollateralDesc] = useState('');
+    const [loanCollateralValue, setLoanCollateralValue] = useState<number>(0);
+    const [loanLatePenaltyPct, setLoanLatePenaltyPct] = useState<number>(5);
+    const [scheduleLoan, setScheduleLoan] = useState<EduSaccoLoan | null>(null);
+    const [isQrPosterOpen, setIsQrPosterOpen] = useState(false);
+    const [stkBusyId, setStkBusyId] = useState<string | null>(null);
+
+    const getGuarantorFreeSavings = (memberId: string): number => {
+        const mem = members.find(m => m.id === memberId);
+        if (!mem) return 0;
+        const encumbered = loans
+            .filter(l => l.status === 'active' || l.status === 'pending_approval')
+            .reduce((sum, l) => {
+                const match = (l.guarantors || []).find(g => g.memberId === memberId && g.status !== 'declined');
+                return sum + (match ? Number(match.guaranteedAmount || 0) : 0);
+            }, 0);
+        return Math.max(0, Math.round((Number(mem.savingsBalance || 0) - encumbered) * 100) / 100);
+    };
+
+    const triggerMemberMpesaStk = async (member: { id: string; name: string; phoneNumber?: string; memberNumber?: string }, amount: number, label: string) => {
+        const phone = String(member.phoneNumber || '').trim();
+        if (!phone) {
+            showBanner('error', `${member.name} has no phone number on file for M-Pesa STK Push.`);
+            return;
+        }
+        const amt = Math.round(Number(amount || 0));
+        if (amt <= 0) {
+            showBanner('error', 'Enter a valid KES amount before sending M-Pesa STK Push.');
+            return;
+        }
+        setStkBusyId(`${member.id}_${label}`);
+        try {
+            const token = await apiService.getAuthToken().catch(() => null);
+            const resp = await fetch('/api/payments?action=stk_push', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                },
+                body: JSON.stringify({
+                    phone,
+                    phoneNumber: phone,
+                    amount: amt,
+                    accountReference: member.memberNumber || `SAC-${member.id.slice(-4)}`,
+                    transactionDesc: label,
+                    institutionId: instId,
+                }),
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok) throw new Error(data?.error || data?.message || 'M-Pesa STK push failed');
+            showBanner('success', `M-Pesa STK prompt (KES ${amt.toLocaleString()}) sent to ${member.name} (${phone}).`);
+            onLogAction?.(`Sent M-Pesa STK Push of KES ${amt.toLocaleString()} to ${member.name} (${label})`);
+        } catch (err: any) {
+            showBanner('error', err?.message || 'Could not trigger M-Pesa STK push. Check M-Pesa config in SACCO Settings.');
+        } finally {
+            setStkBusyId(null);
+        }
+    };
     const [loanPrincipal, setLoanPrincipal] = useState<number>(10000);
     const [loanMonths, setLoanMonths] = useState<number>(6);
     const [loanPurpose, setLoanPurpose] = useState('');
@@ -600,17 +664,28 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
             showBanner('error', 'Select both a staff member and a loan product.');
             return;
         }
-        const maxAllowed = member.savingsBalance * product.savingsMultiplier;
+        const savingsLimit = member.savingsBalance * product.savingsMultiplier;
+        const collateralLimit = loanCollateralType !== 'none' && loanCollateralValue > 0 ? Math.round(loanCollateralValue * 0.7) : 0;
+        const maxAllowed = Math.max(savingsLimit, collateralLimit);
         if (loanPrincipal <= 0) {
             showBanner('error', 'Enter a valid loan amount.');
             return;
         }
         if (loanPrincipal > maxAllowed) {
-            showBanner('error', `Requested KES ${loanPrincipal.toLocaleString()} exceeds ${product.savingsMultiplier}x savings limit (Max: KES ${maxAllowed.toLocaleString()}).`);
+            showBanner('error', `Requested KES ${loanPrincipal.toLocaleString()} exceeds max limit (Savings ${product.savingsMultiplier}×: KES ${savingsLimit.toLocaleString()}${collateralLimit > 0 ? `, Collateral 70% LTV: KES ${collateralLimit.toLocaleString()}` : ''}). Add collateral or increase savings.`);
             return;
         }
         const months = Math.max(1, Math.min(product.maxMonths, Math.floor(loanMonths)));
         const math = computeLoanMath(loanPrincipal, product.monthlyInterestRate, months, product.interestType, product.processingFeePercent);
+        const perGuarantorShare = Math.round(loanPrincipal / Math.max(1, loanGuarantorIds.length));
+        for (const gid of loanGuarantorIds) {
+            const free = getGuarantorFreeSavings(gid);
+            const gMem = members.find(m => m.id === gid);
+            if (gMem && free < perGuarantorShare && collateralLimit < loanPrincipal) {
+                showBanner('error', `Guarantor ${gMem.name} only has KES ${free.toLocaleString()} free unencumbered savings (needs KES ${perGuarantorShare.toLocaleString()}).`);
+                return;
+            }
+        }
         const guarantors: EduSaccoGuarantor[] = loanGuarantorIds
             .map(gid => members.find(m => m.id === gid))
             .filter(Boolean)
@@ -618,7 +693,7 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                 memberId: g!.id,
                 memberName: g!.name,
                 phoneNumber: g!.phoneNumber,
-                guaranteedAmount: Math.round(loanPrincipal / Math.max(1, loanGuarantorIds.length)),
+                guaranteedAmount: perGuarantorShare,
                 status: 'pending' as const,
                 otpCode: String(Math.floor(100000 + Math.random() * 900000))
             }));
@@ -652,6 +727,10 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
             guarantors,
             status: 'pending_approval',
             purpose: loanPurpose.trim() || product.name,
+            collateralType: loanCollateralType,
+            collateralDescription: loanCollateralDesc.trim() || undefined,
+            collateralValue: loanCollateralType !== 'none' ? Math.max(0, Number(loanCollateralValue) || 0) : 0,
+            latePenaltyRatePct: Math.max(0, Number(loanLatePenaltyPct) || 5),
             createdAt: new Date().toISOString()
         };
 
@@ -942,6 +1021,16 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                             <span>Assign SACCO Admins ({assignedAdmins.length})</span>
                         </button>
                     )}
+                    {isStandaloneSacco && (
+                        <button
+                            type="button"
+                            onClick={() => setIsQrPosterOpen(true)}
+                            className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 font-black text-xs uppercase tracking-wider flex items-center gap-1.5 shadow-lg cursor-pointer"
+                            title="Printable Reception QR Code for Walk-In Member Registration & Loan Inquiries"
+                        >
+                            <span>Walk-In QR Link</span>
+                        </button>
+                    )}
                     <button
                         type="button"
                         onClick={() => {
@@ -1154,7 +1243,14 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                                                 {String(l.status || 'pending_approval').replace('_', ' ')}
                                             </span>
                                         </td>
-                                        <td className="p-3 text-right">
+                                        <td className="p-3 text-right space-x-1.5 whitespace-nowrap">
+                                            <button
+                                                type="button"
+                                                onClick={() => setScheduleLoan(l)}
+                                                className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 font-bold text-[10px] uppercase cursor-pointer"
+                                            >
+                                                Schedule
+                                            </button>
                                             {l.status === 'pending_approval' && (
                                                 <button
                                                     type="button"
@@ -1165,13 +1261,26 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                                                 </button>
                                             )}
                                             {l.status === 'active' && (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => { setRepayLoan(l); setRepayAmount(String(Math.min(l.monthlyInstallment, l.balanceRemaining))); }}
-                                                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black text-[10px] uppercase cursor-pointer"
-                                                >
-                                                    Record Repayment
-                                                </button>
+                                                <>
+                                                    <button
+                                                        type="button"
+                                                        disabled={stkBusyId === `${l.memberId}_Loan Repayment ${l.productName}`}
+                                                        onClick={() => {
+                                                            const mem = members.find(m => m.id === l.memberId);
+                                                            if (mem) triggerMemberMpesaStk(mem, Math.min(l.monthlyInstallment, l.balanceRemaining), `Loan Repayment ${l.productName}`);
+                                                        }}
+                                                        className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[10px] uppercase cursor-pointer"
+                                                    >
+                                                        {stkBusyId === `${l.memberId}_Loan Repayment ${l.productName}` ? 'Sending...' : 'M-Pesa STK'}
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => { setRepayLoan(l); setRepayAmount(String(Math.min(l.monthlyInstallment, l.balanceRemaining))); }}
+                                                        className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black text-[10px] uppercase cursor-pointer"
+                                                    >
+                                                        Record Repayment
+                                                    </button>
+                                                </>
                                             )}
                                         </td>
                                     </tr>
@@ -1447,9 +1556,19 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                                 </select>
                                 <input type="text" value={depositRef} onChange={e => setDepositRef(e.target.value)} placeholder="Ref #" className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-xs font-mono font-bold" />
                             </div>
-                            <button type="submit" className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs uppercase cursor-pointer">
-                                Post Deposit
-                            </button>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <button type="submit" className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs uppercase cursor-pointer">
+                                    Post Deposit
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={stkBusyId === `${depositModalMember.id}_SACCO Deposit`}
+                                    onClick={() => triggerMemberMpesaStk(depositModalMember, parseSaccoNum(depositAmount, 0), 'SACCO Deposit')}
+                                    className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs uppercase cursor-pointer"
+                                >
+                                    {stkBusyId === `${depositModalMember.id}_SACCO Deposit` ? 'Sending STK...' : 'Prompt M-Pesa STK'}
+                                </button>
+                            </div>
                         </form>
                     </div>
                 </div>
@@ -1484,7 +1603,9 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                                     <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Principal (KES) *</label>
                                     <input type="number" min={100} required value={loanPrincipal} onChange={e => setLoanPrincipal(Number(e.target.value) || 0)} className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-sm font-black" />
                                     {selectedLoanMember && selectedLoanProduct && (
-                                        <span className="text-[10px] text-indigo-600 font-bold">Max eligible: KES {(selectedLoanMember.savingsBalance * selectedLoanProduct.savingsMultiplier).toLocaleString()}</span>
+                                        <span className="text-[10px] text-indigo-600 font-bold">
+                                            Max eligible: KES {Math.max(selectedLoanMember.savingsBalance * selectedLoanProduct.savingsMultiplier, loanCollateralType !== 'none' ? Math.round(loanCollateralValue * 0.7) : 0).toLocaleString()}
+                                        </span>
                                     )}
                                 </div>
                                 <div>
@@ -1499,20 +1620,71 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                                     <div className="flex justify-between text-indigo-700 dark:text-indigo-300"><span>Monthly Installment</span><strong>KES {liveLoanMath.monthlyInstallment.toLocaleString()} / mo</strong></div>
                                 </div>
                             )}
+                            {/* Collateral / Security (Supports Walk-In & Large Loans at 70% LTV) */}
+                            <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 space-y-2.5">
+                                <p className="text-[10px] font-black uppercase text-slate-500">Collateral / Security &amp; Penalty Policy</p>
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                    <select value={loanCollateralType} onChange={e => setLoanCollateralType(e.target.value as any)} className="px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-xs font-bold">
+                                        <option value="none">No Collateral (Savings Only)</option>
+                                        <option value="logbook">Vehicle Logbook</option>
+                                        <option value="title_deed">Land Title Deed</option>
+                                        <option value="payslip">Employer Payslip / Check-off</option>
+                                        <option value="group_guarantee">Chama / Group Guarantee</option>
+                                        <option value="chattel">Business Chattels / Assets</option>
+                                    </select>
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        disabled={loanCollateralType === 'none'}
+                                        value={loanCollateralValue || ''}
+                                        onChange={e => setLoanCollateralValue(Number(e.target.value) || 0)}
+                                        placeholder="Valuation (KES)"
+                                        className="px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-xs font-bold disabled:opacity-50"
+                                    />
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        max={50}
+                                        step="0.5"
+                                        value={loanLatePenaltyPct}
+                                        onChange={e => setLoanLatePenaltyPct(Number(e.target.value) || 0)}
+                                        placeholder="Late Penalty %"
+                                        title="Late payment penalty % on overdue installment"
+                                        className="px-2.5 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-xs font-bold"
+                                    />
+                                </div>
+                                {loanCollateralType !== 'none' && (
+                                    <input
+                                        type="text"
+                                        value={loanCollateralDesc}
+                                        onChange={e => setLoanCollateralDesc(e.target.value)}
+                                        placeholder="Collateral Ref / Details (e.g. Logbook KDG 412B, Title LR 209/1234)"
+                                        className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-xs font-bold"
+                                    />
+                                )}
+                            </div>
                             <div>
-                                <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Select Staff Guarantors (Optional)</label>
+                                <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Select {isStandaloneSacco ? 'Member' : 'Staff'} Guarantors (Free Unencumbered Savings Checked)</label>
                                 <div className="max-h-28 overflow-y-auto border border-slate-200 dark:border-slate-700 rounded-xl p-2 space-y-1">
-                                    {members.filter(m => m.id !== loanMemberId).map(g => (
-                                        <label key={g.id} className="flex items-center gap-2 text-xs cursor-pointer">
-                                            <input
-                                                type="checkbox"
-                                                checked={loanGuarantorIds.includes(g.id)}
-                                                onChange={e => setLoanGuarantorIds(prev => e.target.checked ? [...prev, g.id] : prev.filter(id => id !== g.id))}
-                                                className="accent-indigo-600"
-                                            />
-                                            <span>{g.name} (Sav: KES {g.savingsBalance.toLocaleString()})</span>
-                                        </label>
-                                    ))}
+                                    {members.filter(m => m.id !== loanMemberId).map(g => {
+                                        const freeSav = getGuarantorFreeSavings(g.id);
+                                        return (
+                                            <label key={g.id} className="flex items-center justify-between gap-2 text-xs cursor-pointer">
+                                                <span className="flex items-center gap-2">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={loanGuarantorIds.includes(g.id)}
+                                                        onChange={e => setLoanGuarantorIds(prev => e.target.checked ? [...prev, g.id] : prev.filter(id => id !== g.id))}
+                                                        className="accent-indigo-600"
+                                                    />
+                                                    <span>{g.name}</span>
+                                                </span>
+                                                <span className={`text-[10px] font-mono font-bold ${freeSav > 0 ? 'text-emerald-600' : 'text-rose-500'}`}>
+                                                    Free: KES {freeSav.toLocaleString()}
+                                                </span>
+                                            </label>
+                                        );
+                                    })}
                                 </div>
                             </div>
                             <input type="text" value={loanPurpose} onChange={e => setLoanPurpose(e.target.value)} placeholder="Loan Purpose (e.g. Emergency, School Fees, Home)" className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-xs font-bold" />
@@ -1523,6 +1695,132 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                     </div>
                 </div>
             )}
+
+            {/* LOAN AMORTIZATION SCHEDULE MODAL */}
+            {scheduleLoan && (() => {
+                const rows = buildSaccoAmortizationSchedule(scheduleLoan);
+                const totalPenalty = rows.reduce((s, r) => s + r.latePenalty, 0);
+                return (
+                    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm" onClick={() => setScheduleLoan(null)}>
+                        <div className="bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700 w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
+                            <div className="p-5 border-b border-slate-100 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <h3 className="text-base font-black text-slate-900 dark:text-white">Repayment Amortization Schedule</h3>
+                                    <p className="text-xs text-slate-500">
+                                        {scheduleLoan.memberName} ({scheduleLoan.memberNumber}) • {scheduleLoan.productName} • Principal: KES {scheduleLoan.principal.toLocaleString()}
+                                    </p>
+                                    {scheduleLoan.collateralType && scheduleLoan.collateralType !== 'none' && (
+                                        <p className="text-[11px] font-bold text-indigo-600 mt-0.5">
+                                            Collateral: {scheduleLoan.collateralType.replace('_', ' ').toUpperCase()} — {scheduleLoan.collateralDescription || 'Verified'} (Val: KES {(scheduleLoan.collateralValue || 0).toLocaleString()})
+                                        </p>
+                                    )}
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            const w = window.open('', '_blank', 'width=900,height=720');
+                                            if (!w) return;
+                                            w.document.write(`<html><head><title>Loan Schedule — ${scheduleLoan.memberName}</title><style>body{font-family:Arial,sans-serif;padding:24px;font-size:12px}table{width:100%;border-collapse:collapse;margin-top:14px}th,td{border:1px solid #cbd5e1;padding:7px;text-align:left}th{background:#1e293b;color:#fff}</style></head><body><h2>${institution.name} — Loan Repayment Schedule</h2><p><strong>Member:</strong> ${scheduleLoan.memberName} (${scheduleLoan.memberNumber}) • <strong>Product:</strong> ${scheduleLoan.productName} • <strong>Principal:</strong> KES ${scheduleLoan.principal.toLocaleString()}</p><table><thead><tr><th>#</th><th>Due Date</th><th>Principal</th><th>Interest</th><th>Installment</th><th>Late Penalty</th><th>Balance</th><th>Status</th></tr></thead><tbody>${rows.map(r => `<tr><td>${r.installmentNo}</td><td>${new Date(r.dueDate).toLocaleDateString()}</td><td>${r.principalPart.toLocaleString()}</td><td>${r.interestPart.toLocaleString()}</td><td><strong>${r.totalDue.toLocaleString()}</strong></td><td>${r.latePenalty > 0 ? r.latePenalty.toLocaleString() : '—'}</td><td>${r.remainingBalance.toLocaleString()}</td><td>${r.status}</td></tr>`).join('')}</tbody></table><script>window.onload=function(){window.print();}</script></body></html>`);
+                                            w.document.close();
+                                        }}
+                                        className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                        <PrinterIcon className="w-3.5 h-3.5" /> Print
+                                    </button>
+                                    <button type="button" onClick={() => setScheduleLoan(null)} className="text-slate-400 hover:text-slate-600 cursor-pointer"><XIcon className="w-5 h-5" /></button>
+                                </div>
+                            </div>
+                            <div className="p-4 overflow-y-auto space-y-3">
+                                {totalPenalty > 0 && (
+                                    <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs font-bold text-rose-700 dark:text-rose-300">
+                                        Overdue Late Penalty Accrued ({scheduleLoan.latePenaltyRatePct ?? 5}%): KES {totalPenalty.toLocaleString()}
+                                    </div>
+                                )}
+                                <table className="w-full text-xs text-left border-collapse">
+                                    <thead>
+                                        <tr className="bg-slate-50 dark:bg-slate-900 text-[10px] uppercase text-slate-400 font-black border-b border-slate-200 dark:border-slate-700">
+                                            <th className="p-2.5">#</th>
+                                            <th className="p-2.5">Due Date</th>
+                                            <th className="p-2.5 text-right">Principal</th>
+                                            <th className="p-2.5 text-right">Interest</th>
+                                            <th className="p-2.5 text-right">Total Due</th>
+                                            <th className="p-2.5 text-right">Penalty</th>
+                                            <th className="p-2.5 text-right">Rem. Principal</th>
+                                            <th className="p-2.5">Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
+                                        {rows.map(r => (
+                                            <tr key={r.installmentNo}>
+                                                <td className="p-2.5 font-bold">{r.installmentNo}</td>
+                                                <td className="p-2.5">{new Date(r.dueDate).toLocaleDateString('en-KE', { year: 'numeric', month: 'short', day: '2-digit' })}</td>
+                                                <td className="p-2.5 text-right font-mono">{r.principalPart.toLocaleString()}</td>
+                                                <td className="p-2.5 text-right font-mono">{r.interestPart.toLocaleString()}</td>
+                                                <td className="p-2.5 text-right font-mono font-bold">{r.totalDue.toLocaleString()}</td>
+                                                <td className="p-2.5 text-right font-mono text-rose-600">{r.latePenalty > 0 ? r.latePenalty.toLocaleString() : '—'}</td>
+                                                <td className="p-2.5 text-right font-mono">{r.remainingBalance.toLocaleString()}</td>
+                                                <td className="p-2.5">
+                                                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
+                                                        r.status === 'PAID' ? 'bg-emerald-100 text-emerald-700' : r.status === 'OVERDUE' ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-600'
+                                                    }`}>{r.status}</span>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
+
+            {/* WALK-IN RECEPTION QR CODE MODAL */}
+            {isQrPosterOpen && (() => {
+                const walkInUrl = `${typeof window !== 'undefined' ? window.location.origin : 'https://portal.eduai.co.ke'}/?view=sacco-join&inst=${encodeURIComponent(instId)}&name=${encodeURIComponent(institution.name)}`;
+                const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(walkInUrl)}`;
+                return (
+                    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm" onClick={() => setIsQrPosterOpen(false)}>
+                        <div className="bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700 w-full max-w-md p-6 text-center space-y-4" onClick={e => e.stopPropagation()}>
+                            <div className="flex items-center justify-between">
+                                <h3 className="text-base font-black text-slate-900 dark:text-white">Walk-In Member &amp; Loan Inquiry QR</h3>
+                                <button type="button" onClick={() => setIsQrPosterOpen(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer"><XIcon className="w-5 h-5" /></button>
+                            </div>
+                            <p className="text-xs text-slate-500">
+                                Place this QR code at your reception desk or share on WhatsApp. Walk-in clients submit their KYC &amp; loan interest directly into your SACCO Members list as Prospects.
+                            </p>
+                            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 inline-block">
+                                <img src={qrSrc} alt="Walk-in SACCO QR Code" className="w-52 h-52 mx-auto rounded-xl" />
+                                <p className="text-xs font-black text-slate-900 mt-2">{institution.name}</p>
+                            </div>
+                            <div className="text-[11px] font-mono bg-slate-100 dark:bg-slate-900 p-2.5 rounded-xl break-all text-slate-600 dark:text-slate-300">
+                                {walkInUrl}
+                            </div>
+                            <div className="grid grid-cols-2 gap-2.5">
+                                <button
+                                    type="button"
+                                    onClick={() => { navigator.clipboard?.writeText(walkInUrl); showBanner('success', 'Walk-in onboarding link copied!'); }}
+                                    className="py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-black uppercase cursor-pointer"
+                                >
+                                    Copy Link
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const w = window.open('', '_blank', 'width=640,height=780');
+                                        if (!w) return;
+                                        w.document.write(`<html><head><title>${institution.name} Walk-In QR Poster</title><style>body{font-family:system-ui,sans-serif;text-align:center;padding:48px}img{width:300px;height:300px;border:12px solid #f1f5f9;border-radius:24px}</style></head><body><h1 style="font-size:28px;margin-bottom:6px">${institution.name}</h1><p style="color:#475569;font-size:16px;margin-bottom:24px">Scan to Join SACCO or Apply for a Loan</p><img src="${qrSrc}" /><p style="margin-top:20px;font-size:12px;color:#64748b">${walkInUrl}</p><script>window.onload=function(){window.print();}</script></body></html>`);
+                                        w.document.close();
+                                    }}
+                                    className="py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black uppercase cursor-pointer"
+                                >
+                                    Print Desk Poster
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
 
             {/* REPAYMENT MODAL */}
             {repayLoan && (
