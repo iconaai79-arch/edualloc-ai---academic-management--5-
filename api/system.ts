@@ -2076,6 +2076,101 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 return res.status(500).json({ error: 'Database service unavailable' });
             }
 
+const SENSITIVE_SETTING_KEY_RE = /^(?:.*(?:password|passwd|passkey|pass_key|pwd|secret|api[_-]?key|consumer[_-]?key|private[_-]?key|access[_-]?key|auth[_-]?key|signing[_-]?key|encryption[_-]?key|service[_-]?role|token|credential|initiator|authorization|basic[_-]?auth|connection[_-]?(?:id|password|string)|client[_-]?id|open[_-]?banking[_-]?(?:user|pass)|smtp[_-]?(?:user|pass)|database[_-]?url|postgres[_-]?url|db[_-]?url|webhook[_-]?secret|app[_-]?secret|bearer|pin)|username|user_id|userid|pass|apiKey|consumerKey|clientId)$/i;
+
+const isPlaceholderSecret = (v: any): boolean => {
+    const s = String(v ?? '').trim();
+    return !s || s.toUpperCase().startsWith('YOUR_') || s.toUpperCase().includes('PLACEHOLDER') || s === '••••••••' || s === '********';
+};
+
+/**
+ * Recursively strips all authentication, API key, token, password, and secret fields
+ * from system settings before returning them over /api/system?action=getSettings.
+ * Adds safe boolean `isConfigured` indicators on integration configs so the UI stays functional.
+ */
+const sanitizeSettingsForPublicResponse = (raw: any): any => {
+    if (!raw || typeof raw !== 'object') return raw;
+
+    const stripNode = (node: any, parentKey = ''): any => {
+        if (Array.isArray(node)) {
+            return node.map(item => stripNode(item, parentKey));
+        }
+        if (!node || typeof node !== 'object') return node;
+
+        const out: Record<string, any> = {};
+        let foundSecret = false;
+
+        for (const [k, v] of Object.entries(node)) {
+            if (SENSITIVE_SETTING_KEY_RE.test(k)) {
+                if (typeof v === 'string' && !isPlaceholderSecret(v)) {
+                    foundSecret = true;
+                }
+                continue; // Strip auth/secret field completely
+            }
+            // Strip any raw Bearer / Basic auth header values or JWTs even under unexpected key names
+            if (typeof v === 'string') {
+                const trimmed = v.trim();
+                if (
+                    /^Bearer\s+\S+/i.test(trimmed) ||
+                    /^Basic\s+[A-Za-z0-9+/=]{12,}/i.test(trimmed) ||
+                    /^eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}$/.test(trimmed) ||
+                    /^postgres(?:ql)?:\/\//i.test(trimmed) ||
+                    /^sk-[A-Za-z0-9_-]{16,}$/.test(trimmed) ||
+                    /^AIza[0-9A-Za-z_-]{25,}$/.test(trimmed)
+                ) {
+                    foundSecret = true;
+                    continue;
+                }
+            }
+            out[k] = stripNode(v, k);
+        }
+
+        if (foundSecret && /config/i.test(parentKey)) {
+            out.isConfigured = true;
+        }
+        return out;
+    };
+
+    const sanitized = stripNode(raw);
+
+    // Keep superAdmin strictly to public contact branding (no internal IDs)
+    if (sanitized.superAdmin && typeof sanitized.superAdmin === 'object') {
+        sanitized.superAdmin = {
+            name: sanitized.superAdmin.name || '',
+            email: sanitized.superAdmin.email || '',
+            phoneNumber: sanitized.superAdmin.phoneNumber || '',
+            profilePhotoUrl: sanitized.superAdmin.profilePhotoUrl || '',
+        };
+    }
+
+    return sanitized;
+};
+
+/**
+ * Deep-merges incoming settings with existing DB settings, preserving any existing
+ * secret/auth fields when the incoming payload omits them or sends blank/placeholder values.
+ */
+const mergeSettingsPreservingSecrets = (existing: any, incoming: any): any => {
+    if (!existing || typeof existing !== 'object') return incoming;
+    if (!incoming || typeof incoming !== 'object') return existing;
+
+    const merged: Record<string, any> = { ...existing };
+    for (const [k, v] of Object.entries(incoming)) {
+        if (k === 'isConfigured') continue;
+        if (SENSITIVE_SETTING_KEY_RE.test(k)) {
+            if (!isPlaceholderSecret(v)) {
+                merged[k] = v;
+            }
+            // Otherwise keep existing secret intact
+        } else if (v && typeof v === 'object' && !Array.isArray(v) && existing[k] && typeof existing[k] === 'object' && !Array.isArray(existing[k])) {
+            merged[k] = mergeSettingsPreservingSecrets(existing[k], v);
+        } else if (v !== undefined) {
+            merged[k] = v;
+        }
+    }
+    return merged;
+};
+
             if (action === 'getSettings') {
                 try {
                     const bypassCache = req.query.fresh === '1' || req.query.fresh === 'true' || Boolean(req.query._t);
@@ -2093,7 +2188,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     // Check in-memory fresh cache first (< 60s), unless bypass requested or cached settings lack NCBA config
                     if (!bypassCache && cachedHasNcba && _cachedSettings && (Date.now() - _cachedSettings.timestamp < SETTINGS_CACHE_TTL_MS)) {
                         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-                        return res.status(200).json(_cachedSettings.data);
+                        return res.status(200).json(sanitizeSettingsForPublicResponse(_cachedSettings.data));
                     }
 
                     // Fetch from Database (Direct PostgreSQL + Supabase merged)
@@ -2101,14 +2196,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     if (dbSettings) {
                         _cachedSettings = { data: dbSettings, timestamp: Date.now() };
                         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-                        return res.status(200).json(dbSettings);
+                        return res.status(200).json(sanitizeSettingsForPublicResponse(dbSettings));
                     }
 
                     // If DB fetch failed (e.g. temporary network reset) but we have previous cached data, serve stale
                     if (_cachedSettings?.data) {
                         console.warn('[System API] Serving stale cached settings due to upstream network reset.');
                         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-                        return res.status(200).json(_cachedSettings.data);
+                        return res.status(200).json(sanitizeSettingsForPublicResponse(_cachedSettings.data));
                     }
 
                     // Return empty settings as last resort
@@ -2116,7 +2211,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 } catch (e: any) {
                     console.warn(`[System API] getSettings exception: ${e?.message || e}.`);
                     if (_cachedSettings?.data) {
-                        return res.status(200).json(_cachedSettings.data);
+                        return res.status(200).json(sanitizeSettingsForPublicResponse(_cachedSettings.data));
                     }
                     return res.status(200).json({});
                 }
@@ -2222,7 +2317,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                 const newNcba = settings.ncba_config || settings.ncbaConfig;
                                 const newCreds = extractValidCreds(newNcba);
                                 const newHasCreds = Boolean(newCreds.u && newCreds.s);
-                                mergedSettings = { ...exData, ...settings };
+                                mergedSettings = mergeSettingsPreservingSecrets(exData, settings);
                                 if (!newHasCreds && exCreds.u && exCreds.s && exNcba) {
                                     mergedSettings.ncba_config = exNcba;
                                     mergedSettings.ncbaConfig = exNcba;
