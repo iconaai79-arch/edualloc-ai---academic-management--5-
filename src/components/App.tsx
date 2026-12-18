@@ -5,7 +5,7 @@ import { sendEmailNotification, getInstitutionEmailConfig } from '../services/em
 import { ChurchDenominationProvider } from './church/ChurchDenominationProvider';
 import { apiService, safeLocalStorage, initSupabaseClient, setSessionUser, toCamelCase } from '../services/apiService';
 import { syncInventoryWithReceipt } from '../utils/inventorySync';
-import { getAdminRoleForInstitution, isEduInstitution, isSchoolInstitution, isHISInstitution, isInvoicingInstitution, isStrictTeacherUser, isTeacherRole, isSchoolAdminRole, isDSInstitution, isPMInstitution, isCommunityInstitution, isChamaInstitution } from '../utils/roleUtils';
+import { getAdminRoleForInstitution, isEduInstitution, isSchoolInstitution, isHISInstitution, isInvoicingInstitution, isFinancialSaccoInstitution, isStrictTeacherUser, isTeacherRole, isSchoolAdminRole, isDSInstitution, isPMInstitution, isCommunityInstitution, isChamaInstitution } from '../utils/roleUtils';
 import { generateAlphanumericCode, slugify, formatPhoneNumber } from '../utils/stringUtils';
 import { generateUserId, generateId } from '../utils/idGenerator';
 import { detectTimetableConflicts } from '../utils/conflictUtils';
@@ -1333,6 +1333,11 @@ export const App: React.FC = () => {
             if (currentUser?.role === 'hod' || activeRole === 'hod') return false;
         }
 
+        // Every non-member staff/official role in a Financial SACCO routes to the Financial SACCO AdminView
+        if (isFinancialSaccoInstitution(activeInstitution) && activeRole && activeRole !== 'member') {
+            return true;
+        }
+
         return [
             'super_admin', 'group_admin', 'school_group_admin', 'school_admin', 'admin',
             'community_admin', 'campaign_admin', 'family_admin', 'patriarch', 'matriarch',
@@ -1342,9 +1347,9 @@ export const App: React.FC = () => {
             'tto', 'agrovet_admin', 'property_admin', 'his_admin', 'nurse',
             'carwash_admin', 'transport_admin', 'reseller', 'retail_agent', 'field_agent',
             'store', 'supplier', 'fuel_admin', 'legal_admin', 'cooperative_manager',
-            'coop_chairman', 'sacco_officer', 'coop_admin', 'pharmacy_admin',
+            'coop_chairman', 'sacco_admin', 'sacco_officer', 'coop_admin', 'pharmacy_admin',
             'driving_instructor', 'staff', 'security', 'driver', 'event_manager',
-            'sales', 'director', 'finance', 'reception', 'mechanic_admin',
+            'sales', 'director', 'finance', 'accountant', 'hr_officer', 'reception', 'mechanic_admin',
             'finance_officer', 'accounts_clerk', 'procurement_officer', 'managing_director', 'hoi',
             'operation_manager', 'operations_manager', 'manager'
         ].includes(activeRole || '');
@@ -8615,21 +8620,6 @@ NOTIFY pgrst, 'reload schema';
             await apiService.saveCarAppraisal({ ...data, id: `appr_${Date.now()}`, institutionId: instId || '' });
             await loadData();
         }
-    }), [currentUser, activeInstitution, notifications, institutions, counties, constituencies, users, subjects, departments, courses, companyDetails, transactions, demoRequests, receipts, activityLog, allocations, requests, semesters, activeLetterheadConfig, activeBranding, activeFooterImageUrl, rooms, buildings, academicLevels, academicYears, activeAcademicYear, activeSemester, timetableSettings, assessments, assessmentMarks, incidents, schoolRegistry, leaveOutRequests, invoices, extensionRequests, voteHeads, feeStructures, financialPeriods, userTasks, generatedTimetable, timetableConflicts, timeOffRequests, enrollmentRequests, absenceRequests, studentAbsenceRequests, securityAlerts, visitors, requisitions, studentAttendances, studentCheckIns, lessonRatings, feedbackSubmissions, courseSizes, isGeneratingDemoData, demoDataGenerationProgress, demoDataGenerationMessage, vehicles, transportOnboarding, coopFarmers, coopCollections, coopRiders, coopAgrovetSales, saccoAccounts, coopPayouts, coopExpenses, coopIncome, lawClients, lawMatters, lawDocuments, lawTimeEntries, lawInvoices, lawTrustTransactions, lawAgreementTemplates, lawAgreements, carListings, carTestDrives, carAppraisals, carInvoices, carPayments, carBankTransactions, handleAccessAlumnaPortal, handleUpdateCompanyDetails, onImportStudents, onEditUser, onDeleteUser, onUpdateInstitution, handleUpdateRequest, handleWithdrawRequest, handleAddTimeOffRequest, handleAddTask, handleUpdateTask, handleDeleteTask, handleSaveAttendance, handleProcessPayroll, handleUpdateLeaveStatus, handleLogGateAction, handleTeacherLessonCheckIn, handleOnboardStudent, handleOffboardStudent, handleAddAssessment, handleDeleteAssessment, handleSaveAssessmentMarks, handleAddSubject, handleUpdateSubject, handleDeleteSubject, handleAddCourse, handleUpdateCourse, handleDeleteCourse, handleImportCourses, handleAddDepartment, handleUpdateDepartment, handleDeleteDepartment, handleImportDepartments, handleAddRoom, handleUpdateRoom, handleDeleteRoom, handleImportRooms, handleActivateModuleTrial, handleUpdateVoteHeads, onToggleConstituencyStatus, onUpdateConstituency, loadData]);
-
-
-    const countyAdminProps = useMemo<Partial<CountyAdminProps>>(() => ({
-        currentUser: currentUser || undefined,
-        counties,
-        institutions,
-        users,
-        onLogout: handleLogout,
-        onUpdateInstitution: handleUpdateCountyInstitution,
-        onDeleteInstitution: handleDeleteCountyInstitution,
-        onAccessAlumnaPortal: handleAccessAlumnaPortal,
-        onGenerateReceipt: handleGenerateReceipt,
-        onUpdateUser: onEditUser,
-        onDeleteUser,
         inventoryItems: countyInventory,
         inventoryCategories: countyInventoryCategories,
         stores: countyStores,
@@ -10527,7 +10517,7 @@ NOTIFY pgrst, 'reload schema';
                                             activityLog={activityLog}
                                         />
                                     </ModuleAccessGuard>
-                                ) : ((activeRole === 'finance_officer' || activeRole === 'finance' || activeRole === 'accounts_clerk' || activeRole === 'procurement_officer') && !isAutoMarket && !isInvoicingInstitution(activeInstitution)) ? (
+                                ) : ((activeRole === 'finance_officer' || activeRole === 'finance' || activeRole === 'accounts_clerk' || activeRole === 'procurement_officer') && !isAutoMarket && !isInvoicingInstitution(activeInstitution) && !isFinancialSaccoInstitution(activeInstitution)) ? (
                                     <ModuleAccessGuard
                                         moduleId="finance"
                                         moduleName="Finance & Fees"
@@ -10612,7 +10602,7 @@ NOTIFY pgrst, 'reload schema';
                                             activityLog={activityLog}
                                         />
                                     </ModuleAccessGuard>
-                                ) : activeRole === 'hr_officer' ? (
+                                ) : (activeRole === 'hr_officer' && !isFinancialSaccoInstitution(activeInstitution)) ? (
                                     <ModuleAccessGuard
                                         moduleId="hr_payroll"
                                         moduleName="HR & Payroll Compliance"
@@ -10761,11 +10751,7 @@ NOTIFY pgrst, 'reload schema';
                                             onAddUser={onPmAddUser}
                                         />
                                     )
-                                ) : (activeRole === 'member' && (
-                                    String(activeInstitution?.institutionType || '').toLowerCase() === 'sacco' ||
-                                    String(activeInstitution?.institutionType || '').toLowerCase() === 'financial / sacco' ||
-                                    String(activeInstitution?.businessSubType || '').toLowerCase() === 'sacco'
-                                )) ? (
+                                ) : (activeRole === 'member' && isFinancialSaccoInstitution(activeInstitution)) ? (
                                     <div className="max-w-7xl mx-auto p-4 sm:p-6">
                                         <StaffSaccoSelfServicePanel
                                             currentUser={currentUser}
