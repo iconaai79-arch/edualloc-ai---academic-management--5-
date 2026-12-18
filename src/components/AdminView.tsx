@@ -1935,8 +1935,39 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
     }
 
     return (
-        <div className="space-y-6 font-sans text-slate-900 dark:text-slate-100">
-            {!(isLogistics && !isEdu && !isSchool) && (!(isEdu || isSchool) || activeScope !== 'console_hub' || activeTab === 'network_devices') && (isDos || activeScope !== 'academics') && (tabs.length > 0 || ((isEdu || isSchool) && activeScope !== 'console_hub')) && (
+        <div className={`${isFinancialSacco ? 'flex flex-col lg:flex-row lg:items-start gap-6' : 'space-y-6'} font-sans text-slate-900 dark:text-slate-100`}>
+            {isFinancialSacco && tabs.length > 0 ? (
+                <aside className="w-full lg:w-64 shrink-0 bg-white dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-sm p-3 lg:sticky lg:top-6 no-print">
+                    <div className="hidden lg:block px-3 pt-2 pb-3 mb-2 border-b border-slate-100 dark:border-slate-700/80">
+                        <p className="text-[10px] font-black uppercase tracking-widest text-teal-600 dark:text-teal-400">Financial SACCO</p>
+                        <p className="text-sm font-black text-slate-900 dark:text-white truncate mt-0.5">{props.currentInstitution?.name || 'SACCO Portal'}</p>
+                    </div>
+                    <nav className="flex flex-row lg:flex-col gap-1.5 overflow-x-auto lg:overflow-visible custom-scrollbar-horizontal">
+                        {tabs.map((tab: { id: string, label: string, icon: React.ReactNode }) => (
+                            <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => {
+                                    React.startTransition(() => {
+                                        setActiveTab(tab.id as any);
+                                        if (tab.id !== 'settings') setRequestedSettingsTab(undefined);
+                                    });
+                                }}
+                                className={`flex items-center gap-2.5 px-4 py-3 rounded-2xl font-black text-xs uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer ${
+                                    activeTab === tab.id
+                                        ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-500/25'
+                                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60 hover:text-slate-900 dark:hover:text-white'
+                                }`}
+                            >
+                                <span className={activeTab === tab.id ? 'text-white' : 'text-indigo-500 dark:text-indigo-400'}>
+                                    {tab.icon}
+                                </span>
+                                <span>{tab.label}</span>
+                            </button>
+                        ))}
+                    </nav>
+                </aside>
+            ) : !(isLogistics && !isEdu && !isSchool) && (!(isEdu || isSchool) || activeScope !== 'console_hub' || activeTab === 'network_devices') && (isDos || activeScope !== 'academics') && (tabs.length > 0 || ((isEdu || isSchool) && activeScope !== 'console_hub')) && (
                 <div className="flex border-b border-slate-200 dark:border-slate-700 overflow-x-auto custom-scrollbar-horizontal pb-2 no-print bg-white dark:bg-slate-800 rounded-2xl shadow-sm px-2 items-center">
                     {(isEdu || isSchool) && !isDS && !isDSInstitution(props.currentInstitution) && activeScope !== 'ds' && (activeScope !== 'console_hub' || activeTab === 'network_devices') && (
                         <button
@@ -1999,7 +2030,7 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                 </div>
             )}
 
-            <main className="animate-fade-in">
+            <main className={`animate-fade-in ${isFinancialSacco ? 'flex-1 min-w-0' : ''}`}>
                 <Suspense fallback={
                     <div className="min-h-[60vh] flex flex-col items-center justify-center p-8 bg-white/50 dark:bg-slate-800/50 rounded-[3rem] border border-dashed border-slate-200 dark:border-slate-700 animate-pulse">
                         <ArrowPathIcon className="w-10 h-10 text-indigo-500 animate-spin mb-4" />
