@@ -8,6 +8,7 @@ import { SparklesIcon } from './icons/SparklesIcon';
 import { downloadInvoicePdf, downloadReceiptPdf } from '../services/pdfService';
 import { apiService } from '../services/apiService';
 import { billingService } from '../services/billingService';
+import { isFinancialSaccoInstitution } from '../utils/roleUtils';
 
 interface SubscriptionManagerProps {
     institution: Institution;
@@ -477,19 +478,26 @@ export const SubscriptionManager: React.FC<SubscriptionManagerProps> = ({ instit
                             <span className="text-[10px] font-black bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300 px-2 py-0.5 rounded-full uppercase tracking-tighter">New Features</span>
                         </h3>
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                            {[
-                                { id: 'school_store', name: 'School Inventory', description: 'Comprehensive inventory and stock management tailored for the education sector, including uniform/stationery stock, student requests, and suppliers.' },
-                                { id: 'library', name: 'Library Management', description: 'Comprehensive library system with cataloging, issuing, returning, and fine tracking features.' },
-                                { id: 'academics', name: 'Academics & Grading', description: 'Advanced academic tracking, grading systems, report card generation, and student performance analytics.' },
-                                { id: 'finance', name: 'Finance & Accounting', description: 'Integrated financial management, fee collection, invoicing, expense tracking, and financial reporting.' },
-                                { id: 'hr_payroll', name: 'HR & Payroll Compliance', description: 'Manage employee directories, process Kenyan tax standards (PAYE, NHIF/SHIF, NSSF) compliant payroll, and log biometric attendance.' },
-                                { id: 'his', name: 'EduPulse Wellness & Care Hub', description: 'Comprehensive school sickbay registry, student health records, triage logs, clinic visits management, and wellness tracking.' },
-                                { id: 'timetable', name: 'Smart Timetable', description: 'Automated timetable generation, conflict resolution, and teacher schedule management.' },
-                                { id: 'enrollment_manager', name: 'Student Enrollment Manager', description: 'Unified, context-aware student registry and enrollment portal supporting both academic and driving school curriculums with biometric scanner integration.' },
-                                { id: 'events', name: 'Marathon & Event Management', description: 'Track race categories, registrations, timing splits, fundraising pledges, and medical tents.' },
-                                { id: 'ng_cdf', name: 'NG-CDF Bursaries', description: 'Track constituency school-wide block grants and manage individual student bursary applications and support kits independently of core ledger billing.' },
-                                { id: 'fiscal_guard', name: 'FiscalGuard AI Auditor', description: 'Independent fiscal audit dashboard monitoring transaction logs, duplicate entries, sequence gaps, and statistical anomalies.' }
-                            ].map(module => {
+                            {(isFinancialSaccoInstitution(institution)
+                                ? [
+                                    { id: 'finance', name: 'SACCO Finance & Accounting', description: 'Integrated financial management, member deposit ledgers, invoicing, expense tracking, and financial reporting.' },
+                                    { id: 'hr_payroll', name: 'HR & Payroll Compliance', description: 'Manage SACCO staff directories, process Kenyan tax standards (PAYE, NHIF/SHIF, NSSF) compliant payroll, and log biometric attendance.' },
+                                    { id: 'fiscal_guard', name: 'FiscalGuard AI Auditor', description: 'Independent fiscal audit dashboard monitoring transaction logs, duplicate entries, sequence gaps, and statistical anomalies.' }
+                                ]
+                                : [
+                                    { id: 'school_store', name: 'School Inventory', description: 'Comprehensive inventory and stock management tailored for the education sector, including uniform/stationery stock, student requests, and suppliers.' },
+                                    { id: 'library', name: 'Library Management', description: 'Comprehensive library system with cataloging, issuing, returning, and fine tracking features.' },
+                                    { id: 'academics', name: 'Academics & Grading', description: 'Advanced academic tracking, grading systems, report card generation, and student performance analytics.' },
+                                    { id: 'finance', name: 'Finance & Accounting', description: 'Integrated financial management, fee collection, invoicing, expense tracking, and financial reporting.' },
+                                    { id: 'hr_payroll', name: 'HR & Payroll Compliance', description: 'Manage employee directories, process Kenyan tax standards (PAYE, NHIF/SHIF, NSSF) compliant payroll, and log biometric attendance.' },
+                                    { id: 'his', name: 'EduPulse Wellness & Care Hub', description: 'Comprehensive school sickbay registry, student health records, triage logs, clinic visits management, and wellness tracking.' },
+                                    { id: 'timetable', name: 'Smart Timetable', description: 'Automated timetable generation, conflict resolution, and teacher schedule management.' },
+                                    { id: 'enrollment_manager', name: 'Student Enrollment Manager', description: 'Unified, context-aware student registry and enrollment portal supporting both academic and driving school curriculums with biometric scanner integration.' },
+                                    { id: 'events', name: 'Marathon & Event Management', description: 'Track race categories, registrations, timing splits, fundraising pledges, and medical tents.' },
+                                    { id: 'ng_cdf', name: 'NG-CDF Bursaries', description: 'Track constituency school-wide block grants and manage individual student bursary applications and support kits independently of core ledger billing.' },
+                                    { id: 'fiscal_guard', name: 'FiscalGuard AI Auditor', description: 'Independent fiscal audit dashboard monitoring transaction logs, duplicate entries, sequence gaps, and statistical anomalies.' }
+                                ]
+                            ).map(module => {
                                 const state = institution.moduleStates?.find(m => m.moduleId === module.id || (m as any).module_id === module.id);
                                 const instStatus = (institution.status || '').toLowerCase();
                                 const instSubEnd = institution.subscriptionEndsAt || (institution as any).subscription_ends_at;

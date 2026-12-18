@@ -24,6 +24,7 @@ import {
     normalizeSaccoTransaction,
     generateNextSaccoMemberNumber,
 } from '../../utils/eduSaccoUtils.ts';
+import { isFinancialSaccoInstitution } from '../../utils/roleUtils';
 
 interface StaffSaccoSelfServicePanelProps {
     currentUser: User;
@@ -75,7 +76,9 @@ export const StaffSaccoSelfServicePanel: React.FC<StaffSaccoSelfServicePanelProp
     companyDetails
 }) => {
     const instId = institution?.id || currentUser?.institutionId || 'default_inst';
-    const instName = institution?.name || 'School';
+    const isStandaloneSacco = useMemo(() => isFinancialSaccoInstitution(institution), [institution]);
+    const instName = institution?.name || (isStandaloneSacco ? 'SACCO' : 'School');
+    const portalBrand = isStandaloneSacco ? `${instName} SACCO` : `${instName} Staff SACCO`;
 
     const [allMembers, setAllMembers] = useState<EduSaccoMember[]>(() => {
         try {
@@ -385,7 +388,7 @@ export const StaffSaccoSelfServicePanel: React.FC<StaffSaccoSelfServicePanelProp
             setAllMembers(next);
             try { localStorage.setItem(`eduai_sacco_members_${instId}`, JSON.stringify(next)); } catch (_) {}
             await apiService.saveModuleRecord('edu_sacco_members', newMember).catch(() => {});
-            showBanner('success', `Welcome to ${instName} Staff SACCO! Your Member Number is ${memberNumber}.`);
+            showBanner('success', `Welcome to ${portalBrand}! Your Member Number is ${memberNumber}.`);
         } finally {
             setIsJoining(false);
         }
@@ -424,7 +427,7 @@ export const StaffSaccoSelfServicePanel: React.FC<StaffSaccoSelfServicePanelProp
         // Dispatch SMS OTP consent prompt to each selected guarantor
         for (const g of guarantors) {
             if (g.phoneNumber) {
-                const msg = `${instName} Staff SACCO: ${myMember.name} listed you to guarantee KES ${g.guaranteedAmount.toLocaleString()} for a ${product.name}. Approve in My SACCO using OTP: ${g.otpCode}.`;
+                const msg = `${portalBrand}: ${myMember.name} listed you to guarantee KES ${g.guaranteedAmount.toLocaleString()} for a ${product.name}. Approve in My SACCO using OTP: ${g.otpCode}.`;
                 fetch('/api/integrations', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -480,7 +483,7 @@ export const StaffSaccoSelfServicePanel: React.FC<StaffSaccoSelfServicePanelProp
             setStkPayContext({
                 kind: 'savings',
                 amount: amt,
-                label: `Staff SACCO Savings Top-Up — ${myMember.name} (${myMember.memberNumber})`
+                label: `${isStandaloneSacco ? 'SACCO' : 'Staff SACCO'} Savings Top-Up — ${myMember.name} (${myMember.memberNumber})`
             });
             return;
         }
@@ -530,7 +533,7 @@ export const StaffSaccoSelfServicePanel: React.FC<StaffSaccoSelfServicePanelProp
             <html><head><title>My SACCO Statement - ${myMember.name}</title>
             <style>body{font-family:Arial,sans-serif;padding:24px;color:#0f172a}table{width:100%;border-collapse:collapse;margin-top:14px;font-size:12px}th,td{border:1px solid #cbd5e1;padding:8px;text-align:left}th{background:#f1f5f9}</style>
             </head><body>
-            <h2>${instName} Staff SACCO — Personal Member Statement</h2>
+            <h2>${portalBrand} — Personal Member Statement</h2>
             <p><strong>Member:</strong> ${myMember.name} (${myMember.memberNumber}) • <strong>Monthly Check-Off:</strong> KES ${myMember.monthlyContribution.toLocaleString()}</p>
             <p><strong>Share Capital:</strong> KES ${myMember.shareCapital.toLocaleString()} • <strong>Savings:</strong> KES ${myMember.savingsBalance.toLocaleString()} • <strong>Active Loan Balance:</strong> KES ${activeLoanBalance.toLocaleString()}</p>
             <table><thead><tr><th>Date</th><th>Type</th><th>Mode / Ref</th><th>Notes</th><th>Amount (KES)</th></tr></thead><tbody>
@@ -555,12 +558,12 @@ export const StaffSaccoSelfServicePanel: React.FC<StaffSaccoSelfServicePanelProp
                     </span>
                     <h2 className="text-2xl font-black tracking-tight flex items-center gap-2 mt-1">
                         <WalletIcon className="w-7 h-7 text-teal-400" />
-                        My Staff SACCO
+                        {isStandaloneSacco ? 'My SACCO Member Portal' : 'My Staff SACCO'}
                     </h2>
                     <p className="text-xs text-slate-300 mt-1">
                         {myMember
-                            ? `Member #${myMember.memberNumber} • Monthly Check-Off: KES ${myMember.monthlyContribution.toLocaleString()}`
-                            : `Join ${instName} Staff SACCO to build monthly savings and access low-interest staff loans.`}
+                            ? `Member #${myMember.memberNumber} • Monthly ${isStandaloneSacco ? 'Contribution' : 'Check-Off'}: KES ${myMember.monthlyContribution.toLocaleString()}`
+                            : `Join ${portalBrand} to build monthly savings and access low-interest ${isStandaloneSacco ? 'member' : 'staff'} loans.`}
                     </p>
                 </div>
                 {myMember && (
@@ -606,13 +609,15 @@ export const StaffSaccoSelfServicePanel: React.FC<StaffSaccoSelfServicePanelProp
 
             {!myMember ? (
                 <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 p-6 shadow-sm max-w-xl mx-auto space-y-4">
-                    <h3 className="text-lg font-black text-slate-900 dark:text-white">Join {instName} Staff SACCO</h3>
+                    <h3 className="text-lg font-black text-slate-900 dark:text-white">Join {portalBrand}</h3>
                     <p className="text-xs text-slate-500">
-                        Activate your Staff SACCO membership to start saving via monthly payroll check-off or M-Pesa and qualify for staff loans up to 3× your savings.
+                        {isStandaloneSacco
+                            ? 'Activate your SACCO membership to start saving via M-Pesa or bank deposits and qualify for member loans up to 3× your savings.'
+                            : 'Activate your Staff SACCO membership to start saving via monthly payroll check-off or M-Pesa and qualify for staff loans up to 3× your savings.'}
                     </p>
                     <form onSubmit={handleSelfJoinSacco} className="space-y-4">
                         <div>
-                            <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Monthly Payroll Check-Off Savings (KES) *</label>
+                            <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">{isStandaloneSacco ? 'Monthly Savings Contribution (KES) *' : 'Monthly Payroll Check-Off Savings (KES) *'}</label>
                             <input
                                 type="number"
                                 min={100}
@@ -651,7 +656,7 @@ export const StaffSaccoSelfServicePanel: React.FC<StaffSaccoSelfServicePanelProp
                             disabled={isJoining}
                             className="w-full py-3.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-black text-xs uppercase tracking-wider shadow-lg disabled:opacity-50 cursor-pointer"
                         >
-                            {isJoining ? 'Enrolling...' : 'Activate My Staff SACCO Membership'}
+                            {isJoining ? 'Enrolling...' : `Activate My ${isStandaloneSacco ? 'SACCO' : 'Staff SACCO'} Membership`}
                         </button>
                     </form>
                 </div>
@@ -826,7 +831,7 @@ export const StaffSaccoSelfServicePanel: React.FC<StaffSaccoSelfServicePanelProp
                 <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm">
                     <div className="bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700 w-full max-w-lg overflow-hidden max-h-[90vh] overflow-y-auto">
                         <div className="p-5 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
-                            <h3 className="text-base font-black text-slate-900 dark:text-white">Apply for Staff SACCO Loan</h3>
+                            <h3 className="text-base font-black text-slate-900 dark:text-white">Apply for {isStandaloneSacco ? 'SACCO' : 'Staff SACCO'} Loan</h3>
                             <button type="button" onClick={() => setIsApplyLoanOpen(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer"><XIcon className="w-5 h-5" /></button>
                         </div>
                         <form onSubmit={handleSelfApplyLoan} className="p-5 space-y-4">
@@ -918,7 +923,7 @@ export const StaffSaccoSelfServicePanel: React.FC<StaffSaccoSelfServicePanelProp
                     isOpen={Boolean(stkPayContext)}
                     onClose={() => setStkPayContext(null)}
                     institutionId={instId}
-                    institutionName={`${instName} Staff SACCO`}
+                    institutionName={portalBrand}
                     forceAmount={stkPayContext.amount}
                     forcedItems={[{
                         description: stkPayContext.label,

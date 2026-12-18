@@ -29,12 +29,14 @@ export interface EduSaccoMember {
     role: string;
     phoneNumber: string;
     email?: string;
+    nationalId?: string;
+    occupation?: string;
     shareCapital: number;
     savingsBalance: number;
     monthlyContribution: number;
     nextOfKinName?: string;
     nextOfKinPhone?: string;
-    status: 'active' | 'suspended' | 'exited';
+    status: 'active' | 'prospect' | 'suspended' | 'exited';
     joinedAt: string;
     updatedAt: string;
 }
@@ -339,7 +341,14 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
 
     // Modals & Form States
     const [isEnrollOpen, setIsEnrollOpen] = useState(false);
+    const [enrollMode, setEnrollMode] = useState<'walkin' | 'existing'>(() => (isStandaloneSacco ? 'walkin' : 'existing'));
     const [enrollUserId, setEnrollUserId] = useState('');
+    const [walkInName, setWalkInName] = useState('');
+    const [walkInPhone, setWalkInPhone] = useState('');
+    const [walkInNationalId, setWalkInNationalId] = useState('');
+    const [walkInEmail, setWalkInEmail] = useState('');
+    const [walkInOccupation, setWalkInOccupation] = useState('');
+    const [walkInStatus, setWalkInStatus] = useState<'active' | 'prospect'>('active');
     const [enrollMonthlyContrib, setEnrollMonthlyContrib] = useState(2000);
     const [enrollInitialShares, setEnrollInitialShares] = useState(1000);
     const [enrollKinName, setEnrollKinName] = useState('');
@@ -445,33 +454,62 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
         if (changed) await apiService.saveModuleRecord('edu_sacco_loans', changed).catch(() => {});
     };
 
-    const handleEnrollStaff = async (e: React.FormEvent) => {
+    const handleEnrollStaff = async (e: React.FormEvent, startLoanAfter = false) => {
         e.preventDefault();
-        const staff = unenrolledStaff.find(u => u.id === enrollUserId);
-        if (!staff) {
-            showBanner('error', isStandaloneSacco ? 'Select a SACCO member to enroll.' : 'Select a teacher or staff member to enroll.');
-            return;
-        }
         const nowIso = new Date().toISOString();
         const memberNumber = generateNextSaccoMemberNumber(members);
-        const newMember: EduSaccoMember = {
-            id: `sacco_mem_${staff.id}`,
-            institutionId: instId,
-            userId: staff.id,
-            memberNumber,
-            name: staff.name,
-            role: staff.role || 'staff',
-            phoneNumber: (staff as any).phoneNumber || (staff as any).phone || '',
-            email: staff.email,
-            shareCapital: Math.max(0, Number(enrollInitialShares) || 0),
-            savingsBalance: 0,
-            monthlyContribution: Math.max(0, Number(enrollMonthlyContrib) || 0),
-            nextOfKinName: enrollKinName.trim(),
-            nextOfKinPhone: enrollKinPhone.trim(),
-            status: 'active',
-            joinedAt: nowIso,
-            updatedAt: nowIso
-        };
+        let newMember: EduSaccoMember;
+
+        if (isStandaloneSacco && enrollMode === 'walkin') {
+            if (!walkInName.trim() || !walkInPhone.trim()) {
+                showBanner('error', 'Enter the walk-in member full name and phone number.');
+                return;
+            }
+            newMember = {
+                id: `sacco_mem_walkin_${Date.now()}`,
+                institutionId: instId,
+                userId: '',
+                memberNumber,
+                name: walkInName.trim(),
+                role: walkInStatus === 'prospect' ? 'prospect' : 'member',
+                phoneNumber: walkInPhone.trim(),
+                email: walkInEmail.trim() || undefined,
+                nationalId: walkInNationalId.trim() || undefined,
+                occupation: walkInOccupation.trim() || undefined,
+                shareCapital: Math.max(0, Number(enrollInitialShares) || 0),
+                savingsBalance: 0,
+                monthlyContribution: Math.max(0, Number(enrollMonthlyContrib) || 0),
+                nextOfKinName: enrollKinName.trim(),
+                nextOfKinPhone: enrollKinPhone.trim(),
+                status: walkInStatus,
+                joinedAt: nowIso,
+                updatedAt: nowIso,
+            };
+        } else {
+            const staff = unenrolledStaff.find(u => u.id === enrollUserId);
+            if (!staff) {
+                showBanner('error', isStandaloneSacco ? 'Select a SACCO member to enroll.' : 'Select a teacher or staff member to enroll.');
+                return;
+            }
+            newMember = {
+                id: `sacco_mem_${staff.id}`,
+                institutionId: instId,
+                userId: staff.id,
+                memberNumber,
+                name: staff.name,
+                role: staff.role || 'staff',
+                phoneNumber: (staff as any).phoneNumber || (staff as any).phone || '',
+                email: staff.email,
+                shareCapital: Math.max(0, Number(enrollInitialShares) || 0),
+                savingsBalance: 0,
+                monthlyContribution: Math.max(0, Number(enrollMonthlyContrib) || 0),
+                nextOfKinName: enrollKinName.trim(),
+                nextOfKinPhone: enrollKinPhone.trim(),
+                status: 'active',
+                joinedAt: nowIso,
+                updatedAt: nowIso,
+            };
+        }
 
         await persistMembers([newMember, ...members], newMember);
         if (newMember.shareCapital > 0) {
@@ -492,10 +530,22 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
         }
         setIsEnrollOpen(false);
         setEnrollUserId('');
+        setWalkInName('');
+        setWalkInPhone('');
+        setWalkInNationalId('');
+        setWalkInEmail('');
+        setWalkInOccupation('');
+        setWalkInStatus('active');
         setEnrollKinName('');
         setEnrollKinPhone('');
         onLogAction?.(`Enrolled ${isStandaloneSacco ? 'member' : 'staff member'} ${newMember.name} (${memberNumber}) into ${saccoLabel}`);
         showBanner('success', `Enrolled ${newMember.name} (${memberNumber}) into ${saccoLabel}.`);
+
+        if (startLoanAfter) {
+            setLoanMemberId(newMember.id);
+            setLoanProductId(products[0]?.id || '');
+            setIsLoanModalOpen(true);
+        }
     };
 
     const handleRecordDeposit = async (e: React.FormEvent) => {
@@ -895,6 +945,7 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                     <button
                         type="button"
                         onClick={() => {
+                            setEnrollMode(isStandaloneSacco ? 'walkin' : 'existing');
                             setEnrollUserId(unenrolledStaff[0]?.id || '');
                             setIsEnrollOpen(true);
                         }}
@@ -1006,8 +1057,15 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                                 ) : filteredMembers.map(m => (
                                     <tr key={m.id}>
                                         <td className="p-3.5">
-                                            <div className="font-black text-slate-900 dark:text-white">{m.name}</div>
-                                            <div className="text-[10px] font-mono text-slate-500">{m.memberNumber} • {m.phoneNumber || 'No phone'}</div>
+                                            <div className="font-black text-slate-900 dark:text-white flex items-center gap-2">
+                                                <span>{m.name}</span>
+                                                {m.status === 'prospect' && (
+                                                    <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 text-[9px] font-black uppercase">Walk-In Prospect</span>
+                                                )}
+                                            </div>
+                                            <div className="text-[10px] font-mono text-slate-500">
+                                                {m.memberNumber} • {m.phoneNumber || 'No phone'}{m.nationalId ? ` • ID: ${m.nationalId}` : ''}
+                                            </div>
                                         </td>
                                         <td className="p-3.5 uppercase text-[10px] font-bold text-slate-500">{String(m.role || 'staff').replace('_', ' ')}</td>
                                         <td className="p-3.5 font-bold text-indigo-600">KES {m.shareCapital.toLocaleString()}</td>
@@ -1262,14 +1320,74 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                             <h3 className="text-base font-black text-slate-900 dark:text-white">{isStandaloneSacco ? 'Enroll SACCO Member' : 'Enroll Teacher / Staff in SACCO'}</h3>
                             <button type="button" onClick={() => setIsEnrollOpen(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer"><XIcon className="w-5 h-5" /></button>
                         </div>
-                        <form onSubmit={handleEnrollStaff} className="p-5 space-y-4">
-                            <div>
-                                <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">{isStandaloneSacco ? 'Select Member *' : 'Select Teacher / Staff Member *'}</label>
-                                <select required value={enrollUserId} onChange={e => setEnrollUserId(e.target.value)} className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-xs font-bold">
-                                    <option value="">-- Choose {memberNoun} --</option>
-                                    {unenrolledStaff.map(u => <option key={u.id} value={u.id}>{u.name} ({u.role})</option>)}
-                                </select>
-                            </div>
+                        <form onSubmit={(e) => handleEnrollStaff(e, false)} className="p-5 space-y-4 max-h-[80vh] overflow-y-auto">
+                            {isStandaloneSacco && (
+                                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                                    <button
+                                        type="button"
+                                        onClick={() => setEnrollMode('walkin')}
+                                        className={`py-2 rounded-lg text-[11px] font-black uppercase transition-all cursor-pointer ${
+                                            enrollMode === 'walkin' ? 'bg-teal-600 text-white shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                                        }`}
+                                    >
+                                        Walk-In / New Member
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setEnrollMode('existing')}
+                                        className={`py-2 rounded-lg text-[11px] font-black uppercase transition-all cursor-pointer ${
+                                            enrollMode === 'existing' ? 'bg-teal-600 text-white shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                                        }`}
+                                    >
+                                        Link Existing User
+                                    </button>
+                                </div>
+                            )}
+
+                            {isStandaloneSacco && enrollMode === 'walkin' ? (
+                                <div className="space-y-3">
+                                    <div>
+                                        <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Full Name *</label>
+                                        <input required type="text" value={walkInName} onChange={e => setWalkInName(e.target.value)} placeholder="e.g. Grace Wanjiku Mwangi" className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-xs font-bold" />
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-3">
+                                        <div>
+                                            <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Phone Number *</label>
+                                            <input required type="tel" value={walkInPhone} onChange={e => setWalkInPhone(e.target.value)} placeholder="07XX XXX XXX" className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-xs font-bold" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">National ID / Passport #</label>
+                                            <input type="text" value={walkInNationalId} onChange={e => setWalkInNationalId(e.target.value)} placeholder="e.g. 32456789" className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-xs font-bold" />
+                                        </div>
+                                    </div>
+                                    <div className="grid grid-cols-2 gap-3">
+                                        <div>
+                                            <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Email (Optional)</label>
+                                            <input type="email" value={walkInEmail} onChange={e => setWalkInEmail(e.target.value)} placeholder="member@email.com" className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-xs font-bold" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Occupation / Business</label>
+                                            <input type="text" value={walkInOccupation} onChange={e => setWalkInOccupation(e.target.value)} placeholder="e.g. Trader, Civil Servant" className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-xs font-bold" />
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Enrollment Type</label>
+                                        <select value={walkInStatus} onChange={e => setWalkInStatus(e.target.value as 'active' | 'prospect')} className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-xs font-bold">
+                                            <option value="active">Active SACCO Member</option>
+                                            <option value="prospect">Walk-In Loan Prospect (Expressed Interest)</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            ) : (
+                                <div>
+                                    <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">{isStandaloneSacco ? 'Select Existing User *' : 'Select Teacher / Staff Member *'}</label>
+                                    <select required value={enrollUserId} onChange={e => setEnrollUserId(e.target.value)} className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-xs font-bold">
+                                        <option value="">-- Choose {memberNoun} --</option>
+                                        {unenrolledStaff.map(u => <option key={u.id} value={u.id}>{u.name} ({u.role})</option>)}
+                                    </select>
+                                </div>
+                            )}
+
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
                                     <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">{isStandaloneSacco ? 'Monthly Contribution (KES)' : 'Monthly Check-Off (KES)'}</label>
@@ -1284,9 +1402,20 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                                 <input type="text" value={enrollKinName} onChange={e => setEnrollKinName(e.target.value)} placeholder="Next of Kin Name" className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-xs font-bold" />
                                 <input type="tel" value={enrollKinPhone} onChange={e => setEnrollKinPhone(e.target.value)} placeholder="Next of Kin Phone" className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-xs font-bold" />
                             </div>
-                            <button type="submit" className="w-full py-3 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-black text-xs uppercase cursor-pointer">
-                                Complete {memberNoun} Enrollment
-                            </button>
+                            <div className={isStandaloneSacco ? 'grid grid-cols-1 sm:grid-cols-2 gap-2.5' : ''}>
+                                <button type="submit" className="w-full py-3 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-black text-xs uppercase cursor-pointer">
+                                    Complete {memberNoun} Enrollment
+                                </button>
+                                {isStandaloneSacco && (
+                                    <button
+                                        type="button"
+                                        onClick={(e) => handleEnrollStaff(e as any, true)}
+                                        className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-black text-xs uppercase cursor-pointer"
+                                    >
+                                        Enroll &amp; Start Loan
+                                    </button>
+                                )}
+                            </div>
                         </form>
                     </div>
                 </div>

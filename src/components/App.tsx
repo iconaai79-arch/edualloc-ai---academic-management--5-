@@ -220,6 +220,7 @@ const RestaurantPOSManager = safeLazy(() => import('./restaurant/RestaurantPOSMa
 const HealthCoreView = safeLazy(() => import('./his/HealthCoreView').then((m: any) => ({ default: m?.HealthCoreView || m?.default || m })));
 const ModernPharmacyManager = safeLazy(() => import('./his/ModernPharmacyManager').then((m: any) => ({ default: m?.ModernPharmacyManager || m?.default || m })));
 const CarServiceView = safeLazy(() => import('./carservice/CarServiceView').then((m: any) => ({ default: m?.CarServiceView || m?.default || m })));
+const StaffSaccoSelfServicePanel = safeLazy(() => import('./Finance/StaffSaccoSelfServicePanel').then((m: any) => ({ default: m?.StaffSaccoSelfServicePanel || m?.default || m })));
 
 
 
@@ -8626,10 +8627,6 @@ NOTIFY pgrst, 'reload schema';
         onDeleteInstitution: handleDeleteCountyInstitution,
         onAccessAlumnaPortal: handleAccessAlumnaPortal,
         onGenerateReceipt: handleGenerateReceipt,
-        onUpdateCounty: handleUpdateCounty,
-        onAddInstitution: handleAddCountyInstitution,
-        onLoginAsAdmin,
-        onImportInstitutions: handleImportCountyInstitutions,
         onUpdateUser: onEditUser,
         onDeleteUser,
         inventoryItems: countyInventory,
@@ -10750,6 +10747,18 @@ NOTIFY pgrst, 'reload schema';
                                             onAddUser={onPmAddUser}
                                         />
                                     )
+                                ) : (activeRole === 'member' && (
+                                    String(activeInstitution?.institutionType || '').toLowerCase() === 'sacco' ||
+                                    String(activeInstitution?.institutionType || '').toLowerCase() === 'financial / sacco' ||
+                                    String(activeInstitution?.businessSubType || '').toLowerCase() === 'sacco'
+                                )) ? (
+                                    <div className="max-w-7xl mx-auto p-4 sm:p-6">
+                                        <StaffSaccoSelfServicePanel
+                                            currentUser={currentUser}
+                                            institution={activeInstitution}
+                                            companyDetails={companyDetails}
+                                        />
+                                    </div>
                                 ) : (activeRole === 'farmer' || activeRole === 'rider' || activeRole === 'coop_admin') ? (
                                     activeRole === 'farmer' ? (
                                         <FarmerPortal {...({} as any)} {...farmerPortalProps as any} 

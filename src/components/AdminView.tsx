@@ -1846,6 +1846,7 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
         { role: 'driver', label: 'Driver Module', icon: <TruckIcon className="w-6 h-6" />, color: 'bg-slate-50 text-slate-600' },
         { role: 'coop_admin', label: 'Cooperative Module', icon: <TruckIcon className="w-6 h-6" />, color: 'bg-blue-50 text-blue-600' },
         { role: 'sacco_officer', label: 'SACCO Module', icon: <CreditCardIcon className="w-6 h-6" />, color: 'bg-indigo-50 text-indigo-600' },
+        { role: 'member', label: 'SACCO Member Portal', icon: <UserIcon className="w-6 h-6" />, color: 'bg-teal-50 text-teal-600' },
         { role: 'agrovet_admin', label: 'Agrovet Module', icon: <BeakerIcon className="w-6 h-6" />, color: 'bg-green-50 text-green-600' },
         { role: 'customer', label: 'Customer Portal', icon: <SearchIcon className="w-6 h-6" />, color: 'bg-rose-50 text-rose-600' },
         { role: 'church_admin', label: 'Church System', icon: <BuildingOfficeIcon className="w-6 h-6" />, color: 'bg-indigo-50 text-indigo-700' },
@@ -1853,6 +1854,9 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
         { role: 'event_manager', label: 'Event Management', icon: <CalendarDaysIcon className="w-6 h-6" />, color: 'bg-indigo-50 text-indigo-700' },
         { role: 'legal_admin', label: 'Law Firm Hub', icon: <DocumentTextIcon className="w-6 h-6" />, color: 'bg-slate-50 text-slate-800' }
     ].filter(opt => {
+        if (isFinancialSacco) {
+            return ['sacco_officer', 'member', 'finance', 'hr_officer'].includes(opt.role);
+        }
         if (isLaw) {
             return ['legal_admin', 'customer'].includes(opt.role);
         }
