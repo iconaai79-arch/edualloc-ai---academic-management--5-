@@ -202,6 +202,21 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
     onLogAction
 }) => {
     const instId = institution?.id || 'default_inst';
+    const isStandaloneSacco = useMemo(() => {
+        const type = String(institution?.institutionType || '').toLowerCase();
+        const subType = String(institution?.businessSubType || '').toLowerCase();
+        const cat = String((institution as any)?.category || '').toLowerCase();
+        return (
+            type === 'sacco' ||
+            type === 'financial / sacco' ||
+            subType === 'sacco' ||
+            subType === 'financial sacco' ||
+            subType === 'savings & credit' ||
+            cat === 'sacco'
+        );
+    }, [institution]);
+    const saccoLabel = isStandaloneSacco ? 'Financial SACCO' : 'Staff SACCO';
+    const memberNoun = isStandaloneSacco ? 'Member' : 'Staff';
     const isSuperAdmin = Boolean(
         isSuperAdminProp ||
         currentUser?.role === 'super_admin' ||
@@ -308,13 +323,14 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
         return [];
     });
 
-    // Strictly Teachers & Staff Only (exclude students and parents)
+    // Standalone Financial SACCOs allow all registered members; School Staff SACCOs restrict to Teachers & Staff
     const eligibleStaffUsers = useMemo(() => {
+        if (isStandaloneSacco) return users || [];
         return (users || []).filter(u => {
             const role = String(u.role || '').toLowerCase();
             return role !== 'student' && role !== 'parent';
         });
-    }, [users]);
+    }, [users, isStandaloneSacco]);
 
     const unenrolledStaff = useMemo(() => {
         const enrolledUserIds = new Set(members.map(m => m.userId));
@@ -433,7 +449,7 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
         e.preventDefault();
         const staff = unenrolledStaff.find(u => u.id === enrollUserId);
         if (!staff) {
-            showBanner('error', 'Select a teacher or staff member to enroll.');
+            showBanner('error', isStandaloneSacco ? 'Select a SACCO member to enroll.' : 'Select a teacher or staff member to enroll.');
             return;
         }
         const nowIso = new Date().toISOString();
@@ -478,8 +494,8 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
         setEnrollUserId('');
         setEnrollKinName('');
         setEnrollKinPhone('');
-        onLogAction?.(`Enrolled staff member ${newMember.name} (${memberNumber}) into School Staff SACCO`);
-        showBanner('success', `Enrolled ${newMember.name} (${memberNumber}) into Staff SACCO.`);
+        onLogAction?.(`Enrolled ${isStandaloneSacco ? 'member' : 'staff member'} ${newMember.name} (${memberNumber}) into ${saccoLabel}`);
+        showBanner('success', `Enrolled ${newMember.name} (${memberNumber}) into ${saccoLabel}.`);
     };
 
     const handleRecordDeposit = async (e: React.FormEvent) => {
@@ -517,7 +533,7 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
             createdAt: nowIso
         });
         if (onSendSms && updated.phoneNumber) {
-            const msg = `${institution.name} Staff SACCO: KES ${amt.toLocaleString()} credited to your ${depositType === 'share_capital' ? 'Share Capital' : 'Savings'}. New Savings: KES ${updated.savingsBalance.toLocaleString()}.`;
+            const msg = `${institution.name} ${saccoLabel}: KES ${amt.toLocaleString()} credited to your ${depositType === 'share_capital' ? 'Share Capital' : 'Savings'}. New Savings: KES ${updated.savingsBalance.toLocaleString()}.`;
             onSendSms(updated.phoneNumber, msg, smsConfig || institution.smsConfig, 1, instId).catch(() => {});
         }
         setDepositModalMember(null);
@@ -560,7 +576,7 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
         // Notify each guarantor via SMS with their 6-digit consent OTP
         for (const g of guarantors) {
             if (g.phoneNumber && onSendSms) {
-                const msg = `${institution.name} Staff SACCO: ${member.name} requested you to guarantee KES ${g.guaranteedAmount.toLocaleString()} for a ${product.name}. Approve in My SACCO using OTP: ${g.otpCode}.`;
+                const msg = `${institution.name} ${saccoLabel}: ${member.name} requested you to guarantee KES ${g.guaranteedAmount.toLocaleString()} for a ${product.name}. Approve in My SACCO using OTP: ${g.otpCode}.`;
                 onSendSms(g.phoneNumber, msg, smsConfig || institution.smsConfig, 1, instId).catch(() => {});
             }
         }
@@ -813,10 +829,10 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
         const mTxns = transactions.filter(t => t.memberId === member.id);
         const mLoans = loans.filter(l => l.memberId === member.id && l.status === 'active');
         win.document.write(`
-            <html><head><title>Staff SACCO Statement - ${member.name}</title>
+            <html><head><title>${saccoLabel} Statement - ${member.name}</title>
             <style>body{font-family:Arial,sans-serif;padding:24px;color:#0f172a}table{width:100%;border-collapse:collapse;margin-top:14px;font-size:12px}th,td{border:1px solid #cbd5e1;padding:8px;text-align:left}th{background:#f1f5f9}</style>
             </head><body>
-            <h2>${institution.name} — Staff SACCO Member Statement</h2>
+            <h2>${institution.name} — ${saccoLabel} Member Statement</h2>
             <p><strong>Member:</strong> ${member.name} (${member.memberNumber}) • <strong>Role:</strong> ${member.role}</p>
             <p><strong>Share Capital:</strong> KES ${member.shareCapital.toLocaleString()} • <strong>Savings Balance:</strong> KES ${member.savingsBalance.toLocaleString()} • <strong>Active Loan Balance:</strong> KES ${mLoans.reduce((s, l) => s + l.balanceRemaining, 0).toLocaleString()}</p>
             <table><thead><tr><th>Date</th><th>Type</th><th>Mode / Ref</th><th>Notes</th><th>Amount (KES)</th></tr></thead><tbody>
@@ -852,14 +868,16 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
             <div className="bg-gradient-to-r from-indigo-950 via-slate-900 to-teal-950 rounded-3xl p-6 text-white shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div>
                     <span className="text-[10px] font-black uppercase tracking-widest text-teal-400 flex items-center gap-1.5">
-                        <ShieldCheckIcon className="w-4 h-4" /> Teachers &amp; Staff Only • Custodial Welfare SACCO
+                        <ShieldCheckIcon className="w-4 h-4" /> {isStandaloneSacco ? 'Financial SACCO • Member Savings & Credit Platform' : 'Teachers & Staff Only • Custodial Welfare SACCO'}
                     </span>
                     <h2 className="text-2xl font-black tracking-tight flex items-center gap-2.5 mt-1">
                         <WalletIcon className="w-7 h-7 text-teal-400" />
-                        {institution.name} — Staff SACCO Savings &amp; Loans
+                        {institution.name} — {saccoLabel} Savings &amp; Loans
                     </h2>
                     <p className="text-xs text-slate-300 mt-1">
-                        Manage staff share capital, monthly payroll check-off savings, guarantor-backed loans, repayments, and annual dividends.
+                        {isStandaloneSacco
+                            ? 'Manage member share capital, regular savings deposits, guarantor-backed loans, repayments, and annual dividends.'
+                            : 'Manage staff share capital, monthly payroll check-off savings, guarantor-backed loans, repayments, and annual dividends.'}
                     </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -868,7 +886,7 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                             type="button"
                             onClick={() => setIsAdminAssignModalOpen(true)}
                             className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center gap-1.5 shadow-lg cursor-pointer"
-                            title="Only Super Admin can assign independent Staff SACCO Admins"
+                            title={`Assign authorized ${saccoLabel} officials`}
                         >
                             <ShieldCheckIcon className="w-4 h-4" />
                             <span>Assign SACCO Admins ({assignedAdmins.length})</span>
@@ -882,7 +900,7 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                         }}
                         className="px-4 py-2.5 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center gap-1.5 shadow-lg cursor-pointer"
                     >
-                        <PlusIcon className="w-4 h-4" /> Enroll Staff
+                        <PlusIcon className="w-4 h-4" /> Enroll {memberNoun}
                     </button>
                     <button
                         type="button"
@@ -963,11 +981,11 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                             type="text"
                             value={searchMember}
                             onChange={e => setSearchMember(e.target.value)}
-                            placeholder="Search teacher or staff name, member #, phone..."
+                            placeholder={isStandaloneSacco ? 'Search member name, member #, phone...' : 'Search teacher or staff name, member #, phone...'}
                             className="flex-1 min-w-[220px] px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-xs font-bold"
                         />
                         <span className="text-xs font-bold text-slate-500">
-                            {unenrolledStaff.length} staff eligible to enroll
+                            {unenrolledStaff.length} {isStandaloneSacco ? 'members' : 'staff'} eligible to enroll
                         </span>
                     </div>
                     <div className="overflow-x-auto">
@@ -978,13 +996,13 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                                     <th className="p-3.5">Role</th>
                                     <th className="p-3.5">Share Capital</th>
                                     <th className="p-3.5">Savings Balance</th>
-                                    <th className="p-3.5">Monthly Check-Off</th>
+                                    <th className="p-3.5">{isStandaloneSacco ? 'Monthly Contribution' : 'Monthly Check-Off'}</th>
                                     <th className="p-3.5 text-right">Actions</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
                                 {filteredMembers.length === 0 ? (
-                                    <tr><td colSpan={6} className="p-10 text-center text-slate-400">No staff members enrolled yet. Click &ldquo;Enroll Staff&rdquo; above to begin.</td></tr>
+                                    <tr><td colSpan={6} className="p-10 text-center text-slate-400">No {isStandaloneSacco ? 'SACCO members' : 'staff members'} enrolled yet. Click &ldquo;Enroll {memberNoun}&rdquo; above to begin.</td></tr>
                                 ) : filteredMembers.map(m => (
                                     <tr key={m.id}>
                                         <td className="p-3.5">
@@ -1241,20 +1259,20 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                 <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm">
                     <div className="bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700 w-full max-w-md overflow-hidden">
                         <div className="p-5 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
-                            <h3 className="text-base font-black text-slate-900 dark:text-white">Enroll Teacher / Staff in SACCO</h3>
+                            <h3 className="text-base font-black text-slate-900 dark:text-white">{isStandaloneSacco ? 'Enroll SACCO Member' : 'Enroll Teacher / Staff in SACCO'}</h3>
                             <button type="button" onClick={() => setIsEnrollOpen(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer"><XIcon className="w-5 h-5" /></button>
                         </div>
                         <form onSubmit={handleEnrollStaff} className="p-5 space-y-4">
                             <div>
-                                <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Select Teacher / Staff Member *</label>
+                                <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">{isStandaloneSacco ? 'Select Member *' : 'Select Teacher / Staff Member *'}</label>
                                 <select required value={enrollUserId} onChange={e => setEnrollUserId(e.target.value)} className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-xs font-bold">
-                                    <option value="">-- Choose Staff Member --</option>
+                                    <option value="">-- Choose {memberNoun} --</option>
                                     {unenrolledStaff.map(u => <option key={u.id} value={u.id}>{u.name} ({u.role})</option>)}
                                 </select>
                             </div>
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
-                                    <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Monthly Check-Off (KES)</label>
+                                    <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">{isStandaloneSacco ? 'Monthly Contribution (KES)' : 'Monthly Check-Off (KES)'}</label>
                                     <input type="number" min={0} value={enrollMonthlyContrib} onChange={e => setEnrollMonthlyContrib(Number(e.target.value) || 0)} className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-xs font-black" />
                                 </div>
                                 <div>
@@ -1267,7 +1285,7 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                                 <input type="tel" value={enrollKinPhone} onChange={e => setEnrollKinPhone(e.target.value)} placeholder="Next of Kin Phone" className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-xs font-bold" />
                             </div>
                             <button type="submit" className="w-full py-3 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-black text-xs uppercase cursor-pointer">
-                                Complete Staff Enrollment
+                                Complete {memberNoun} Enrollment
                             </button>
                         </form>
                     </div>
@@ -1280,7 +1298,7 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                     <div className="bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700 w-full max-w-md overflow-hidden">
                         <div className="p-5 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
                             <div>
-                                <h3 className="text-base font-black text-slate-900 dark:text-white">Record Staff SACCO Deposit</h3>
+                                <h3 className="text-base font-black text-slate-900 dark:text-white">Record {saccoLabel} Deposit</h3>
                                 <p className="text-xs text-slate-500">{depositModalMember.name} ({depositModalMember.memberNumber})</p>
                             </div>
                             <button type="button" onClick={() => setDepositModalMember(null)} className="text-slate-400 hover:text-slate-600 cursor-pointer"><XIcon className="w-5 h-5" /></button>
@@ -1313,13 +1331,13 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                 <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm">
                     <div className="bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700 w-full max-w-lg overflow-hidden max-h-[90vh] overflow-y-auto">
                         <div className="p-5 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
-                            <h3 className="text-base font-black text-slate-900 dark:text-white">New Staff SACCO Loan Application</h3>
+                            <h3 className="text-base font-black text-slate-900 dark:text-white">New {saccoLabel} Loan Application</h3>
                             <button type="button" onClick={() => setIsLoanModalOpen(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer"><XIcon className="w-5 h-5" /></button>
                         </div>
                         <form onSubmit={handleApplyLoan} className="p-5 space-y-4">
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <div>
-                                    <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Borrower (Staff) *</label>
+                                    <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Borrower ({memberNoun}) *</label>
                                     <select required value={loanMemberId} onChange={e => setLoanMemberId(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-xs font-bold">
                                         <option value="">Select Member</option>
                                         {members.map(m => <option key={m.id} value={m.id}>{m.name} (Sav: KES {m.savingsBalance.toLocaleString()})</option>)}
@@ -1419,9 +1437,11 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                                 <div className="text-[10px] font-black uppercase tracking-widest text-amber-300 flex items-center gap-1.5">
                                     <ShieldCheckIcon className="w-4 h-4" /> Super Admin Governance Only
                                 </div>
-                                <h3 className="text-base font-black mt-0.5">Assign Independent Staff SACCO Admins</h3>
+                                <h3 className="text-base font-black mt-0.5">Assign {isStandaloneSacco ? 'SACCO Officials & Admins' : 'Independent Staff SACCO Admins'}</h3>
                                 <p className="text-[11px] text-slate-300 mt-0.5">
-                                    School Admins do NOT access Staff SACCO automatically. Grant access only to elected SACCO officials below.
+                                    {isStandaloneSacco
+                                        ? 'Grant SACCO governance access to elected Chairperson, Treasurer, Secretary, or Credit Committee officials.'
+                                        : 'School Admins do NOT access Staff SACCO automatically. Grant access only to elected SACCO officials below.'}
                                 </p>
                             </div>
                             <button
@@ -1475,7 +1495,7 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                             <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <h4 className="text-[11px] font-black uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-                                        Grant Access to School Staff Member
+                                        {isStandaloneSacco ? 'Grant Access to SACCO Official' : 'Grant Access to School Staff Member'}
                                     </h4>
                                     <select
                                         value={selectedAdminRoleTitle}
