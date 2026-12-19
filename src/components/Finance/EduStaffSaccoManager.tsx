@@ -83,7 +83,7 @@ export interface EduSaccoLoan {
     amountPaid: number;
     balanceRemaining: number;
     guarantors: EduSaccoGuarantor[];
-    status: 'pending_approval' | 'active' | 'cleared' | 'rejected';
+    status: 'pending_approval' | 'credit_committee' | 'approved_pending_disbursement' | 'active' | 'cleared' | 'rejected';
     disbursementMode?: 'cash' | 'bank' | 'mpesa' | 'ncba';
     disbursementRef?: string;
     disbursedAt?: string;
@@ -93,6 +93,14 @@ export interface EduSaccoLoan {
     collateralDescription?: string;
     collateralValue?: number;
     latePenaltyRatePct?: number;
+    approvalHistory?: Array<{
+        stage: string;
+        action: 'submitted' | 'appraised' | 'committee_approved' | 'disbursed' | 'rejected';
+        actor: string;
+        notes?: string;
+        timestamp: string;
+    }>;
+    rejectionReason?: string;
     createdAt: string;
 }
 
@@ -373,6 +381,10 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
     const [loanCollateralValue, setLoanCollateralValue] = useState<number>(0);
     const [loanLatePenaltyPct, setLoanLatePenaltyPct] = useState<number>(5);
     const [scheduleLoan, setScheduleLoan] = useState<EduSaccoLoan | null>(null);
+    const [stageModalLoan, setStageModalLoan] = useState<EduSaccoLoan | null>(null);
+    const [stageNotes, setStageNotes] = useState('');
+    const [stageDisbMode, setStageDisbMode] = useState<'mpesa' | 'ncba' | 'bank' | 'cash'>('mpesa');
+    const [stageDisbRef, setStageDisbRef] = useState('');
     const [isQrPosterOpen, setIsQrPosterOpen] = useState(false);
     const [stkBusyId, setStkBusyId] = useState<string | null>(null);
 
@@ -731,6 +743,15 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
             collateralDescription: loanCollateralDesc.trim() || undefined,
             collateralValue: loanCollateralType !== 'none' ? Math.max(0, Number(loanCollateralValue) || 0) : 0,
             latePenaltyRatePct: Math.max(0, Number(loanLatePenaltyPct) || 5),
+            approvalHistory: [
+                {
+                    stage: 'Stage 1: Application Submitted',
+                    action: 'submitted',
+                    actor: currentUser?.name || 'Loan Officer',
+                    notes: `Applied for KES ${loanPrincipal.toLocaleString()} (${months} months)`,
+                    timestamp: new Date().toISOString(),
+                },
+            ],
             createdAt: new Date().toISOString()
         };
 
@@ -750,23 +771,112 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
             }, 0);
     };
 
-    const handleApproveAndDisburseLoan = async (loan: EduSaccoLoan) => {
-        const pendingGuarantors = (loan.guarantors || []).filter(g => g.status === 'pending');
-        if (pendingGuarantors.length > 0) {
-            const proceed = window.confirm(
-                `${pendingGuarantors.length} guarantor(s) (${pendingGuarantors.map(g => g.memberName).join(', ')}) have not yet confirmed via OTP. Override as SACCO Committee and approve anyway?`
-            );
-            if (!proceed) return;
-        }
+    const handleAdvanceLoanStage = async (loan: EduSaccoLoan, decision: 'advance' | 'reject') => {
         const nowIso = new Date().toISOString();
-        const ref = `DISB-${Date.now().toString().slice(-6)}`;
+        const actor = currentUser?.name || 'SACCO Official';
+        const history = Array.isArray(loan.approvalHistory) ? [...loan.approvalHistory] : [];
+        const mem = members.find(m => m.id === loan.memberId);
+
+        if (decision === 'reject') {
+            const reason = stageNotes.trim() || 'Declined during loan approval review';
+            const rejected: EduSaccoLoan = {
+                ...loan,
+                status: 'rejected',
+                rejectionReason: reason,
+                approvalHistory: [
+                    ...history,
+                    { stage: 'Loan Rejected', action: 'rejected', actor, notes: reason, timestamp: nowIso },
+                ],
+            };
+            await persistLoans(loans.map(l => (l.id === loan.id ? rejected : l)), rejected);
+            if (mem?.phoneNumber && onSendSms) {
+                onSendSms(mem.phoneNumber, `${institution.name} ${saccoLabel}: Your ${loan.productName} application for KES ${loan.principal.toLocaleString()} was not approved. Reason: ${reason}.`, smsConfig || institution.smsConfig, 1, instId).catch(() => {});
+            }
+            onLogAction?.(`Rejected SACCO loan for ${loan.memberName} (${reason})`);
+            showBanner('error', `Loan application for ${loan.memberName} rejected.`);
+            setStageModalLoan(null);
+            setStageNotes('');
+            return;
+        }
+
+        if (loan.status === 'pending_approval') {
+            // Stage 1 -> Stage 2: Credit Committee Review
+            const nextLoan: EduSaccoLoan = {
+                ...loan,
+                status: 'credit_committee',
+                approvalHistory: [
+                    ...history,
+                    {
+                        stage: 'Stage 1: Loan Officer Appraisal',
+                        action: 'appraised',
+                        actor,
+                        notes: stageNotes.trim() || 'KYC, savings/collateral, and eligibility verified.',
+                        timestamp: nowIso,
+                    },
+                ],
+            };
+            await persistLoans(loans.map(l => (l.id === loan.id ? nextLoan : l)), nextLoan);
+            onLogAction?.(`Appraised SACCO loan for ${loan.memberName} — forwarded to Credit Committee`);
+            showBanner('success', `Stage 1 complete: ${loan.memberName}'s loan forwarded to Credit Committee.`);
+            setStageModalLoan(nextLoan);
+            setStageNotes('');
+            return;
+        }
+
+        if (loan.status === 'credit_committee') {
+            // Stage 2 -> Stage 3: Approved, Pending Treasury Disbursement
+            const pendingGuarantors = (loan.guarantors || []).filter(g => g.status === 'pending');
+            if (pendingGuarantors.length > 0) {
+                const proceed = window.confirm(
+                    `${pendingGuarantors.length} guarantor(s) (${pendingGuarantors.map(g => g.memberName).join(', ')}) have not yet confirmed via OTP. Override as Credit Committee and approve anyway?`
+                );
+                if (!proceed) return;
+            }
+            const nextLoan: EduSaccoLoan = {
+                ...loan,
+                status: 'approved_pending_disbursement',
+                approvedBy: actor,
+                approvalHistory: [
+                    ...history,
+                    {
+                        stage: 'Stage 2: Credit Committee Approval',
+                        action: 'committee_approved',
+                        actor,
+                        notes: stageNotes.trim() || 'Approved by Credit Committee for treasury disbursement.',
+                        timestamp: nowIso,
+                    },
+                ],
+            };
+            await persistLoans(loans.map(l => (l.id === loan.id ? nextLoan : l)), nextLoan);
+            if (mem?.phoneNumber && onSendSms) {
+                onSendSms(mem.phoneNumber, `${institution.name} ${saccoLabel}: Great news! Your ${loan.productName} of KES ${loan.principal.toLocaleString()} has been APPROVED by the Credit Committee and queued for disbursement.`, smsConfig || institution.smsConfig, 1, instId).catch(() => {});
+            }
+            onLogAction?.(`Credit Committee approved SACCO loan for ${loan.memberName} (KES ${loan.principal.toLocaleString()})`);
+            showBanner('success', `Stage 2 complete: Loan approved & queued for Treasury Disbursement.`);
+            setStageModalLoan(nextLoan);
+            setStageNotes('');
+            return;
+        }
+
+        // Stage 3 -> Active: Disburse Funds
+        const ref = stageDisbRef.trim() || `DISB-${Date.now().toString().slice(-6)}`;
         const activeLoan: EduSaccoLoan = {
             ...loan,
             status: 'active',
-            disbursementMode: 'mpesa',
+            disbursementMode: stageDisbMode,
             disbursementRef: ref,
             disbursedAt: nowIso,
-            approvedBy: currentUser?.name || 'SACCO Committee'
+            approvedBy: loan.approvedBy || actor,
+            approvalHistory: [
+                ...history,
+                {
+                    stage: 'Stage 3: Treasury Disbursement',
+                    action: 'disbursed',
+                    actor,
+                    notes: stageNotes.trim() || `Disbursed via ${stageDisbMode.toUpperCase()} (Ref: ${ref})`,
+                    timestamp: nowIso,
+                },
+            ],
         };
         await persistLoans(loans.map(l => (l.id === loan.id ? activeLoan : l)), activeLoan);
         await persistTx({
@@ -777,13 +887,27 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
             memberNumber: loan.memberNumber,
             type: 'loan_disbursement',
             amount: loan.principal,
-            mode: 'mpesa',
+            mode: stageDisbMode,
             reference: ref,
             notes: `${loan.productName} Disbursed (${loan.months} months)`,
-            recordedBy: currentUser?.name || 'SACCO Committee',
+            recordedBy: actor,
             createdAt: nowIso
         });
-        showBanner('success', `Approved & disbursed KES ${loan.principal.toLocaleString()} to ${loan.memberName} (Ref: ${ref}).`);
+        if (mem?.phoneNumber && onSendSms) {
+            onSendSms(mem.phoneNumber, `${institution.name} ${saccoLabel}: KES ${loan.principal.toLocaleString()} has been disbursed via ${stageDisbMode.toUpperCase()} (Ref: ${ref}). Monthly installment: KES ${loan.monthlyInstallment.toLocaleString()}.`, smsConfig || institution.smsConfig, 1, instId).catch(() => {});
+        }
+        onLogAction?.(`Disbursed SACCO loan KES ${loan.principal.toLocaleString()} to ${loan.memberName} (${ref})`);
+        showBanner('success', `Stage 3 complete: Disbursed KES ${loan.principal.toLocaleString()} to ${loan.memberName} (Ref: ${ref}).`);
+        setStageModalLoan(null);
+        setStageNotes('');
+        setStageDisbRef('');
+    };
+
+    const handleApproveAndDisburseLoan = async (loan: EduSaccoLoan) => {
+        setStageModalLoan(loan);
+        setStageNotes('');
+        setStageDisbMode('mpesa');
+        setStageDisbRef('');
     };
 
     const handleRecordRepayment = async (e: React.FormEvent) => {
@@ -1238,9 +1362,25 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                                         <td className="p-3 font-black text-amber-600">KES {l.balanceRemaining.toLocaleString()}</td>
                                         <td className="p-3">
                                             <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
-                                                l.status === 'active' ? 'bg-indigo-100 text-indigo-700' : l.status === 'cleared' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
+                                                l.status === 'active'
+                                                    ? 'bg-indigo-100 text-indigo-700'
+                                                    : l.status === 'cleared'
+                                                        ? 'bg-emerald-100 text-emerald-700'
+                                                        : l.status === 'rejected'
+                                                            ? 'bg-rose-100 text-rose-700'
+                                                            : l.status === 'approved_pending_disbursement'
+                                                                ? 'bg-teal-100 text-teal-800'
+                                                                : l.status === 'credit_committee'
+                                                                    ? 'bg-violet-100 text-violet-800'
+                                                                    : 'bg-amber-100 text-amber-800'
                                             }`}>
-                                                {String(l.status || 'pending_approval').replace('_', ' ')}
+                                                {l.status === 'pending_approval'
+                                                    ? 'Stage 1: Appraisal'
+                                                    : l.status === 'credit_committee'
+                                                        ? 'Stage 2: Committee'
+                                                        : l.status === 'approved_pending_disbursement'
+                                                            ? 'Stage 3: Disbursement'
+                                                            : String(l.status || 'pending_approval').replace(/_/g, ' ')}
                                             </span>
                                         </td>
                                         <td className="p-3 text-right space-x-1.5 whitespace-nowrap">
@@ -1251,13 +1391,23 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                                             >
                                                 Schedule
                                             </button>
-                                            {l.status === 'pending_approval' && (
+                                            {(l.status === 'pending_approval' || l.status === 'credit_committee' || l.status === 'approved_pending_disbursement') && (
                                                 <button
                                                     type="button"
                                                     onClick={() => handleApproveAndDisburseLoan(l)}
-                                                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[10px] uppercase cursor-pointer"
+                                                    className={`px-3 py-1.5 rounded-lg text-white font-black text-[10px] uppercase cursor-pointer ${
+                                                        l.status === 'approved_pending_disbursement'
+                                                            ? 'bg-emerald-600 hover:bg-emerald-500'
+                                                            : l.status === 'credit_committee'
+                                                                ? 'bg-violet-600 hover:bg-violet-500'
+                                                                : 'bg-amber-600 hover:bg-amber-500'
+                                                    }`}
                                                 >
-                                                    Approve &amp; Disburse
+                                                    {l.status === 'pending_approval'
+                                                        ? '1. Appraise'
+                                                        : l.status === 'credit_committee'
+                                                            ? '2. Committee Approve'
+                                                            : '3. Disburse Funds'}
                                                 </button>
                                             )}
                                             {l.status === 'active' && (
@@ -1695,6 +1845,123 @@ export const EduStaffSaccoManager: React.FC<EduStaffSaccoManagerProps> = ({
                     </div>
                 </div>
             )}
+
+            {/* 3-STAGE LOAN APPROVAL WORKFLOW MODAL */}
+            {stageModalLoan && (() => {
+                const st = stageModalLoan.status;
+                const stageIdx = st === 'pending_approval' ? 1 : st === 'credit_committee' ? 2 : st === 'approved_pending_disbursement' ? 3 : 4;
+                return (
+                    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm" onClick={() => setStageModalLoan(null)}>
+                        <div className="bg-white dark:bg-slate-800 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-700 w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
+                            <div className="p-5 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
+                                <div>
+                                    <h3 className="text-base font-black text-slate-900 dark:text-white">Loan Approval Pipeline</h3>
+                                    <p className="text-xs text-slate-500">
+                                        {stageModalLoan.memberName} ({stageModalLoan.memberNumber}) • {stageModalLoan.productName} • KES {stageModalLoan.principal.toLocaleString()}
+                                    </p>
+                                </div>
+                                <button type="button" onClick={() => setStageModalLoan(null)} className="text-slate-400 hover:text-slate-600 cursor-pointer"><XIcon className="w-5 h-5" /></button>
+                            </div>
+
+                            <div className="p-5 overflow-y-auto space-y-5">
+                                {/* 3-Stage Stepper */}
+                                <div className="grid grid-cols-3 gap-2">
+                                    {[
+                                        { num: 1, title: 'Appraisal', sub: 'Loan Officer' },
+                                        { num: 2, title: 'Committee', sub: 'Credit Review' },
+                                        { num: 3, title: 'Disbursement', sub: 'Treasury Payout' },
+                                    ].map(step => {
+                                        const done = stageIdx > step.num;
+                                        const current = stageIdx === step.num;
+                                        return (
+                                            <div key={step.num} className={`p-3 rounded-2xl border text-center ${
+                                                done ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-300 text-emerald-700' :
+                                                current ? 'bg-indigo-50 dark:bg-indigo-950/40 border-indigo-400 text-indigo-700 dark:text-indigo-300 ring-2 ring-indigo-500/20' :
+                                                'bg-slate-50 dark:bg-slate-900/50 border-slate-200 dark:border-slate-700 text-slate-400'
+                                            }`}>
+                                                <p className="text-[10px] font-black uppercase">{done ? '✓ Done' : `Stage ${step.num}`}</p>
+                                                <p className="text-xs font-black mt-0.5">{step.title}</p>
+                                                <p className="text-[10px] opacity-80">{step.sub}</p>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+
+                                {/* Stage Action Inputs */}
+                                <div className="space-y-3">
+                                    <div>
+                                        <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">
+                                            {stageIdx === 1 ? 'Appraisal Notes (KYC, Savings / Collateral Verification)' : stageIdx === 2 ? 'Credit Committee Minute / Approval Notes' : 'Treasury Disbursement Notes'}
+                                        </label>
+                                        <textarea
+                                            rows={2}
+                                            value={stageNotes}
+                                            onChange={e => setStageNotes(e.target.value)}
+                                            placeholder="Add review notes or reason if rejecting..."
+                                            className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-xs font-semibold"
+                                        />
+                                    </div>
+
+                                    {stageIdx === 3 && (
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <div>
+                                                <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Disbursement Channel</label>
+                                                <select value={stageDisbMode} onChange={e => setStageDisbMode(e.target.value as any)} className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-xs font-bold">
+                                                    <option value="mpesa">M-Pesa B2C</option>
+                                                    <option value="ncba">NCBA Bank Transfer</option>
+                                                    <option value="bank">Bank EFT / RTGS</option>
+                                                    <option value="cash">Cash Voucher</option>
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label className="block text-[10px] font-black uppercase text-slate-400 mb-1">Disbursement Ref #</label>
+                                                <input type="text" value={stageDisbRef} onChange={e => setStageDisbRef(e.target.value)} placeholder="e.g. M-Pesa / Bank Ref" className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 text-xs font-mono font-bold" />
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                                        <button
+                                            type="button"
+                                            onClick={() => handleAdvanceLoanStage(stageModalLoan, 'advance')}
+                                            className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black uppercase cursor-pointer"
+                                        >
+                                            {stageIdx === 1
+                                                ? 'Complete Appraisal → Credit Committee'
+                                                : stageIdx === 2
+                                                    ? 'Approve Loan → Queue Disbursement'
+                                                    : 'Disburse Funds & Activate Loan'}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleAdvanceLoanStage(stageModalLoan, 'reject')}
+                                            className="py-2.5 px-4 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-black uppercase cursor-pointer"
+                                        >
+                                            Reject
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {/* Audit Trail */}
+                                {(stageModalLoan.approvalHistory || []).length > 0 && (
+                                    <div className="border-t border-slate-100 dark:border-slate-700 pt-3 space-y-2">
+                                        <p className="text-[10px] font-black uppercase text-slate-400">Approval Audit Trail</p>
+                                        {(stageModalLoan.approvalHistory || []).map((h, i) => (
+                                            <div key={i} className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-700 text-xs">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span className="font-black text-slate-800 dark:text-white">{h.stage}</span>
+                                                    <span className="text-[10px] text-slate-400">{new Date(h.timestamp).toLocaleString('en-KE')}</span>
+                                                </div>
+                                                <p className="text-[11px] text-slate-500 mt-0.5">By {h.actor}{h.notes ? ` — ${h.notes}` : ''}</p>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
 
             {/* LOAN AMORTIZATION SCHEDULE MODAL */}
             {scheduleLoan && (() => {

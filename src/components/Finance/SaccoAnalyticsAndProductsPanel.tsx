@@ -291,15 +291,23 @@ export const SaccoAnalyticsAndProductsPanel: React.FC<SaccoAnalyticsAndProductsP
         return loans
             .filter(l => l.status === 'active' && l.balanceRemaining > 0)
             .map(l => {
-                const startMs = new Date(l.disbursedAt || l.createdAt || now).getTime();
+                const startDate = new Date(l.disbursedAt || l.createdAt || now);
+                const startMs = startDate.getTime();
                 const monthsElapsed = Math.max(0, Math.floor((now - startMs) / (30 * 24 * 60 * 60 * 1000)));
                 const expectedInstallments = Math.min(l.months, monthsElapsed);
                 const expectedPaid = Math.min(l.totalRepayable, expectedInstallments * l.monthlyInstallment);
                 const arrearsAmount = Math.max(0, Math.round((expectedPaid - l.amountPaid) * 100) / 100);
+                const paidInstallments = l.monthlyInstallment > 0 ? Math.floor(l.amountPaid / l.monthlyInstallment) : 0;
+                const nextInstallmentNo = Math.min(l.months, paidInstallments + 1);
+                const dueDateObj = new Date(startDate);
+                dueDateObj.setMonth(dueDateObj.getMonth() + nextInstallmentNo);
+                const dueDateIso = dueDateObj.toISOString();
+                const maturityDateObj = new Date(startDate);
+                maturityDateObj.setMonth(maturityDateObj.getMonth() + Math.max(1, l.months));
+                const daysOverdue = Math.max(0, Math.floor((now - dueDateObj.getTime()) / (24 * 60 * 60 * 1000)));
                 const monthsBehind = l.monthlyInstallment > 0 ? Math.floor(arrearsAmount / l.monthlyInstallment) : 0;
-                const daysOverdue = monthsBehind * 30;
                 const riskTier: 'Watch (1-30d)' | 'Substandard (31-60d)' | 'Doubtful (61-90d)' | 'Loss (90+d)' | 'Current' =
-                    arrearsAmount <= 0
+                    arrearsAmount <= 0 && daysOverdue <= 0
                         ? 'Current'
                         : daysOverdue >= 90
                             ? 'Loss (90+d)'
@@ -313,6 +321,8 @@ export const SaccoAnalyticsAndProductsPanel: React.FC<SaccoAnalyticsAndProductsP
                     loan: l,
                     member,
                     phone: member?.phoneNumber || '—',
+                    dueDate: dueDateIso,
+                    maturityDate: maturityDateObj.toISOString(),
                     monthsElapsed,
                     expectedPaid,
                     arrearsAmount,
@@ -705,10 +715,11 @@ export const SaccoAnalyticsAndProductsPanel: React.FC<SaccoAnalyticsAndProductsP
                             type="button"
                             onClick={() => downloadCsv(
                                 `sacco-defaulters-${new Date().toISOString().slice(0, 10)}.csv`,
-                                ['Member No', 'Member Name', 'Phone', 'Loan Product', 'Disbursed Date', 'Expected Paid', 'Actual Paid', 'Arrears', 'Balance Remaining', 'Risk Tier', 'Guarantors'],
+                                ['Member No', 'Member Name', 'Phone', 'Loan Product', 'Disbursed Date', 'Due Date', 'Days Overdue', 'Expected Paid', 'Actual Paid', 'Arrears', 'Balance Remaining', 'Risk Tier', 'Guarantors'],
                                 defaultersList.map(d => [
                                     d.loan.memberNumber, d.loan.memberName, d.phone, d.loan.productName,
-                                    fmtDate(d.loan.disbursedAt || d.loan.createdAt), d.expectedPaid.toFixed(2),
+                                    fmtDate(d.loan.disbursedAt || d.loan.createdAt), fmtDate(d.dueDate), d.daysOverdue,
+                                    d.expectedPaid.toFixed(2),
                                     d.loan.amountPaid.toFixed(2), d.arrearsAmount.toFixed(2),
                                     d.loan.balanceRemaining.toFixed(2), d.riskTier,
                                     (d.loan.guarantors || []).map(g => g.memberName).join('; ')
@@ -725,6 +736,8 @@ export const SaccoAnalyticsAndProductsPanel: React.FC<SaccoAnalyticsAndProductsP
                                 <tr className="bg-slate-50 dark:bg-slate-900/50 text-left text-[10px] uppercase text-slate-500 border-b border-slate-200 dark:border-slate-700">
                                     <th className="py-3 px-4">Member</th>
                                     <th className="py-3 px-3">Loan Product</th>
+                                    <th className="py-3 px-3">Due Date</th>
+                                    <th className="py-3 px-3 text-center">Days Overdue</th>
                                     <th className="py-3 px-3 text-right">Expected Paid</th>
                                     <th className="py-3 px-3 text-right">Actual Paid</th>
                                     <th className="py-3 px-3 text-right">Arrears</th>
@@ -736,7 +749,7 @@ export const SaccoAnalyticsAndProductsPanel: React.FC<SaccoAnalyticsAndProductsP
                             <tbody className="divide-y divide-slate-100 dark:divide-slate-700/60">
                                 {defaultersList.length === 0 ? (
                                     <tr>
-                                        <td colSpan={8} className="py-12 text-center text-slate-500">
+                                        <td colSpan={10} className="py-12 text-center text-slate-500">
                                             <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
                                             No overdue loans or defaulters found.
                                         </td>
@@ -751,6 +764,23 @@ export const SaccoAnalyticsAndProductsPanel: React.FC<SaccoAnalyticsAndProductsP
                                             <td className="py-3 px-3">
                                                 <p className="font-semibold text-slate-800 dark:text-slate-200">{d.loan.productName}</p>
                                                 <p className="text-[10px] text-slate-400">Disbursed {fmtDate(d.loan.disbursedAt || d.loan.createdAt)}</p>
+                                            </td>
+                                            <td className="py-3 px-3 whitespace-nowrap">
+                                                <p className="font-bold text-slate-800 dark:text-slate-200">{fmtDate(d.dueDate)}</p>
+                                                <p className="text-[10px] text-slate-400">Matures {fmtDate(d.maturityDate)}</p>
+                                            </td>
+                                            <td className="py-3 px-3 text-center whitespace-nowrap">
+                                                <span className={`px-2.5 py-1 rounded-full text-[11px] font-black ${
+                                                    d.daysOverdue <= 0
+                                                        ? 'bg-emerald-100 text-emerald-700'
+                                                        : d.daysOverdue >= 90
+                                                            ? 'bg-rose-100 text-rose-700'
+                                                            : d.daysOverdue >= 30
+                                                                ? 'bg-amber-100 text-amber-800'
+                                                                : 'bg-yellow-100 text-yellow-800'
+                                                }`}>
+                                                    {d.daysOverdue > 0 ? `${d.daysOverdue}d` : 'On Time'}
+                                                </span>
                                             </td>
                                             <td className="py-3 px-3 text-right font-mono">{fmtKES(d.expectedPaid)}</td>
                                             <td className="py-3 px-3 text-right font-mono text-emerald-600">{fmtKES(d.loan.amountPaid)}</td>

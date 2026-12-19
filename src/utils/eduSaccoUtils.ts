@@ -138,7 +138,7 @@ export const normalizeSaccoLoan = (raw: any, fallbackInstId = 'default_inst'): a
         amountPaid,
         balanceRemaining,
         guarantors,
-        status: (raw.status || 'pending_approval') as 'pending_approval' | 'active' | 'cleared' | 'rejected',
+        status: (raw.status || 'pending_approval') as 'pending_approval' | 'credit_committee' | 'approved_pending_disbursement' | 'active' | 'cleared' | 'rejected',
         disbursementMode: raw.disbursementMode ?? raw.disbursement_mode ?? undefined,
         disbursementRef: raw.disbursementRef ?? raw.disbursement_ref ?? undefined,
         disbursedAt: raw.disbursedAt ?? raw.disbursed_at ?? undefined,
@@ -147,6 +147,8 @@ export const normalizeSaccoLoan = (raw: any, fallbackInstId = 'default_inst'): a
         collateralDescription: raw.collateralDescription ?? raw.collateral_description ?? undefined,
         collateralValue: Math.max(0, parseSaccoNum(raw.collateralValue ?? raw.collateral_value, 0)),
         latePenaltyRatePct: Math.max(0, parseSaccoNum(raw.latePenaltyRatePct ?? raw.late_penalty_rate_pct, 5)),
+        approvalHistory: Array.isArray(raw.approvalHistory) ? raw.approvalHistory : Array.isArray(raw.approval_history) ? raw.approval_history : [],
+        rejectionReason: raw.rejectionReason ?? raw.rejection_reason ?? undefined,
         purpose: raw.purpose ?? undefined,
         createdAt: String(raw.createdAt || raw.created_at || new Date().toISOString()),
     };
