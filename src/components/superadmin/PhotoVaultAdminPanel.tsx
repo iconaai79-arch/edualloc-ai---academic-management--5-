@@ -23,6 +23,22 @@ export const PhotoVaultAdminPanel: React.FC<Props> = ({ photographers, onFlash }
     const [grantPlanId, setGrantPlanId] = useState<string>('');
     const [grantCycle, setGrantCycle] = useState<'monthly' | 'annual'>('monthly');
     const [granting, setGranting] = useState(false);
+    const [testingStorage, setTestingStorage] = useState(false);
+    const [storageTestResult, setStorageTestResult] = useState<Awaited<ReturnType<typeof photoVaultService.testStorage>> | null>(null);
+
+    const handleTestStorage = async () => {
+        setTestingStorage(true);
+        setStorageTestResult(null);
+        try {
+            const res = await photoVaultService.testStorage();
+            setStorageTestResult(res);
+            onFlash?.(res.ok ? 'ok' : 'err', res.ok ? 'R2 / S3 storage connection passed all checks!' : (res.results?.[0]?.errorCode ? `Storage test failed: ${res.results[0].errorCode}` : 'Storage connection test failed.'));
+        } catch (err: any) {
+            onFlash?.('err', err?.message || 'Could not run storage test.');
+        } finally {
+            setTestingStorage(false);
+        }
+    };
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -169,6 +185,55 @@ export const PhotoVaultAdminPanel: React.FC<Props> = ({ photographers, onFlash }
                             )}
                         </div>
                     </div>
+                    {m.providerConfigured && (
+                        <button
+                            type="button"
+                            disabled={testingStorage}
+                            onClick={handleTestStorage}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 text-white text-[11px] font-black uppercase tracking-wider disabled:opacity-50 shrink-0"
+                        >
+                            <Server className="w-3.5 h-3.5" />
+                            {testingStorage ? 'Testing R2...' : 'Test R2 Connection'}
+                        </button>
+                    )}
+                </div>
+            )}
+
+            {/* Live R2 / S3 Diagnostic Output */}
+            {storageTestResult && (
+                <div className="space-y-2">
+                    {storageTestResult.results.map((r, idx) => (
+                        <div key={idx} className={`p-4 rounded-2xl border text-xs space-y-2 ${
+                            r.ok
+                                ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800'
+                                : 'bg-rose-50/80 dark:bg-rose-950/30 border-rose-300 dark:border-rose-800'
+                        }`}>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="font-black text-slate-900 dark:text-white">
+                                    {r.ok ? 'PASS' : 'FAIL'} — {r.provider} ({r.bucket})
+                                </p>
+                                <button type="button" onClick={() => setStorageTestResult(null)} className="text-[10px] font-bold text-slate-500 hover:text-slate-900">Dismiss</button>
+                            </div>
+                            <div className="flex flex-wrap gap-3 text-[11px] font-mono text-slate-700 dark:text-slate-300">
+                                <span>PUT: <b>{r.putStatus ?? '—'}</b></span>
+                                <span>GET: <b>{r.getStatus ?? '—'}</b></span>
+                                <span>DELETE: <b>{r.deleteStatus ?? '—'}</b></span>
+                                <span>CORS: <b>{r.corsOriginHeader || 'missing'}</b></span>
+                                <span>KeyLen: <b>{r.accessKeyLength}</b></span>
+                                <span>SecretLen: <b>{r.secretKeyLength}</b></span>
+                            </div>
+                            {(r.errorCode || r.errorMessage) && (
+                                <p className="text-[11px] font-mono text-rose-700 dark:text-rose-300">
+                                    {r.errorCode ? `${r.errorCode}: ` : ''}{r.errorMessage}
+                                </p>
+                            )}
+                            {r.hint && (
+                                <p className={`text-[11px] font-bold ${r.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-800 dark:text-rose-200'}`}>
+                                    {r.hint}
+                                </p>
+                            )}
+                        </div>
+                    ))}
                 </div>
             )}
 

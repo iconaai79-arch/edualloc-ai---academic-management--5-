@@ -429,4 +429,28 @@ export const photoVaultService = {
         const data = await vaultPost<any>('toggle_favorite', { slug, fileId, isFavorite });
         return data.file;
     },
+
+    async testStorage(): Promise<{
+        ok: boolean;
+        hint?: string;
+        results: Array<{
+            provider: string;
+            mode: string;
+            bucket: string;
+            endpoint: string;
+            region: string;
+            accessKeyLength: number;
+            secretKeyLength: number;
+            putStatus: number | null;
+            getStatus: number | null;
+            deleteStatus: number | null;
+            corsOriginHeader: string | null;
+            errorCode: string | null;
+            errorMessage: string | null;
+            hint: string | null;
+            ok: boolean;
+        }>;
+    }> {
+        return vaultPost('test_storage', {});
+    },
 };

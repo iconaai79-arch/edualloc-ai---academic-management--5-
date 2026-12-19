@@ -174,11 +174,13 @@ interface S3Config {
     publicBaseUrl?: string;
 }
 
+const cleanEnv = (val?: string) => (val || '').trim().replace(/^["']|["']$/g, '').trim();
+
 const getVaultS3Config = (preferredClass?: string): S3Config | null => {
-    const r2Account = process.env.R2_ACCOUNT_ID?.trim();
-    const r2Key = process.env.R2_ACCESS_KEY_ID?.trim();
-    const r2Secret = process.env.R2_SECRET_ACCESS_KEY?.trim();
-    const r2Bucket = (process.env.R2_VAULT_BUCKET || process.env.R2_BUCKET_NAME || '').trim();
+    const r2Account = cleanEnv(process.env.R2_ACCOUNT_ID);
+    const r2Key = cleanEnv(process.env.R2_ACCESS_KEY_ID);
+    const r2Secret = cleanEnv(process.env.R2_SECRET_ACCESS_KEY);
+    const r2Bucket = cleanEnv(process.env.R2_VAULT_BUCKET || process.env.R2_BUCKET_NAME);
     const r2Cfg: S3Config | null = (r2Account && r2Key && r2Secret && r2Bucket)
         ? {
             provider: 'r2',
@@ -188,24 +190,24 @@ const getVaultS3Config = (preferredClass?: string): S3Config | null => {
             region: 'auto',
             accessKeyId: r2Key,
             secretAccessKey: r2Secret,
-            publicBaseUrl: process.env.R2_PUBLIC_BASE_URL?.trim().replace(/\/$/, ''),
+            publicBaseUrl: cleanEnv(process.env.R2_PUBLIC_BASE_URL).replace(/\/$/, '') || undefined,
         }
         : null;
 
-    const s3Endpoint = process.env.VAULT_S3_ENDPOINT?.trim().replace(/\/$/, '');
-    const s3Key = process.env.VAULT_S3_ACCESS_KEY?.trim();
-    const s3Secret = process.env.VAULT_S3_SECRET_KEY?.trim();
-    const s3Bucket = process.env.VAULT_S3_BUCKET?.trim();
+    const s3Endpoint = cleanEnv(process.env.VAULT_S3_ENDPOINT).replace(/\/$/, '');
+    const s3Key = cleanEnv(process.env.VAULT_S3_ACCESS_KEY);
+    const s3Secret = cleanEnv(process.env.VAULT_S3_SECRET_KEY);
+    const s3Bucket = cleanEnv(process.env.VAULT_S3_BUCKET);
     const b2Cfg: S3Config | null = (s3Endpoint && s3Key && s3Secret && s3Bucket)
         ? {
             provider: 's3',
             providerLabel: s3Endpoint.includes('backblazeb2') ? 'Backblaze B2 (S3)' : 'S3-Compatible Object Storage',
             endpoint: s3Endpoint,
             bucket: s3Bucket,
-            region: process.env.VAULT_S3_REGION?.trim() || 'us-east-1',
+            region: cleanEnv(process.env.VAULT_S3_REGION) || 'us-east-1',
             accessKeyId: s3Key,
             secretAccessKey: s3Secret,
-            publicBaseUrl: process.env.VAULT_PUBLIC_BASE_URL?.trim().replace(/\/$/, ''),
+            publicBaseUrl: cleanEnv(process.env.VAULT_PUBLIC_BASE_URL).replace(/\/$/, '') || undefined,
         }
         : null;
 
@@ -783,6 +785,123 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             res.setHeader('Content-Disposition', `inline; filename="${file.file_name.replace(/"/g, '')}"`);
             res.setHeader('Cache-Control', 'private, max-age=3600');
             return res.status(200).send(buf);
+        }
+
+        // -------------------------------------------------------------------
+        // POST: Super Admin — Live R2 / S3 Connection & Permission Diagnostic
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'test_storage') {
+            const r2Cfg = getVaultS3Config('r2_standard');
+            const b2Cfg = getVaultS3Config('b2_archive');
+            const targets: S3Config[] = [];
+            if (r2Cfg) targets.push(r2Cfg);
+            if (b2Cfg && (!r2Cfg || b2Cfg.endpoint !== r2Cfg.endpoint || b2Cfg.bucket !== r2Cfg.bucket)) {
+                targets.push(b2Cfg);
+            }
+
+            if (targets.length === 0) {
+                return res.status(200).json({
+                    ok: false,
+                    results: [],
+                    hint: 'No R2 or S3 credentials are configured in the server environment yet.',
+                });
+            }
+
+            const parseXmlTag = (xml: string, tag: string) => {
+                const m = xml.match(new RegExp(`<${tag}>([^<]*)</${tag}>`, 'i'));
+                return m ? m[1].trim() : null;
+            };
+
+            const results: any[] = [];
+            for (const cfg of targets) {
+                const testKey = `vault/_healthcheck/ping_${Date.now()}.txt`;
+                const out: any = {
+                    provider: cfg.providerLabel,
+                    mode: cfg.provider,
+                    bucket: cfg.bucket,
+                    endpoint: cfg.endpoint,
+                    region: cfg.region,
+                    accessKeyLength: cfg.accessKeyId.length,
+                    secretKeyLength: cfg.secretAccessKey.length,
+                    putStatus: null,
+                    getStatus: null,
+                    deleteStatus: null,
+                    corsOriginHeader: null,
+                    errorCode: null,
+                    errorMessage: null,
+                    hint: null,
+                    ok: false,
+                };
+
+                try {
+                    // 1. Check OPTIONS CORS preflight
+                    const optRes = await fetch(`${cfg.endpoint}/${encodeRfc3986(cfg.bucket)}/${testKey}`, {
+                        method: 'OPTIONS',
+                        headers: {
+                            Origin: 'https://portal.eduai.co.ke',
+                            'Access-Control-Request-Method': 'PUT',
+                            'Access-Control-Request-Headers': 'content-type',
+                        },
+                    }).catch(() => null);
+                    out.corsOriginHeader = optRes?.headers.get('access-control-allow-origin') || null;
+
+                    // 2. Test signed PUT
+                    const putUrl = signS3PresignedUrl(cfg, 'PUT', testKey, 120);
+                    const putRes = await fetch(putUrl, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'text/plain' },
+                        body: 'eduai-vault-healthcheck',
+                    });
+                    out.putStatus = putRes.status;
+
+                    if (!putRes.ok) {
+                        const xml = await putRes.text().catch(() => '');
+                        out.errorCode = parseXmlTag(xml, 'Code');
+                        out.errorMessage = parseXmlTag(xml, 'Message') || xml.slice(0, 200);
+                        if (out.errorCode === 'SignatureDoesNotMatch') {
+                            out.hint = 'Secret Access Key does not match Access Key ID. Copy the 64-character Secret Access Key from Cloudflare (NOT the 40-char Token value), save it in env vars, and redeploy.';
+                        } else if (out.errorCode === 'AccessDenied' || out.errorCode === 'Unauthorized') {
+                            out.hint = 'Token does not have Object Read & Write permission for this bucket. Create or edit the token in R2 → Manage R2 API Tokens → Object Read & Write on this bucket.';
+                        } else if (out.errorCode === 'NoSuchBucket') {
+                            out.hint = `Bucket "${cfg.bucket}" was not found under this account. Check R2_VAULT_BUCKET spelling.`;
+                        } else if (out.errorCode === 'InvalidAccessKeyId') {
+                            out.hint = 'Access Key ID was rejected. Check R2_ACCESS_KEY_ID matches the exact token Access Key ID.';
+                        } else {
+                            out.hint = `Cloud storage rejected PUT with HTTP ${putRes.status}. Check errorCode/errorMessage above.`;
+                        }
+                        results.push(out);
+                        continue;
+                    }
+
+                    // 3. Test signed GET
+                    const getUrl = signS3PresignedUrl(cfg, 'GET', testKey, 120);
+                    const getRes = await fetch(getUrl, { method: 'GET' });
+                    out.getStatus = getRes.status;
+
+                    // 4. Clean up temporary healthcheck file
+                    const delUrl = signS3PresignedUrl(cfg, 'DELETE', testKey, 120);
+                    const delRes = await fetch(delUrl, { method: 'DELETE' }).catch(() => null);
+                    out.deleteStatus = delRes?.status ?? null;
+
+                    out.ok = putRes.ok && getRes.ok;
+                    if (out.ok && !out.corsOriginHeader) {
+                        out.hint = 'Server PUT/GET succeeded! Add a CORS policy allowing https://portal.eduai.co.ke for browser uploads.';
+                    } else if (out.ok) {
+                        out.hint = 'PUT, GET, DELETE, and CORS preflight all passed! Direct browser uploads are ready.';
+                    }
+                } catch (netErr: any) {
+                    out.errorCode = 'NetworkError';
+                    out.errorMessage = netErr?.message || String(netErr);
+                    out.hint = 'Could not reach the storage endpoint from the server.';
+                }
+
+                results.push(out);
+            }
+
+            return res.status(200).json({
+                ok: results.every(r => r.ok),
+                results,
+            });
         }
 
         // -------------------------------------------------------------------
