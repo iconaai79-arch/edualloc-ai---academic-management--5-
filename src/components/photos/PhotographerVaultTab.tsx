@@ -49,6 +49,7 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
         clientPhone: '',
         folderType: 'client_delivery' as 'client_delivery' | 'raw_backup',
         accessPin: '',
+        unlockFeeKes: '',
         isShared: true,
     });
     const [creatingFolder, setCreatingFolder] = useState(false);
@@ -132,10 +133,11 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                 clientPhone: newFolder.clientPhone || undefined,
                 folderType: newFolder.folderType,
                 accessPin: newFolder.accessPin || undefined,
+                unlockFeeKes: newFolder.unlockFeeKes ? Number(newFolder.unlockFeeKes) : 0,
                 isShared: newFolder.isShared,
             });
             setShowNewFolder(false);
-            setNewFolder({ name: '', clientName: '', clientPhone: '', folderType: 'client_delivery', accessPin: '', isShared: true });
+            setNewFolder({ name: '', clientName: '', clientPhone: '', folderType: 'client_delivery', accessPin: '', unlockFeeKes: '', isShared: true });
             onFlash('ok', `Folder "${created.name}" created in your Cloud Vault.`);
             await loadVault();
             setSelectedFolder(created);
@@ -214,7 +216,7 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
     };
 
     const copyClientLink = (slug: string) => {
-        const url = `${window.location.origin}/api/photo-vault?action=public_gallery&slug=${encodeURIComponent(slug)}`;
+        const url = `${window.location.origin}/?view=vault&slug=${encodeURIComponent(slug)}`;
         navigator.clipboard.writeText(url);
         setCopiedSlug(slug);
         window.setTimeout(() => setCopiedSlug(null), 2000);
@@ -403,6 +405,11 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                             <input className="form-input w-full rounded-xl mt-1 text-xs" placeholder="e.g. 4820"
                                 value={newFolder.accessPin} onChange={e => setNewFolder({ ...newFolder, accessPin: e.target.value })} />
                         </label>
+                        <label className="block">
+                            <span className="text-[10px] font-black uppercase text-slate-500">Balance Lock Fee (KES, Optional)</span>
+                            <input type="number" min={0} className="form-input w-full rounded-xl mt-1 text-xs" placeholder="0 = Free download"
+                                value={newFolder.unlockFeeKes} onChange={e => setNewFolder({ ...newFolder, unlockFeeKes: e.target.value })} />
+                        </label>
                     </div>
                     <div className="flex items-center justify-between">
                         <label className="flex items-center gap-2 text-xs">
@@ -457,6 +464,13 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                                         <span className="inline-flex items-center gap-1 text-slate-400 font-bold"><Lock className="w-3 h-3" /> Private</span>
                                     )}
                                     {f.accessPin && <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-mono">PIN: {f.accessPin}</span>}
+                                    {Number(f.unlockFeeKes || 0) > 0 && (
+                                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-black uppercase ${
+                                            f.isPaymentUnlocked ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
+                                        }`}>
+                                            {f.isPaymentUnlocked ? `Paid ${fmt(f.unlockFeeKes || 0)}` : `Pay-Lock: ${fmt(f.unlockFeeKes || 0)}`}
+                                        </span>
+                                    )}
                                 </div>
                             </div>
 

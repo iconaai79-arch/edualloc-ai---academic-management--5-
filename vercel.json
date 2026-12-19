@@ -78,6 +78,10 @@
     {
       "path": "/api/photo-marketplace?action=cron_purge_expired",
       "schedule": "0 2 * * *"
+    },
+    {
+      "path": "/api/photo-vault?action=cron_renew_and_notify",
+      "schedule": "0 3 * * *"
     }
   ]
 }

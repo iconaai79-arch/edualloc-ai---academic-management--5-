@@ -54,6 +54,9 @@ export interface PhotoVaultFolder {
     accessPin?: string | null;
     isShared: boolean;
     sourceEventId?: string | null;
+    unlockFeeKes?: number;
+    isPaymentUnlocked?: boolean;
+    paymentRef?: string | null;
     fileCount: number;
     totalBytes: number;
     createdAt: string;
@@ -157,6 +160,9 @@ const mapFolder = (r: any): PhotoVaultFolder => ({
     accessPin: r.access_pin || null,
     isShared: Boolean(r.is_shared),
     sourceEventId: r.source_event_id || null,
+    unlockFeeKes: Number(r.unlock_fee_kes || 0),
+    isPaymentUnlocked: r.is_payment_unlocked !== false,
+    paymentRef: r.payment_ref || null,
     fileCount: Number(r.file_count || 0),
     totalBytes: Number(r.total_bytes || 0),
     createdAt: r.created_at,
@@ -257,6 +263,7 @@ export const photoVaultService = {
         folderType?: 'client_delivery' | 'raw_backup' | 'event_archive';
         accessPin?: string;
         isShared?: boolean;
+        unlockFeeKes?: number;
     }): Promise<PhotoVaultFolder> {
         const data = await vaultPost<any>('folder_create', params);
         return mapFolder(data.folder);
@@ -340,5 +347,13 @@ export const photoVaultService = {
             archivedCount: Number(data.archivedCount || 0),
             archivedBytes: Number(data.archivedBytes || 0),
         };
+    },
+
+    async getPublicGallery(slug: string, pin?: string): Promise<any> {
+        return vaultGet<any>('public_gallery', { slug, pin });
+    },
+
+    async unlockPublicGallery(slug: string, paymentRef: string, clientPhone?: string): Promise<any> {
+        return vaultPost<any>('unlock_gallery', { slug, paymentRef, clientPhone });
     },
 };

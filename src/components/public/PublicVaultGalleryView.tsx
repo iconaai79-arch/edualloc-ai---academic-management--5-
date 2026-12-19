@@ -1,0 +1,263 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Camera, Cloud, Download, FileCode, FileImage, Lock, Phone, ShieldCheck, Unlock } from 'lucide-react';
+import { photoVaultService } from '../../services/photoVaultService';
+
+interface Props {
+    slug: string;
+}
+
+const fmt = (n: number) => `KES ${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+
+const fmtBytes = (bytes: number) => {
+    if (bytes >= 1073741824) return `${(bytes / 1073741824).toFixed(2)} GB`;
+    if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`;
+    if (bytes >= 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+    return `${bytes} B`;
+};
+
+export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+    const [requiresPin, setRequiresPin] = useState(false);
+    const [pinInput, setPinInput] = useState('');
+    const [folder, setFolder] = useState<any>(null);
+    const [files, setFiles] = useState<any[]>([]);
+    const [paymentRef, setPaymentRef] = useState('');
+    const [clientPhone, setClientPhone] = useState('');
+    const [unlocking, setUnlocking] = useState(false);
+    const [notice, setNotice] = useState<string | null>(null);
+
+    const loadGallery = useCallback(async (pin = '') => {
+        setLoading(true);
+        setError(null);
+        try {
+            const data = await photoVaultService.getPublicGallery(slug, pin);
+            setRequiresPin(Boolean(data.requiresPin));
+            setFolder(data.folder);
+            setFiles(data.files || []);
+        } catch (err: any) {
+            setError(err?.message || 'Gallery not found or unavailable.');
+        } finally {
+            setLoading(false);
+        }
+    }, [slug]);
+
+    useEffect(() => { loadGallery(); }, [loadGallery]);
+
+    const handlePinSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!pinInput.trim()) return;
+        loadGallery(pinInput.trim());
+    };
+
+    const handleUnlockPayment = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!paymentRef.trim()) return;
+        setUnlocking(true);
+        setError(null);
+        try {
+            await photoVaultService.unlockPublicGallery(slug, paymentRef.trim(), clientPhone.trim() || undefined);
+            setNotice('Payment confirmed! Full-resolution downloads are now unlocked.');
+            await loadGallery(pinInput.trim());
+        } catch (err: any) {
+            setError(err?.message || 'Could not unlock gallery.');
+        } finally {
+            setUnlocking(false);
+        }
+    };
+
+    if (loading) {
+        return (
+            <div className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 gap-3">
+                <Cloud className="w-10 h-10 text-indigo-400 animate-pulse" />
+                <p className="text-sm font-black uppercase tracking-widest">Opening Studio Delivery Gallery...</p>
+            </div>
+        );
+    }
+
+    if (error && !folder) {
+        return (
+            <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
+                <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-8 text-center space-y-4">
+                    <Lock className="w-10 h-10 text-rose-400 mx-auto" />
+                    <h1 className="text-xl font-black">Gallery Unavailable</h1>
+                    <p className="text-sm text-slate-400">{error}</p>
+                </div>
+            </div>
+        );
+    }
+
+    if (requiresPin) {
+        return (
+            <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
+                <form onSubmit={handlePinSubmit} className="max-w-sm w-full bg-slate-900 border border-slate-800 rounded-3xl p-8 space-y-5 shadow-2xl">
+                    <div className="text-center space-y-2">
+                        {folder?.logo_url ? (
+                            <img src={folder.logo_url} alt={folder.studio_name} className="w-16 h-16 rounded-2xl object-cover mx-auto border border-slate-700" />
+                        ) : (
+                            <div className="w-14 h-14 rounded-2xl bg-indigo-600 flex items-center justify-center mx-auto">
+                                <Camera className="w-7 h-7" />
+                            </div>
+                        )}
+                        <p className="text-[10px] font-black uppercase tracking-widest text-indigo-400">{folder?.studio_name}</p>
+                        <h1 className="text-lg font-black">{folder?.name}</h1>
+                        <p className="text-xs text-slate-400">This private client gallery is PIN-protected. Enter the PIN shared by your photographer.</p>
+                    </div>
+                    <input
+                        type="password"
+                        required
+                        placeholder="Enter Access PIN"
+                        className="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-700 text-center text-lg font-mono tracking-widest text-white focus:border-indigo-500 outline-none"
+                        value={pinInput}
+                        onChange={e => setPinInput(e.target.value)}
+                    />
+                    <button type="submit" className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-widest">
+                        Unlock Gallery
+                    </button>
+                </form>
+            </div>
+        );
+    }
+
+    const lockedForPayment = Number(folder?.unlock_fee_kes || 0) > 0 && !folder?.is_payment_unlocked;
+
+    return (
+        <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-16">
+            {/* Branded Studio Header */}
+            <header className="bg-slate-900 text-white border-b border-slate-800">
+                <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-4">
+                        {folder?.logo_url ? (
+                            <img src={folder.logo_url} alt={folder.studio_name} className="w-14 h-14 rounded-2xl object-cover border border-slate-700" />
+                        ) : (
+                            <div className="w-14 h-14 rounded-2xl bg-indigo-600 flex items-center justify-center">
+                                <Camera className="w-7 h-7" />
+                            </div>
+                        )}
+                        <div>
+                            <p className="text-[10px] font-black uppercase tracking-widest text-indigo-400">{folder?.studio_name} · Studio Cloud Vault</p>
+                            <h1 className="text-xl sm:text-2xl font-black">{folder?.name}</h1>
+                            <p className="text-xs text-slate-400">
+                                {folder?.client_name ? `Prepared for ${folder.client_name} · ` : ''}
+                                {files.length} full-resolution file(s)
+                            </p>
+                        </div>
+                    </div>
+                    {folder?.phone_number && (
+                        <a href={`tel:${folder.phone_number}`} className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold">
+                            <Phone className="w-4 h-4 text-emerald-400" /> {folder.phone_number}
+                        </a>
+                    )}
+                </div>
+            </header>
+
+            <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
+                {notice && (
+                    <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
+                        <ShieldCheck className="w-4 h-4 shrink-0" /> {notice}
+                    </div>
+                )}
+                {error && (
+                    <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                        {error}
+                    </div>
+                )}
+
+                {/* Payment-Gated Delivery Banner */}
+                {lockedForPayment && (
+                    <form onSubmit={handleUnlockPayment} className="p-6 rounded-3xl bg-gradient-to-br from-indigo-900 to-slate-900 text-white shadow-xl space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="space-y-1">
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-black uppercase">
+                                    <Lock className="w-3 h-3" /> Balance Settlement Required to Download
+                                </span>
+                                <h2 className="text-xl font-black">Unlock Full-Resolution Downloads — {fmt(folder.unlock_fee_kes)}</h2>
+                                <p className="text-xs text-slate-300">
+                                    Settle your studio balance of <b>{fmt(folder.unlock_fee_kes)}</b> via M-Pesa to {folder.studio_name} ({folder.phone_number || 'studio phone'}) and enter your M-Pesa code below to unlock all {files.length} files immediately.
+                                </p>
+                            </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <input
+                                required
+                                placeholder="M-Pesa Code (e.g. SH72K9P1QX)"
+                                className="px-4 py-2.5 rounded-xl bg-white/10 border border-white/20 text-sm font-mono uppercase placeholder:text-slate-400 outline-none focus:border-emerald-400"
+                                value={paymentRef}
+                                onChange={e => setPaymentRef(e.target.value)}
+                            />
+                            <input
+                                placeholder="Your Phone Number (optional)"
+                                className="px-4 py-2.5 rounded-xl bg-white/10 border border-white/20 text-sm placeholder:text-slate-400 outline-none focus:border-emerald-400"
+                                value={clientPhone}
+                                onChange={e => setClientPhone(e.target.value)}
+                            />
+                            <button type="submit" disabled={unlocking}
+                                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 text-xs font-black uppercase tracking-wider disabled:opacity-50">
+                                <Unlock className="w-4 h-4" /> {unlocking ? 'Unlocking...' : 'Confirm & Unlock Downloads'}
+                            </button>
+                        </div>
+                    </form>
+                )}
+
+                {/* Files Grid */}
+                {files.length === 0 ? (
+                    <div className="p-12 text-center rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm text-slate-400">
+                        No files have been uploaded to this gallery yet.
+                    </div>
+                ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                        {files.map(file => {
+                            const isImg = !file.is_raw && String(file.content_type || '').startsWith('image/');
+                            return (
+                                <div key={file.id} className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm flex flex-col">
+                                    <div className="h-48 bg-slate-100 dark:bg-slate-800 flex items-center justify-center relative overflow-hidden">
+                                        {isImg && file.download_url ? (
+                                            <img src={file.download_url} alt={file.file_name} className="w-full h-full object-cover" loading="lazy" />
+                                        ) : (
+                                            <div className="text-center space-y-2 p-4">
+                                                {file.is_raw ? (
+                                                    <FileCode className="w-10 h-10 text-amber-500 mx-auto" />
+                                                ) : (
+                                                    <FileImage className="w-10 h-10 text-slate-400 mx-auto" />
+                                                )}
+                                                <p className="text-[11px] font-bold text-slate-500">
+                                                    {lockedForPayment ? 'Locked until balance is settled' : file.is_raw ? 'RAW Original File' : 'Full-Res File'}
+                                                </p>
+                                            </div>
+                                        )}
+                                        {file.is_raw && (
+                                            <span className="absolute top-3 left-3 px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black uppercase">RAW</span>
+                                        )}
+                                    </div>
+                                    <div className="p-4 flex items-center justify-between gap-3">
+                                        <div className="min-w-0">
+                                            <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{file.file_name}</p>
+                                            <p className="text-[10px] text-slate-400">{fmtBytes(Number(file.size_bytes || 0))}</p>
+                                        </div>
+                                        {file.download_url ? (
+                                            <a
+                                                href={file.download_url}
+                                                download={file.file_name}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black uppercase shrink-0"
+                                            >
+                                                <Download className="w-3.5 h-3.5" /> Download
+                                            </a>
+                                        ) : (
+                                            <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 text-[10px] font-black uppercase shrink-0">
+                                                <Lock className="w-3 h-3" /> Locked
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                )}
+            </main>
+        </div>
+    );
+};
+
+export default PublicVaultGalleryView;

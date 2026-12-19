@@ -110,6 +110,19 @@ const ensureVaultTables = async (pool: any) => {
             size_bytes BIGINT DEFAULT 0,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+        ALTER TABLE public.photo_vault_folders
+            ADD COLUMN IF NOT EXISTS unlock_fee_kes NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+            ADD COLUMN IF NOT EXISTS is_payment_unlocked BOOLEAN NOT NULL DEFAULT TRUE,
+            ADD COLUMN IF NOT EXISTS payment_ref VARCHAR(120),
+            ADD COLUMN IF NOT EXISTS unlocked_at TIMESTAMPTZ;
+        CREATE TABLE IF NOT EXISTS public.photo_vault_notifications (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            photographer_id UUID NOT NULL REFERENCES public.photo_photographers(id) ON DELETE CASCADE,
+            kind VARCHAR(40) NOT NULL,
+            message TEXT NOT NULL,
+            is_read BOOLEAN NOT NULL DEFAULT FALSE,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
     `);
 
     await pool.query(`
@@ -158,13 +171,13 @@ interface S3Config {
     publicBaseUrl?: string;
 }
 
-const getVaultS3Config = (): S3Config | null => {
+const getVaultS3Config = (preferredClass?: string): S3Config | null => {
     const r2Account = process.env.R2_ACCOUNT_ID?.trim();
     const r2Key = process.env.R2_ACCESS_KEY_ID?.trim();
     const r2Secret = process.env.R2_SECRET_ACCESS_KEY?.trim();
     const r2Bucket = (process.env.R2_VAULT_BUCKET || process.env.R2_BUCKET_NAME || '').trim();
-    if (r2Account && r2Key && r2Secret && r2Bucket) {
-        return {
+    const r2Cfg: S3Config | null = (r2Account && r2Key && r2Secret && r2Bucket)
+        ? {
             provider: 'r2',
             providerLabel: 'Cloudflare R2 (Zero-Egress)',
             endpoint: `https://${r2Account}.r2.cloudflarestorage.com`,
@@ -173,15 +186,15 @@ const getVaultS3Config = (): S3Config | null => {
             accessKeyId: r2Key,
             secretAccessKey: r2Secret,
             publicBaseUrl: process.env.R2_PUBLIC_BASE_URL?.trim().replace(/\/$/, ''),
-        };
-    }
+        }
+        : null;
 
     const s3Endpoint = process.env.VAULT_S3_ENDPOINT?.trim().replace(/\/$/, '');
     const s3Key = process.env.VAULT_S3_ACCESS_KEY?.trim();
     const s3Secret = process.env.VAULT_S3_SECRET_KEY?.trim();
     const s3Bucket = process.env.VAULT_S3_BUCKET?.trim();
-    if (s3Endpoint && s3Key && s3Secret && s3Bucket) {
-        return {
+    const b2Cfg: S3Config | null = (s3Endpoint && s3Key && s3Secret && s3Bucket)
+        ? {
             provider: 's3',
             providerLabel: s3Endpoint.includes('backblazeb2') ? 'Backblaze B2 (S3)' : 'S3-Compatible Object Storage',
             endpoint: s3Endpoint,
@@ -190,9 +203,14 @@ const getVaultS3Config = (): S3Config | null => {
             accessKeyId: s3Key,
             secretAccessKey: s3Secret,
             publicBaseUrl: process.env.VAULT_PUBLIC_BASE_URL?.trim().replace(/\/$/, ''),
-        };
+        }
+        : null;
+
+    // Route cold/archive plans (Starter 100GB & RAW Archive 2TB) to Backblaze B2 first when configured
+    if (preferredClass === 'b2_archive') {
+        return b2Cfg || r2Cfg;
     }
-    return null;
+    return r2Cfg || b2Cfg;
 };
 
 const hmac = (key: Buffer | string, data: string) =>
@@ -452,6 +470,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 [folder.id]
             );
 
+            const unlockFeeKes = Number(folder.unlock_fee_kes || 0);
+            const isPaymentUnlocked = unlockFeeKes <= 0 || Boolean(folder.is_payment_unlocked);
+
             return res.status(200).json({
                 requiresPin: false,
                 folder: {
@@ -461,15 +482,165 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     studio_name: folder.business_name || folder.display_name,
                     logo_url: folder.logo_url,
                     phone_number: folder.phone_number,
+                    unlock_fee_kes: unlockFeeKes,
+                    is_payment_unlocked: isPaymentUnlocked,
+                    payment_ref: folder.payment_ref || null,
                 },
-                files: files.map((f: any) => ({
-                    ...f,
-                    download_url:
-                        f.storage_provider !== 'local_db' && s3Cfg
-                            ? (s3Cfg.publicBaseUrl ? `${s3Cfg.publicBaseUrl}/${f.storage_key}` : signS3PresignedUrl(s3Cfg, 'GET', f.storage_key, 3600))
-                            : `/api/photo-vault?action=file_download&fileId=${encodeURIComponent(f.id)}&slug=${encodeURIComponent(slug)}`,
-                })),
+                files: files.map((f: any) => {
+                    const cfgForFile = f.storage_provider === 's3' ? getVaultS3Config('b2_archive') : getVaultS3Config('r2_standard');
+                    return {
+                        ...f,
+                        download_url: isPaymentUnlocked
+                            ? (f.storage_provider !== 'local_db' && cfgForFile
+                                ? (cfgForFile.publicBaseUrl ? `${cfgForFile.publicBaseUrl}/${f.storage_key}` : signS3PresignedUrl(cfgForFile, 'GET', f.storage_key, 3600))
+                                : `/api/photo-vault?action=file_download&fileId=${encodeURIComponent(f.id)}&slug=${encodeURIComponent(slug)}`)
+                            : null,
+                    };
+                }),
             });
+        }
+
+        // -------------------------------------------------------------------
+        // POST: Client unlocks a payment-gated Vault Delivery Gallery
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'unlock_gallery') {
+            const { slug, paymentRef, clientPhone } = req.body || {};
+            if (!slug || !String(paymentRef || '').trim()) {
+                return res.status(400).json({ error: 'Gallery slug and M-Pesa payment reference are required.' });
+            }
+            const cleanRef = String(paymentRef).trim().toUpperCase().slice(0, 60);
+            const { rows } = await pool.query(
+                `SELECT * FROM public.photo_vault_folders WHERE share_slug = $1 AND is_shared = TRUE LIMIT 1`,
+                [slug]
+            );
+            const folder = rows[0];
+            if (!folder) return res.status(404).json({ error: 'Gallery not found.' });
+            if (folder.is_payment_unlocked || Number(folder.unlock_fee_kes || 0) <= 0) {
+                return res.status(200).json({ ok: true, alreadyUnlocked: true });
+            }
+
+            const fee = Number(folder.unlock_fee_kes || 0);
+            const photographerCredit = Math.round(fee * 0.95 * 100) / 100; // 5% platform delivery fee
+
+            const client = await pool.connect();
+            try {
+                await client.query('BEGIN');
+                await client.query(
+                    `UPDATE public.photo_vault_folders
+                     SET is_payment_unlocked = TRUE, payment_ref = $1, unlocked_at = NOW(), updated_at = NOW()
+                     WHERE id = $2`,
+                    [cleanRef, folder.id]
+                );
+                await client.query(
+                    `UPDATE public.photo_photographers
+                     SET available_balance = available_balance + $1,
+                         total_earned = total_earned + $1,
+                         updated_at = NOW()
+                     WHERE id = $2`,
+                    [photographerCredit, folder.photographer_id]
+                );
+                await client.query(
+                    `INSERT INTO public.photo_vault_notifications (photographer_id, kind, message)
+                     VALUES ($1, 'gallery_unlocked', $2)`,
+                    [
+                        folder.photographer_id,
+                        `Client unlocked "${folder.name}" (M-Pesa Ref: ${cleanRef}${clientPhone ? ` · ${clientPhone}` : ''}). KES ${photographerCredit.toLocaleString()} credited to your Studio Wallet.`,
+                    ]
+                );
+                await client.query('COMMIT');
+                return res.status(200).json({ ok: true, unlocked: true, paymentRef: cleanRef });
+            } catch (txErr) {
+                await client.query('ROLLBACK');
+                throw txErr;
+            } finally {
+                client.release();
+            }
+        }
+
+        // -------------------------------------------------------------------
+        // GET/POST: Daily Auto-Renew & Expiry Notification Cron
+        // -------------------------------------------------------------------
+        if (action === 'cron_renew_and_notify') {
+            const { rows: subs } = await pool.query(`
+                SELECT s.*, p.name AS plan_name, p.monthly_price_kes, p.annual_price_kes,
+                       ph.available_balance, ph.display_name, ph.phone_number
+                FROM public.photo_vault_subscriptions s
+                JOIN public.photo_vault_plans p ON p.id = s.plan_id
+                JOIN public.photo_photographers ph ON ph.id = s.photographer_id
+                WHERE s.status IN ('active', 'grace')
+            `);
+
+            const now = Date.now();
+            let autoRenewed = 0;
+            let movedToGrace = 0;
+            let suspended = 0;
+            let remindersSent = 0;
+
+            for (const s of subs) {
+                const expMs = new Date(s.expires_at).getTime();
+                const graceMs = s.grace_until ? new Date(s.grace_until).getTime() : expMs + 14 * 86400000;
+                const daysLeft = Math.ceil((expMs - now) / 86400000);
+
+                if (daysLeft <= 1 && s.auto_renew_from_wallet) {
+                    const price = s.billing_cycle === 'annual' ? Number(s.annual_price_kes || 0) : Number(s.monthly_price_kes || 0);
+                    const avail = Number(s.available_balance || 0);
+                    if (price > 0 && avail >= price) {
+                        const durationDays = s.billing_cycle === 'annual' ? 365 : 30;
+                        const newExp = new Date(Math.max(now, expMs) + durationDays * 86400000);
+                        const newGrace = new Date(newExp.getTime() + 14 * 86400000);
+                        await pool.query(
+                            `UPDATE public.photo_photographers SET available_balance = available_balance - $1, updated_at = NOW() WHERE id = $2`,
+                            [price, s.photographer_id]
+                        );
+                        await pool.query(
+                            `UPDATE public.photo_vault_subscriptions
+                             SET status = 'active', expires_at = $1, grace_until = $2, updated_at = NOW()
+                             WHERE id = $3`,
+                            [newExp.toISOString(), newGrace.toISOString(), s.id]
+                        );
+                        await pool.query(
+                            `INSERT INTO public.photo_vault_notifications (photographer_id, kind, message)
+                             VALUES ($1, 'auto_renewed', $2)`,
+                            [s.photographer_id, `Your ${s.plan_name} Cloud Vault auto-renewed for KES ${price.toLocaleString()} from your Studio Wallet. Valid until ${newExp.toLocaleDateString()}.`]
+                        );
+                        autoRenewed++;
+                        continue;
+                    }
+                }
+
+                if (now > graceMs && s.status !== 'suspended') {
+                    await pool.query(`UPDATE public.photo_vault_subscriptions SET status = 'suspended', updated_at = NOW() WHERE id = $1`, [s.id]);
+                    await pool.query(
+                        `INSERT INTO public.photo_vault_notifications (photographer_id, kind, message)
+                         VALUES ($1, 'suspended', $2)`,
+                        [s.photographer_id, `Your ${s.plan_name} Cloud Vault is suspended after the 14-day grace period. Renew now to re-enable client galleries & uploads.`]
+                    );
+                    suspended++;
+                    continue;
+                }
+
+                if (now > expMs && s.status === 'active') {
+                    await pool.query(`UPDATE public.photo_vault_subscriptions SET status = 'grace', updated_at = NOW() WHERE id = $1`, [s.id]);
+                    await pool.query(
+                        `INSERT INTO public.photo_vault_notifications (photographer_id, kind, message)
+                         VALUES ($1, 'grace_started', $2)`,
+                        [s.photographer_id, `Your ${s.plan_name} Cloud Vault expired. You have a 14-day grace period before client links pause. Renew via Wallet or M-Pesa.`]
+                    );
+                    movedToGrace++;
+                    continue;
+                }
+
+                if (daysLeft === 3) {
+                    await pool.query(
+                        `INSERT INTO public.photo_vault_notifications (photographer_id, kind, message)
+                         VALUES ($1, 'expiring_soon', $2)`,
+                        [s.photographer_id, `Reminder: Your ${s.plan_name} Cloud Vault renews in 3 days (${new Date(s.expires_at).toLocaleDateString()}).`]
+                    );
+                    remindersSent++;
+                }
+            }
+
+            return res.status(200).json({ ok: true, autoRenewed, movedToGrace, suspended, remindersSent });
         }
 
         // -------------------------------------------------------------------
@@ -711,7 +882,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         // POST: Create / Update / Delete Vault Folder
         // -------------------------------------------------------------------
         if (req.method === 'POST' && action === 'folder_create') {
-            const { photographerId, name, clientName, clientPhone, folderType = 'client_delivery', accessPin, isShared = false } = req.body || {};
+            const { photographerId, name, clientName, clientPhone, folderType = 'client_delivery', accessPin, isShared = false, unlockFeeKes = 0 } = req.body || {};
             if (!photographerId || !String(name || '').trim()) {
                 return res.status(400).json({ error: 'photographerId and folder name are required' });
             }
@@ -720,10 +891,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 return res.status(402).json({ error: 'An active Studio Cloud Vault plan is required to create folders.' });
             }
             const slug = makeSlug(String(name));
+            const fee = Math.max(0, Number(unlockFeeKes || 0));
             const { rows } = await pool.query(
                 `INSERT INTO public.photo_vault_folders
-                    (photographer_id, name, client_name, client_phone, folder_type, share_slug, access_pin, is_shared)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+                    (photographer_id, name, client_name, client_phone, folder_type, share_slug, access_pin, is_shared, unlock_fee_kes, is_payment_unlocked)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
                  RETURNING *`,
                 [
                     photographerId,
@@ -734,6 +906,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     slug,
                     accessPin ? String(accessPin).trim() : null,
                     Boolean(isShared),
+                    fee,
+                    fee <= 0,
                 ]
             );
             return res.status(200).json({ folder: rows[0] });
@@ -811,15 +985,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
             const safeName = String(fileName).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
             const storageKey = `vault/${photographerId}/${folderId}/${Date.now()}_${crypto.randomBytes(4).toString('hex')}_${safeName}`;
+            const activeS3 = getVaultS3Config(sub.storage_class);
 
-            if (s3Cfg) {
-                const uploadUrl = signS3PresignedUrl(s3Cfg, 'PUT', storageKey, 900);
+            if (activeS3) {
+                const uploadUrl = signS3PresignedUrl(activeS3, 'PUT', storageKey, 900);
                 return res.status(200).json({
                     mode: 'presigned',
-                    storageProvider: s3Cfg.provider,
+                    storageProvider: activeS3.provider,
                     storageKey,
                     uploadUrl,
-                    publicUrl: s3Cfg.publicBaseUrl ? `${s3Cfg.publicBaseUrl}/${storageKey}` : null,
+                    publicUrl: activeS3.publicBaseUrl ? `${activeS3.publicBaseUrl}/${storageKey}` : null,
                 });
             }
 

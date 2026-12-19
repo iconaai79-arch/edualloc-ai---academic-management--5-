@@ -207,6 +207,7 @@ const PublicCarInvoicePayment = safeLazy(() => import('./automotive/PublicCarInv
 const PublicScanToPayView = safeLazy(() => import('./public/PublicScanToPayView').then(m => ({ default: m?.PublicScanToPayView || m?.default || m })));
 const PublicTransportSubscriptionView = safeLazy(() => import('./public/PublicTransportSubscriptionView').then((m: any) => ({ default: m?.PublicTransportSubscriptionView || m?.default || m })));
 const PublicPhotoGalleryView = safeLazy(() => import('./public/PublicPhotoGalleryView').then((m: any) => ({ default: m?.PublicPhotoGalleryView || m?.default || m })));
+const PublicVaultGalleryView = safeLazy(() => import('./public/PublicVaultGalleryView').then((m: any) => ({ default: m?.PublicVaultGalleryView || m?.default || m })));
 const PhotographerDashboard = safeLazy(() => import('./photos/PhotographerDashboard').then((m: any) => ({ default: m?.PhotographerDashboard || m?.default || m })));
 const PublicEventRegistration = safeLazy(() => import('./events/PublicEventRegistration').then((m: any) => ({ default: m?.PublicEventRegistration || m?.default || m })));
 const PublicEventConfirmation = safeLazy(() => import('./events/PublicEventConfirmation').then((m: any) => ({ default: m?.PublicEventConfirmation || m?.default || m })));
@@ -8900,6 +8901,22 @@ NOTIFY pgrst, 'reload schema';
                         window.location.href = `${window.location.origin}/?view=register&module=event_photos`;
                     }}
                 />
+            </Suspense>
+        );
+    }
+
+    // ── EARLY ESCAPE: Studio Cloud Vault Public Client Delivery Gallery (?view=vault&slug=..., /vault/:slug) ──
+    const isDirectVaultPath =
+        photoUrlParams.get('view') === 'vault' ||
+        /^\/vault\/.+/i.test(window.location.pathname);
+    if (isDirectVaultPath) {
+        const vaultPathSlug = /^\/vault\//i.test(window.location.pathname)
+            ? decodeURIComponent(window.location.pathname.replace(/^\/vault\//i, '').replace(/\/$/, ''))
+            : null;
+        const vaultSlug = photoUrlParams.get('slug') || vaultPathSlug || '';
+        return (
+            <Suspense fallback={<PhotoApertureLoader message="Opening Studio Cloud Vault..." subtext="Loading private client delivery gallery" />}>
+                <PublicVaultGalleryView slug={vaultSlug} />
             </Suspense>
         );
     }
