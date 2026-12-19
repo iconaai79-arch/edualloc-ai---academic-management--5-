@@ -52,12 +52,24 @@ const ensureAuxTables = async (pool: any) => {
         await pool.query(`
             ALTER TABLE public.photo_marketplace_settings
                 ADD COLUMN IF NOT EXISTS storage_quota_gb NUMERIC(8, 2) NOT NULL DEFAULT 50.00,
-                ADD COLUMN IF NOT EXISTS retention_days INTEGER NOT NULL DEFAULT 90,
+                ADD COLUMN IF NOT EXISTS retention_days INTEGER NOT NULL DEFAULT 7,
                 ADD COLUMN IF NOT EXISTS smart_hd_compression BOOLEAN NOT NULL DEFAULT TRUE,
                 ADD COLUMN IF NOT EXISTS booking_commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 3.00,
                 ADD COLUMN IF NOT EXISTS print_commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 5.00,
-                ADD COLUMN IF NOT EXISTS lab_commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 3.00;
+                ADD COLUMN IF NOT EXISTS lab_commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 3.00,
+                ADD COLUMN IF NOT EXISTS default_photographer_quota_gb NUMERIC(8, 2) NOT NULL DEFAULT 3.00,
+                ADD COLUMN IF NOT EXISTS grace_period_days INTEGER NOT NULL DEFAULT 2,
+                ADD COLUMN IF NOT EXISTS auto_tier_storage_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                ADD COLUMN IF NOT EXISTS low_sales_quota_gb NUMERIC(8, 2) NOT NULL DEFAULT 1.50,
+                ADD COLUMN IF NOT EXISTS pro_sales_quota_gb NUMERIC(8, 2) NOT NULL DEFAULT 6.00,
+                ADD COLUMN IF NOT EXISTS vip_sales_quota_gb NUMERIC(8, 2) NOT NULL DEFAULT 10.00,
+                ADD COLUMN IF NOT EXISTS low_sales_threshold_kes NUMERIC(12, 2) NOT NULL DEFAULT 2000.00,
+                ADD COLUMN IF NOT EXISTS pro_sales_threshold_kes NUMERIC(12, 2) NOT NULL DEFAULT 15000.00,
+                ADD COLUMN IF NOT EXISTS vip_sales_threshold_kes NUMERIC(12, 2) NOT NULL DEFAULT 50000.00;
+            ALTER TABLE public.photo_marketplace_settings
+                DROP CONSTRAINT IF EXISTS photo_marketplace_settings_retention_days_check;
             ALTER TABLE public.photo_photographers
+                ADD COLUMN IF NOT EXISTS storage_quota_override_gb NUMERIC(8, 2),
                 ADD COLUMN IF NOT EXISTS studio_slug VARCHAR(80),
                 ADD COLUMN IF NOT EXISTS bio TEXT,
                 ADD COLUMN IF NOT EXISTS location VARCHAR(160),
@@ -335,11 +347,119 @@ const getSettingsRow = async (pool: any) => {
         watermark_text: 'EduAI Photos',
         require_id_verification: true,
         storage_quota_gb: 50,
-        retention_days: 90,
+        retention_days: 7,
+        grace_period_days: 2,
+        default_photographer_quota_gb: 3,
+        auto_tier_storage_enabled: true,
+        low_sales_quota_gb: 1.5,
+        pro_sales_quota_gb: 6,
+        vip_sales_quota_gb: 10,
+        low_sales_threshold_kes: 2000,
+        pro_sales_threshold_kes: 15000,
+        vip_sales_threshold_kes: 50000,
         smart_hd_compression: true,
         booking_commission_pct: 3,
         print_commission_pct: 5,
         lab_commission_pct: 3,
+    };
+};
+
+const computePhotographerStorageState = async (pool: any, photographer: any, settingsRow: any) => {
+    const pid = photographer?.id;
+    const defaultGb = Math.max(0.5, Number(settingsRow.default_photographer_quota_gb ?? 3));
+    const lowGb = Math.max(0.25, Number(settingsRow.low_sales_quota_gb ?? 1.5));
+    const proGb = Math.max(defaultGb, Number(settingsRow.pro_sales_quota_gb ?? 6));
+    const vipGb = Math.max(proGb, Number(settingsRow.vip_sales_quota_gb ?? 10));
+    const lowThresh = Math.max(0, Number(settingsRow.low_sales_threshold_kes ?? 2000));
+    const proThresh = Math.max(lowThresh, Number(settingsRow.pro_sales_threshold_kes ?? 15000));
+    const vipThresh = Math.max(proThresh, Number(settingsRow.vip_sales_threshold_kes ?? 50000));
+    const baseRetention = Math.max(1, Math.floor(Number(settingsRow.retention_days ?? 7)));
+    const graceDays = Math.max(0, Math.floor(Number(settingsRow.grace_period_days ?? 2)));
+    const autoTier = settingsRow.auto_tier_storage_enabled !== false;
+
+    const [usageRes, salesRes] = await Promise.all([
+        pool.query(
+            `SELECT COALESCE(SUM(COALESCE(file_size_bytes, 0)), 0)::BIGINT AS used_bytes,
+                    COUNT(*) FILTER (WHERE COALESCE(original_path, '') <> '')::BIGINT AS active_photos
+             FROM public.photo_items WHERE photographer_id = $1`,
+            [pid]
+        ).catch(() => ({ rows: [{ used_bytes: 0, active_photos: 0 }] })),
+        pool.query(
+            `SELECT COALESCE(SUM(COALESCE(gross_amount, 0)), 0)::NUMERIC AS sales_30d
+             FROM public.photo_orders
+             WHERE photographer_id = $1 AND status = 'paid'
+               AND COALESCE(paid_at, created_at) >= NOW() - INTERVAL '30 days'`,
+            [pid]
+        ).catch(() => ({ rows: [{ sales_30d: 0 }] })),
+    ]);
+
+    const usedBytes = Number(usageRes.rows[0]?.used_bytes || 0);
+    const activePhotos = Number(usageRes.rows[0]?.active_photos || 0);
+    const sales30d = round2(Number(salesRes.rows[0]?.sales_30d || 0));
+    const createdMs = photographer?.created_at ? new Date(photographer.created_at).getTime() : Date.now();
+    const ageDays = Math.max(0, Math.floor((Date.now() - createdMs) / 86400000));
+    const manualOverrideGb = photographer?.storage_quota_override_gb != null && Number(photographer.storage_quota_override_gb) > 0
+        ? Number(photographer.storage_quota_override_gb)
+        : null;
+
+    let quotaGb = defaultGb;
+    let tier = 'Standard';
+    let effectiveRetentionDays = baseRetention;
+    let nextTierName: string | null = 'Pro Seller';
+    let nextTierGb: number | null = proGb;
+    let nextTierSalesNeeded = Math.max(0, round2(proThresh - sales30d));
+
+    if (manualOverrideGb !== null) {
+        quotaGb = manualOverrideGb;
+        tier = 'Admin Override';
+        nextTierName = null;
+        nextTierGb = null;
+        nextTierSalesNeeded = 0;
+    } else if (!autoTier) {
+        quotaGb = defaultGb;
+        tier = 'Standard';
+        nextTierName = null;
+        nextTierGb = null;
+        nextTierSalesNeeded = 0;
+    } else if (sales30d >= vipThresh) {
+        quotaGb = vipGb;
+        tier = 'VIP Top Seller';
+        effectiveRetentionDays = Math.max(baseRetention, Math.min(30, baseRetention * 3));
+        nextTierName = null;
+        nextTierGb = null;
+        nextTierSalesNeeded = 0;
+    } else if (sales30d >= proThresh) {
+        quotaGb = proGb;
+        tier = 'Pro Seller';
+        effectiveRetentionDays = Math.max(baseRetention, Math.min(21, baseRetention * 2));
+        nextTierName = 'VIP Top Seller';
+        nextTierGb = vipGb;
+        nextTierSalesNeeded = Math.max(0, round2(vipThresh - sales30d));
+    } else if (ageDays > 14 && sales30d < lowThresh) {
+        quotaGb = lowGb;
+        tier = 'Starter (Low Sales)';
+        effectiveRetentionDays = Math.min(5, baseRetention);
+        nextTierName = 'Standard';
+        nextTierGb = defaultGb;
+        nextTierSalesNeeded = Math.max(0, round2(lowThresh - sales30d));
+    }
+
+    const quotaBytes = Math.round(quotaGb * 1024 * 1024 * 1024);
+    return {
+        usedBytes,
+        activePhotos,
+        quotaGb,
+        quotaBytes,
+        tier,
+        sales30d,
+        retentionDays: effectiveRetentionDays,
+        gracePeriodDays: graceDays,
+        totalDeleteDays: effectiveRetentionDays + graceDays,
+        nextTierName,
+        nextTierGb,
+        nextTierSalesNeeded,
+        isOverride: manualOverrideGb !== null,
+        storageQuotaOverrideGb: manualOverrideGb,
     };
 };
 
@@ -849,8 +969,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     id, is_enabled, commission_pct, min_withdrawal, payout_hold_hours,
                     download_expiry_hours, max_downloads_per_photo, watermark_text,
                     require_id_verification, storage_quota_gb, retention_days, smart_hd_compression,
-                    booking_commission_pct, print_commission_pct, lab_commission_pct, updated_by, updated_at
-                ) VALUES (1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NOW())
+                    booking_commission_pct, print_commission_pct, lab_commission_pct,
+                    default_photographer_quota_gb, grace_period_days, auto_tier_storage_enabled,
+                    low_sales_quota_gb, pro_sales_quota_gb, vip_sales_quota_gb,
+                    low_sales_threshold_kes, pro_sales_threshold_kes, vip_sales_threshold_kes,
+                    updated_by, updated_at
+                ) VALUES (1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,NOW())
                 ON CONFLICT (id) DO UPDATE SET
                     is_enabled = EXCLUDED.is_enabled,
                     commission_pct = EXCLUDED.commission_pct,
@@ -866,6 +990,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     booking_commission_pct = EXCLUDED.booking_commission_pct,
                     print_commission_pct = EXCLUDED.print_commission_pct,
                     lab_commission_pct = EXCLUDED.lab_commission_pct,
+                    default_photographer_quota_gb = EXCLUDED.default_photographer_quota_gb,
+                    grace_period_days = EXCLUDED.grace_period_days,
+                    auto_tier_storage_enabled = EXCLUDED.auto_tier_storage_enabled,
+                    low_sales_quota_gb = EXCLUDED.low_sales_quota_gb,
+                    pro_sales_quota_gb = EXCLUDED.pro_sales_quota_gb,
+                    vip_sales_quota_gb = EXCLUDED.vip_sales_quota_gb,
+                    low_sales_threshold_kes = EXCLUDED.low_sales_threshold_kes,
+                    pro_sales_threshold_kes = EXCLUDED.pro_sales_threshold_kes,
+                    vip_sales_threshold_kes = EXCLUDED.vip_sales_threshold_kes,
                     updated_by = EXCLUDED.updated_by,
                     updated_at = NOW()
             `, [
@@ -876,11 +1009,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 String(s.watermarkText || 'EduAI Photos').slice(0, 80),
                 s.requireIdVerification !== false,
                 Math.max(1, Number(s.storageQuotaGb ?? 50) || 50),
-                Math.max(7, Math.floor(Number(s.retentionDays ?? 90) || 90)),
+                Math.max(1, Math.floor(Number(s.retentionDays ?? 7) || 7)),
                 s.smartHdCompression !== false,
                 bookingPct,
                 printPct,
                 labPct,
+                Math.max(0.5, Number(s.defaultPhotographerQuotaGb ?? 3) || 3),
+                Math.max(0, Math.floor(Number(s.gracePeriodDays ?? 2) || 0)),
+                s.autoTierStorageEnabled !== false,
+                Math.max(0.25, Number(s.lowSalesQuotaGb ?? 1.5) || 1.5),
+                Math.max(1, Number(s.proSalesQuotaGb ?? 6) || 6),
+                Math.max(1, Number(s.vipSalesQuotaGb ?? 10) || 10),
+                Math.max(0, Number(s.lowSalesThresholdKes ?? 2000) || 0),
+                Math.max(0, Number(s.proSalesThresholdKes ?? 15000) || 0),
+                Math.max(0, Number(s.vipSalesThresholdKes ?? 50000) || 0),
                 req.body?.updatedBy || null,
             ]);
             return res.status(200).json({ ok: true });
@@ -913,14 +1055,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             });
         }
 
-        if (action === 'cleanup_expired' && req.method === 'POST') {
+        if ((action === 'cleanup_expired' && req.method === 'POST') || action === 'cron_purge_expired') {
+            // Protect paid buyers: skip any photo that still has an unexpired paid download link
             const r = await pool.query(`
-                SELECT i.id, i.original_path, i.file_size_bytes
+                SELECT i.id, i.original_path, i.file_size_bytes, i.event_id
                 FROM public.photo_items i
                 JOIN public.photo_events e ON e.id = i.event_id
                 WHERE COALESCE(i.original_path, '') <> ''
                   AND e.originals_delete_after IS NOT NULL
                   AND e.originals_delete_after < NOW()
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM public.photo_order_items oi
+                      JOIN public.photo_orders o ON o.id = oi.order_id
+                      WHERE oi.photo_id = i.id
+                        AND o.status = 'paid'
+                        AND oi.expires_at IS NOT NULL
+                        AND oi.expires_at > NOW()
+                  )
             `);
             let freedBytes = 0;
             for (const row of r.rows) {
@@ -930,12 +1082,45 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             if (r.rows.length > 0) {
                 await pool.query(`UPDATE public.photo_items SET original_path = '', file_size_bytes = 0 WHERE id = ANY($1::uuid[])`, [r.rows.map((x: any) => x.id)]);
             }
-            return res.status(200).json({ removedCount: r.rows.length, freedBytes });
+            return res.status(200).json({ removedCount: r.rows.length, freedBytes, automated: action === 'cron_purge_expired' });
         }
 
         if (action === 'photographers_list') {
+            const settingsRow = await getSettingsRow(pool);
             const r = await pool.query(`SELECT * FROM public.photo_photographers ORDER BY created_at DESC`);
-            return res.status(200).json({ photographers: r.rows });
+            const enriched = await Promise.all(
+                r.rows.map(async (p: any) => {
+                    const st = await computePhotographerStorageState(pool, p, settingsRow);
+                    return {
+                        ...p,
+                        used_bytes: st.usedBytes,
+                        effective_quota_gb: st.quotaGb,
+                        storage_tier: st.tier,
+                        sales_30d: st.sales30d,
+                    };
+                })
+            );
+            return res.status(200).json({ photographers: enriched });
+        }
+
+        if (action === 'photographer_quota' && req.method === 'POST') {
+            const { photographerId, quotaGb } = req.body || {};
+            if (!photographerId) return res.status(400).json({ error: 'photographerId is required.' });
+            const val = quotaGb === null || quotaGb === '' || quotaGb === undefined ? null : Math.max(0.25, Number(quotaGb));
+            await pool.query(`UPDATE public.photo_photographers SET storage_quota_override_gb = $2, updated_at = NOW() WHERE id = $1`, [photographerId, val]);
+            return res.status(200).json({ ok: true, storageQuotaOverrideGb: val });
+        }
+
+        if (action === 'my_storage') {
+            const photographerId = String(req.query.photographerId || req.body?.photographerId || '');
+            if (!photographerId) return res.status(400).json({ error: 'photographerId is required.' });
+            const [pRes, settingsRow] = await Promise.all([
+                pool.query(`SELECT * FROM public.photo_photographers WHERE id = $1 LIMIT 1`, [photographerId]),
+                getSettingsRow(pool),
+            ]);
+            if (!pRes.rows[0]) return res.status(404).json({ error: 'Photographer not found.' });
+            const storage = await computePhotographerStorageState(pool, pRes.rows[0], settingsRow);
+            return res.status(200).json({ storage });
         }
 
         if (action === 'photographer_verify' && req.method === 'POST') {
@@ -980,9 +1165,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (action === 'event_create' && req.method === 'POST') {
             const b = req.body || {};
             const settingsRow = await getSettingsRow(pool);
-            const retentionDays = Math.max(7, Number(settingsRow.retention_days ?? 90));
+            const pRes = await pool.query(`SELECT * FROM public.photo_photographers WHERE id = $1 LIMIT 1`, [b.photographerId]);
+            const storageState = pRes.rows[0]
+                ? await computePhotographerStorageState(pool, pRes.rows[0], settingsRow)
+                : { totalDeleteDays: Math.max(1, Number(settingsRow.retention_days ?? 7)) + Math.max(0, Number(settingsRow.grace_period_days ?? 2)) };
             const baseDate = b.eventDate ? new Date(b.eventDate) : new Date();
-            const deleteAfter = new Date((isNaN(baseDate.getTime()) ? Date.now() : baseDate.getTime()) + retentionDays * 86400 * 1000).toISOString();
+            const deleteAfter = new Date((isNaN(baseDate.getTime()) ? Date.now() : Math.max(Date.now(), baseDate.getTime())) + storageState.totalDeleteDays * 86400 * 1000).toISOString();
             const accessCode = b.visibility === 'code' ? Math.random().toString(36).slice(2, 8).toUpperCase() : null;
             const r = await pool.query(`
                 INSERT INTO public.photo_events (
@@ -1022,12 +1210,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             if (!eventId || !photographerId || !previewUrl || !originalBase64) return res.status(400).json({ error: 'Missing required photo upload fields.' });
 
             const settingsRow = await getSettingsRow(pool);
+            const incomingBytes = Number(fileSizeBytes || Math.ceil((originalBase64.length * 3) / 4));
+
+            // 1. Per-photographer dynamic / 3GB quota enforcement
+            const pRes = await pool.query(`SELECT * FROM public.photo_photographers WHERE id = $1 LIMIT 1`, [photographerId]);
+            if (pRes.rows[0]) {
+                const pStorage = await computePhotographerStorageState(pool, pRes.rows[0], settingsRow);
+                if (pStorage.usedBytes + incomingBytes > pStorage.quotaBytes) {
+                    const usedGb = (pStorage.usedBytes / (1024 ** 3)).toFixed(2);
+                    return res.status(413).json({
+                        error: `Your ${pStorage.tier} storage limit (${pStorage.quotaGb} GB) is reached (${usedGb} GB used). Delete old events, wait for auto-cleanup, or increase sales / contact Super Admin for more space.`
+                    });
+                }
+            }
+
+            // 2. Global platform storage quota enforcement
             const quotaBytes = Math.max(1, Number(settingsRow.storage_quota_gb ?? 50)) * 1024 * 1024 * 1024;
             const uRes = await pool.query(`SELECT COALESCE(SUM(COALESCE(file_size_bytes, 0)), 0)::BIGINT AS total FROM public.photo_items`);
             const usedBytes = Number(uRes.rows[0]?.total || 0);
-            const incomingBytes = Number(fileSizeBytes || Math.ceil((originalBase64.length * 3) / 4));
             if (usedBytes + incomingBytes > quotaBytes) {
-                return res.status(403).json({ error: `Photo Marketplace storage quota (${settingsRow.storage_quota_gb ?? 50} GB) reached.` });
+                return res.status(403).json({ error: `Photo Marketplace platform storage quota (${settingsRow.storage_quota_gb ?? 50} GB) reached.` });
             }
 
             const ext = String(originalExt || 'jpg').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'jpg';

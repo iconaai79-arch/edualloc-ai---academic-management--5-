@@ -22,7 +22,16 @@ export const DEFAULT_PHOTO_SETTINGS: PhotoMarketplaceSettings = {
     watermarkText: 'EduAI Photos',
     requireIdVerification: true,
     storageQuotaGb: 50,
-    retentionDays: 90,
+    retentionDays: 7,
+    gracePeriodDays: 2,
+    defaultPhotographerQuotaGb: 3,
+    autoTierStorageEnabled: true,
+    lowSalesQuotaGb: 1.5,
+    proSalesQuotaGb: 6,
+    vipSalesQuotaGb: 10,
+    lowSalesThresholdKes: 2000,
+    proSalesThresholdKes: 15000,
+    vipSalesThresholdKes: 50000,
     smartHdCompression: true,
     bookingCommissionPct: 3,
     printCommissionPct: 5,
@@ -79,7 +88,16 @@ const mapSettings = (r: any): PhotoMarketplaceSettings => ({
     watermarkText: r.watermark_text || DEFAULT_PHOTO_SETTINGS.watermarkText,
     requireIdVerification: r.require_id_verification !== false,
     storageQuotaGb: Number(r.storage_quota_gb ?? 50),
-    retentionDays: Number(r.retention_days ?? 90),
+    retentionDays: Number(r.retention_days ?? 7),
+    gracePeriodDays: Number(r.grace_period_days ?? 2),
+    defaultPhotographerQuotaGb: Number(r.default_photographer_quota_gb ?? 3),
+    autoTierStorageEnabled: r.auto_tier_storage_enabled !== false,
+    lowSalesQuotaGb: Number(r.low_sales_quota_gb ?? 1.5),
+    proSalesQuotaGb: Number(r.pro_sales_quota_gb ?? 6),
+    vipSalesQuotaGb: Number(r.vip_sales_quota_gb ?? 10),
+    lowSalesThresholdKes: Number(r.low_sales_threshold_kes ?? 2000),
+    proSalesThresholdKes: Number(r.pro_sales_threshold_kes ?? 15000),
+    vipSalesThresholdKes: Number(r.vip_sales_threshold_kes ?? 50000),
     smartHdCompression: r.smart_hd_compression !== false,
     bookingCommissionPct: Number(r.booking_commission_pct ?? 3),
     printCommissionPct: Number(r.print_commission_pct ?? 5),
@@ -98,6 +116,11 @@ const mapPhotographer = (r: any): Photographer => ({
     idNumber: r.id_number,
     verificationStatus: r.verification_status,
     commissionOverridePct: r.commission_override_pct == null ? null : Number(r.commission_override_pct),
+    storageQuotaOverrideGb: r.storage_quota_override_gb == null ? null : Number(r.storage_quota_override_gb),
+    usedBytes: r.used_bytes == null ? undefined : Number(r.used_bytes),
+    effectiveQuotaGb: r.effective_quota_gb == null ? undefined : Number(r.effective_quota_gb),
+    storageTier: r.storage_tier || undefined,
+    sales30d: r.sales_30d == null ? undefined : Number(r.sales_30d),
     availableBalance: Number(r.available_balance || 0),
     pendingBalance: Number(r.pending_balance || 0),
     totalEarned: Number(r.total_earned || 0),
@@ -319,6 +342,29 @@ class PhotoMarketplaceService {
     async setCommissionOverride(photographerId: string, pct: number | null): Promise<void> {
         if (pct != null && (!isFinite(pct) || pct < 0 || pct > 100)) throw new Error('Commission must be between 0 and 100%.');
         await callApi('photographer_commission', { method: 'POST', body: { photographerId, pct } });
+    }
+
+    async setPhotographerQuota(photographerId: string, quotaGb: number | null): Promise<void> {
+        await callApi('photographer_quota', { method: 'POST', body: { photographerId, quotaGb } });
+    }
+
+    async getMyStorage(photographerId: string): Promise<{
+        usedBytes: number;
+        activePhotos: number;
+        quotaGb: number;
+        quotaBytes: number;
+        tier: string;
+        sales30d: number;
+        retentionDays: number;
+        gracePeriodDays: number;
+        totalDeleteDays: number;
+        nextTierName: string | null;
+        nextTierGb: number | null;
+        nextTierSalesNeeded: number;
+        isOverride: boolean;
+    }> {
+        const data = await callApi<{ storage: any }>('my_storage', { query: { photographerId } });
+        return data.storage;
     }
 
     async listMyEvents(photographerId: string): Promise<PhotoEvent[]> {

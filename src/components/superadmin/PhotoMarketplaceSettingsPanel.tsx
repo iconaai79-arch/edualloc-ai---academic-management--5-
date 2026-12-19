@@ -180,6 +180,20 @@ export const PhotoMarketplaceSettingsPanel: React.FC<Props> = ({ currentUserId, 
         await act(() => photoMarketplaceService.setCommissionOverride(p.id, value), 'Commission updated.');
     };
 
+    const setQuotaOverride = async (p: Photographer) => {
+        const raw = window.prompt(
+            `Custom storage quota (GB) for ${p.displayName}. Leave empty to use auto sales-tier / default (${settings.defaultPhotographerQuotaGb ?? 3} GB).`,
+            p.storageQuotaOverrideGb == null ? '' : String(p.storageQuotaOverrideGb)
+        );
+        if (raw === null) return;
+        const gb = raw.trim() === '' ? null : Number(raw);
+        if (gb !== null && (Number.isNaN(gb) || gb < 0.25 || gb > 500)) {
+            flash('err', 'Enter a number between 0.25 and 500 GB, or leave blank to reset to auto.');
+            return;
+        }
+        await act(() => photoMarketplaceService.setPhotographerQuota(p.id, gb), gb === null ? 'Photographer quota reset to auto-tier.' : `Photographer quota set to ${gb} GB.`);
+    };
+
     if (loading) return <div className="p-12 text-center text-sm font-bold text-slate-400">Loading Photo Marketplace...</div>;
 
     return (
@@ -291,13 +305,21 @@ export const PhotoMarketplaceSettingsPanel: React.FC<Props> = ({ currentUserId, 
                         <input type="text" maxLength={80} className={inputCls}
                             value={settings.watermarkText} onChange={e => update('watermarkText', e.target.value)} />
                     </Field>
-                    <Field label="Dedicated storage quota (GB)" hint="Uploads pause at cap to protect your remaining storage.">
+                    <Field label="Dedicated storage quota (GB)" hint="Platform-wide cap. Uploads pause at cap to protect disk space.">
                         <input type="number" min={1} max={2000} className={inputCls}
                             value={settings.storageQuotaGb ?? 50} onChange={e => update('storageQuotaGb', Number(e.target.value))} />
                     </Field>
-                    <Field label="Original retention (days)" hint="Old event originals become eligible for cleanup after this.">
-                        <input type="number" min={7} max={730} className={inputCls}
-                            value={settings.retentionDays ?? 90} onChange={e => update('retentionDays', Number(e.target.value))} />
+                    <Field label="Default photographer quota (GB)" hint="Standard per-photographer cap (e.g. 3 GB) before sales tiers.">
+                        <input type="number" min={0.5} max={500} step={0.5} className={inputCls}
+                            value={settings.defaultPhotographerQuotaGb ?? 3} onChange={e => update('defaultPhotographerQuotaGb', Number(e.target.value))} />
+                    </Field>
+                    <Field label="Event retention (days)" hint="Active window (e.g. 5 or 7 days) before grace period starts.">
+                        <input type="number" min={1} max={730} className={inputCls}
+                            value={settings.retentionDays ?? 7} onChange={e => update('retentionDays', Number(e.target.value))} />
+                    </Field>
+                    <Field label="Grace period before auto-delete (days)" hint="Extra days after retention before daily 02:00 UTC auto-purge.">
+                        <input type="number" min={0} max={90} className={inputCls}
+                            value={settings.gracePeriodDays ?? 2} onChange={e => update('gracePeriodDays', Number(e.target.value))} />
                     </Field>
                 </div>
 
@@ -310,7 +332,59 @@ export const PhotoMarketplaceSettingsPanel: React.FC<Props> = ({ currentUserId, 
                         <input type="checkbox" checked={settings.smartHdCompression !== false} onChange={e => update('smartHdCompression', e.target.checked)} />
                         Smart HD upload compression (resize oversized camera photos to 3000px / ~1.5–2 MB to fit ~25,000+ photos in 50 GB)
                     </label>
+                    <label className="flex items-center gap-2 text-sm font-medium">
+                        <input type="checkbox" checked={settings.autoTierStorageEnabled !== false} onChange={e => update('autoTierStorageEnabled', e.target.checked)} />
+                        Sales-tiered auto storage allocation (automatically grant more space to top sellers &amp; trim low-sales quotas after 14-day new-studio grace)
+                    </label>
                 </div>
+
+                {settings.autoTierStorageEnabled !== false && (
+                    <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-[10px] font-black uppercase tracking-widest text-indigo-700 dark:text-indigo-400">
+                                Dynamic Sales-Tier Storage Rules (Rolling 30-Day Paid Sales)
+                            </p>
+                            <span className="text-[11px] text-slate-500">
+                                Total auto-delete window: <b>{(settings.retentionDays ?? 7) + (settings.gracePeriodDays ?? 2)} days</b> (paid downloads stay protected)
+                            </span>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            <div className="rounded-xl bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800/60 p-3 space-y-2">
+                                <p className="text-[10px] font-black uppercase tracking-widest text-amber-700">Starter / Low-Sales Tier</p>
+                                <Field label="30d Sales Below (KES)">
+                                    <input type="number" min={0} className={inputCls}
+                                        value={settings.lowSalesThresholdKes ?? 2000} onChange={e => update('lowSalesThresholdKes', Number(e.target.value))} />
+                                </Field>
+                                <Field label="Reduced Quota (GB)">
+                                    <input type="number" min={0.25} max={50} step={0.25} className={inputCls}
+                                        value={settings.lowSalesQuotaGb ?? 1.5} onChange={e => update('lowSalesQuotaGb', Number(e.target.value))} />
+                                </Field>
+                            </div>
+                            <div className="rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800/60 p-3 space-y-2">
+                                <p className="text-[10px] font-black uppercase tracking-widest text-indigo-700">Pro Seller Tier</p>
+                                <Field label="30d Sales ≥ (KES)">
+                                    <input type="number" min={0} className={inputCls}
+                                        value={settings.proSalesThresholdKes ?? 15000} onChange={e => update('proSalesThresholdKes', Number(e.target.value))} />
+                                </Field>
+                                <Field label="Expanded Quota (GB)">
+                                    <input type="number" min={1} max={200} step={0.5} className={inputCls}
+                                        value={settings.proSalesQuotaGb ?? 6} onChange={e => update('proSalesQuotaGb', Number(e.target.value))} />
+                                </Field>
+                            </div>
+                            <div className="rounded-xl bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800/60 p-3 space-y-2">
+                                <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700">VIP Top Seller Tier</p>
+                                <Field label="30d Sales ≥ (KES)">
+                                    <input type="number" min={0} className={inputCls}
+                                        value={settings.vipSalesThresholdKes ?? 50000} onChange={e => update('vipSalesThresholdKes', Number(e.target.value))} />
+                                </Field>
+                                <Field label="VIP Quota (GB)">
+                                    <input type="number" min={1} max={500} step={0.5} className={inputCls}
+                                        value={settings.vipSalesQuotaGb ?? 10} onChange={e => update('vipSalesQuotaGb', Number(e.target.value))} />
+                                </Field>
+                            </div>
+                        </div>
+                    </div>
+                )}
 
                 <div className="rounded-2xl bg-indigo-50/60 dark:bg-slate-800 p-5 space-y-3">
                     <p className="text-[10px] font-black uppercase tracking-widest text-indigo-700">Sale simulator</p>
@@ -392,15 +466,33 @@ export const PhotoMarketplaceSettingsPanel: React.FC<Props> = ({ currentUserId, 
                     <div className="overflow-x-auto">
                         <table className="w-full text-sm">
                             <thead><tr className="text-left text-[10px] uppercase tracking-widest text-slate-400">
-                                <th className="py-2">Name</th><th>Phone</th><th>ID no.</th><th>Status</th><th>Earned</th><th>Available</th><th>Commission</th><th></th>
+                                <th className="py-2">Name</th><th>Phone</th><th>ID no.</th><th>Status</th><th>Storage &amp; Tier</th><th>Earned</th><th>Available</th><th>Commission</th><th></th>
                             </tr></thead>
                             <tbody>
-                                {photographers.map(p => (
+                                {photographers.map(p => {
+                                    const usedGb = (p.usedBytes || 0) / (1024 * 1024 * 1024);
+                                    const usedLabel = usedGb >= 0.1 ? `${usedGb.toFixed(2)} GB` : `${((p.usedBytes || 0) / (1024 * 1024)).toFixed(1)} MB`;
+                                    const quotaGb = p.effectiveQuotaGb ?? settings.defaultPhotographerQuotaGb ?? 3;
+                                    const tierLabel = p.storageTier || 'Standard';
+                                    return (
                                     <tr key={p.id} className="border-t border-slate-100 dark:border-slate-800">
                                         <td className="py-2 font-bold">{p.displayName}{p.businessName ? <span className="block text-[11px] font-normal text-slate-400">{p.businessName}</span> : null}</td>
                                         <td>{p.phoneNumber}</td>
                                         <td>{p.idNumber || '—'}</td>
                                         <td><span className="px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-black uppercase">{p.verificationStatus}</span></td>
+                                        <td>
+                                            <div className="text-xs font-bold">{usedLabel} / {quotaGb} GB</div>
+                                            <div className="flex items-center gap-1.5 mt-0.5">
+                                                <span className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
+                                                    tierLabel.includes('VIP') ? 'bg-emerald-100 text-emerald-700'
+                                                    : tierLabel.includes('Pro') ? 'bg-indigo-100 text-indigo-700'
+                                                    : tierLabel.includes('Override') ? 'bg-purple-100 text-purple-700'
+                                                    : tierLabel.includes('Low') ? 'bg-amber-100 text-amber-800'
+                                                    : 'bg-slate-100 text-slate-600'
+                                                }`}>{tierLabel}</span>
+                                                <span className="text-[10px] text-slate-400">30d: {fmt(p.sales30d || 0)}</span>
+                                            </div>
+                                        </td>
                                         <td>{fmt(p.totalEarned)}</td>
                                         <td>{fmt(p.availableBalance)}</td>
                                         <td>{p.commissionOverridePct == null ? `${settings.commissionPct}% (default)` : `${p.commissionOverridePct}%`}</td>
@@ -413,11 +505,14 @@ export const PhotoMarketplaceSettingsPanel: React.FC<Props> = ({ currentUserId, 
                                                 <button className="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 text-[10px] font-black uppercase"
                                                     onClick={() => act(() => photoMarketplaceService.setVerification(p.id, 'suspended'), 'Photographer suspended.')}>Suspend</button>
                                             )}
+                                            <button className="px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 text-[10px] font-black uppercase"
+                                                onClick={() => setQuotaOverride(p)}>Quota</button>
                                             <button className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-[10px] font-black uppercase"
                                                 onClick={() => setOverride(p)}>Rate</button>
                                         </td>
                                     </tr>
-                                ))}
+                                    );
+                                })}
                             </tbody>
                         </table>
                     </div>

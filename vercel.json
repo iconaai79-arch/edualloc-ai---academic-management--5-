@@ -74,6 +74,10 @@
     {
       "path": "/api/dahua-webhook?action=cron_missed_clockout",
       "schedule": "0 15 * * 1-6"
+    },
+    {
+      "path": "/api/photo-marketplace?action=cron_purge_expired",
+      "schedule": "0 2 * * *"
     }
   ]
 }

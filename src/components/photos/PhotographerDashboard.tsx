@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
     Camera, Copy, Check, Plus, Upload, Wallet, QrCode, Eye, EyeOff,
     Trash2, ExternalLink, ArrowLeft, ShieldCheck, Clock, RefreshCw,
-    Calendar, Users, Palette, Download, LogOut, Smartphone, X, ScanFace
+    Calendar, Users, Palette, Download, LogOut, Smartphone, X, ScanFace,
+    HardDrive, TrendingUp
 } from 'lucide-react';
 import { faceSearchService } from '../../services/faceSearchService';
 import {
@@ -50,6 +51,21 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
     const [events, setEvents] = useState<PhotoEvent[]>([]);
     const [orders, setOrders] = useState<PhotoOrder[]>([]);
     const [withdrawals, setWithdrawals] = useState<PhotoWithdrawal[]>([]);
+    const [myStorage, setMyStorage] = useState<{
+        usedBytes: number;
+        activePhotos: number;
+        quotaGb: number;
+        quotaBytes: number;
+        tier: string;
+        sales30d: number;
+        retentionDays: number;
+        gracePeriodDays: number;
+        totalDeleteDays: number;
+        nextTierName: string | null;
+        nextTierGb: number | null;
+        nextTierSalesNeeded: number;
+        isOverride: boolean;
+    } | null>(null);
     const [loading, setLoading] = useState(true);
     const [tab, setTab] = useState<'events' | 'prints' | 'bookings' | 'clients' | 'packages' | 'branding' | 'sales' | 'withdrawals'>('events');
     const [showPrintStudioPortal, setShowPrintStudioPortal] = useState<boolean>(() => {
@@ -152,14 +168,16 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
             setSettings(s);
             setPhotographer(ph);
             if (ph) {
-                const [evs, ords, wds] = await Promise.all([
+                const [evs, ords, wds, stor] = await Promise.all([
                     photoMarketplaceService.listMyEvents(ph.id),
                     photoMarketplaceService.listMyOrders(ph.id),
                     photoMarketplaceService.listMyWithdrawals(ph.id),
+                    photoMarketplaceService.getMyStorage(ph.id).catch(() => null),
                 ]);
                 setEvents(evs);
                 setOrders(ords);
                 setWithdrawals(wds);
+                setMyStorage(stor);
             }
         } catch (e: any) {
             flash('err', e?.message || 'Failed to load photographer portal.');
@@ -264,6 +282,7 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
             }
         }
         setUploadProgress(null);
+        photoMarketplaceService.getMyStorage(photographer.id).then(setMyStorage).catch(() => {});
         flash(failed ? 'err' : 'ok', `Uploaded ${uploaded} photo(s)${failed ? `, ${failed} failed` : ''}.`);
     };
 
@@ -471,6 +490,55 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                 </div>
             </div>
 
+            {/* Smart Storage & Sales-Tier Quota Bar */}
+            {myStorage && (() => {
+                const usedGb = myStorage.usedBytes / (1024 * 1024 * 1024);
+                const pct = myStorage.quotaBytes > 0 ? Math.min(100, (myStorage.usedBytes / myStorage.quotaBytes) * 100) : 0;
+                const usedLabel = usedGb >= 0.1 ? `${usedGb.toFixed(2)} GB` : `${(myStorage.usedBytes / (1024 * 1024)).toFixed(1)} MB`;
+                const barColor = pct >= 95 ? 'bg-rose-600' : pct >= 80 ? 'bg-amber-500' : 'bg-indigo-600';
+                return (
+                    <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                                <HardDrive className="w-4 h-4 text-indigo-600 shrink-0" />
+                                <span className="text-xs font-black text-slate-900 dark:text-white">
+                                    Studio Storage: {usedLabel} / {myStorage.quotaGb} GB ({pct.toFixed(0)}%)
+                                </span>
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                                    myStorage.tier.includes('VIP') ? 'bg-emerald-100 text-emerald-700'
+                                    : myStorage.tier.includes('Pro') ? 'bg-indigo-100 text-indigo-700'
+                                    : myStorage.tier.includes('Override') ? 'bg-purple-100 text-purple-700'
+                                    : myStorage.tier.includes('Low') ? 'bg-amber-100 text-amber-800'
+                                    : 'bg-slate-100 text-slate-700'
+                                }`}>
+                                    {myStorage.tier}
+                                </span>
+                            </div>
+                            <span className="text-[11px] text-slate-500 flex items-center gap-1">
+                                <Clock className="w-3.5 h-3.5 text-slate-400" />
+                                Auto-delete: <b>{myStorage.retentionDays}d</b> active + <b>{myStorage.gracePeriodDays}d</b> grace ({myStorage.totalDeleteDays}d total)
+                            </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                            <div className={`h-full transition-all ${barColor}`} style={{ width: `${pct}%` }} />
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <span className="text-slate-500">
+                                {myStorage.activePhotos.toLocaleString()} active photo(s) · Rolling 30-day sales: <b>{fmt(myStorage.sales30d)}</b>
+                            </span>
+                            {myStorage.nextTierName && myStorage.nextTierGb && myStorage.nextTierSalesNeeded > 0 ? (
+                                <span className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-400">
+                                    <TrendingUp className="w-3.5 h-3.5" />
+                                    Sell {fmt(myStorage.nextTierSalesNeeded)} more in 30d to auto-unlock {myStorage.nextTierGb} GB ({myStorage.nextTierName})
+                                </span>
+                            ) : (
+                                <span className="text-emerald-600 font-bold">Top storage tier active</span>
+                            )}
+                        </div>
+                    </div>
+                );
+            })()}
+
             {/* Desktop Horizontal Tabs (mobile uses fixed Android bottom nav bar below) */}
             <div className="hidden sm:flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
                 {(['events', 'prints', 'bookings', 'clients', 'packages', 'branding', 'sales', 'withdrawals'] as const).map(k => (
@@ -567,6 +635,29 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                                         {fmt(ev.pricePerPhoto)} / photo
                                         {ev.bundleSize && ev.bundlePrice != null ? ` · ${ev.bundleSize} for ${fmt(ev.bundlePrice)}` : ''}
                                     </p>
+                                    {ev.originalsDeleteAfter && (() => {
+                                        const daysLeft = Math.ceil((new Date(ev.originalsDeleteAfter).getTime() - Date.now()) / 86400000);
+                                        const graceDays = settings.gracePeriodDays ?? 2;
+                                        if (daysLeft <= 0) {
+                                            return (
+                                                <span className="inline-flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 text-[10px] font-bold">
+                                                    <Clock className="w-3 h-3" /> Expired · pending auto-cleanup
+                                                </span>
+                                            );
+                                        }
+                                        if (daysLeft <= graceDays) {
+                                            return (
+                                                <span className="inline-flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 text-[10px] font-bold">
+                                                    <Clock className="w-3 h-3" /> Grace period · auto-deletes in {daysLeft}d
+                                                </span>
+                                            );
+                                        }
+                                        return (
+                                            <span className="inline-flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-bold">
+                                                <Clock className="w-3 h-3" /> Auto-deletes in {daysLeft}d
+                                            </span>
+                                        );
+                                    })()}
                                 </div>
                                 <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                                     <button onClick={() => setSelectedEvent(ev)}

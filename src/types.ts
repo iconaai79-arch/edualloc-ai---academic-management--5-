@@ -8036,6 +8036,15 @@ export interface PhotoMarketplaceSettings {
     requireIdVerification: boolean;
     storageQuotaGb?: number;
     retentionDays?: number;
+    gracePeriodDays?: number;
+    defaultPhotographerQuotaGb?: number;
+    autoTierStorageEnabled?: boolean;
+    lowSalesQuotaGb?: number;
+    proSalesQuotaGb?: number;
+    vipSalesQuotaGb?: number;
+    lowSalesThresholdKes?: number;
+    proSalesThresholdKes?: number;
+    vipSalesThresholdKes?: number;
     smartHdCompression?: boolean;
     bookingCommissionPct?: number;
     printCommissionPct?: number;
@@ -8056,6 +8065,11 @@ export interface Photographer {
     idNumber?: string | null;
     verificationStatus: PhotographerVerificationStatus;
     commissionOverridePct?: number | null;
+    storageQuotaOverrideGb?: number | null;
+    usedBytes?: number;
+    effectiveQuotaGb?: number;
+    storageTier?: string;
+    sales30d?: number;
     availableBalance: number;
     pendingBalance: number;
     totalEarned: number;
