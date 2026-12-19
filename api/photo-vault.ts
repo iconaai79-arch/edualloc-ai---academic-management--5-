@@ -116,11 +116,29 @@ const ensureVaultTables = async (pool: any) => {
         INSERT INTO public.photo_vault_plans
             (code, name, description, quota_gb, monthly_price_kes, annual_price_kes, storage_class, wholesale_cost_per_gb_kes, max_file_size_mb, allow_raw_files, allow_client_galleries, is_popular, is_active, sort_order)
         VALUES
-            ('starter_50gb', 'Starter Vault', '50 GB private studio storage for client photo deliveries & archiving expiring events.', 50, 350, 3500, 'r2_standard', 1.95, 150, TRUE, TRUE, FALSE, TRUE, 1),
-            ('pro_250gb', 'Studio Pro', '250 GB high-speed Cloudflare R2 vault with branded client galleries, PIN lock & RAW backup.', 250, 950, 9500, 'r2_standard', 1.95, 300, TRUE, TRUE, TRUE, TRUE, 2),
-            ('agency_1tb', 'Agency / Wedding Pro', '1 TB studio drive for wedding photographers & agencies delivering full-resolution albums.', 1000, 2500, 25000, 'r2_standard', 1.95, 500, TRUE, TRUE, FALSE, TRUE, 3),
-            ('archive_2tb', 'RAW Archive Vault (2 TB)', '2 TB cold-tier archive built on Backblaze B2 for long-term RAW (CR2/NEF/ARW) & video backups.', 2000, 3800, 38000, 'b2_archive', 0.78, 1024, TRUE, TRUE, FALSE, TRUE, 4)
+            ('starter_100gb', 'Starter Vault (100 GB)', '100 GB studio storage at Google One pricing — paid via M-Pesa/Wallet with client galleries & 1-click Event Archive.', 100, 300, 3000, 'b2_archive', 0.78, 200, TRUE, TRUE, FALSE, TRUE, 1),
+            ('pro_250gb', 'Studio Pro (250 GB)', '250 GB high-speed Cloudflare R2 vault with branded client galleries, PIN lock & RAW backup.', 250, 750, 7500, 'r2_standard', 1.95, 350, TRUE, TRUE, TRUE, TRUE, 2),
+            ('agency_1tb', 'Agency / Wedding Pro (1 TB)', '1 TB studio drive for wedding photographers & agencies delivering full-resolution albums.', 1000, 2200, 22000, 'r2_standard', 1.95, 500, TRUE, TRUE, FALSE, TRUE, 3),
+            ('archive_2tb', 'RAW Archive Vault (2 TB)', '2 TB cold-tier archive built on Backblaze B2 for long-term RAW (CR2/NEF/ARW) & 4K video backups.', 2000, 3500, 35000, 'b2_archive', 0.78, 1024, TRUE, TRUE, FALSE, TRUE, 4)
         ON CONFLICT (code) DO NOTHING;
+
+        DELETE FROM public.photo_vault_plans
+        WHERE code = 'starter_50gb'
+          AND quota_gb = 50
+          AND monthly_price_kes = 350
+          AND NOT EXISTS (SELECT 1 FROM public.photo_vault_subscriptions s WHERE s.plan_id = public.photo_vault_plans.id);
+
+        UPDATE public.photo_vault_plans
+        SET name = 'Studio Pro (250 GB)', monthly_price_kes = 750, annual_price_kes = 7500, updated_at = NOW()
+        WHERE code = 'pro_250gb' AND monthly_price_kes = 950;
+
+        UPDATE public.photo_vault_plans
+        SET name = 'Agency / Wedding Pro (1 TB)', monthly_price_kes = 2200, annual_price_kes = 22000, updated_at = NOW()
+        WHERE code = 'agency_1tb' AND monthly_price_kes = 2500;
+
+        UPDATE public.photo_vault_plans
+        SET monthly_price_kes = 3500, annual_price_kes = 35000, updated_at = NOW()
+        WHERE code = 'archive_2tb' AND monthly_price_kes = 3800;
     `);
 
     _vaultSchemaChecked = true;
