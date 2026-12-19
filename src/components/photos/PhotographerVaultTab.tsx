@@ -1,0 +1,563 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+    Cloud, FolderPlus, Folder, Upload, Trash2, Copy, Check, Lock, Globe,
+    Download, ArrowLeft, HardDrive, ShieldCheck, Sparkles, FileImage, FileCode, RefreshCw
+} from 'lucide-react';
+import {
+    photoVaultService,
+    type PhotoVaultFile,
+    type PhotoVaultFolder,
+    type PhotoVaultOverview,
+    type PhotoVaultPlan,
+} from '../../services/photoVaultService';
+import type { Photographer } from '../../types';
+
+interface Props {
+    photographer: Photographer;
+    onFlash: (type: 'ok' | 'err', text: string) => void;
+    onWalletChanged?: () => void;
+}
+
+const fmt = (n: number) => `KES ${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+
+const fmtBytes = (bytes: number) => {
+    if (bytes >= 1073741824) return `${(bytes / 1073741824).toFixed(2)} GB`;
+    if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`;
+    if (bytes >= 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+    return `${bytes} B`;
+};
+
+export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, onWalletChanged }) => {
+    const [overview, setOverview] = useState<PhotoVaultOverview | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>('monthly');
+    const [showPlans, setShowPlans] = useState(false);
+    const [subscribingId, setSubscribingId] = useState<string | null>(null);
+
+    // Folder & files state
+    const [selectedFolder, setSelectedFolder] = useState<PhotoVaultFolder | null>(null);
+    const [folderFiles, setFolderFiles] = useState<PhotoVaultFile[]>([]);
+    const [loadingFiles, setLoadingFiles] = useState(false);
+    const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+    const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
+
+    // New folder modal
+    const [showNewFolder, setShowNewFolder] = useState(false);
+    const [newFolder, setNewFolder] = useState({
+        name: '',
+        clientName: '',
+        clientPhone: '',
+        folderType: 'client_delivery' as 'client_delivery' | 'raw_backup',
+        accessPin: '',
+        isShared: true,
+    });
+    const [creatingFolder, setCreatingFolder] = useState(false);
+
+    const loadVault = useCallback(async () => {
+        setLoading(true);
+        try {
+            const data = await photoVaultService.getMyVault(photographer.id);
+            setOverview(data);
+        } catch (err: any) {
+            onFlash('err', err?.message || 'Failed to load Studio Cloud Vault.');
+        } finally {
+            setLoading(false);
+        }
+    }, [photographer.id, onFlash]);
+
+    useEffect(() => { loadVault(); }, [loadVault]);
+
+    const loadFiles = useCallback(async (folder: PhotoVaultFolder) => {
+        setLoadingFiles(true);
+        try {
+            const files = await photoVaultService.listFolderFiles(folder.id, photographer.id);
+            setFolderFiles(files);
+        } catch (err: any) {
+            onFlash('err', err?.message || 'Could not load folder files.');
+        } finally {
+            setLoadingFiles(false);
+        }
+    }, [photographer.id, onFlash]);
+
+    useEffect(() => {
+        if (selectedFolder) loadFiles(selectedFolder);
+    }, [selectedFolder, loadFiles]);
+
+    const handleSubscribe = async (plan: PhotoVaultPlan, method: 'wallet' | 'mpesa') => {
+        const price = billingCycle === 'annual' ? plan.annualPriceKes : plan.monthlyPriceKes;
+        let paymentRef: string | undefined;
+        if (method === 'mpesa') {
+            const entered = window.prompt(
+                `Pay ${fmt(price)} via M-Pesa for ${plan.name} (${billingCycle}) and enter your M-Pesa transaction code:`
+            );
+            if (!entered || !entered.trim()) return;
+            paymentRef = entered.trim().toUpperCase();
+        } else {
+            const ok = window.confirm(
+                `Activate ${plan.name} (${plan.quotaGb} GB, ${billingCycle}) for ${fmt(price)} from your Studio Wallet balance (${fmt(photographer.availableBalance)})?`
+            );
+            if (!ok) return;
+        }
+
+        setSubscribingId(plan.id);
+        try {
+            await photoVaultService.subscribe({
+                photographerId: photographer.id,
+                planId: plan.id,
+                billingCycle,
+                paymentMethod: method,
+                paymentRef,
+                autoRenewFromWallet: method === 'wallet',
+            });
+            setShowPlans(false);
+            onFlash('ok', `Studio Cloud Vault (${plan.name} · ${plan.quotaGb} GB) is now active!`);
+            await loadVault();
+            onWalletChanged?.();
+        } catch (err: any) {
+            onFlash('err', err?.message || 'Subscription failed.');
+        } finally {
+            setSubscribingId(null);
+        }
+    };
+
+    const handleCreateFolder = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!newFolder.name.trim()) return;
+        setCreatingFolder(true);
+        try {
+            const created = await photoVaultService.createFolder({
+                photographerId: photographer.id,
+                name: newFolder.name,
+                clientName: newFolder.clientName || undefined,
+                clientPhone: newFolder.clientPhone || undefined,
+                folderType: newFolder.folderType,
+                accessPin: newFolder.accessPin || undefined,
+                isShared: newFolder.isShared,
+            });
+            setShowNewFolder(false);
+            setNewFolder({ name: '', clientName: '', clientPhone: '', folderType: 'client_delivery', accessPin: '', isShared: true });
+            onFlash('ok', `Folder "${created.name}" created in your Cloud Vault.`);
+            await loadVault();
+            setSelectedFolder(created);
+        } catch (err: any) {
+            onFlash('err', err?.message || 'Could not create folder.');
+        } finally {
+            setCreatingFolder(false);
+        }
+    };
+
+    const handleUploadFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const files = Array.from(e.target.files || []);
+        e.target.value = '';
+        if (!files.length || !selectedFolder) return;
+        let ok = 0;
+        let fail = 0;
+        for (let i = 0; i < files.length; i++) {
+            setUploadStatus(`Uploading ${i + 1} of ${files.length}: ${files[i].name}...`);
+            try {
+                const uploaded = await photoVaultService.uploadVaultFile(photographer.id, selectedFolder.id, files[i]);
+                setFolderFiles(prev => [uploaded, ...prev]);
+                ok++;
+            } catch (err: any) {
+                fail++;
+                onFlash('err', `${files[i].name}: ${err?.message || 'Upload failed'}`);
+            }
+        }
+        setUploadStatus(null);
+        if (ok > 0) {
+            onFlash(fail ? 'err' : 'ok', `Uploaded ${ok} file(s) to Cloud Vault${fail ? ` (${fail} failed)` : ''}.`);
+            await loadVault();
+        }
+    };
+
+    const handleDeleteFile = async (file: PhotoVaultFile) => {
+        if (!window.confirm(`Permanently delete "${file.fileName}" from Cloud Vault?`)) return;
+        try {
+            await photoVaultService.deleteFile(file.id, photographer.id);
+            setFolderFiles(prev => prev.filter(f => f.id !== file.id));
+            onFlash('ok', 'File deleted and storage space freed.');
+            await loadVault();
+        } catch (err: any) {
+            onFlash('err', err?.message || 'Delete failed.');
+        }
+    };
+
+    const handleDeleteFolder = async (folder: PhotoVaultFolder) => {
+        if (!window.confirm(`Delete folder "${folder.name}" and all ${folder.fileCount} file(s) inside it?`)) return;
+        try {
+            await photoVaultService.deleteFolder(folder.id, photographer.id);
+            if (selectedFolder?.id === folder.id) setSelectedFolder(null);
+            onFlash('ok', 'Folder deleted.');
+            await loadVault();
+        } catch (err: any) {
+            onFlash('err', err?.message || 'Could not delete folder.');
+        }
+    };
+
+    const handleToggleShare = async (folder: PhotoVaultFolder) => {
+        try {
+            const updated = await photoVaultService.updateFolder({
+                folderId: folder.id,
+                photographerId: photographer.id,
+                isShared: !folder.isShared,
+                accessPin: folder.accessPin ?? null,
+            });
+            setOverview(prev => prev ? {
+                ...prev,
+                folders: prev.folders.map(f => f.id === folder.id ? { ...f, isShared: updated.isShared } : f),
+            } : prev);
+            if (selectedFolder?.id === folder.id) setSelectedFolder({ ...selectedFolder, isShared: updated.isShared });
+            onFlash('ok', updated.isShared ? 'Client delivery link enabled.' : 'Folder set to Private.');
+        } catch (err: any) {
+            onFlash('err', err?.message || 'Could not update sharing.');
+        }
+    };
+
+    const copyClientLink = (slug: string) => {
+        const url = `${window.location.origin}/api/photo-vault?action=public_gallery&slug=${encodeURIComponent(slug)}`;
+        navigator.clipboard.writeText(url);
+        setCopiedSlug(slug);
+        window.setTimeout(() => setCopiedSlug(null), 2000);
+    };
+
+    if (loading && !overview) {
+        return <div className="p-10 text-center text-xs font-bold text-slate-400">Loading Studio Cloud Vault...</div>;
+    }
+
+    const sub = overview?.subscription;
+    const isActive = sub && (sub.status === 'active' || sub.status === 'grace');
+    const usedBytes = overview?.usedBytes || 0;
+    const quotaBytes = overview?.quotaBytes || 0;
+    const pct = quotaBytes > 0 ? Math.min(100, (usedBytes / quotaBytes) * 100) : 0;
+
+    // -----------------------------------------------------------------------
+    // PLAN PICKER VIEW (No active subscription OR user clicked "Upgrade Plan")
+    // -----------------------------------------------------------------------
+    if (!isActive || showPlans) {
+        return (
+            <div className="space-y-6">
+                <div className="rounded-3xl bg-gradient-to-br from-indigo-900 via-slate-900 to-slate-950 text-white p-6 sm:p-8 shadow-xl space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-[10px] font-black uppercase tracking-widest">
+                            <Cloud className="w-3.5 h-3.5" /> Studio Cloud Vault · Permanent Storage
+                        </div>
+                        {isActive && (
+                            <button onClick={() => setShowPlans(false)} className="text-xs font-bold text-indigo-200 hover:text-white underline">
+                                Back to My Vault
+                            </button>
+                        )}
+                    </div>
+                    <h2 className="text-2xl sm:text-3xl font-black tracking-tight">
+                        Permanent Cloud Drive &amp; Client Delivery for Your Studio
+                    </h2>
+                    <p className="text-sm text-slate-300 max-w-2xl">
+                        Separate from your temporary Event Sales storage (which auto-deletes after the event window). Keep RAW backups, wedding albums, and PIN-protected client delivery folders safe forever — paid directly via M-Pesa or your Studio Wallet.
+                    </p>
+                    <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-white/10">
+                        <button
+                            onClick={() => setBillingCycle('monthly')}
+                            className={`px-4 py-1.5 rounded-lg text-xs font-black uppercase ${billingCycle === 'monthly' ? 'bg-white text-slate-900' : 'text-slate-200'}`}
+                        >
+                            Monthly
+                        </button>
+                        <button
+                            onClick={() => setBillingCycle('annual')}
+                            className={`px-4 py-1.5 rounded-lg text-xs font-black uppercase flex items-center gap-1.5 ${billingCycle === 'annual' ? 'bg-white text-slate-900' : 'text-slate-200'}`}
+                        >
+                            Annual <span className="px-1.5 py-0.5 rounded bg-emerald-500 text-white text-[9px]">2 Mo Free</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                    {(overview?.plans || []).map(plan => {
+                        const price = billingCycle === 'annual' ? plan.annualPriceKes : plan.monthlyPriceKes;
+                        const isCurrent = sub?.planId === plan.id && sub?.status === 'active';
+                        return (
+                            <div key={plan.id} className={`rounded-3xl p-5 bg-white dark:bg-slate-900 border flex flex-col justify-between space-y-5 ${
+                                plan.isPopular ? 'border-indigo-500 ring-2 ring-indigo-500/20 shadow-lg' : 'border-slate-200 dark:border-slate-800'
+                            }`}>
+                                <div className="space-y-3">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="text-xs font-black uppercase tracking-widest text-indigo-600">{plan.name}</span>
+                                        {plan.isPopular && (
+                                            <span className="px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[9px] font-black uppercase">Most Popular</span>
+                                        )}
+                                    </div>
+                                    <div>
+                                        <span className="text-3xl font-black text-slate-900 dark:text-white">
+                                            {plan.quotaGb >= 1000 ? `${plan.quotaGb / 1000} TB` : `${plan.quotaGb} GB`}
+                                        </span>
+                                        <p className="text-sm font-black text-emerald-600 mt-1">
+                                            {fmt(price)} <span className="text-xs font-normal text-slate-400">/ {billingCycle === 'annual' ? 'year' : 'month'}</span>
+                                        </p>
+                                    </div>
+                                    <p className="text-xs text-slate-500 leading-relaxed">{plan.description}</p>
+                                    <ul className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                                        <li className="flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> Never auto-deletes while active</li>
+                                        <li className="flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> Max {plan.maxFileSizeMb} MB per file (RAW &amp; HD)</li>
+                                        <li className="flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> 1-Click archive from expiring events</li>
+                                        <li className="flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" /> PIN-protected client delivery folders</li>
+                                    </ul>
+                                </div>
+
+                                <div className="space-y-2">
+                                    <button
+                                        disabled={subscribingId === plan.id || isCurrent}
+                                        onClick={() => handleSubscribe(plan, 'wallet')}
+                                        className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black uppercase tracking-wider disabled:opacity-50"
+                                    >
+                                        {isCurrent ? 'Current Plan' : subscribingId === plan.id ? 'Activating...' : 'Pay from Studio Wallet'}
+                                    </button>
+                                    {!isCurrent && (
+                                        <button
+                                            disabled={subscribingId === plan.id}
+                                            onClick={() => handleSubscribe(plan, 'mpesa')}
+                                            className="w-full py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-black uppercase tracking-wider disabled:opacity-50"
+                                        >
+                                            Pay via M-Pesa Code
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+            </div>
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // ACTIVE VAULT WORKSPACE
+    // -----------------------------------------------------------------------
+    return (
+        <div className="space-y-5">
+            {/* Vault Quota Header */}
+            <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-900/60 space-y-3 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                        <div className="w-11 h-11 rounded-2xl bg-indigo-600 text-white flex items-center justify-center">
+                            <Cloud className="w-6 h-6" />
+                        </div>
+                        <div>
+                            <div className="flex items-center gap-2">
+                                <h2 className="text-base font-black text-slate-900 dark:text-white">{sub.planName || 'Studio Cloud Vault'}</h2>
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                                    sub.status === 'active' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
+                                }`}>
+                                    {sub.status}
+                                </span>
+                            </div>
+                            <p className="text-xs text-slate-500">
+                                {fmtBytes(usedBytes)} of {sub.quotaGb} GB used ({pct.toFixed(1)}%) · {overview?.fileCount || 0} files · Renews {new Date(sub.expiresAt).toLocaleDateString()}
+                            </p>
+                        </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <button onClick={() => setShowNewFolder(true)}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase">
+                            <FolderPlus className="w-4 h-4" /> New Folder
+                        </button>
+                        <button onClick={() => setShowPlans(true)}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-black uppercase">
+                            <Sparkles className="w-3.5 h-3.5" /> Upgrade Plan
+                        </button>
+                        <button onClick={loadVault} className="p-2 rounded-xl border border-slate-200 dark:border-slate-700">
+                            <RefreshCw className="w-4 h-4 text-slate-500" />
+                        </button>
+                    </div>
+                </div>
+                <div className="h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                    <div className={`h-full transition-all ${pct >= 90 ? 'bg-rose-600' : pct >= 75 ? 'bg-amber-500' : 'bg-indigo-600'}`} style={{ width: `${pct}%` }} />
+                </div>
+            </div>
+
+            {/* New Folder Inline Modal */}
+            {showNewFolder && (
+                <form onSubmit={handleCreateFolder} className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 space-y-4 shadow-md">
+                    <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-black text-slate-900 dark:text-white">Create Cloud Vault Folder</h3>
+                        <button type="button" onClick={() => setShowNewFolder(false)} className="text-xs font-bold text-slate-400 hover:text-rose-600">Cancel</button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                        <label className="block">
+                            <span className="text-[10px] font-black uppercase text-slate-500">Folder Name *</span>
+                            <input required className="form-input w-full rounded-xl mt-1 text-xs" placeholder="e.g. Jane & Mark Wedding"
+                                value={newFolder.name} onChange={e => setNewFolder({ ...newFolder, name: e.target.value })} />
+                        </label>
+                        <label className="block">
+                            <span className="text-[10px] font-black uppercase text-slate-500">Client Name</span>
+                            <input className="form-input w-full rounded-xl mt-1 text-xs" placeholder="Optional"
+                                value={newFolder.clientName} onChange={e => setNewFolder({ ...newFolder, clientName: e.target.value })} />
+                        </label>
+                        <label className="block">
+                            <span className="text-[10px] font-black uppercase text-slate-500">Folder Purpose</span>
+                            <select className="form-select w-full rounded-xl mt-1 text-xs" value={newFolder.folderType}
+                                onChange={e => setNewFolder({ ...newFolder, folderType: e.target.value as any })}>
+                                <option value="client_delivery">Client Delivery Gallery</option>
+                                <option value="raw_backup">Private RAW Backup</option>
+                            </select>
+                        </label>
+                        <label className="block">
+                            <span className="text-[10px] font-black uppercase text-slate-500">Access PIN (Optional)</span>
+                            <input className="form-input w-full rounded-xl mt-1 text-xs" placeholder="e.g. 4820"
+                                value={newFolder.accessPin} onChange={e => setNewFolder({ ...newFolder, accessPin: e.target.value })} />
+                        </label>
+                    </div>
+                    <div className="flex items-center justify-between">
+                        <label className="flex items-center gap-2 text-xs">
+                            <input type="checkbox" checked={newFolder.isShared} onChange={e => setNewFolder({ ...newFolder, isShared: e.target.checked })} />
+                            Enable client delivery share link
+                        </label>
+                        <button type="submit" disabled={creatingFolder}
+                            className="px-5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black uppercase disabled:opacity-50">
+                            {creatingFolder ? 'Creating...' : 'Create Folder'}
+                        </button>
+                    </div>
+                </form>
+            )}
+
+            {/* Folder List OR Selected Folder File Explorer */}
+            {!selectedFolder ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {!overview?.folders.length ? (
+                        <div className="col-span-full p-12 text-center rounded-3xl border border-dashed border-slate-300 dark:border-slate-700 space-y-2">
+                            <HardDrive className="w-10 h-10 text-slate-300 mx-auto" />
+                            <p className="text-sm font-bold text-slate-600 dark:text-slate-300">Your Cloud Vault is empty</p>
+                            <p className="text-xs text-slate-400">Create a folder for a client shoot, upload RAW backups, or archive an expiring event from My Events.</p>
+                        </div>
+                    ) : overview.folders.map(f => (
+                        <div key={f.id} className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col justify-between space-y-4">
+                            <div className="space-y-1.5">
+                                <div className="flex items-start justify-between gap-2">
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                        <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 flex items-center justify-center shrink-0">
+                                            <Folder className="w-5 h-5" />
+                                        </div>
+                                        <div className="min-w-0">
+                                            <h3 className="font-black text-sm text-slate-900 dark:text-white truncate">{f.name}</h3>
+                                            <p className="text-[11px] text-slate-400">
+                                                {f.fileCount} file(s) · {fmtBytes(f.totalBytes)}
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase shrink-0 ${
+                                        f.folderType === 'event_archive' ? 'bg-amber-100 text-amber-800'
+                                        : f.folderType === 'raw_backup' ? 'bg-slate-100 text-slate-700'
+                                        : 'bg-indigo-100 text-indigo-700'
+                                    }`}>
+                                        {f.folderType === 'event_archive' ? 'Event Archive' : f.folderType === 'raw_backup' ? 'RAW Backup' : 'Client'}
+                                    </span>
+                                </div>
+                                {f.clientName && <p className="text-xs text-slate-500">Client: <b>{f.clientName}</b></p>}
+                                <div className="flex items-center gap-2 pt-1 text-[11px]">
+                                    {f.isShared ? (
+                                        <span className="inline-flex items-center gap-1 text-emerald-600 font-bold"><Globe className="w-3 h-3" /> Shared</span>
+                                    ) : (
+                                        <span className="inline-flex items-center gap-1 text-slate-400 font-bold"><Lock className="w-3 h-3" /> Private</span>
+                                    )}
+                                    {f.accessPin && <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-mono">PIN: {f.accessPin}</span>}
+                                </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+                                <button onClick={() => setSelectedFolder(f)}
+                                    className="flex-1 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black uppercase">
+                                    Open Folder
+                                </button>
+                                <button onClick={() => handleToggleShare(f)} title={f.isShared ? 'Make Private' : 'Enable Client Link'}
+                                    className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 hover:text-indigo-600">
+                                    {f.isShared ? <Globe className="w-4 h-4 text-emerald-600" /> : <Lock className="w-4 h-4" />}
+                                </button>
+                                {f.isShared && (
+                                    <button onClick={() => copyClientLink(f.shareSlug)} title="Copy Client Gallery Link"
+                                        className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600">
+                                        {copiedSlug === f.shareSlug ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                                    </button>
+                                )}
+                                <button onClick={() => handleDeleteFolder(f)} title="Delete Folder"
+                                    className="p-2 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100">
+                                    <Trash2 className="w-4 h-4" />
+                                </button>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            ) : (
+                <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+                        <div className="flex items-center gap-3">
+                            <button onClick={() => setSelectedFolder(null)} className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800">
+                                <ArrowLeft className="w-4 h-4" />
+                            </button>
+                            <div>
+                                <h3 className="font-black text-base text-slate-900 dark:text-white">{selectedFolder.name}</h3>
+                                <p className="text-xs text-slate-500">
+                                    {folderFiles.length} file(s) · {selectedFolder.isShared ? 'Client link active' : 'Private folder'}
+                                    {selectedFolder.accessPin ? ` · PIN: ${selectedFolder.accessPin}` : ''}
+                                </p>
+                            </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            {selectedFolder.isShared && (
+                                <button onClick={() => copyClientLink(selectedFolder.shareSlug)}
+                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">
+                                    {copiedSlug === selectedFolder.shareSlug ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                                    Copy Client Link
+                                </button>
+                            )}
+                            <label className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase cursor-pointer">
+                                <Upload className="w-4 h-4" /> Upload Photos / RAW
+                                <input type="file" multiple className="hidden" onChange={handleUploadFiles} />
+                            </label>
+                        </div>
+                    </div>
+
+                    {uploadStatus && (
+                        <div className="p-3 rounded-xl bg-indigo-50 text-indigo-700 text-xs font-bold animate-pulse">
+                            {uploadStatus}
+                        </div>
+                    )}
+
+                    {loadingFiles ? (
+                        <p className="text-center text-xs text-slate-400 py-8">Loading files...</p>
+                    ) : folderFiles.length === 0 ? (
+                        <div className="p-10 text-center rounded-2xl border border-dashed border-slate-200 dark:border-slate-700 text-xs text-slate-400">
+                            No files in this folder yet. Click <b>Upload Photos / RAW</b> to store full-resolution files here.
+                        </div>
+                    ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                            {folderFiles.map(file => (
+                                <div key={file.id} className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                                    <div className="flex items-center gap-3 min-w-0">
+                                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                                            file.isRaw ? 'bg-amber-100 text-amber-800' : 'bg-indigo-50 text-indigo-600'
+                                        }`}>
+                                            {file.isRaw ? <FileCode className="w-5 h-5" /> : <FileImage className="w-5 h-5" />}
+                                        </div>
+                                        <div className="min-w-0">
+                                            <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{file.fileName}</p>
+                                            <p className="text-[10px] text-slate-400">
+                                                {fmtBytes(file.sizeBytes)} {file.isRaw ? '· RAW' : ''}
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                        <a href={file.downloadUrl} target="_blank" rel="noopener noreferrer" title="Download"
+                                            className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 hover:text-indigo-600">
+                                            <Download className="w-3.5 h-3.5" />
+                                        </a>
+                                        <button onClick={() => handleDeleteFile(file)} title="Delete"
+                                            className="p-2 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100">
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+};

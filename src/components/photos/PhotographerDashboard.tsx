@@ -3,9 +3,10 @@ import {
     Camera, Copy, Check, Plus, Upload, Wallet, QrCode, Eye, EyeOff,
     Trash2, ExternalLink, ArrowLeft, ShieldCheck, Clock, RefreshCw,
     Calendar, Users, Palette, Download, LogOut, Smartphone, X, ScanFace,
-    HardDrive, TrendingUp
+    HardDrive, TrendingUp, Cloud
 } from 'lucide-react';
 import { faceSearchService } from '../../services/faceSearchService';
+import { photoVaultService } from '../../services/photoVaultService';
 import {
     photoMarketplaceService,
     DEFAULT_PHOTO_SETTINGS,
@@ -23,6 +24,7 @@ import type {
 import { PhotographerBusinessTabs } from './PhotographerBusinessTabs';
 import { PhotographerBrandingTab } from './PhotographerBrandingTab';
 import { PhotographerPrintsTab } from './PhotographerPrintsTab';
+import { PhotographerVaultTab } from './PhotographerVaultTab';
 import { PrintStudioDashboard } from './PrintStudioDashboard';
 import { PhotoApertureLoader } from './PhotoApertureLoader';
 
@@ -67,7 +69,8 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
         isOverride: boolean;
     } | null>(null);
     const [loading, setLoading] = useState(true);
-    const [tab, setTab] = useState<'events' | 'prints' | 'bookings' | 'clients' | 'packages' | 'branding' | 'sales' | 'withdrawals'>('events');
+    const [tab, setTab] = useState<'events' | 'vault' | 'prints' | 'bookings' | 'clients' | 'packages' | 'branding' | 'sales' | 'withdrawals'>('events');
+    const [archivingEventId, setArchivingEventId] = useState<string | null>(null);
     const [showPrintStudioPortal, setShowPrintStudioPortal] = useState<boolean>(() => {
         if (typeof window === 'undefined') return false;
         const p = new URLSearchParams(window.location.search);
@@ -320,6 +323,24 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
         window.setTimeout(() => setCopiedSlug(null), 2000);
     };
 
+    const handleArchiveEventToVault = async (ev: PhotoEvent) => {
+        if (!photographer) return;
+        setArchivingEventId(ev.id);
+        try {
+            const res = await photoVaultService.archiveEventToVault(photographer.id, ev.id);
+            flash('ok', `Archived ${res.archivedCount} photo(s) from "${ev.title}" permanently to your Studio Cloud Vault!`);
+        } catch (err: any) {
+            const msg = err?.message || 'Could not archive event to Cloud Vault.';
+            flash('err', msg);
+            if (msg.toLowerCase().includes('activate a studio cloud vault') || msg.toLowerCase().includes('upgrade')) {
+                setTab('vault');
+                setSelectedEvent(null);
+            }
+        } finally {
+            setArchivingEventId(null);
+        }
+    };
+
     if (showPrintStudioPortal) {
         return <PrintStudioDashboard currentUser={currentUser} onBack={() => setShowPrintStudioPortal(false)} />;
     }
@@ -541,12 +562,13 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
 
             {/* Desktop Horizontal Tabs (mobile uses fixed Android bottom nav bar below) */}
             <div className="hidden sm:flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
-                {(['events', 'prints', 'bookings', 'clients', 'packages', 'branding', 'sales', 'withdrawals'] as const).map(k => (
+                {(['events', 'vault', 'prints', 'bookings', 'clients', 'packages', 'branding', 'sales', 'withdrawals'] as const).map(k => (
                     <button key={k} onClick={() => { setTab(k); if (k !== 'events') setSelectedEvent(null); }}
                         className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider ${
                             tab === k ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
                         }`}>
                         {k === 'events' ? `My Events (${events.length})`
+                            : k === 'vault' ? 'Cloud Vault'
                             : k === 'prints' ? 'Prints & Frames'
                             : k === 'bookings' ? 'Bookings & Invoices'
                             : k === 'clients' ? 'Clients CRM'
@@ -558,11 +580,12 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                 ))}
             </div>
 
-            {/* Mobile sub-tab switcher for Studio (Branding / Packages / Prints) and Wallet (Sales / Withdrawals) */}
-            {(tab === 'branding' || tab === 'packages' || tab === 'prints') && (
+            {/* Mobile sub-tab switcher for Studio (Branding / Packages / Prints / Cloud Vault) and Wallet (Sales / Withdrawals) */}
+            {(tab === 'branding' || tab === 'packages' || tab === 'prints' || tab === 'vault') && (
                 <div className="sm:hidden flex gap-1.5">
+                    <button onClick={() => setTab('vault')} className={`flex-1 py-2 rounded-xl text-[11px] font-black uppercase ${tab === 'vault' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Vault</button>
                     <button onClick={() => setTab('branding')} className={`flex-1 py-2 rounded-xl text-[11px] font-black uppercase ${tab === 'branding' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Branding</button>
-                    <button onClick={() => setTab('prints')} className={`flex-1 py-2 rounded-xl text-[11px] font-black uppercase ${tab === 'prints' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Prints &amp; Frames</button>
+                    <button onClick={() => setTab('prints')} className={`flex-1 py-2 rounded-xl text-[11px] font-black uppercase ${tab === 'prints' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Prints</button>
                     <button onClick={() => setTab('packages')} className={`flex-1 py-2 rounded-xl text-[11px] font-black uppercase ${tab === 'packages' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Packages</button>
                 </div>
             )}
@@ -571,6 +594,14 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                     <button onClick={() => setTab('sales')} className={`flex-1 py-2 rounded-xl text-xs font-black uppercase ${tab === 'sales' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Photo Sales ({orders.length})</button>
                     <button onClick={() => setTab('withdrawals')} className={`flex-1 py-2 rounded-xl text-xs font-black uppercase ${tab === 'withdrawals' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Withdrawals ({withdrawals.length})</button>
                 </div>
+            )}
+
+            {tab === 'vault' && (
+                <PhotographerVaultTab
+                    photographer={photographer}
+                    onFlash={flash}
+                    onWalletChanged={() => loadAll()}
+                />
             )}
 
             {tab === 'prints' && (
@@ -675,6 +706,15 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                                     <button onClick={() => photoMarketplaceService.printEventQrPoster(ev, photographer)} title="Print / Download A4 Event QR Poster"
                                         className="px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-[10px] font-black uppercase">
                                         Poster
+                                    </button>
+                                    <button
+                                        disabled={archivingEventId === ev.id}
+                                        onClick={() => handleArchiveEventToVault(ev)}
+                                        title="Permanently copy this event's photos to your Studio Cloud Vault before auto-delete"
+                                        className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[10px] font-black uppercase disabled:opacity-50"
+                                    >
+                                        <Cloud className="w-3.5 h-3.5" />
+                                        {archivingEventId === ev.id ? 'Saving...' : 'Vault'}
                                     </button>
                                 </div>
                             </div>
@@ -1026,7 +1066,7 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                     { key: 'sales', label: 'Wallet', icon: Wallet },
                 ] as const).map(item => {
                     const Icon = item.icon;
-                    const active = tab === item.key || (item.key === 'branding' && (tab === 'packages' || tab === 'prints')) || (item.key === 'sales' && tab === 'withdrawals');
+                    const active = tab === item.key || (item.key === 'branding' && (tab === 'packages' || tab === 'prints' || tab === 'vault')) || (item.key === 'sales' && tab === 'withdrawals');
                     return (
                         <button
                             key={item.key}

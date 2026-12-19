@@ -1,0 +1,344 @@
+// Standalone Studio Cloud Vault service (resellable storage, separate from temporary Event Sales Storage)
+
+export interface PhotoVaultPlan {
+    id: string;
+    code: string;
+    name: string;
+    description: string;
+    quotaGb: number;
+    monthlyPriceKes: number;
+    annualPriceKes: number;
+    storageClass: 'r2_standard' | 'b2_archive' | string;
+    wholesaleCostPerGbKes: number;
+    maxFileSizeMb: number;
+    allowRawFiles: boolean;
+    allowClientGalleries: boolean;
+    isPopular: boolean;
+    isActive: boolean;
+    sortOrder: number;
+}
+
+export interface PhotoVaultSubscription {
+    id: string;
+    photographerId: string;
+    planId: string;
+    planCode?: string;
+    planName?: string;
+    storageClass?: string;
+    billingCycle: 'monthly' | 'annual';
+    amountKes: number;
+    quotaGb: number;
+    status: 'active' | 'grace' | 'suspended' | 'cancelled';
+    autoRenewFromWallet: boolean;
+    paymentMethod: string;
+    paymentRef?: string | null;
+    startsAt: string;
+    expiresAt: string;
+    graceUntil?: string | null;
+    // Admin enriched fields
+    photographerName?: string;
+    businessName?: string;
+    phoneNumber?: string;
+    usedBytes?: number;
+    fileCount?: number;
+}
+
+export interface PhotoVaultFolder {
+    id: string;
+    photographerId: string;
+    name: string;
+    clientName?: string | null;
+    clientPhone?: string | null;
+    folderType: 'client_delivery' | 'raw_backup' | 'event_archive' | string;
+    shareSlug: string;
+    accessPin?: string | null;
+    isShared: boolean;
+    sourceEventId?: string | null;
+    fileCount: number;
+    totalBytes: number;
+    createdAt: string;
+}
+
+export interface PhotoVaultFile {
+    id: string;
+    folderId: string;
+    photographerId: string;
+    fileName: string;
+    contentType: string;
+    sizeBytes: number;
+    storageProvider: string;
+    storageKey: string;
+    publicUrl?: string | null;
+    downloadUrl: string;
+    isRaw: boolean;
+    createdAt: string;
+}
+
+export interface PhotoVaultOverview {
+    subscription: PhotoVaultSubscription | null;
+    usedBytes: number;
+    quotaGb: number;
+    quotaBytes: number;
+    fileCount: number;
+    folders: PhotoVaultFolder[];
+    plans: PhotoVaultPlan[];
+    storageMode: string;
+    providerLabel: string;
+}
+
+export interface PhotoVaultAdminOverview {
+    plans: PhotoVaultPlan[];
+    subscriptions: PhotoVaultSubscription[];
+    metrics: {
+        activeSubscribers: number;
+        mrrKes: number;
+        totalQuotaSoldGb: number;
+        totalUsedGb: number;
+        totalFiles: number;
+        utilizationPct: number;
+        estimatedWholesaleCostKes: number;
+        estimatedGrossProfitKes: number;
+        grossMarginPct: number;
+        providerConfigured: boolean;
+        providerName: string;
+    };
+}
+
+const mapPlan = (r: any): PhotoVaultPlan => ({
+    id: r.id,
+    code: r.code,
+    name: r.name,
+    description: r.description || '',
+    quotaGb: Number(r.quota_gb || 0),
+    monthlyPriceKes: Number(r.monthly_price_kes || 0),
+    annualPriceKes: Number(r.annual_price_kes || 0),
+    storageClass: r.storage_class || 'r2_standard',
+    wholesaleCostPerGbKes: Number(r.wholesale_cost_per_gb_kes || 1.95),
+    maxFileSizeMb: Number(r.max_file_size_mb || 250),
+    allowRawFiles: r.allow_raw_files !== false,
+    allowClientGalleries: r.allow_client_galleries !== false,
+    isPopular: Boolean(r.is_popular),
+    isActive: r.is_active !== false,
+    sortOrder: Number(r.sort_order || 0),
+});
+
+const mapSub = (r: any): PhotoVaultSubscription => ({
+    id: r.id,
+    photographerId: r.photographer_id,
+    planId: r.plan_id,
+    planCode: r.plan_code,
+    planName: r.plan_name,
+    storageClass: r.storage_class,
+    billingCycle: r.billing_cycle === 'annual' ? 'annual' : 'monthly',
+    amountKes: Number(r.amount_kes || 0),
+    quotaGb: Number(r.quota_gb || 0),
+    status: r.status || 'active',
+    autoRenewFromWallet: r.auto_renew_from_wallet !== false,
+    paymentMethod: r.payment_method || 'wallet',
+    paymentRef: r.payment_ref || null,
+    startsAt: r.starts_at,
+    expiresAt: r.expires_at,
+    graceUntil: r.grace_until || null,
+    photographerName: r.display_name,
+    businessName: r.business_name,
+    phoneNumber: r.phone_number,
+    usedBytes: r.used_bytes != null ? Number(r.used_bytes) : undefined,
+    fileCount: r.file_count != null ? Number(r.file_count) : undefined,
+});
+
+const mapFolder = (r: any): PhotoVaultFolder => ({
+    id: r.id,
+    photographerId: r.photographer_id,
+    name: r.name,
+    clientName: r.client_name || null,
+    clientPhone: r.client_phone || null,
+    folderType: r.folder_type || 'client_delivery',
+    shareSlug: r.share_slug || '',
+    accessPin: r.access_pin || null,
+    isShared: Boolean(r.is_shared),
+    sourceEventId: r.source_event_id || null,
+    fileCount: Number(r.file_count || 0),
+    totalBytes: Number(r.total_bytes || 0),
+    createdAt: r.created_at,
+});
+
+const mapFile = (r: any): PhotoVaultFile => ({
+    id: r.id,
+    folderId: r.folder_id,
+    photographerId: r.photographer_id,
+    fileName: r.file_name,
+    contentType: r.content_type || 'application/octet-stream',
+    sizeBytes: Number(r.size_bytes || 0),
+    storageProvider: r.storage_provider || 'local_db',
+    storageKey: r.storage_key,
+    publicUrl: r.public_url || null,
+    downloadUrl: r.download_url || `/api/photo-vault?action=file_download&fileId=${encodeURIComponent(r.id)}`,
+    isRaw: Boolean(r.is_raw),
+    createdAt: r.created_at,
+});
+
+async function vaultGet<T = any>(action: string, params: Record<string, string | undefined> = {}): Promise<T> {
+    const qs = new URLSearchParams({ action });
+    Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== '') qs.set(k, v);
+    });
+    const res = await fetch(`/api/photo-vault?${qs.toString()}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error || `Vault request failed (${res.status})`);
+    return data as T;
+}
+
+async function vaultPost<T = any>(action: string, body: Record<string, any>): Promise<T> {
+    const res = await fetch('/api/photo-vault', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, ...body }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error || `Vault request failed (${res.status})`);
+    return data as T;
+}
+
+const fileToBase64 = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Could not read file'));
+        reader.readAsDataURL(file);
+    });
+
+export const photoVaultService = {
+    async getMyVault(photographerId: string): Promise<PhotoVaultOverview> {
+        const data = await vaultGet<any>('my_vault', { photographerId });
+        return {
+            subscription: data.subscription ? mapSub(data.subscription) : null,
+            usedBytes: Number(data.usedBytes || 0),
+            quotaGb: Number(data.quotaGb || 0),
+            quotaBytes: Number(data.quotaBytes || 0),
+            fileCount: Number(data.fileCount || 0),
+            folders: (data.folders || []).map(mapFolder),
+            plans: (data.plans || []).map(mapPlan),
+            storageMode: data.storageMode || 'local_db',
+            providerLabel: data.providerLabel || 'Local Vault Storage',
+        };
+    },
+
+    async getAdminOverview(): Promise<PhotoVaultAdminOverview> {
+        const data = await vaultGet<any>('admin_overview');
+        return {
+            plans: (data.plans || []).map(mapPlan),
+            subscriptions: (data.subscriptions || []).map(mapSub),
+            metrics: data.metrics,
+        };
+    },
+
+    async savePlan(plan: Partial<PhotoVaultPlan> & { code: string; name: string }): Promise<PhotoVaultPlan> {
+        const data = await vaultPost<any>('plan_save', plan);
+        return mapPlan(data.plan);
+    },
+
+    async subscribe(params: {
+        photographerId: string;
+        planId: string;
+        billingCycle: 'monthly' | 'annual';
+        paymentMethod: 'wallet' | 'mpesa' | 'admin_grant';
+        paymentRef?: string;
+        autoRenewFromWallet?: boolean;
+    }): Promise<PhotoVaultSubscription> {
+        const data = await vaultPost<any>('subscribe', params);
+        return mapSub(data.subscription);
+    },
+
+    async createFolder(params: {
+        photographerId: string;
+        name: string;
+        clientName?: string;
+        clientPhone?: string;
+        folderType?: 'client_delivery' | 'raw_backup' | 'event_archive';
+        accessPin?: string;
+        isShared?: boolean;
+    }): Promise<PhotoVaultFolder> {
+        const data = await vaultPost<any>('folder_create', params);
+        return mapFolder(data.folder);
+    },
+
+    async updateFolder(params: {
+        folderId: string;
+        photographerId: string;
+        name?: string;
+        clientName?: string;
+        accessPin?: string | null;
+        isShared?: boolean;
+    }): Promise<PhotoVaultFolder> {
+        const data = await vaultPost<any>('folder_update', params);
+        return mapFolder(data.folder);
+    },
+
+    async deleteFolder(folderId: string, photographerId: string): Promise<void> {
+        await vaultPost('folder_delete', { folderId, photographerId });
+    },
+
+    async listFolderFiles(folderId: string, photographerId: string): Promise<PhotoVaultFile[]> {
+        const data = await vaultGet<any>('folder_files', { folderId, photographerId });
+        return (data.files || []).map(mapFile);
+    },
+
+    async uploadVaultFile(photographerId: string, folderId: string, file: File): Promise<PhotoVaultFile> {
+        const presign = await vaultPost<any>('file_presign', {
+            photographerId,
+            folderId,
+            fileName: file.name,
+            contentType: file.type || 'application/octet-stream',
+            sizeBytes: file.size,
+        });
+
+        if (presign.mode === 'presigned' && presign.uploadUrl) {
+            const putRes = await fetch(presign.uploadUrl, {
+                method: 'PUT',
+                headers: { 'Content-Type': file.type || 'application/octet-stream' },
+                body: file,
+            });
+            if (!putRes.ok) {
+                throw new Error(`Direct cloud upload failed (${putRes.status}). Check R2/S3 CORS settings.`);
+            }
+            const committed = await vaultPost<any>('file_commit', {
+                photographerId,
+                folderId,
+                fileName: file.name,
+                contentType: file.type || 'application/octet-stream',
+                sizeBytes: file.size,
+                storageProvider: presign.storageProvider,
+                storageKey: presign.storageKey,
+                publicUrl: presign.publicUrl || null,
+            });
+            return mapFile(committed.file);
+        }
+
+        // Local fallback mode
+        const dataBase64 = await fileToBase64(file);
+        const committed = await vaultPost<any>('file_commit', {
+            photographerId,
+            folderId,
+            fileName: file.name,
+            contentType: file.type || 'application/octet-stream',
+            sizeBytes: file.size,
+            storageProvider: 'local_db',
+            storageKey: presign.storageKey,
+            dataBase64,
+        });
+        return mapFile(committed.file);
+    },
+
+    async deleteFile(fileId: string, photographerId: string): Promise<void> {
+        await vaultPost('file_delete', { fileId, photographerId });
+    },
+
+    async archiveEventToVault(photographerId: string, eventId: string): Promise<{ folder: PhotoVaultFolder; archivedCount: number; archivedBytes: number }> {
+        const data = await vaultPost<any>('archive_event', { photographerId, eventId });
+        return {
+            folder: mapFolder(data.folder),
+            archivedCount: Number(data.archivedCount || 0),
+            archivedBytes: Number(data.archivedBytes || 0),
+        };
+    },
+};
