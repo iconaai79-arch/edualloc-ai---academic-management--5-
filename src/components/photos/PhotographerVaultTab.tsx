@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
     Cloud, FolderPlus, Folder, Upload, Trash2, Copy, Check, Lock, Globe,
-    Download, ArrowLeft, HardDrive, ShieldCheck, Sparkles, FileImage, FileCode, RefreshCw
+    Download, ArrowLeft, HardDrive, ShieldCheck, Sparkles, FileImage, FileCode, RefreshCw, Heart, Bell
 } from 'lucide-react';
 import {
     photoVaultService,
+    payWithMpesaStk,
     type PhotoVaultFile,
     type PhotoVaultFolder,
     type PhotoVaultOverview,
@@ -33,6 +34,8 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
     const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>('monthly');
     const [showPlans, setShowPlans] = useState(false);
     const [subscribingId, setSubscribingId] = useState<string | null>(null);
+    const [stkStatus, setStkStatus] = useState<string | null>(null);
+    const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
 
     // Folder & files state
     const [selectedFolder, setSelectedFolder] = useState<PhotoVaultFolder | null>(null);
@@ -87,21 +90,30 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
     const handleSubscribe = async (plan: PhotoVaultPlan, method: 'wallet' | 'mpesa') => {
         const price = billingCycle === 'annual' ? plan.annualPriceKes : plan.monthlyPriceKes;
         let paymentRef: string | undefined;
-        if (method === 'mpesa') {
-            const entered = window.prompt(
-                `Pay ${fmt(price)} via M-Pesa for ${plan.name} (${billingCycle}) and enter your M-Pesa transaction code:`
-            );
-            if (!entered || !entered.trim()) return;
-            paymentRef = entered.trim().toUpperCase();
-        } else {
-            const ok = window.confirm(
-                `Activate ${plan.name} (${plan.quotaGb} GB, ${billingCycle}) for ${fmt(price)} from your Studio Wallet balance (${fmt(photographer.availableBalance)})?`
-            );
-            if (!ok) return;
-        }
 
         setSubscribingId(plan.id);
         try {
+            if (method === 'mpesa') {
+                const phone = window.prompt(
+                    `Pay ${fmt(price)} for ${plan.name} (${billingCycle}). Enter the M-Pesa number to receive the payment prompt:`,
+                    photographer.mpesaPhoneNumber || photographer.phoneNumber || ''
+                );
+                if (!phone || !phone.trim()) return;
+                paymentRef = await payWithMpesaStk({
+                    phoneNumber: phone.trim(),
+                    amount: price,
+                    reference: `VAULT${plan.code.replace(/[^a-z0-9]/gi, '').slice(0, 7).toUpperCase()}`,
+                    description: `Cloud Vault ${plan.name} (${billingCycle})`,
+                    payerName: photographer.displayName,
+                    onStatus: setStkStatus,
+                });
+            } else {
+                const ok = window.confirm(
+                    `Activate ${plan.name} (${plan.quotaGb} GB, ${billingCycle}) for ${fmt(price)} from your Studio Wallet balance (${fmt(photographer.availableBalance)})?`
+                );
+                if (!ok) return;
+            }
+
             await photoVaultService.subscribe({
                 photographerId: photographer.id,
                 planId: plan.id,
@@ -118,6 +130,7 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
             onFlash('err', err?.message || 'Subscription failed.');
         } finally {
             setSubscribingId(null);
+            setStkStatus(null);
         }
     };
 
@@ -272,6 +285,9 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                    {stkStatus && (
+                        <div className="col-span-full p-3 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-bold animate-pulse">{stkStatus}</div>
+                    )}
                     {(overview?.plans || []).map(plan => {
                         const price = billingCycle === 'annual' ? plan.annualPriceKes : plan.monthlyPriceKes;
                         const isCurrent = sub?.planId === plan.id && sub?.status === 'active';
@@ -317,7 +333,7 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                                             onClick={() => handleSubscribe(plan, 'mpesa')}
                                             className="w-full py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-black uppercase tracking-wider disabled:opacity-50"
                                         >
-                                            Pay via M-Pesa Code
+                                            Pay via M-Pesa (STK Push)
                                         </button>
                                     )}
                                 </div>
@@ -372,6 +388,21 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                 <div className="h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                     <div className={`h-full transition-all ${pct >= 90 ? 'bg-rose-600' : pct >= 75 ? 'bg-amber-500' : 'bg-indigo-600'}`} style={{ width: `${pct}%` }} />
                 </div>
+                {sub.status === 'grace' && (
+                    <p className="text-xs font-bold text-amber-700 bg-amber-50 p-2.5 rounded-xl">
+                        Your plan has expired — uploads are paused. Client links stay live until {sub.graceUntil ? new Date(sub.graceUntil).toLocaleDateString() : 'the grace period ends'}. Click Upgrade Plan to renew.
+                    </p>
+                )}
+                {(overview?.notifications || []).length > 0 && (
+                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 flex items-center gap-1"><Bell className="w-3 h-3" /> Recent Vault Activity</p>
+                        {overview!.notifications.slice(0, 4).map(n => (
+                            <p key={n.id} className="text-[11px] text-slate-600 dark:text-slate-300">
+                                <span className="text-slate-400">{new Date(n.createdAt).toLocaleDateString()} ·</span> {n.message}
+                            </p>
+                        ))}
+                    </div>
+                )}
             </div>
 
             {/* New Folder Inline Modal */}
@@ -464,6 +495,11 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                                         <span className="inline-flex items-center gap-1 text-slate-400 font-bold"><Lock className="w-3 h-3" /> Private</span>
                                     )}
                                     {f.accessPin && <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-mono">PIN: {f.accessPin}</span>}
+                                    {Number(f.favoriteCount || 0) > 0 && (
+                                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-50 text-rose-600 text-[10px] font-black">
+                                            <Heart className="w-3 h-3 fill-current" /> {f.favoriteCount} picked
+                                        </span>
+                                    )}
                                     {Number(f.unlockFeeKes || 0) > 0 && (
                                         <span className={`px-1.5 py-0.5 rounded text-[10px] font-black uppercase ${
                                             f.isPaymentUnlocked ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
@@ -513,6 +549,12 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                             </div>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
+                            {folderFiles.some(f => f.isClientFavorite) && (
+                                <button onClick={() => setShowFavoritesOnly(v => !v)}
+                                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold ${showFavoritesOnly ? 'bg-rose-600 text-white' : 'bg-rose-50 text-rose-700'}`}>
+                                    <Heart className="w-4 h-4" /> Client Picks ({folderFiles.filter(f => f.isClientFavorite).length})
+                                </button>
+                            )}
                             {selectedFolder.isShared && (
                                 <button onClick={() => copyClientLink(selectedFolder.shareSlug)}
                                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">
@@ -541,8 +583,8 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                         </div>
                     ) : (
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                            {folderFiles.map(file => (
-                                <div key={file.id} className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                            {(showFavoritesOnly ? folderFiles.filter(f => f.isClientFavorite) : folderFiles).map(file => (
+                                <div key={file.id} className={`p-3.5 rounded-2xl border flex items-center justify-between gap-3 ${file.isClientFavorite ? 'border-rose-300 bg-rose-50/40 dark:bg-rose-950/20' : 'border-slate-200 dark:border-slate-800'}`}>
                                     <div className="flex items-center gap-3 min-w-0">
                                         <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
                                             file.isRaw ? 'bg-amber-100 text-amber-800' : 'bg-indigo-50 text-indigo-600'
@@ -552,7 +594,7 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                                         <div className="min-w-0">
                                             <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{file.fileName}</p>
                                             <p className="text-[10px] text-slate-400">
-                                                {fmtBytes(file.sizeBytes)} {file.isRaw ? '· RAW' : ''}
+                                                {fmtBytes(file.sizeBytes)} {file.isRaw ? '· RAW' : ''} {file.isClientFavorite ? '· ♥ Client pick' : ''}
                                             </p>
                                         </div>
                                     </div>

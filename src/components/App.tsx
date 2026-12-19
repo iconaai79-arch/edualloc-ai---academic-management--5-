@@ -208,6 +208,7 @@ const PublicScanToPayView = safeLazy(() => import('./public/PublicScanToPayView'
 const PublicTransportSubscriptionView = safeLazy(() => import('./public/PublicTransportSubscriptionView').then((m: any) => ({ default: m?.PublicTransportSubscriptionView || m?.default || m })));
 const PublicPhotoGalleryView = safeLazy(() => import('./public/PublicPhotoGalleryView').then((m: any) => ({ default: m?.PublicPhotoGalleryView || m?.default || m })));
 const PublicVaultGalleryView = safeLazy(() => import('./public/PublicVaultGalleryView').then((m: any) => ({ default: m?.PublicVaultGalleryView || m?.default || m })));
+const CloudVaultLandingPage = safeLazy(() => import('./public/CloudVaultLandingPage').then((m: any) => ({ default: m?.CloudVaultLandingPage || m?.default || m })));
 const PhotographerDashboard = safeLazy(() => import('./photos/PhotographerDashboard').then((m: any) => ({ default: m?.PhotographerDashboard || m?.default || m })));
 const PublicEventRegistration = safeLazy(() => import('./events/PublicEventRegistration').then((m: any) => ({ default: m?.PublicEventRegistration || m?.default || m })));
 const PublicEventConfirmation = safeLazy(() => import('./events/PublicEventConfirmation').then((m: any) => ({ default: m?.PublicEventConfirmation || m?.default || m })));
@@ -8906,6 +8907,17 @@ NOTIFY pgrst, 'reload schema';
     }
 
     // ── EARLY ESCAPE: Studio Cloud Vault Public Client Delivery Gallery (?view=vault&slug=..., /vault/:slug) ──
+    const isCloudVaultLanding =
+        photoUrlParams.get('view') === 'cloud-vault' ||
+        /^\/cloud[-_]vault\/?$/i.test(window.location.pathname);
+    if (isCloudVaultLanding) {
+        return (
+            <Suspense fallback={<PhotoApertureLoader message="Loading Studio Cloud Vault..." subtext="100 GB for KES 300/mo" />}>
+                <CloudVaultLandingPage />
+            </Suspense>
+        );
+    }
+
     const isDirectVaultPath =
         photoUrlParams.get('view') === 'vault' ||
         /^\/vault\/.+/i.test(window.location.pathname);

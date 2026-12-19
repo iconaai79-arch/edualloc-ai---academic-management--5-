@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Camera, Cloud, Download, FileCode, FileImage, Lock, Phone, ShieldCheck, Unlock } from 'lucide-react';
-import { photoVaultService } from '../../services/photoVaultService';
+import { Camera, Cloud, Download, FileCode, FileImage, Heart, Lock, Phone, ShieldCheck, Smartphone, Unlock } from 'lucide-react';
+import { photoVaultService, payWithMpesaStk } from '../../services/photoVaultService';
 
 interface Props {
     slug: string;
@@ -26,6 +26,9 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
     const [clientPhone, setClientPhone] = useState('');
     const [unlocking, setUnlocking] = useState(false);
     const [notice, setNotice] = useState<string | null>(null);
+    const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
+    const [downloadingAll, setDownloadingAll] = useState<string | null>(null);
+    const [showManualCode, setShowManualCode] = useState(false);
 
     const loadGallery = useCallback(async (pin = '') => {
         setLoading(true);
@@ -64,6 +67,60 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
         } finally {
             setUnlocking(false);
         }
+    };
+
+    const handleStkUnlock = async () => {
+        if (!clientPhone.trim()) {
+            setError('Enter the M-Pesa phone number to receive the payment prompt.');
+            return;
+        }
+        setUnlocking(true);
+        setError(null);
+        try {
+            const receipt = await payWithMpesaStk({
+                phoneNumber: clientPhone.trim(),
+                amount: Number(folder?.unlock_fee_kes || 0),
+                reference: `VLT${String(folder?.id || '').replace(/-/g, '').slice(0, 8)}`,
+                description: `Gallery unlock: ${folder?.name || 'Studio delivery'}`,
+                onStatus: setNotice,
+            });
+            await photoVaultService.unlockPublicGallery(slug, receipt, clientPhone.trim());
+            setNotice('Payment confirmed! Full-resolution downloads are now unlocked.');
+            await loadGallery(pinInput.trim());
+        } catch (err: any) {
+            setNotice(null);
+            setError(err?.message || 'M-Pesa payment failed.');
+        } finally {
+            setUnlocking(false);
+        }
+    };
+
+    const handleToggleFavorite = async (file: any) => {
+        const next = !file.is_client_favorite;
+        setFiles(prev => prev.map(f => (f.id === file.id ? { ...f, is_client_favorite: next } : f)));
+        try {
+            await photoVaultService.toggleFavorite(slug, file.id, next);
+        } catch {
+            setFiles(prev => prev.map(f => (f.id === file.id ? { ...f, is_client_favorite: !next } : f)));
+        }
+    };
+
+    const handleDownloadAll = async (list: any[]) => {
+        const downloadable = list.filter(f => f.download_url);
+        if (!downloadable.length) return;
+        for (let i = 0; i < downloadable.length; i++) {
+            setDownloadingAll(`Downloading ${i + 1} of ${downloadable.length}...`);
+            const a = document.createElement('a');
+            a.href = downloadable[i].download_url;
+            a.download = downloadable[i].file_name;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            await new Promise(r => setTimeout(r, 900));
+        }
+        setDownloadingAll(null);
     };
 
     if (loading) {
@@ -120,6 +177,8 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
     }
 
     const lockedForPayment = Number(folder?.unlock_fee_kes || 0) > 0 && !folder?.is_payment_unlocked;
+    const favoriteCount = files.filter(f => f.is_client_favorite).length;
+    const visibleFiles = showFavoritesOnly ? files.filter(f => f.is_client_favorite) : files;
 
     return (
         <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-16">
@@ -173,40 +232,76 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
                                 </span>
                                 <h2 className="text-xl font-black">Unlock Full-Resolution Downloads — {fmt(folder.unlock_fee_kes)}</h2>
                                 <p className="text-xs text-slate-300">
-                                    Settle your studio balance of <b>{fmt(folder.unlock_fee_kes)}</b> via M-Pesa to {folder.studio_name} ({folder.phone_number || 'studio phone'}) and enter your M-Pesa code below to unlock all {files.length} files immediately.
+                                    Pay the studio balance of <b>{fmt(folder.unlock_fee_kes)}</b> to {folder.studio_name} via M-Pesa to unlock all {files.length} files instantly. You can still heart your favourites below while locked.
                                 </p>
                             </div>
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <input
-                                required
-                                placeholder="M-Pesa Code (e.g. SH72K9P1QX)"
-                                className="px-4 py-2.5 rounded-xl bg-white/10 border border-white/20 text-sm font-mono uppercase placeholder:text-slate-400 outline-none focus:border-emerald-400"
-                                value={paymentRef}
-                                onChange={e => setPaymentRef(e.target.value)}
-                            />
-                            <input
-                                placeholder="Your Phone Number (optional)"
+                                placeholder="M-Pesa Phone (07XX XXX XXX)"
                                 className="px-4 py-2.5 rounded-xl bg-white/10 border border-white/20 text-sm placeholder:text-slate-400 outline-none focus:border-emerald-400"
                                 value={clientPhone}
                                 onChange={e => setClientPhone(e.target.value)}
                             />
-                            <button type="submit" disabled={unlocking}
-                                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 text-xs font-black uppercase tracking-wider disabled:opacity-50">
-                                <Unlock className="w-4 h-4" /> {unlocking ? 'Unlocking...' : 'Confirm & Unlock Downloads'}
+                            <button type="button" onClick={handleStkUnlock} disabled={unlocking}
+                                className="sm:col-span-2 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 text-xs font-black uppercase tracking-wider disabled:opacity-50">
+                                <Smartphone className="w-4 h-4" /> {unlocking ? 'Waiting for M-Pesa confirmation...' : `Pay ${fmt(folder.unlock_fee_kes)} with M-Pesa`}
                             </button>
                         </div>
+                        <button type="button" onClick={() => setShowManualCode(v => !v)} className="text-[11px] text-slate-300 underline">
+                            Already paid via Paybill / Till? Enter M-Pesa code instead
+                        </button>
+                        {showManualCode && (
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <input
+                                    required
+                                    placeholder="M-Pesa Code (e.g. SH72K9P1QX)"
+                                    className="sm:col-span-2 px-4 py-2.5 rounded-xl bg-white/10 border border-white/20 text-sm font-mono uppercase placeholder:text-slate-400 outline-none focus:border-emerald-400"
+                                    value={paymentRef}
+                                    onChange={e => setPaymentRef(e.target.value)}
+                                />
+                                <button type="submit" disabled={unlocking}
+                                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-black uppercase tracking-wider disabled:opacity-50">
+                                    <Unlock className="w-4 h-4" /> Confirm Code
+                                </button>
+                            </div>
+                        )}
                     </form>
                 )}
 
+                {/* Proofing & Bulk Download Toolbar */}
+                {files.length > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                        <div className="flex items-center gap-2">
+                            <button type="button" onClick={() => setShowFavoritesOnly(false)}
+                                className={`px-3 py-1.5 rounded-xl text-[11px] font-black uppercase ${!showFavoritesOnly ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600'}`}>
+                                All ({files.length})
+                            </button>
+                            <button type="button" onClick={() => setShowFavoritesOnly(true)}
+                                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-black uppercase ${showFavoritesOnly ? 'bg-rose-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600'}`}>
+                                <Heart className="w-3.5 h-3.5" /> Favourites ({favoriteCount})
+                            </button>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            {downloadingAll && <span className="text-[11px] font-bold text-indigo-600">{downloadingAll}</span>}
+                            {!lockedForPayment && (
+                                <button type="button" disabled={Boolean(downloadingAll)} onClick={() => handleDownloadAll(visibleFiles)}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black uppercase disabled:opacity-50">
+                                    <Download className="w-3.5 h-3.5" /> Download {showFavoritesOnly ? 'Favourites' : 'All'}
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                )}
+
                 {/* Files Grid */}
-                {files.length === 0 ? (
+                {visibleFiles.length === 0 ? (
                     <div className="p-12 text-center rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm text-slate-400">
-                        No files have been uploaded to this gallery yet.
+                        {showFavoritesOnly ? 'No favourites yet — tap the heart on any photo to shortlist it for your album.' : 'No files have been uploaded to this gallery yet.'}
                     </div>
                 ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                        {files.map(file => {
+                        {visibleFiles.map(file => {
                             const isImg = !file.is_raw && String(file.content_type || '').startsWith('image/');
                             return (
                                 <div key={file.id} className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm flex flex-col">
@@ -228,6 +323,16 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
                                         {file.is_raw && (
                                             <span className="absolute top-3 left-3 px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black uppercase">RAW</span>
                                         )}
+                                        <button
+                                            type="button"
+                                            onClick={() => handleToggleFavorite(file)}
+                                            title={file.is_client_favorite ? 'Remove from favourites' : 'Add to favourites'}
+                                            className={`absolute top-3 right-3 w-9 h-9 rounded-full flex items-center justify-center shadow-md transition ${
+                                                file.is_client_favorite ? 'bg-rose-600 text-white' : 'bg-white/90 text-slate-600 hover:text-rose-600'
+                                            }`}
+                                        >
+                                            <Heart className={`w-4 h-4 ${file.is_client_favorite ? 'fill-current' : ''}`} />
+                                        </button>
                                     </div>
                                     <div className="p-4 flex items-center justify-between gap-3">
                                         <div className="min-w-0">

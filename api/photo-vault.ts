@@ -115,6 +115,9 @@ const ensureVaultTables = async (pool: any) => {
             ADD COLUMN IF NOT EXISTS is_payment_unlocked BOOLEAN NOT NULL DEFAULT TRUE,
             ADD COLUMN IF NOT EXISTS payment_ref VARCHAR(120),
             ADD COLUMN IF NOT EXISTS unlocked_at TIMESTAMPTZ;
+        ALTER TABLE public.photo_vault_files
+            ADD COLUMN IF NOT EXISTS is_client_favorite BOOLEAN NOT NULL DEFAULT FALSE,
+            ADD COLUMN IF NOT EXISTS client_note TEXT;
         CREATE TABLE IF NOT EXISTS public.photo_vault_notifications (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             photographer_id UUID NOT NULL REFERENCES public.photo_photographers(id) ON DELETE CASCADE,
@@ -288,6 +291,37 @@ const makeSlug = (base: string) => {
     return `${clean}-${rand}`;
 };
 
+const sendPlatformSms = async (pool: any, rawPhone: string | null | undefined, message: string): Promise<boolean> => {
+    try {
+        if (!rawPhone || !message) return false;
+        const { rows } = await pool.query(`SELECT sms_config FROM public.system_settings LIMIT 1`).catch(() => ({ rows: [] }));
+        const smsConfig = rows[0]?.sms_config;
+        if (!smsConfig) return false;
+        let mobile = String(rawPhone).replace(/[^\d]/g, '');
+        if (mobile.startsWith('0')) mobile = '254' + mobile.slice(1);
+        else if (mobile.length === 9) mobile = '254' + mobile;
+        if (mobile.length < 10) return false;
+
+        const provider = smsConfig.provider || 'Zettatel';
+        const baseUrl = smsConfig.baseUrl || smsConfig.api_url || (provider === 'Zettatel' ? 'https://sms.zettatel.com/smsapi/send' : 'https://sms.abmis.co.ke/SMSApi/send');
+        const params = new URLSearchParams({
+            userid: smsConfig.apiKey || smsConfig.api_key || smsConfig.username || smsConfig.userId || '',
+            password: smsConfig.apiSecret || smsConfig.api_secret || smsConfig.password || '',
+            mobile,
+            msg: message,
+            senderid: smsConfig.fromNumber || provider,
+            msgType: 'text',
+            output: 'json',
+            sendMethod: 'quick',
+            duplicatecheck: 'true',
+        });
+        const resp = await fetch(`${baseUrl}?${params.toString()}`);
+        return resp.ok;
+    } catch {
+        return false;
+    }
+};
+
 const getActiveVaultSubscription = async (pool: any, photographerId: string) => {
     const { rows } = await pool.query(
         `SELECT s.*, p.code AS plan_code, p.name AS plan_name, p.storage_class, p.max_file_size_mb,
@@ -361,7 +395,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const photographerId = String(req.query.photographerId || '').trim();
             if (!photographerId) return res.status(400).json({ error: 'photographerId is required' });
 
-            const [sub, usageRes, foldersRes, plansRes] = await Promise.all([
+            const [sub, usageRes, foldersRes, plansRes, notifRes] = await Promise.all([
                 getActiveVaultSubscription(pool, photographerId),
                 pool.query(
                     `SELECT COALESCE(SUM(size_bytes), 0)::bigint AS used_bytes, COUNT(*)::int AS file_count
@@ -371,6 +405,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 pool.query(
                     `SELECT f.*,
                             COUNT(fi.id)::int AS file_count,
+                            COALESCE(SUM(CASE WHEN fi.is_client_favorite THEN 1 ELSE 0 END), 0)::int AS favorite_count,
                             COALESCE(SUM(fi.size_bytes), 0)::bigint AS total_bytes
                      FROM public.photo_vault_folders f
                      LEFT JOIN public.photo_vault_files fi ON fi.folder_id = f.id
@@ -380,6 +415,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     [photographerId]
                 ),
                 pool.query(`SELECT * FROM public.photo_vault_plans WHERE is_active = TRUE ORDER BY sort_order ASC, quota_gb ASC`),
+                pool.query(
+                    `SELECT id, kind, message, is_read, created_at FROM public.photo_vault_notifications
+                     WHERE photographer_id = $1 ORDER BY created_at DESC LIMIT 8`,
+                    [photographerId]
+                ).catch(() => ({ rows: [] })),
             ]);
 
             const usedBytes = Number(usageRes.rows[0]?.used_bytes || 0);
@@ -395,6 +435,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 fileCount,
                 folders: foldersRes.rows,
                 plans: plansRes.rows,
+                notifications: notifRes.rows,
                 storageMode: s3Cfg ? s3Cfg.provider : 'local_db',
                 providerLabel: s3Cfg ? s3Cfg.providerLabel : 'Local Vault Storage',
             });
@@ -465,7 +506,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             }
 
             const { rows: files } = await pool.query(
-                `SELECT id, file_name, content_type, size_bytes, storage_provider, storage_key, is_raw, created_at
+                `SELECT id, file_name, content_type, size_bytes, storage_provider, storage_key, is_raw, is_client_favorite, client_note, created_at
                  FROM public.photo_vault_files WHERE folder_id = $1 ORDER BY created_at ASC`,
                 [folder.id]
             );
@@ -498,6 +539,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     };
                 }),
             });
+        }
+
+        // -------------------------------------------------------------------
+        // POST: Client Proofing — Toggle Favorite / Heart on a Gallery File
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'toggle_favorite') {
+            const { slug, fileId, isFavorite, clientNote } = req.body || {};
+            if (!slug || !fileId) return res.status(400).json({ error: 'slug and fileId are required' });
+
+            const { rows } = await pool.query(
+                `UPDATE public.photo_vault_files fi
+                 SET is_client_favorite = COALESCE($1, NOT fi.is_client_favorite),
+                     client_note = COALESCE($2, fi.client_note)
+                 FROM public.photo_vault_folders fo
+                 WHERE fi.id = $3 AND fi.folder_id = fo.id AND fo.share_slug = $4 AND fo.is_shared = TRUE
+                 RETURNING fi.id, fi.is_client_favorite, fi.client_note`,
+                [isFavorite !== undefined ? Boolean(isFavorite) : null, clientNote !== undefined ? String(clientNote).slice(0, 200) : null, fileId, slug]
+            );
+            if (!rows[0]) return res.status(404).json({ error: 'File not found in shared gallery' });
+            return res.status(200).json({ file: rows[0] });
         }
 
         // -------------------------------------------------------------------
@@ -598,11 +659,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                              WHERE id = $3`,
                             [newExp.toISOString(), newGrace.toISOString(), s.id]
                         );
+                        const msg = `Your ${s.plan_name} Cloud Vault auto-renewed for KES ${price.toLocaleString()} from your Studio Wallet. Valid until ${newExp.toLocaleDateString()}.`;
                         await pool.query(
                             `INSERT INTO public.photo_vault_notifications (photographer_id, kind, message)
                              VALUES ($1, 'auto_renewed', $2)`,
-                            [s.photographer_id, `Your ${s.plan_name} Cloud Vault auto-renewed for KES ${price.toLocaleString()} from your Studio Wallet. Valid until ${newExp.toLocaleDateString()}.`]
+                            [s.photographer_id, msg]
                         );
+                        await sendPlatformSms(pool, s.phone_number, `EduAI Cloud Vault: ${msg}`);
                         autoRenewed++;
                         continue;
                     }
@@ -610,37 +673,75 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
                 if (now > graceMs && s.status !== 'suspended') {
                     await pool.query(`UPDATE public.photo_vault_subscriptions SET status = 'suspended', updated_at = NOW() WHERE id = $1`, [s.id]);
+                    const msg = `Your ${s.plan_name} Cloud Vault is suspended after the 14-day grace period. Renew now to re-enable client galleries & uploads.`;
                     await pool.query(
                         `INSERT INTO public.photo_vault_notifications (photographer_id, kind, message)
                          VALUES ($1, 'suspended', $2)`,
-                        [s.photographer_id, `Your ${s.plan_name} Cloud Vault is suspended after the 14-day grace period. Renew now to re-enable client galleries & uploads.`]
+                        [s.photographer_id, msg]
                     );
+                    await sendPlatformSms(pool, s.phone_number, `EduAI Cloud Vault: ${msg}`);
                     suspended++;
                     continue;
                 }
 
                 if (now > expMs && s.status === 'active') {
                     await pool.query(`UPDATE public.photo_vault_subscriptions SET status = 'grace', updated_at = NOW() WHERE id = $1`, [s.id]);
+                    const msg = `Your ${s.plan_name} Cloud Vault expired. You have a 14-day grace period before client links pause. Renew via Wallet or M-Pesa.`;
                     await pool.query(
                         `INSERT INTO public.photo_vault_notifications (photographer_id, kind, message)
                          VALUES ($1, 'grace_started', $2)`,
-                        [s.photographer_id, `Your ${s.plan_name} Cloud Vault expired. You have a 14-day grace period before client links pause. Renew via Wallet or M-Pesa.`]
+                        [s.photographer_id, msg]
                     );
+                    await sendPlatformSms(pool, s.phone_number, `EduAI Cloud Vault: ${msg}`);
                     movedToGrace++;
                     continue;
                 }
 
                 if (daysLeft === 3) {
+                    const msg = `Reminder: Your ${s.plan_name} Cloud Vault renews in 3 days (${new Date(s.expires_at).toLocaleDateString()}).`;
                     await pool.query(
                         `INSERT INTO public.photo_vault_notifications (photographer_id, kind, message)
                          VALUES ($1, 'expiring_soon', $2)`,
-                        [s.photographer_id, `Reminder: Your ${s.plan_name} Cloud Vault renews in 3 days (${new Date(s.expires_at).toLocaleDateString()}).`]
+                        [s.photographer_id, msg]
                     );
+                    await sendPlatformSms(pool, s.phone_number, `EduAI Cloud Vault: ${msg}`);
                     remindersSent++;
                 }
             }
 
-            return res.status(200).json({ ok: true, autoRenewed, movedToGrace, suspended, remindersSent });
+            // 48h Event Expiry → Cloud Vault upsell (each event falls in the 24–48h window exactly once per daily run)
+            let eventUpsellsSent = 0;
+            try {
+                const { rows: expiring } = await pool.query(`
+                    SELECT e.id, e.title, e.photographer_id, ph.phone_number,
+                           (SELECT COUNT(*)::int FROM public.photo_items i WHERE i.event_id = e.id) AS photo_count,
+                           EXISTS (
+                               SELECT 1 FROM public.photo_vault_subscriptions s
+                               WHERE s.photographer_id = e.photographer_id AND s.status = 'active'
+                           ) AS has_vault
+                    FROM public.photo_events e
+                    JOIN public.photo_photographers ph ON ph.id = e.photographer_id
+                    WHERE e.originals_delete_after IS NOT NULL
+                      AND e.originals_delete_after > NOW() + INTERVAL '24 hours'
+                      AND e.originals_delete_after <= NOW() + INTERVAL '48 hours'
+                `);
+                for (const ev of expiring) {
+                    if (!ev.photo_count) continue;
+                    const msg = ev.has_vault
+                        ? `"${ev.title}" (${ev.photo_count} photos) auto-deletes in 48 hours. Tap "Vault" on the event in Photo Studio to keep them permanently in your Cloud Vault.`
+                        : `"${ev.title}" (${ev.photo_count} photos) auto-deletes in 48 hours. Save them permanently: Cloud Vault 100 GB for just KES 300/mo. Open Photo Studio > Cloud Vault.`;
+                    await pool.query(
+                        `INSERT INTO public.photo_vault_notifications (photographer_id, kind, message) VALUES ($1, 'event_expiring', $2)`,
+                        [ev.photographer_id, msg]
+                    );
+                    await sendPlatformSms(pool, ev.phone_number, `EduAI Photos: ${msg}`);
+                    eventUpsellsSent++;
+                }
+            } catch (evErr) {
+                console.warn('[api/photo-vault] Event expiry upsell skipped:', evErr);
+            }
+
+            return res.status(200).json({ ok: true, autoRenewed, movedToGrace, suspended, remindersSent, eventUpsellsSent });
         }
 
         // -------------------------------------------------------------------

@@ -1,4 +1,50 @@
 // Standalone Studio Cloud Vault service (resellable storage, separate from temporary Event Sales Storage)
+import { apiService } from './apiService';
+
+/**
+ * Sends an M-Pesa STK Push using the platform's existing payment gateway and polls until
+ * the payer confirms (returns the M-Pesa receipt / checkout id) or fails / times out.
+ */
+export async function payWithMpesaStk(params: {
+    phoneNumber: string;
+    amount: number;
+    reference: string;
+    description: string;
+    payerName?: string;
+    onStatus?: (msg: string) => void;
+}): Promise<string> {
+    const stk: any = await apiService.initiateMpesaStkPush({
+        phoneNumber: params.phoneNumber,
+        amount: Math.ceil(params.amount),
+        accountReference: params.reference.slice(0, 12),
+        transactionDesc: params.description.slice(0, 60),
+        payerName: params.payerName,
+        metadata: { type: 'photo_vault', reference: params.reference },
+    });
+    const reqId = stk?.CheckoutRequestID || stk?.checkoutRequestId || stk?.requestId || stk?.MerchantRequestID;
+    if (!reqId) throw new Error(stk?.message || stk?.error || 'Could not send the M-Pesa prompt. Check the phone number and try again.');
+    const provider: 'kcb' | 'mpesa' = stk?.provider === 'mpesa' ? 'mpesa' : 'kcb';
+    params.onStatus?.('M-Pesa prompt sent — enter your PIN on your phone to confirm...');
+
+    const started = Date.now();
+    while (Date.now() - started < 90_000) {
+        await new Promise(r => setTimeout(r, 3500));
+        try {
+            const st: any = await apiService.checkMpesaStkStatus(reqId, undefined, undefined, provider);
+            const code = st?.ResultCode ?? st?.resultCode;
+            const s = String(st?.status || '').toLowerCase();
+            if (code === 0 || code === '0' || s === 'completed' || s === 'paid' || s === 'success') {
+                return String(st?.mpesaReceiptNumber || st?.MpesaReceiptNumber || st?.transactionId || reqId);
+            }
+            if (code != null && String(code) !== '' && String(code) !== '0' && s !== 'pending') {
+                throw new Error(st?.ResultDesc || st?.resultDesc || 'M-Pesa payment was cancelled or failed.');
+            }
+        } catch (err: any) {
+            if (err?.message && !/network|fetch|timeout/i.test(err.message)) throw err;
+        }
+    }
+    throw new Error('M-Pesa confirmation timed out. If you were charged, contact support with your M-Pesa message.');
+}
 
 export interface PhotoVaultPlan {
     id: string;
@@ -57,6 +103,7 @@ export interface PhotoVaultFolder {
     unlockFeeKes?: number;
     isPaymentUnlocked?: boolean;
     paymentRef?: string | null;
+    favoriteCount?: number;
     fileCount: number;
     totalBytes: number;
     createdAt: string;
@@ -74,6 +121,16 @@ export interface PhotoVaultFile {
     publicUrl?: string | null;
     downloadUrl: string;
     isRaw: boolean;
+    isClientFavorite?: boolean;
+    clientNote?: string | null;
+    createdAt: string;
+}
+
+export interface PhotoVaultNotification {
+    id: string;
+    kind: string;
+    message: string;
+    isRead: boolean;
     createdAt: string;
 }
 
@@ -85,6 +142,7 @@ export interface PhotoVaultOverview {
     fileCount: number;
     folders: PhotoVaultFolder[];
     plans: PhotoVaultPlan[];
+    notifications: PhotoVaultNotification[];
     storageMode: string;
     providerLabel: string;
 }
@@ -163,6 +221,7 @@ const mapFolder = (r: any): PhotoVaultFolder => ({
     unlockFeeKes: Number(r.unlock_fee_kes || 0),
     isPaymentUnlocked: r.is_payment_unlocked !== false,
     paymentRef: r.payment_ref || null,
+    favoriteCount: Number(r.favorite_count || 0),
     fileCount: Number(r.file_count || 0),
     totalBytes: Number(r.total_bytes || 0),
     createdAt: r.created_at,
@@ -180,6 +239,8 @@ const mapFile = (r: any): PhotoVaultFile => ({
     publicUrl: r.public_url || null,
     downloadUrl: r.download_url || `/api/photo-vault?action=file_download&fileId=${encodeURIComponent(r.id)}`,
     isRaw: Boolean(r.is_raw),
+    isClientFavorite: Boolean(r.is_client_favorite),
+    clientNote: r.client_note || null,
     createdAt: r.created_at,
 });
 
@@ -224,6 +285,13 @@ export const photoVaultService = {
             fileCount: Number(data.fileCount || 0),
             folders: (data.folders || []).map(mapFolder),
             plans: (data.plans || []).map(mapPlan),
+            notifications: (data.notifications || []).map((n: any) => ({
+                id: n.id,
+                kind: n.kind,
+                message: n.message,
+                isRead: Boolean(n.is_read),
+                createdAt: n.created_at,
+            })),
             storageMode: data.storageMode || 'local_db',
             providerLabel: data.providerLabel || 'Local Vault Storage',
         };
@@ -355,5 +423,10 @@ export const photoVaultService = {
 
     async unlockPublicGallery(slug: string, paymentRef: string, clientPhone?: string): Promise<any> {
         return vaultPost<any>('unlock_gallery', { slug, paymentRef, clientPhone });
+    },
+
+    async toggleFavorite(slug: string, fileId: string, isFavorite: boolean): Promise<{ id: string; is_client_favorite: boolean }> {
+        const data = await vaultPost<any>('toggle_favorite', { slug, fileId, isFavorite });
+        return data.file;
     },
 };
