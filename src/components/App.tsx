@@ -4768,6 +4768,10 @@ NOTIFY pgrst, 'reload schema';
             ['phoneNumber', 'phone_number'],
             ['isOtpEnabled', 'is_otp_enabled'],
             ['schoolOwnership', 'school_ownership'],
+            ['letterheadConfig', 'letterhead_config'],
+            ['logoUrl', 'logo_url'],
+            ['footerImageUrl', 'footer_image_url'],
+            ['themeColor', 'theme_color'],
         ];
         dualMirrorPairs.forEach(([cm, sn]) => {
             if (normalizedData[cm] !== undefined && normalizedData[sn] === undefined) {

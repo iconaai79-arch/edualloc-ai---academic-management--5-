@@ -884,34 +884,94 @@ export const SettingsManager: React.FC<SettingsManagerProps> = (props) => {
         setNewTeacherRule({ type: 'max_consecutive_lessons', value: 2 });
     };
 
+    const [uploadingBrandingType, setUploadingBrandingType] = useState<'logo' | 'letterhead' | 'footer' | null>(null);
+    const [brandingStatusMsg, setBrandingStatusMsg] = useState<string | null>(null);
+
+    const effectiveLetterheadUrl =
+        props.letterheadConfig?.headerImageUrl ||
+        props.currentInstitution?.letterheadConfig?.headerImageUrl ||
+        (props.currentInstitution as any)?.letterhead_config?.headerImageUrl ||
+        null;
+
+    const effectiveFooterUrl =
+        props.footerImageUrl ||
+        props.currentInstitution?.footerImageUrl ||
+        (props.currentInstitution as any)?.footer_image_url ||
+        null;
+
     const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, type: 'logo' | 'letterhead' | 'footer') => {
         const file = e.target.files?.[0];
+        e.target.value = '';
         if (!file) return;
 
+        setUploadingBrandingType(type);
+        setBrandingStatusMsg(null);
         try {
             const timestamp = Date.now();
             const ext = file.name.split('.').pop() || 'jpg';
             const path = `branding/${props.currentInstitution?.id || 'global'}/${type}_${timestamp}.${ext}`;
 
-            const publicUrl = await apiService.uploadFile('eduai', path, file);
+            let publicUrl: string | null = null;
+            try {
+                publicUrl = await apiService.uploadFile('eduai', path, file);
+            } catch (uploadErr) {
+                console.warn(`Primary storage upload failed for ${type}, falling back to data URL:`, uploadErr);
+            }
+
+            if (!publicUrl) {
+                // Fallback to inline base64 data URL if file is small enough (< 1.5MB) so branding never silently fails
+                if (file.size <= 1.5 * 1024 * 1024) {
+                    publicUrl = await new Promise<string>((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = () => resolve(String(reader.result || ''));
+                        reader.onerror = () => reject(new Error('Failed to read image file'));
+                        reader.readAsDataURL(file);
+                    });
+                } else {
+                    throw new Error('Image upload failed and file exceeds 1.5MB fallback limit. Please upload a smaller image.');
+                }
+            }
+
             if (publicUrl) {
-                // Secondary Mirror to Cloud Storage (Google Drive)
-                try {
-                    await apiService.uploadToGoogleDrive(file, 'Branding_Assets');
-                } catch (gdMirrorErr) {
+                // Secondary Mirror to Cloud Storage (Google Drive) — non-blocking
+                apiService.uploadToGoogleDrive(file, 'Branding_Assets').catch((gdMirrorErr) => {
                     console.warn("Cloud Mirror failed:", gdMirrorErr);
+                });
+
+                if (type === 'logo') {
+                    if (props.onUpdateLogo) await Promise.resolve(props.onUpdateLogo(publicUrl));
+                    else if (props.currentInstitution?.id && props.onUpdateInstitution) {
+                        await props.onUpdateInstitution(props.currentInstitution.id, { logoUrl: publicUrl, logo_url: publicUrl } as any);
+                    }
+                }
+                if (type === 'letterhead') {
+                    const currentConfig =
+                        props.letterheadConfig ||
+                        props.currentInstitution?.letterheadConfig ||
+                        (props.currentInstitution as any)?.letterhead_config ||
+                        { headerImageUrl: null, stampImageUrl: null };
+                    const nextConfig = { ...currentConfig, headerImageUrl: publicUrl };
+                    if (props.onSaveLetterheadConfig) {
+                        await Promise.resolve(props.onSaveLetterheadConfig(nextConfig));
+                    } else if (props.currentInstitution?.id && props.onUpdateInstitution) {
+                        await props.onUpdateInstitution(props.currentInstitution.id, { letterheadConfig: nextConfig, letterhead_config: nextConfig } as any);
+                    }
+                }
+                if (type === 'footer') {
+                    if (props.onUpdateFooterImage) await Promise.resolve(props.onUpdateFooterImage(publicUrl));
+                    else if (props.currentInstitution?.id && props.onUpdateInstitution) {
+                        await props.onUpdateInstitution(props.currentInstitution.id, { footerImageUrl: publicUrl, footer_image_url: publicUrl } as any);
+                    }
                 }
 
-                if (type === 'logo') props.onUpdateLogo?.(publicUrl);
-                if (type === 'letterhead') {
-                    const currentConfig = props.letterheadConfig || { headerImageUrl: null, stampImageUrl: null };
-                    props.onSaveLetterheadConfig?.({ ...currentConfig, headerImageUrl: publicUrl });
-                }
-                if (type === 'footer') props.onUpdateFooterImage?.(publicUrl);
+                setBrandingStatusMsg(`${type === 'letterhead' ? 'Letterhead header banner' : type === 'footer' ? 'Report footer strip' : 'Institution logo'} saved successfully!`);
+                setTimeout(() => setBrandingStatusMsg(null), 4000);
             }
-        } catch (err) {
+        } catch (err: any) {
             console.error(`Institution ${type} upload error:`, err);
-            alert(`Failed to upload ${type}.`);
+            alert(err?.message || `Failed to upload ${type}.`);
+        } finally {
+            setUploadingBrandingType(null);
         }
     };
 
@@ -5170,14 +5230,30 @@ export const SettingsManager: React.FC<SettingsManagerProps> = (props) => {
                                         </div>
 
                                         <div className="space-y-4">
+                                            {brandingStatusMsg && (
+                                                <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+                                                    ✓ {brandingStatusMsg}
+                                                </div>
+                                            )}
                                             <div>
                                                 <label className="block text-[10px] font-black uppercase text-slate-400 tracking-widest mb-3 ml-1">
-                                                    Document Header (LPO/Receipts)
+                                                    Document Header (Letterhead / Receipts)
                                                 </label>
+                                                {effectiveLetterheadUrl && (
+                                                    <div className="mb-2.5 p-2 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                                                        <img src={effectiveLetterheadUrl} alt="Saved Letterhead Header" className="w-full max-h-28 object-contain rounded-xl" />
+                                                    </div>
+                                                )}
                                                 <label className="btn-secondary h-24 w-full flex flex-col items-center justify-center gap-2 cursor-pointer border-dashed">
                                                     <ArrowUpTrayIcon className="w-6 h-6 text-slate-300" />
-                                                    <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Upload Header Banner</span>
-                                                    <input type="file" className="hidden" accept="image/*" onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleImageUpload(e, 'letterhead')} />
+                                                    <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                                                        {uploadingBrandingType === 'letterhead'
+                                                            ? 'Uploading & Saving Letterhead...'
+                                                            : effectiveLetterheadUrl
+                                                                ? 'Replace Header Banner'
+                                                                : 'Upload Header Banner'}
+                                                    </span>
+                                                    <input type="file" className="hidden" accept="image/*" disabled={uploadingBrandingType !== null} onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleImageUpload(e, 'letterhead')} />
                                                 </label>
                                             </div>
 
@@ -5185,10 +5261,21 @@ export const SettingsManager: React.FC<SettingsManagerProps> = (props) => {
                                                 <label className="block text-[10px] font-black uppercase text-slate-400 tracking-widest mb-3 ml-1">
                                                     Official Report Footer
                                                 </label>
+                                                {effectiveFooterUrl && (
+                                                    <div className="mb-2.5 p-2 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                                                        <img src={effectiveFooterUrl} alt="Saved Report Footer" className="w-full max-h-16 object-contain rounded-xl" />
+                                                    </div>
+                                                )}
                                                 <label className="btn-secondary h-16 w-full flex items-center justify-center gap-2 cursor-pointer border-dashed">
                                                     <ArrowUpTrayIcon className="w-4 h-4 text-slate-300" />
-                                                    <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Upload Footer Strip</span>
-                                                    <input type="file" className="hidden" accept="image/*" onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleImageUpload(e, 'footer')} />
+                                                    <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                                                        {uploadingBrandingType === 'footer'
+                                                            ? 'Uploading Footer...'
+                                                            : effectiveFooterUrl
+                                                                ? 'Replace Footer Strip'
+                                                                : 'Upload Footer Strip'}
+                                                    </span>
+                                                    <input type="file" className="hidden" accept="image/*" disabled={uploadingBrandingType !== null} onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleImageUpload(e, 'footer')} />
                                                 </label>
                                             </div>
                                         </div>
