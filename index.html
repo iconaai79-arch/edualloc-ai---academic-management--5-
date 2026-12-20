@@ -128,9 +128,14 @@
         view === 'photo-login' ||
         view === 'cloud-vault' ||
         view === 'vault' ||
+        pathname.includes('/photos') ||
         pathname.includes('event-photos') ||
+        pathname.includes('event_photos') ||
         pathname.includes('photo-login') ||
         pathname.includes('cloud-vault') ||
+        pathname.includes('/vault') ||
+        search.includes('module=event_photos') ||
+        search.includes('vault=') ||
         search.includes('staff_invite=') ||
         search.includes('shared_photos=') ||
         hostname.startsWith('photos.')
@@ -215,10 +220,19 @@
         document.head.appendChild(newLink);
       }
 
-      // Update favicon
-      var faviconLinks = document.querySelectorAll('link[rel="icon"]');
+      // Update favicon (both rel="icon" and rel="shortcut icon")
+      var faviconLinks = document.querySelectorAll('link[rel~="icon"]');
       if (faviconLinks.length > 0) {
-        faviconLinks.forEach(function(l) { l.setAttribute('href', icon); });
+        faviconLinks.forEach(function(l) {
+          l.setAttribute('href', icon);
+          l.setAttribute('type', 'image/png');
+        });
+      } else {
+        var newFav = document.createElement('link');
+        newFav.rel = 'icon';
+        newFav.type = 'image/png';
+        newFav.href = icon;
+        document.head.appendChild(newFav);
       }
 
       // Update theme-color

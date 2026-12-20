@@ -35,6 +35,10 @@ export const CloudVaultLandingPage: React.FC<Props> = ({ onRegister, onLogin }) 
 
     useEffect(() => {
         document.title = 'Studio Cloud Vault — 100 GB for KES 300/mo | EduAI Photos';
+        document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]').forEach(el => {
+            el.setAttribute('href', '/photo_studio_icon_192.png');
+            if (el.getAttribute('rel')?.includes('icon')) el.setAttribute('type', 'image/png');
+        });
         fetch('/api/photo-vault?action=plans')
             .then(r => (r.ok ? r.json() : null))
             .then(d => { if (d?.plans?.length) setPlans(d.plans); })

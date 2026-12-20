@@ -27,6 +27,10 @@ export const PhotoStudioLoginPage: React.FC<Props> = ({
 
     useEffect(() => {
         document.title = 'Sign In | EduAI Photo Studio';
+        document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]').forEach(el => {
+            el.setAttribute('href', '/photo_studio_icon_192.png');
+            if (el.getAttribute('rel')?.includes('icon')) el.setAttribute('type', 'image/png');
+        });
     }, []);
 
     const handleSubmit = async (e: React.FormEvent) => {

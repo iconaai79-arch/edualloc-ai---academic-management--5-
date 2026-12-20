@@ -133,6 +133,16 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
 
     // Selfie Face Search state (100% local on user's device; selfie never leaves phone)
     const [showSelfieModal, setShowSelfieModal] = useState(false);
+
+    // Ensure browser tab favicon & title always use the Photo Studio icon on any event photo URL
+    useEffect(() => {
+        document.title = event?.title ? `${event.title} | EduAI Photo Studio` : 'EduAI Event Photos | Photo Studio';
+        const iconHref = '/photo_studio_icon_192.png';
+        document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]').forEach(el => {
+            el.setAttribute('href', iconHref);
+            if (el.getAttribute('rel')?.includes('icon')) el.setAttribute('type', 'image/png');
+        });
+    }, [event?.title]);
     const [selfieStatus, setSelfieStatus] = useState<string | null>(null);
     const [selfieError, setSelfieError] = useState<string | null>(null);
     const [selfieMatches, setSelfieMatches] = useState<Record<string, number> | null>(null);
