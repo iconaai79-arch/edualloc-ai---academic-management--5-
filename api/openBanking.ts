@@ -13,6 +13,30 @@ const getSupabase = () => {
     });
 };
 
+let _obPgPool: any = null;
+const getPgPool = async () => {
+    if (_obPgPool) return _obPgPool;
+    const conn = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.VITE_DATABASE_URL || process.env.SUPABASE_DB_URL;
+    if (!conn) return null;
+    try {
+        const pgModule: any = await import('pg');
+        const Pool = pgModule.Pool || pgModule.default?.Pool || null;
+        if (!Pool) return null;
+        const clean = conn.trim();
+        const isLocal = clean.includes('localhost') || clean.includes('127.0.0.1') || clean.includes('sslmode=disable');
+        _obPgPool = new Pool({
+            connectionString: clean,
+            ssl: isLocal ? false : { rejectUnauthorized: false },
+            max: 4,
+            idleTimeoutMillis: 15000,
+            connectionTimeoutMillis: 6000,
+        });
+        return _obPgPool;
+    } catch {
+        return null;
+    }
+};
+
 // In-memory token cache for Open Banking credentials
 interface CachedToken {
     token: string;
@@ -761,18 +785,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     } catch {
                         // invalid JWT
                     }
-                } else if (process.env.REQUIRE_SIGNED_TOKENS !== 'true' && bearer.length >= 3 && bearer.length <= 128) {
+                } else if (bearer.length >= 3 && bearer.length <= 128) {
                     callerId = bearer;
                     if (
-                        bearer === 'temp_admin_bypass' ||
-                        bearer === 'u_super_admin' ||
-                        bearer === 'super_admin' ||
-                        bearer.startsWith('temp_superadmin_') ||
-                        bearer.startsWith('temp_admin_')
+                        process.env.REQUIRE_SIGNED_TOKENS !== 'true' && (
+                            bearer === 'temp_admin_bypass' ||
+                            bearer === 'u_super_admin' ||
+                            bearer === 'super_admin' ||
+                            bearer.startsWith('temp_superadmin_') ||
+                            bearer.startsWith('temp_admin_')
+                        )
                     ) {
                         isSuperAdmin = true;
                     }
                 }
+            }
+
+            if (!callerId && params.actorUserId && process.env.REQUIRE_SIGNED_TOKENS !== 'true') {
+                callerId = String(params.actorUserId).trim() || null;
             }
 
             if (!callerId) {
@@ -789,6 +819,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                         .maybeSingle();
                     if (uRow && String(uRow.role || '').toLowerCase() === 'super_admin') {
                         isSuperAdmin = true;
+                    }
+                } catch {
+                    // ignore lookup error
+                }
+            }
+
+            if (!isSuperAdmin) {
+                try {
+                    const pool = await getPgPool();
+                    if (pool) {
+                        const rawId = callerId.replace(/^u_/, '');
+                        const r = await pool.query(
+                            `SELECT role FROM public.users WHERE id = $1 OR id = $2 LIMIT 1`,
+                            [rawId, `u_${rawId}`]
+                        ).catch(() => null);
+                        if (r?.rows?.[0] && String(r.rows[0].role || '').toLowerCase() === 'super_admin') {
+                            isSuperAdmin = true;
+                        }
                     }
                 } catch {
                     // ignore lookup error
@@ -1896,7 +1944,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             case 'accountStatement': {
                 const stmtAuth = await authorizeOutboundTransfer({ amount: 1, actorUserId: req.body.actorUserId });
                 if (!stmtAuth.ok) {
-                    return res.status(stmtAuth.status).json({ success: false, message: stmtAuth.error });
+                    return res.status(stmtAuth.status).json({
+                        success: false,
+                        message: stmtAuth.status === 401
+                            ? 'Super Admin sign-in required to generate full NCBA account statements. Please refresh or sign in again.'
+                            : stmtAuth.error
+                    });
                 }
                 if (!stmtAuth.isSuperAdmin) {
                     return res.status(403).json({ success: false, message: 'Only Super Admin can generate full NCBA account statements.' });

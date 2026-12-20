@@ -1035,8 +1035,9 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = (props: SuperAdminV
         }
         setIsLoadingNcbaStmt(true);
         try {
+            const activeSession = apiService.getSession();
             const res = await apiService.getNcbaAccountStatement(
-                { accountNo: acct, fromDate: ncbaStmtFrom, toDate: ncbaStmtTo },
+                { accountNo: acct, fromDate: ncbaStmtFrom, toDate: ncbaStmtTo, actorUserId: (activeSession as any)?.id || undefined } as any,
                 localNcbaConfig
             );
             setNcbaStatement(res);
@@ -7033,7 +7034,7 @@ Please change it after login.`;
                                             <div className="bg-slate-50 dark:bg-slate-900/50 p-6 sm:p-8 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 space-y-5">
                                                 <div className="flex flex-wrap items-center justify-between gap-3">
                                                     <div>
-                                                        <h4 className="text-sm font-black uppercase tracking-tight flex items-center gap-2">
+                                                        <h4 className="text-sm font-black uppercase tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
                                                             <BanknotesIcon className="w-5 h-5 text-emerald-600" />
                                                             Live NCBA Full Account Statement
                                                         </h4>

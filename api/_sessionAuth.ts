@@ -21,6 +21,11 @@ function getSigningSecret(): string {
     if (envSecret && envSecret.trim().length >= 16) {
         return envSecret.trim();
     }
+    // Deterministic cross-lambda fallback derived from DB connection string when dedicated secret env is unset
+    const dbSeed = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.SUPABASE_DB_URL;
+    if (dbSeed && dbSeed.trim().length >= 16) {
+        return crypto.createHash('sha256').update(`eduai-session-v1:${dbSeed.trim()}`).digest('hex');
+    }
     if (!_ephemeralFallbackSecret) {
         _ephemeralFallbackSecret = crypto.randomBytes(32).toString('hex');
     }
