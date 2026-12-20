@@ -88,6 +88,9 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
         return rawCat.includes('print studio') || rawCat.includes('photo lab');
     });
     const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+    const [failedUploadFiles, setFailedUploadFiles] = useState<File[]>([]);
+    const [incomingSharedFiles, setIncomingSharedFiles] = useState<File[]>([]);
+    const [sharedTargetEventId, setSharedTargetEventId] = useState<string>('');
 
     // Android / PWA Install Prompt state
     const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<any>(null);
@@ -234,6 +237,40 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
 
     useEffect(() => { loadAll(); }, [loadAll]);
 
+    // Pick up photos shared from Android Gallery / Lightroom Mobile via Web Share Target
+    useEffect(() => {
+        if (typeof window === 'undefined' || !('caches' in window)) return;
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('shared_photos') !== '1') return;
+        let cancelled = false;
+        (async () => {
+            try {
+                const cache = await caches.open('eduai-shared-photos-v1');
+                const idxRes = await cache.match('/__shared_photo__/index.json');
+                if (!idxRes) return;
+                const list: Array<{ key: string; name: string; type: string }> = await idxRes.json();
+                const loaded: File[] = [];
+                for (const item of list) {
+                    const fRes = await cache.match(item.key);
+                    if (!fRes) continue;
+                    const blob = await fRes.blob();
+                    loaded.push(new File([blob], item.name || 'shared.jpg', { type: item.type || blob.type || 'image/jpeg' }));
+                }
+                await caches.delete('eduai-shared-photos-v1').catch(() => {});
+                params.delete('shared_photos');
+                const nextQs = params.toString();
+                window.history.replaceState({}, '', `${window.location.pathname}${nextQs ? `?${nextQs}` : ''}`);
+                if (!cancelled && loaded.length > 0) {
+                    setIncomingSharedFiles(loaded);
+                    flash('ok', `Received ${loaded.length} photo(s) from your phone! Choose an event below to upload.`);
+                }
+            } catch (err) {
+                console.warn('[PhotoStudio] Failed reading shared photos:', err);
+            }
+        })();
+        return () => { cancelled = true; };
+    }, []);
+
     useEffect(() => {
         if (!selectedEvent) return;
         photoMarketplaceService.listEventPhotos(selectedEvent.id, { includeHidden: true })
@@ -303,33 +340,59 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
         }
     };
 
+    const uploadBatchWithRetry = async (files: File[], targetEvent: PhotoEvent) => {
+        if (!files.length || !photographer) return;
+        const watermark = settings.watermarkText || DEFAULT_PHOTO_SETTINGS.watermarkText;
+        let uploaded = 0;
+        const stillFailed: File[] = [];
+
+        for (let i = 0; i < files.length; i++) {
+            const file = files[i];
+            let ok = false;
+            for (let attempt = 1; attempt <= 3; attempt++) {
+                setUploadProgress(
+                    attempt === 1
+                        ? `Watermarking & uploading ${i + 1} of ${files.length}...`
+                        : `Retrying ${i + 1} of ${files.length} (attempt ${attempt}/3)...`
+                );
+                try {
+                    const item = await photoMarketplaceService.uploadEventPhoto(
+                        targetEvent,
+                        photographer.id,
+                        file,
+                        watermark,
+                        { album: albumInput }
+                    );
+                    if (selectedEvent?.id === targetEvent.id) {
+                        setEventPhotos(prev => [...prev, item]);
+                    }
+                    uploaded++;
+                    ok = true;
+                    break;
+                } catch (err) {
+                    console.warn(`Upload attempt ${attempt} failed for ${file.name}:`, err);
+                    if (attempt < 3) {
+                        await new Promise(r => setTimeout(r, attempt * 1500));
+                    }
+                }
+            }
+            if (!ok) stillFailed.push(file);
+        }
+
+        setUploadProgress(null);
+        setFailedUploadFiles(stillFailed);
+        photoMarketplaceService.getMyStorage(photographer.id).then(setMyStorage).catch(() => {});
+        flash(
+            stillFailed.length ? 'err' : 'ok',
+            `Uploaded ${uploaded} photo(s)${stillFailed.length ? `, ${stillFailed.length} failed (tap Retry Failed to resume)` : ''}.`
+        );
+    };
+
     const handlePhotoFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const files = Array.from(e.target.files || []);
         e.target.value = '';
         if (!files.length || !selectedEvent || !photographer) return;
-        const watermark = settings.watermarkText || DEFAULT_PHOTO_SETTINGS.watermarkText;
-        let uploaded = 0;
-        let failed = 0;
-        for (let i = 0; i < files.length; i++) {
-            setUploadProgress(`Watermarking & uploading ${i + 1} of ${files.length}...`);
-            try {
-                const item = await photoMarketplaceService.uploadEventPhoto(
-                    selectedEvent,
-                    photographer.id,
-                    files[i],
-                    watermark,
-                    { album: albumInput }
-                );
-                setEventPhotos(prev => [...prev, item]);
-                uploaded++;
-            } catch (err) {
-                console.error('Upload failed for', files[i].name, err);
-                failed++;
-            }
-        }
-        setUploadProgress(null);
-        photoMarketplaceService.getMyStorage(photographer.id).then(setMyStorage).catch(() => {});
-        flash(failed ? 'err' : 'ok', `Uploaded ${uploaded} photo(s)${failed ? `, ${failed} failed` : ''}.`);
+        await uploadBatchWithRetry(files, selectedEvent);
     };
 
     const handleTogglePublish = async (ev: PhotoEvent) => {
@@ -535,6 +598,79 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
             {notice && (
                 <div className={`p-3 rounded-xl text-xs font-bold ${notice.type === 'ok' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
                     {notice.text}
+                </div>
+            )}
+
+            {/* Android Share-to-Upload Quick Bar */}
+            {incomingSharedFiles.length > 0 && (
+                <div className="p-4 rounded-2xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                        <p className="text-xs font-black text-indigo-900 dark:text-indigo-200 uppercase">
+                            {incomingSharedFiles.length} Photo(s) Shared from Phone
+                        </p>
+                        <p className="text-[11px] text-indigo-700 dark:text-indigo-300">
+                            Pick an event gallery to upload directly with auto-watermark &amp; retry.
+                        </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <select
+                            className="form-select rounded-xl text-xs"
+                            value={sharedTargetEventId || selectedEvent?.id || events[0]?.id || ''}
+                            onChange={e => setSharedTargetEventId(e.target.value)}
+                        >
+                            {events.map(ev => (
+                                <option key={ev.id} value={ev.id}>{ev.title}</option>
+                            ))}
+                        </select>
+                        <button
+                            type="button"
+                            disabled={!events.length || Boolean(uploadProgress)}
+                            onClick={async () => {
+                                const targetId = sharedTargetEventId || selectedEvent?.id || events[0]?.id;
+                                const targetEv = events.find(e => e.id === targetId);
+                                if (!targetEv) return;
+                                const batch = [...incomingSharedFiles];
+                                setIncomingSharedFiles([]);
+                                setSelectedEvent(targetEv);
+                                await uploadBatchWithRetry(batch, targetEv);
+                            }}
+                            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase disabled:opacity-50"
+                        >
+                            Upload All
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setIncomingSharedFiles([])}
+                            className="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 text-slate-500 text-xs font-bold"
+                        >
+                            Dismiss
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            {/* Resumable Retry Failed Uploads Bar */}
+            {failedUploadFiles.length > 0 && selectedEvent && !uploadProgress && (
+                <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-amber-900 dark:text-amber-200">
+                        {failedUploadFiles.length} photo(s) failed due to network drop. Tap to resume without re-selecting.
+                    </span>
+                    <div className="flex items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={() => uploadBatchWithRetry([...failedUploadFiles], selectedEvent)}
+                            className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-black uppercase"
+                        >
+                            Retry Failed ({failedUploadFiles.length})
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setFailedUploadFiles([])}
+                            className="px-2.5 py-1.5 rounded-lg text-amber-700 text-[10px] font-bold"
+                        >
+                            Clear
+                        </button>
+                    </div>
                 </div>
             )}
 

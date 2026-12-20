@@ -1,6 +1,7 @@
 // EduAI OS Service Worker — Network First with Stale Chunk Protection
 
-const CACHE_NAME = 'eduai-cache-v7';
+const CACHE_NAME = 'eduai-cache-v8';
+const SHARED_PHOTOS_CACHE = 'eduai-shared-photos-v1';
 
 // Install Event
 self.addEventListener('install', (event) => {
@@ -14,12 +15,12 @@ self.addEventListener('message', (event) => {
   }
 });
 
-// Activate Event - wipe out all previous caches immediately
+// Activate Event - wipe out all previous caches immediately (preserve shared photos queue)
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => {
       return Promise.all(
-        keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
+        keys.filter((key) => key !== CACHE_NAME && key !== SHARED_PHOTOS_CACHE).map((key) => caches.delete(key))
       );
     })
   );
@@ -28,6 +29,44 @@ self.addEventListener('activate', (event) => {
 
 // Fetch Event
 self.addEventListener('fetch', (event) => {
+  // Handle Android Web Share Target (Lightroom / Phone Gallery -> Share -> EduAI Photos)
+  if (event.request.method === 'POST' && new URL(event.request.url).pathname === '/share-photos-target') {
+    event.respondWith((async () => {
+      try {
+        const formData = await event.request.formData();
+        const files = formData.getAll('photos');
+        const cache = await caches.open(SHARED_PHOTOS_CACHE);
+        const manifestList = [];
+        let idx = 0;
+        for (const f of files) {
+          if (f && typeof f === 'object' && typeof f.arrayBuffer === 'function') {
+            const key = `/__shared_photo__/${Date.now()}_${idx++}`;
+            const name = f.name || `shared_photo_${idx}.jpg`;
+            const type = f.type || 'image/jpeg';
+            await cache.put(
+              key,
+              new Response(f, {
+                headers: {
+                  'Content-Type': type,
+                  'X-File-Name': encodeURIComponent(name),
+                },
+              })
+            );
+            manifestList.push({ key, name, type });
+          }
+        }
+        await cache.put(
+          '/__shared_photo__/index.json',
+          new Response(JSON.stringify(manifestList), { headers: { 'Content-Type': 'application/json' } })
+        );
+      } catch (err) {
+        console.warn('[SW] Share target error:', err);
+      }
+      return Response.redirect('/?view=photos&shared_photos=1', 303);
+    })());
+    return;
+  }
+
   if (event.request.method !== 'GET') return;
   
   const url = event.request.url;

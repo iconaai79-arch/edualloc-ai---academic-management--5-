@@ -123,6 +123,17 @@
         hostname.startsWith('marketplace.')
       );
 
+      var isPhotoStudio = (
+        view === 'photos' ||
+        view === 'cloud-vault' ||
+        view === 'vault' ||
+        pathname.includes('event-photos') ||
+        pathname.includes('cloud-vault') ||
+        search.includes('staff_invite=') ||
+        search.includes('shared_photos=') ||
+        hostname.startsWith('photos.')
+      );
+
       var title = "EduAI OS | Enterprise Automation Ecosystem";
       var desc = "Comprehensive automation ecosystem for education, hospitality, healthcare, agriculture, and business operations.";
       var manifest = "/manifest.json";
@@ -130,7 +141,14 @@
       var appleTitle = "EduAI OS";
       var themeColor = "#0F172A";
 
-      if (isMarketplace) {
+      if (isPhotoStudio) {
+        title = "EduAI Photo Studio | Cloud Vault, Galleries & Team OS";
+        desc = "Photography Studio OS: M-Pesa Cloud Vault, Selfie Face Search galleries, Auto-SMS, Team Dispatch, Production Queue & NCBA payouts.";
+        manifest = "/manifest_photos.json";
+        icon = "/eduai_logo_3d.png";
+        appleTitle = "EduAI Photos";
+        themeColor = "#4F46E5";
+      } else if (isMarketplace) {
         title = "EduAI Global Marketplace | B2B Wholesale & Sourcing";
         desc = "Leading B2B wholesale marketplace for institutions, schools, enterprise equipment, vehicles, and bulk supplies with Trade Assurance.";
         manifest = "/manifest_marketplace.json";
