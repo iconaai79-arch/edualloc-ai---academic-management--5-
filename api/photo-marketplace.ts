@@ -329,9 +329,17 @@ const priceCartServer = (
 
 const getCaller = (req: VercelRequest): { userId: string | null; role: string | null } => {
     const auth = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+    const requestedUserId = String(req.query?.userId || (req.body as any)?.userId || '').trim();
     if (auth && auth.startsWith('eduai_v1.')) {
         const claims = verifySessionToken(auth);
-        if (claims?.id) return { userId: String(claims.id), role: String(claims.role || '') };
+        if (claims?.id) {
+            const role = String(claims.role || '');
+            const rLower = role.toLowerCase();
+            if ((rLower === 'super_admin' || rLower === 'superadmin') && requestedUserId) {
+                return { userId: requestedUserId, role };
+            }
+            return { userId: String(claims.id), role };
+        }
     }
     const uid = extractCallerUserId(req);
     return { userId: uid, role: null };
@@ -1169,7 +1177,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         // PHOTOGRAPHER STUDIO ENDPOINTS
         // =====================================================================
         if (action === 'photographer_me') {
-            const { userId } = getCaller(req);
+            const caller = getCaller(req);
+            let userId = caller.userId;
+            const requestedUserId = String(req.query?.userId || '').trim();
+            if (userId && requestedUserId && requestedUserId !== userId) {
+                // Also support Super Admin logged in via Supabase JWT / DB role
+                try {
+                    const rawId = userId.replace(/^u_/, '');
+                    const r = await pool.query(
+                        `SELECT role FROM public.users WHERE id = $1 OR id = $2 LIMIT 1`,
+                        [rawId, `u_${rawId}`]
+                    );
+                    const dbRole = String(r?.rows?.[0]?.role || '').toLowerCase();
+                    if (dbRole === 'super_admin' || dbRole === 'superadmin') {
+                        userId = requestedUserId;
+                    }
+                } catch (_) {}
+            }
             if (!userId) return res.status(200).json({ photographer: null, staffContext: null });
             const access = await resolveStudioAccess(pool, userId);
             return res.status(200).json({

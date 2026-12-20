@@ -71,7 +71,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         // GET: Caller's studio role & permissions
         // -------------------------------------------------------------------
         if (req.method === 'GET' && action === 'my_access') {
-            const userId = getCallerUserId(req);
+            let userId = getCallerUserId(req);
+            const requestedUserId = String(req.query?.userId || '').trim();
+            if (userId && requestedUserId && requestedUserId !== userId) {
+                try {
+                    const rawId = userId.replace(/^u_/, '');
+                    const r = await pool.query(
+                        `SELECT role FROM public.users WHERE id = $1 OR id = $2 LIMIT 1`,
+                        [rawId, `u_${rawId}`]
+                    );
+                    const dbRole = String(r?.rows?.[0]?.role || '').toLowerCase();
+                    if (dbRole === 'super_admin' || dbRole === 'superadmin') {
+                        userId = requestedUserId;
+                    }
+                } catch (_) {}
+            }
             if (!userId) return res.status(200).json({ staffContext: null });
             const access = await resolveStudioAccess(pool, userId);
             return res.status(200).json({
