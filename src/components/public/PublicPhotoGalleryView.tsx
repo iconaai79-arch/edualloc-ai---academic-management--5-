@@ -102,7 +102,7 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
 }) => {
     const [mode, setMode] = useState<'gallery' | 'studio'>(() => {
         const params = new URLSearchParams(window.location.search);
-        return (params.get('studio') === '1' || params.get('lab') === '1') && currentUser ? 'studio' : 'gallery';
+        return (params.get('studio') === '1' || params.get('lab') === '1' || Boolean(params.get('staff_invite'))) && currentUser ? 'studio' : 'gallery';
     });
     const [publicStudioSlug, setPublicStudioSlug] = useState<string | null>(() => {
         const params = new URLSearchParams(window.location.search);
@@ -746,7 +746,7 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                         ) : (
                             <>
                                 <button
-                                    onClick={() => onOpenLogin ? onOpenLogin() : (window.location.href = `${window.location.origin}/?view=login`)}
+                                    onClick={() => onOpenLogin ? onOpenLogin() : (window.location.href = `${window.location.origin}/?view=photo-login`)}
                                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 text-white text-xs font-black uppercase tracking-wider"
                                 >
                                     <LogIn className="w-3.5 h-3.5" />

@@ -209,6 +209,7 @@ const PublicTransportSubscriptionView = safeLazy(() => import('./public/PublicTr
 const PublicPhotoGalleryView = safeLazy(() => import('./public/PublicPhotoGalleryView').then((m: any) => ({ default: m?.PublicPhotoGalleryView || m?.default || m })));
 const PublicVaultGalleryView = safeLazy(() => import('./public/PublicVaultGalleryView').then((m: any) => ({ default: m?.PublicVaultGalleryView || m?.default || m })));
 const CloudVaultLandingPage = safeLazy(() => import('./public/CloudVaultLandingPage').then((m: any) => ({ default: m?.CloudVaultLandingPage || m?.default || m })));
+const PhotoStudioLoginPage = safeLazy(() => import('./public/PhotoStudioLoginPage').then((m: any) => ({ default: m?.PhotoStudioLoginPage || m?.default || m })));
 const PhotographerDashboard = safeLazy(() => import('./photos/PhotographerDashboard').then((m: any) => ({ default: m?.PhotographerDashboard || m?.default || m })));
 const PublicEventRegistration = safeLazy(() => import('./events/PublicEventRegistration').then((m: any) => ({ default: m?.PublicEventRegistration || m?.default || m })));
 const PublicEventConfirmation = safeLazy(() => import('./events/PublicEventConfirmation').then((m: any) => ({ default: m?.PublicEventConfirmation || m?.default || m })));
@@ -8878,6 +8879,20 @@ NOTIFY pgrst, 'reload schema';
         );
     }
 
+    // ── EARLY ESCAPE: Dedicated Photo Studio Login (?view=photo-login, /photo-login) ──
+    const isPhotoStudioLogin =
+        photoUrlParams.get('view') === 'photo-login' ||
+        /^\/photo[-_]login\/?$/i.test(window.location.pathname);
+    if (isPhotoStudioLogin) {
+        return (
+            <Suspense fallback={<PhotoApertureLoader message="Opening Photo Studio Sign In..." subtext="EduAI Photo Studio" />}>
+                <PhotoStudioLoginPage
+                    onLoginSuccess={(u) => setCurrentUser(u)}
+                />
+            </Suspense>
+        );
+    }
+
     // ── EARLY ESCAPE: Open Event Photo Marketplace (?view=photos, ?view=photos&slug=..., /photos, /photos/:slug, /event_photos/:slug, /event-photos/:slug) ──
     // Bare /event_photos and /event-photos (without an event slug) fall through to ModuleLandingPage so visitors see the full service overview & Register button.
     const photoUrlParams = new URLSearchParams(window.location.search);
@@ -8896,7 +8911,10 @@ NOTIFY pgrst, 'reload schema';
                     currentUser={currentUser}
                     companyDetails={companyDetails}
                     onOpenLogin={() => {
-                        window.location.href = `${window.location.origin}/?view=login`;
+                        const inv = photoUrlParams.get('staff_invite');
+                        window.location.href = inv
+                            ? `${window.location.origin}/?view=photo-login&staff_invite=${encodeURIComponent(inv)}`
+                            : `${window.location.origin}/?view=photo-login`;
                     }}
                     onOpenRegister={() => {
                         window.location.href = `${window.location.origin}/?view=register&module=event_photos`;

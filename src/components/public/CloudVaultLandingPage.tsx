@@ -47,7 +47,7 @@ export const CloudVaultLandingPage: React.FC<Props> = ({ onRegister, onLogin }) 
     };
     const login = () => {
         if (onLogin) onLogin();
-        else window.location.href = `${window.location.origin}/?view=login`;
+        else window.location.href = `${window.location.origin}/?view=photo-login`;
     };
 
     const features = [

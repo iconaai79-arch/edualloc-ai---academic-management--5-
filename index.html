@@ -125,9 +125,11 @@
 
       var isPhotoStudio = (
         view === 'photos' ||
+        view === 'photo-login' ||
         view === 'cloud-vault' ||
         view === 'vault' ||
         pathname.includes('event-photos') ||
+        pathname.includes('photo-login') ||
         pathname.includes('cloud-vault') ||
         search.includes('staff_invite=') ||
         search.includes('shared_photos=') ||
