@@ -9671,19 +9671,23 @@ NOTIFY pgrst, 'reload schema';
         )
     );
     if (isPhotoStudioUser && currentUser) {
+        const hasResellerOrig = Boolean(originalResellerSession || localStorage.getItem('eduai_reseller_session'));
+        const hasSuperAdminOrig = Boolean(
+            originalSuperAdminSession ||
+            localStorage.getItem('eduai_super_admin_session') ||
+            currentUser?.isImpersonated ||
+            (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('eduai_impersonated_by_admin'))
+        );
         const photoExitPerspective =
-            (originalResellerSession || localStorage.getItem('eduai_reseller_session')) ? onRestoreResellerSession :
-            (originalSuperAdminSession || localStorage.getItem('eduai_super_admin_session')) ? onRestoreSuperAdminSession :
+            hasResellerOrig ? onRestoreResellerSession :
+            hasSuperAdminOrig ? onRestoreSuperAdminSession :
             (impersonatedRole || selectedRole) ? () => {
                 React.startTransition(() => {
                     setImpersonatedRole(null);
                     setSelectedRole(null);
                 });
             } : undefined;
-        const photoExitLabel =
-            (originalResellerSession || localStorage.getItem('eduai_reseller_session'))
-                ? 'Return to Reseller Portal'
-                : 'Return to Super Admin';
+        const photoExitLabel = hasResellerOrig ? 'Return to Reseller Portal' : 'Return to Super Admin';
         return (
             <AppErrorBoundary>
                 <Suspense fallback={<PhotoApertureLoader message="Opening Photographer Studio..." subtext="Loading your events, prints & bookings" />}>

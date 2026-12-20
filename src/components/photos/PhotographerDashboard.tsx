@@ -473,11 +473,22 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
     if (!photographer) {
         return (
             <div className="max-w-xl mx-auto p-6 space-y-6">
-                {onBack && (
-                    <button onClick={onBack} className="inline-flex items-center gap-2 text-xs font-black uppercase tracking-widest text-slate-500 hover:text-indigo-600">
-                        <ArrowLeft className="w-4 h-4" /> Back
-                    </button>
-                )}
+                <div className="flex items-center justify-between gap-3">
+                    {onBack ? (
+                        <button onClick={onBack} className="inline-flex items-center gap-2 text-xs font-black uppercase tracking-widest text-slate-500 hover:text-indigo-600">
+                            <ArrowLeft className="w-4 h-4" /> Back
+                        </button>
+                    ) : <span />}
+                    {onReturnToSuperAdmin && (
+                        <button
+                            type="button"
+                            onClick={onReturnToSuperAdmin}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-black uppercase tracking-wider"
+                        >
+                            <ArrowLeft className="w-3.5 h-3.5" /> {returnLabel || 'Return to Super Admin'}
+                        </button>
+                    )}
+                </div>
                 <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-8 shadow-xl space-y-6">
                     <div className="flex items-center gap-4">
                         <div className="w-14 h-14 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-lg shadow-indigo-500/30">
