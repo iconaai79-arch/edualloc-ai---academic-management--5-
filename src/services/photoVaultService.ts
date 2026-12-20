@@ -23,7 +23,9 @@ export async function payWithMpesaStk(params: {
     });
     const reqId = stk?.CheckoutRequestID || stk?.checkoutRequestId || stk?.requestId || stk?.MerchantRequestID;
     if (!reqId) throw new Error(stk?.message || stk?.error || 'Could not send the M-Pesa prompt. Check the phone number and try again.');
-    const provider: 'kcb' | 'mpesa' = stk?.provider === 'mpesa' ? 'mpesa' : 'kcb';
+    const rawProvider = String(stk?.provider || 'mpesa').toLowerCase();
+    const provider: 'kcb' | 'mpesa' | 'ncba' =
+        rawProvider === 'ncba' ? 'ncba' : rawProvider === 'kcb' ? 'kcb' : 'mpesa';
     params.onStatus?.('M-Pesa prompt sent — enter your PIN on your phone to confirm...');
 
     const started = Date.now();
@@ -33,11 +35,18 @@ export async function payWithMpesaStk(params: {
             const st: any = await apiService.checkMpesaStkStatus(reqId, undefined, undefined, provider);
             const code = st?.ResultCode ?? st?.resultCode;
             const s = String(st?.status || '').toLowerCase();
-            if (code === 0 || code === '0' || s === 'completed' || s === 'paid' || s === 'success') {
-                return String(st?.mpesaReceiptNumber || st?.MpesaReceiptNumber || st?.transactionId || reqId);
+            if (code === 0 || code === '0' || code === '00' || s === 'completed' || s === 'paid' || s === 'success' || s === 'successful') {
+                return String(
+                    st?.mpesaReceiptNumber ||
+                    st?.MpesaReceiptNumber ||
+                    st?.externalData?.MpesaReceiptNumber ||
+                    st?.externalData?.ReceiptNumber ||
+                    st?.transactionId ||
+                    reqId
+                );
             }
-            if (code != null && String(code) !== '' && String(code) !== '0' && s !== 'pending') {
-                throw new Error(st?.ResultDesc || st?.resultDesc || 'M-Pesa payment was cancelled or failed.');
+            if (s === 'failed' || s === 'cancelled' || (code != null && String(code) !== '' && String(code) !== '0' && String(code) !== '00' && s !== 'pending')) {
+                throw new Error(st?.ResultDesc || st?.resultDesc || st?.message || 'M-Pesa payment was cancelled or failed.');
             }
         } catch (err: any) {
             if (err?.message && !/network|fetch|timeout/i.test(err.message)) throw err;

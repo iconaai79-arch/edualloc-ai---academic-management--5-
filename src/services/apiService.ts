@@ -8827,19 +8827,21 @@ export const apiService = {
     async initiateMpesaPayment(amount: number, phoneNumber: string, metadata?: any, config?: MpesaConfig) {
         return apiService.initiatePayment('mpesa', amount, phoneNumber, metadata, config);
     },
-    async checkMpesaStatus(checkoutRequestId: string, config?: MpesaConfig, institutionId?: string, provider?: 'kcb' | 'mpesa') {
+    async checkMpesaStatus(checkoutRequestId: string, config?: MpesaConfig, institutionId?: string, provider?: 'kcb' | 'mpesa' | 'ncba' | string) {
         try {
             const token = await apiService.getAuthToken();
-            const payload = provider === 'kcb'
+            const normalizedProvider = String(provider || 'mpesa').toLowerCase();
+            const payload = (normalizedProvider === 'kcb' || normalizedProvider === 'ncba')
                 ? {
                     action: 'queryPaymentStatus',
-                    provider: 'kcb',
+                    provider: normalizedProvider,
                     checkoutRequestId,
                     config,
                     institutionId
                 }
                 : {
                     action: 'queryStkStatus',
+                    provider: normalizedProvider,
                     checkoutRequestId,
                     config,
                     institutionId
@@ -8859,7 +8861,7 @@ export const apiService = {
             return { status: 'pending' };
         }
     },
-    async checkMpesaStkStatus(checkoutRequestId: string, config?: any, institutionId?: string, provider?: 'kcb' | 'mpesa') {
+    async checkMpesaStkStatus(checkoutRequestId: string, config?: any, institutionId?: string, provider?: 'kcb' | 'mpesa' | 'ncba' | string) {
         const validConfig = config && (config.consumerKey || config.consumer_key) ? config : undefined;
         return apiService.checkMpesaStatus(checkoutRequestId, validConfig, institutionId, provider);
     },

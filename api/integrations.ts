@@ -6071,6 +6071,40 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                         }
                     }
 
+                    // Fallback: if KCB is not configured and this wasn't a Daraja query, try NCBA STK status query
+                    if (!queriedDaraja) {
+                        try {
+                            const { config: ncbaFb } = await resolveNcbaConfig(
+                                bodyConfig,
+                                transaction?.institution_id || getParam('institutionId') || getParam('institution_id'),
+                                true
+                            );
+                            if (ncbaFb && hasValidNcbaCreds(ncbaFb)) {
+                                console.log(`[KCB Query Fallback -> NCBA] Querying NCBA for ${checkoutRequestId}`);
+                                const ncbaSt = await queryNcbaStkStatus(ncbaFb, checkoutRequestId);
+                                externalData = ncbaSt;
+                                const desc = (ncbaSt.description || ncbaSt.ResultDesc || ncbaSt.ResponseDescription || ncbaSt.StatusDescription || '').toLowerCase();
+                                const isTerminalUserError = desc.includes('cancel') || desc.includes('balance') || desc.includes('wrong pin') || desc.includes('insufficient') || desc.includes('expired');
+                                const isTempError = desc.includes('internal error') || desc.includes('not found') || desc.includes('rejected') ||
+                                    desc.includes('not exist') || desc.includes('system error') || desc.includes('being processed') ||
+                                    desc.includes('querying') || desc.includes('not yet') || desc.includes('request in progress') ||
+                                    ncbaSt.ResultCode === '1' || ncbaSt.StatusCode === '1' || ncbaSt.ResponseCode === '1';
+                                if (ncbaSt.success === true || ncbaSt.status === 'SUCCESS' || ncbaSt.status === 'COMPLETED' ||
+                                    ncbaSt.status === 'SUCCESSFUL' || ncbaSt.status === 'verified' ||
+                                    ncbaSt.ResultCode === '0' || ncbaSt.ResponseCode === '0' || ncbaSt.StatusCode === '0' ||
+                                    ncbaSt.ResponseCode === '00' || ncbaSt.ResultCode === '00') {
+                                    finalStatus = 'completed';
+                                    queriedDaraja = true;
+                                } else if (isTerminalUserError || (!isTempError && (ncbaSt.status === 'FAILED' || ncbaSt.status === 'REJECTED' || ncbaSt.ResultCode === '99' || ncbaSt.StatusCode === '99'))) {
+                                    finalStatus = 'failed';
+                                    queriedDaraja = true;
+                                }
+                            }
+                        } catch (ncbaFbErr) {
+                            console.warn('[KCB Query Fallback -> NCBA] Error polling NCBA:', ncbaFbErr);
+                        }
+                    }
+
                     if (!queriedDaraja) {
                         console.log(`[KCB Query] No API credentials available to query gateway for CRID: ${checkoutRequestId}. Awaiting bank callback.`);
                         if (transaction && (transaction.status === 'completed' || transaction.status === 'success')) {

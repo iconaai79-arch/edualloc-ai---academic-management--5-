@@ -283,7 +283,9 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                 }
                 setBookState('polling');
                 setBookMsg('Enter your M-Pesa PIN on your phone to confirm your booking deposit...');
-                const provider: 'kcb' | 'mpesa' = stk?.provider === 'mpesa' ? 'mpesa' : 'kcb';
+                const rawProvider = String(stk?.provider || 'mpesa').toLowerCase();
+                const provider: 'kcb' | 'mpesa' | 'ncba' =
+                    rawProvider === 'ncba' ? 'ncba' : rawProvider === 'kcb' ? 'kcb' : 'mpesa';
                 const started = Date.now();
                 const timer = window.setInterval(async () => {
                     if (Date.now() - started > 90_000) {
