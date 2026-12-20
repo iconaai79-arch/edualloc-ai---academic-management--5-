@@ -1,4 +1,5 @@
 // Studio Client SMS service (resellable SMS credit wallet for photographers)
+import { apiService } from './apiService';
 
 export interface PhotoSmsBundle {
     id: string;
@@ -169,7 +170,10 @@ const mapLog = (r: any): PhotoSmsLog => ({
 });
 
 async function apiJson(url: string, init?: RequestInit) {
-    const resp = await fetch(url, init);
+    const token = await apiService.getAuthToken().catch(() => null);
+    const headers: Record<string, string> = { ...(init?.headers as Record<string, string> || {}) };
+    if (token && !headers['Authorization']) headers['Authorization'] = `Bearer ${token}`;
+    const resp = await fetch(url, { ...init, headers });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(data?.error || `Request failed (${resp.status})`);
     return data;

@@ -160,6 +160,7 @@ const mapEvent = (r: any): PhotoEvent => ({
     commissionOverridePct: r.commission_override_pct == null ? null : Number(r.commission_override_pct),
     coverPhotoUrl: r.cover_photo_url,
     institutionId: r.institution_id,
+    originalsDeleteAfter: r.originals_delete_after || null,
     createdAt: r.created_at,
 });
 

@@ -7,6 +7,21 @@ import {
     normalizeKePhone,
     renderSmsTemplate as renderTemplate,
 } from './_photoSmsHelper';
+import { logStudioActivity, resolveStudioAccess } from './_photoTeamAuth';
+import { verifySessionToken } from './_sessionAuth';
+
+const getCallerUserId = (req: VercelRequest): string => {
+    const auth = req.headers.authorization || '';
+    if (auth.startsWith('Bearer ')) {
+        try {
+            const claims = verifySessionToken(auth.slice(7).trim());
+            if (claims?.id) return String(claims.id);
+        } catch {
+            // fall through
+        }
+    }
+    return String(req.query.userId || req.body?.userId || '').trim();
+};
 
 export { countSmsSegments };
 
@@ -462,6 +477,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             if (!rawMsg) return res.status(400).json({ error: 'Broadcast message is required.' });
             if (rawMsg.length > 500) return res.status(400).json({ error: 'Broadcast message max length is 500 chars.' });
 
+            const callerId = getCallerUserId(req);
+            let actorAccess: Awaited<ReturnType<typeof resolveStudioAccess>> = null;
+            if (callerId) {
+                actorAccess = await resolveStudioAccess(pool, callerId);
+                if (actorAccess && actorAccess.photographer.id === photographerId && !actorAccess.staffContext.canBroadcastSms) {
+                    return res.status(403).json({ error: 'Only the Studio Owner or Studio Manager can send bulk promo SMS broadcasts.' });
+                }
+            }
+
             let rows: { name: string | null; phone: string }[] = [];
             if (audience === 'past_buyers') {
                 const r = await pool.query(
@@ -567,6 +591,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     if (out.body?.credits !== undefined) lastCredits = Number(out.body.credits);
                 }
             }
+
+            await logStudioActivity(pool, {
+                photographerId: String(photographerId),
+                actorUserId: callerId || null,
+                actorStaffId: actorAccess?.staffContext.staffId || null,
+                actorName: actorAccess?.staffContext.fullName || ph.business_name || ph.display_name || 'Owner',
+                actorRole: actorAccess?.staffContext.role || 'owner',
+                action: 'sms_broadcast',
+                targetType: 'sms',
+                summary: `Sent promo SMS broadcast to ${sentCount}/${recipients.length} recipients (${creditsUsed} credits)`,
+                metadata: { audience, sentCount, failedRefundedCount, creditsUsed },
+            });
 
             return res.status(200).json({
                 ok: true,

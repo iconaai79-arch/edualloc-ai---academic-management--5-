@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { verifySessionToken } from './_sessionAuth';
 import { trySendAutoStudioSms } from './_photoSmsHelper';
-import { resolveStudioAccess } from './_photoTeamAuth';
+import { logStudioActivity, resolveStudioAccess } from './_photoTeamAuth';
 
 let _pgPool: any = null;
 let _schemaChecked = false;
@@ -1191,12 +1191,35 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
         if (action === 'my_events') {
             const photographerId = String(req.query.photographerId || req.body?.photographerId || '');
+            const { userId: callerUserId } = getCaller(req);
+            if (callerUserId) {
+                const access = await resolveStudioAccess(pool, callerUserId);
+                if (access && access.photographer.id === photographerId && access.staffContext.restrictToAssignedEvents) {
+                    const assignedIds = access.staffContext.assignedEventIds || [];
+                    if (assignedIds.length === 0) {
+                        return res.status(200).json({ events: [] });
+                    }
+                    const r = await pool.query(
+                        `SELECT * FROM public.photo_events WHERE photographer_id = $1 AND id = ANY($2::uuid[]) ORDER BY created_at DESC`,
+                        [photographerId, assignedIds]
+                    );
+                    return res.status(200).json({ events: r.rows });
+                }
+            }
             const r = await pool.query(`SELECT * FROM public.photo_events WHERE photographer_id = $1 ORDER BY created_at DESC`, [photographerId]);
             return res.status(200).json({ events: r.rows });
         }
 
         if (action === 'event_create' && req.method === 'POST') {
             const b = req.body || {};
+            const { userId: callerUserId } = getCaller(req);
+            let actorAccess: Awaited<ReturnType<typeof resolveStudioAccess>> = null;
+            if (callerUserId && b.photographerId) {
+                actorAccess = await resolveStudioAccess(pool, callerUserId);
+                if (actorAccess && actorAccess.photographer.id === b.photographerId && !actorAccess.staffContext.allowedTabs.includes('events')) {
+                    return res.status(403).json({ error: 'Your staff role does not have permission to create events.' });
+                }
+            }
             const settingsRow = await getSettingsRow(pool);
             const pRes = await pool.query(`SELECT * FROM public.photo_photographers WHERE id = $1 LIMIT 1`, [b.photographerId]);
             const storageState = pRes.rows[0]
@@ -1219,12 +1242,48 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 b.bundleSize || null, b.bundlePrice ?? null, b.fullAlbumPrice ?? null,
                 b.institutionId || null, deleteAfter
             ]);
+            if (b.photographerId && r.rows[0]) {
+                await logStudioActivity(pool, {
+                    photographerId: b.photographerId,
+                    actorUserId: callerUserId || null,
+                    actorStaffId: actorAccess?.staffContext.staffId || null,
+                    actorName: actorAccess?.staffContext.fullName || pRes.rows[0]?.display_name || 'Owner',
+                    actorRole: actorAccess?.staffContext.role || 'owner',
+                    action: 'event_created',
+                    targetType: 'event',
+                    targetId: r.rows[0].id,
+                    summary: `Created event "${r.rows[0].title}"`,
+                });
+            }
             return res.status(200).json({ event: r.rows[0] });
         }
 
         if (action === 'event_status' && req.method === 'POST') {
             const { eventId, status } = req.body || {};
+            const { userId: callerUserId } = getCaller(req);
+            const evRes = await pool.query(`SELECT id, photographer_id, title FROM public.photo_events WHERE id = $1 LIMIT 1`, [eventId]);
+            const ev = evRes.rows[0];
+            let actorAccess: Awaited<ReturnType<typeof resolveStudioAccess>> = null;
+            if (callerUserId && ev) {
+                actorAccess = await resolveStudioAccess(pool, callerUserId);
+                if (actorAccess && actorAccess.photographer.id === ev.photographer_id && (status === 'archived' || status === 'closed') && !actorAccess.staffContext.canDeleteEvents) {
+                    return res.status(403).json({ error: 'Only the Studio Owner or Studio Manager can close or archive events.' });
+                }
+            }
             await pool.query(`UPDATE public.photo_events SET status = $2, updated_at = NOW() WHERE id = $1`, [eventId, status]);
+            if (ev) {
+                await logStudioActivity(pool, {
+                    photographerId: ev.photographer_id,
+                    actorUserId: callerUserId || null,
+                    actorStaffId: actorAccess?.staffContext.staffId || null,
+                    actorName: actorAccess?.staffContext.fullName || 'Owner',
+                    actorRole: actorAccess?.staffContext.role || 'owner',
+                    action: 'event_status',
+                    targetType: 'event',
+                    targetId: ev.id,
+                    summary: `Set event "${ev.title}" status to ${status}`,
+                });
+            }
             return res.status(200).json({ ok: true });
         }
 
@@ -1241,6 +1300,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (action === 'photo_upload' && req.method === 'POST') {
             const { eventId, photographerId, album, caption, previewUrl, originalBase64, originalContentType, originalExt, width, height, fileSizeBytes, faceDescriptors } = req.body || {};
             if (!eventId || !photographerId || !previewUrl || !originalBase64) return res.status(400).json({ error: 'Missing required photo upload fields.' });
+
+            const { userId: callerUserId } = getCaller(req);
+            if (callerUserId) {
+                const access = await resolveStudioAccess(pool, callerUserId);
+                if (access && access.photographer.id === photographerId) {
+                    if (!access.staffContext.allowedTabs.includes('events')) {
+                        return res.status(403).json({ error: 'Your staff role cannot upload event photos.' });
+                    }
+                    if (access.staffContext.restrictToAssignedEvents && !access.staffContext.assignedEventIds.includes(eventId)) {
+                        return res.status(403).json({ error: 'You are only permitted to upload photos to your assigned events.' });
+                    }
+                }
+            }
 
             const settingsRow = await getSettingsRow(pool);
             const incomingBytes = Number(fileSizeBytes || Math.ceil((originalBase64.length * 3) / 4));
@@ -1296,19 +1368,57 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
         if (action === 'photo_delete' && req.method === 'POST') {
             const { photoId, originalPath } = req.body || {};
+            const { userId: callerUserId } = getCaller(req);
+            const itemRes = await pool.query(`SELECT id, photographer_id, event_id FROM public.photo_items WHERE id = $1 LIMIT 1`, [photoId]);
+            const item = itemRes.rows[0];
+            let actorAccess: Awaited<ReturnType<typeof resolveStudioAccess>> = null;
+            if (callerUserId && item) {
+                actorAccess = await resolveStudioAccess(pool, callerUserId);
+                if (actorAccess && actorAccess.photographer.id === item.photographer_id && !actorAccess.staffContext.canDeleteEvents) {
+                    return res.status(403).json({ error: 'Only the Studio Owner or Studio Manager can delete photos.' });
+                }
+            }
             await pool.query(`DELETE FROM public.photo_items WHERE id = $1`, [photoId]);
             if (originalPath) await deleteOriginalFile(pool, originalPath);
+            if (item) {
+                await logStudioActivity(pool, {
+                    photographerId: item.photographer_id,
+                    actorUserId: callerUserId || null,
+                    actorStaffId: actorAccess?.staffContext.staffId || null,
+                    actorName: actorAccess?.staffContext.fullName || 'Owner',
+                    actorRole: actorAccess?.staffContext.role || 'owner',
+                    action: 'photo_deleted',
+                    targetType: 'photo',
+                    targetId: item.id,
+                    summary: `Deleted a photo from event`,
+                    metadata: { eventId: item.event_id },
+                });
+            }
             return res.status(200).json({ ok: true });
         }
 
         if (action === 'my_orders') {
             const photographerId = String(req.query.photographerId || '');
+            const { userId: callerUserId } = getCaller(req);
+            if (callerUserId) {
+                const access = await resolveStudioAccess(pool, callerUserId);
+                if (access && access.photographer.id === photographerId && !access.staffContext.canViewSales) {
+                    return res.status(403).json({ error: 'Your staff role does not have access to studio sales.' });
+                }
+            }
             const r = await pool.query(`SELECT * FROM public.photo_orders WHERE photographer_id = $1 ORDER BY created_at DESC LIMIT 200`, [photographerId]);
             return res.status(200).json({ orders: r.rows });
         }
 
         if (action === 'my_withdrawals') {
             const photographerId = String(req.query.photographerId || '');
+            const { userId: callerUserId } = getCaller(req);
+            if (callerUserId) {
+                const access = await resolveStudioAccess(pool, callerUserId);
+                if (access && access.photographer.id === photographerId && !access.staffContext.canWithdraw) {
+                    return res.status(403).json({ error: 'Only the Studio Owner can view M-Pesa withdrawals.' });
+                }
+            }
             const r = await pool.query(`SELECT * FROM public.photo_withdrawals WHERE photographer_id = $1 ORDER BY requested_at DESC LIMIT 100`, [photographerId]);
             return res.status(200).json({ withdrawals: r.rows });
         }
@@ -1362,6 +1472,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     RETURNING *
                 `, [ph.id, amt, fee, round2(amt - fee), ph.mpesa_phone_number || ph.phone_number]);
                 await client.query('COMMIT');
+                await logStudioActivity(pool, {
+                    photographerId: ph.id,
+                    actorUserId: callerUserId || null,
+                    actorName: ph.business_name || ph.display_name || 'Owner',
+                    actorRole: 'owner',
+                    action: 'withdraw_requested',
+                    targetType: 'withdrawal',
+                    targetId: wRes.rows[0]?.id || null,
+                    summary: `Requested M-Pesa withdrawal of KES ${amt.toLocaleString()}`,
+                    metadata: { grossAmount: amt, netAmount: round2(amt - fee) },
+                });
                 return res.status(200).json({ withdrawal: wRes.rows[0] });
             } catch (e: any) {
                 await client.query('ROLLBACK').catch(() => {});
@@ -1945,7 +2066,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         // PRINT STUDIO (PHOTO LAB) PARTNER NETWORK ENDPOINTS
         // =====================================================================
         if (action === 'print_studio_me') {
-            const { userId } = await resolveSessionUser(req);
+            const { userId } = getCaller(req);
             if (!userId) return res.status(400).json({ error: 'userId is required.' });
             const r = await pool.query(`SELECT * FROM public.photo_print_studios WHERE user_id = $1 LIMIT 1`, [userId]);
             const studio = r.rows[0] || null;
@@ -1958,7 +2079,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
 
         if (action === 'print_studio_register' && req.method === 'POST') {
-            const { userId } = await resolveSessionUser(req);
+            const { userId } = getCaller(req);
             const { studioName, ownerName, phoneNumber, mpesaPhoneNumber, email, town, address, workingHours, expressFee, deliveryFee } = req.body || {};
             if (!userId || !studioName || !phoneNumber) {
                 return res.status(400).json({ error: 'userId, studioName, and phoneNumber are required.' });

@@ -8112,6 +8112,7 @@ export interface PhotoEvent {
     commissionOverridePct?: number | null;
     coverPhotoUrl?: string | null;
     institutionId?: string | null;
+    originalsDeleteAfter?: string | null;
     createdAt?: string;
 }
 

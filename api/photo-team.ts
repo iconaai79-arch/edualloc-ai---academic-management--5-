@@ -4,6 +4,7 @@ import {
     ASSIGNABLE_STAFF_ROLES,
     STUDIO_ROLES,
     ensurePhotoTeamTables,
+    logStudioActivity,
     resolveStudioAccess,
     type StudioRole,
 } from './_photoTeamAuth';
@@ -50,8 +51,8 @@ const getCallerUserId = (req: VercelRequest): string => {
     const auth = req.headers.authorization || '';
     if (auth.startsWith('Bearer ')) {
         try {
-            const claims: any = verifySessionToken(auth.slice(7).trim());
-            if (claims?.userId || claims?.sub) return String(claims.userId || claims.sub);
+            const claims = verifySessionToken(auth.slice(7).trim());
+            if (claims?.id) return String(claims.id);
         } catch {
             // fall through to explicit userId param
         }
@@ -97,7 +98,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
             const { rows: members } = await pool.query(
                 `SELECT id, photographer_id, user_id, full_name, phone_number, email, role, status,
-                        invite_token, assigned_event_ids, invited_at, accepted_at, updated_at
+                        invite_token, invite_expires_at, assigned_event_ids, restrict_to_assigned_events,
+                        invited_at, accepted_at, updated_at
                  FROM public.photo_staff_members
                  WHERE photographer_id = $1
                  ORDER BY invited_at DESC`,
@@ -122,6 +124,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 role = 'shooter',
                 originUrl,
                 sendSms = true,
+                restrictToAssignedEvents = false,
             } = req.body || {};
             const callerId = getCallerUserId(req);
 
@@ -130,12 +133,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             }
             const cleanRole = (ASSIGNABLE_STAFF_ROLES.includes(role) ? role : 'shooter') as StudioRole;
 
+            let actorAccess: Awaited<ReturnType<typeof resolveStudioAccess>> = null;
             if (callerId) {
-                const access = await resolveStudioAccess(pool, callerId);
-                if (!access || access.photographer.id !== photographerId || !access.staffContext.canManageTeam) {
+                actorAccess = await resolveStudioAccess(pool, callerId);
+                if (!actorAccess || actorAccess.photographer.id !== photographerId || !actorAccess.staffContext.canManageTeam) {
                     return res.status(403).json({ error: 'Only the Studio Owner or Manager can invite team members.' });
                 }
-                if (!access.staffContext.isOwner && cleanRole === 'manager') {
+                if (!actorAccess.staffContext.isOwner && cleanRole === 'manager') {
                     return res.status(403).json({ error: 'Only the Studio Owner can appoint another Manager.' });
                 }
             }
@@ -150,8 +154,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const inviteToken = `stf_${crypto.randomBytes(12).toString('hex')}`;
             const { rows } = await pool.query(
                 `INSERT INTO public.photo_staff_members
-                    (photographer_id, full_name, phone_number, email, role, status, invite_token, invited_by_user_id)
-                 VALUES ($1,$2,$3,$4,$5,'invited',$6,$7)
+                    (photographer_id, full_name, phone_number, email, role, status, invite_token,
+                     invite_expires_at, restrict_to_assigned_events, invited_by_user_id)
+                 VALUES ($1,$2,$3,$4,$5,'invited',$6, NOW() + INTERVAL '7 days', $7, $8)
                  RETURNING *`,
                 [
                     photographerId,
@@ -160,6 +165,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     email ? String(email).trim().slice(0, 150) : null,
                     cleanRole,
                     inviteToken,
+                    Boolean(restrictToAssignedEvents),
                     callerId || null,
                 ]
             );
@@ -179,6 +185,89 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     smsSent = gw.ok;
                 }
             }
+
+            await logStudioActivity(pool, {
+                photographerId,
+                actorUserId: callerId || null,
+                actorStaffId: actorAccess?.staffContext.staffId || null,
+                actorName: actorAccess?.staffContext.fullName || ph.business_name || ph.display_name || 'Owner',
+                actorRole: actorAccess?.staffContext.role || 'owner',
+                action: 'staff_invited',
+                targetType: 'staff',
+                targetId: member.id,
+                summary: `Invited ${member.full_name} as ${STUDIO_ROLES[cleanRole].label}${smsSent ? ' (SMS sent)' : ''}`,
+                metadata: { role: cleanRole, smsSent, restrictToAssignedEvents: Boolean(restrictToAssignedEvents) },
+            });
+
+            return res.status(200).json({ ok: true, member, inviteUrl, smsSent });
+        }
+
+        // -------------------------------------------------------------------
+        // POST: Resend / Rotate Staff Invite Link (Owner or Manager)
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'resend_invite') {
+            const { memberId, photographerId, originUrl, sendSms = true } = req.body || {};
+            const callerId = getCallerUserId(req);
+            if (!memberId || !photographerId) {
+                return res.status(400).json({ error: 'memberId and photographerId are required.' });
+            }
+
+            let actorAccess: Awaited<ReturnType<typeof resolveStudioAccess>> = null;
+            if (callerId) {
+                actorAccess = await resolveStudioAccess(pool, callerId);
+                if (!actorAccess || actorAccess.photographer.id !== photographerId || !actorAccess.staffContext.canManageTeam) {
+                    return res.status(403).json({ error: 'Only the Studio Owner or Manager can resend invites.' });
+                }
+            }
+
+            const phRes = await pool.query(
+                `SELECT id, display_name, business_name FROM public.photo_photographers WHERE id = $1 LIMIT 1`,
+                [photographerId]
+            );
+            const ph = phRes.rows[0];
+            if (!ph) return res.status(404).json({ error: 'Studio not found.' });
+
+            const newToken = `stf_${crypto.randomBytes(12).toString('hex')}`;
+            const { rows } = await pool.query(
+                `UPDATE public.photo_staff_members
+                 SET invite_token = $3,
+                     invite_expires_at = NOW() + INTERVAL '7 days',
+                     status = CASE WHEN status = 'suspended' THEN status ELSE 'invited' END,
+                     updated_at = NOW()
+                 WHERE id = $1 AND photographer_id = $2
+                 RETURNING *`,
+                [memberId, photographerId, newToken]
+            );
+            const member = rows[0];
+            if (!member) return res.status(404).json({ error: 'Team member not found.' });
+
+            const baseOrigin = String(originUrl || process.env.PUBLIC_PORTAL_URL || 'https://portal.eduai.co.ke').replace(/\/$/, '');
+            const inviteUrl = `${baseOrigin}/?staff_invite=${encodeURIComponent(newToken)}`;
+
+            let smsSent = false;
+            if (sendSms && member.phone_number) {
+                const mobile = normalizeKePhone(String(member.phone_number));
+                if (mobile) {
+                    const studioName = ph.business_name || ph.display_name || 'Studio';
+                    const roleLabel = STUDIO_ROLES[member.role as StudioRole]?.label || member.role;
+                    const smsMsg = `Reminder: Join ${studioName} on EduAI Photos as ${roleLabel}. Accept your new invite link: ${inviteUrl}`;
+                    const gw = await sendViaSmsGateway(pool, mobile, smsMsg);
+                    smsSent = gw.ok;
+                }
+            }
+
+            await logStudioActivity(pool, {
+                photographerId,
+                actorUserId: callerId || null,
+                actorStaffId: actorAccess?.staffContext.staffId || null,
+                actorName: actorAccess?.staffContext.fullName || ph.business_name || ph.display_name || 'Owner',
+                actorRole: actorAccess?.staffContext.role || 'owner',
+                action: 'staff_invite_resent',
+                targetType: 'staff',
+                targetId: member.id,
+                summary: `Regenerated invite link for ${member.full_name}${smsSent ? ' (SMS sent)' : ''}`,
+                metadata: { smsSent },
+            });
 
             return res.status(200).json({ ok: true, member, inviteUrl, smsSent });
         }
@@ -204,6 +293,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             if (member.status === 'suspended') {
                 return res.status(403).json({ error: 'This team invite has been suspended by the studio owner.' });
             }
+            if (member.invite_expires_at && new Date(member.invite_expires_at).getTime() < Date.now() && member.status === 'invited') {
+                return res.status(410).json({ error: 'This invite link has expired. Ask the Studio Owner to resend a fresh link.' });
+            }
             if (member.status === 'active' && member.user_id && member.user_id !== callerId) {
                 return res.status(409).json({ error: 'This invite link has already been accepted by another account.' });
             }
@@ -216,6 +308,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 [member.id, callerId]
             );
             const access = await resolveStudioAccess(pool, callerId);
+
+            await logStudioActivity(pool, {
+                photographerId: member.photographer_id,
+                actorUserId: callerId,
+                actorStaffId: member.id,
+                actorName: member.full_name,
+                actorRole: member.role,
+                action: 'staff_accepted',
+                targetType: 'staff',
+                targetId: member.id,
+                summary: `${member.full_name} accepted invite and joined as ${STUDIO_ROLES[member.role as StudioRole]?.label || member.role}`,
+            });
+
             return res.status(200).json({
                 ok: true,
                 member: upd.rows[0],
@@ -224,38 +329,66 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
 
         // -------------------------------------------------------------------
-        // POST: Update member role / status (Owner or Manager)
+        // POST: Update member role / status / event scoping (Owner or Manager)
         // -------------------------------------------------------------------
         if (req.method === 'POST' && action === 'update_member') {
-            const { memberId, photographerId, role, status } = req.body || {};
+            const { memberId, photographerId, role, status, restrictToAssignedEvents, assignedEventIds } = req.body || {};
             const callerId = getCallerUserId(req);
             if (!memberId || !photographerId) {
                 return res.status(400).json({ error: 'memberId and photographerId are required.' });
             }
 
+            let actorAccess: Awaited<ReturnType<typeof resolveStudioAccess>> = null;
             if (callerId) {
-                const access = await resolveStudioAccess(pool, callerId);
-                if (!access || access.photographer.id !== photographerId || !access.staffContext.canManageTeam) {
+                actorAccess = await resolveStudioAccess(pool, callerId);
+                if (!actorAccess || actorAccess.photographer.id !== photographerId || !actorAccess.staffContext.canManageTeam) {
                     return res.status(403).json({ error: 'Only the Studio Owner or Manager can update team roles.' });
                 }
-                if (!access.staffContext.isOwner && role === 'manager') {
+                if (!actorAccess.staffContext.isOwner && role === 'manager') {
                     return res.status(403).json({ error: 'Only the Studio Owner can appoint a Manager.' });
                 }
             }
 
             const validRole = role && ASSIGNABLE_STAFF_ROLES.includes(role) ? role : null;
             const validStatus = status && ['invited', 'active', 'suspended'].includes(status) ? status : null;
+            const hasRestrict = typeof restrictToAssignedEvents === 'boolean';
+            const hasEventIds = Array.isArray(assignedEventIds);
+            const cleanEventIds = hasEventIds
+                ? assignedEventIds.filter((id: any) => typeof id === 'string' && /^[0-9a-f-]{32,36}$/i.test(id))
+                : null;
 
             const { rows } = await pool.query(
                 `UPDATE public.photo_staff_members
                  SET role = COALESCE($3, role),
                      status = COALESCE($4, status),
+                     restrict_to_assigned_events = CASE WHEN $5::boolean IS NOT NULL THEN $5::boolean ELSE restrict_to_assigned_events END,
+                     assigned_event_ids = CASE WHEN $6::uuid[] IS NOT NULL THEN $6::uuid[] ELSE assigned_event_ids END,
                      updated_at = NOW()
                  WHERE id = $1 AND photographer_id = $2
                  RETURNING *`,
-                [memberId, photographerId, validRole, validStatus]
+                [memberId, photographerId, validRole, validStatus, hasRestrict ? restrictToAssignedEvents : null, cleanEventIds]
             );
             if (!rows[0]) return res.status(404).json({ error: 'Team member not found.' });
+
+            const changedParts: string[] = [];
+            if (validRole) changedParts.push(`role → ${STUDIO_ROLES[validRole as StudioRole]?.label || validRole}`);
+            if (validStatus) changedParts.push(`status → ${validStatus}`);
+            if (hasRestrict) changedParts.push(restrictToAssignedEvents ? 'scoped to assigned events' : 'access to all studio events');
+            if (hasEventIds) changedParts.push(`${cleanEventIds?.length || 0} assigned event(s)`);
+
+            await logStudioActivity(pool, {
+                photographerId,
+                actorUserId: callerId || null,
+                actorStaffId: actorAccess?.staffContext.staffId || null,
+                actorName: actorAccess?.staffContext.fullName || 'Owner',
+                actorRole: actorAccess?.staffContext.role || 'owner',
+                action: 'staff_updated',
+                targetType: 'staff',
+                targetId: rows[0].id,
+                summary: `Updated ${rows[0].full_name}: ${changedParts.join(', ') || 'profile saved'}`,
+                metadata: { role: validRole, status: validStatus, restrictToAssignedEvents: hasRestrict ? restrictToAssignedEvents : undefined },
+            });
+
             return res.status(200).json({ ok: true, member: rows[0] });
         }
 
@@ -269,18 +402,338 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 return res.status(400).json({ error: 'memberId and photographerId are required.' });
             }
 
+            let actorAccess: Awaited<ReturnType<typeof resolveStudioAccess>> = null;
             if (callerId) {
-                const access = await resolveStudioAccess(pool, callerId);
-                if (!access || access.photographer.id !== photographerId || !access.staffContext.canManageTeam) {
+                actorAccess = await resolveStudioAccess(pool, callerId);
+                if (!actorAccess || actorAccess.photographer.id !== photographerId || !actorAccess.staffContext.canManageTeam) {
                     return res.status(403).json({ error: 'Only the Studio Owner or Manager can remove team members.' });
                 }
             }
 
-            await pool.query(
-                `DELETE FROM public.photo_staff_members WHERE id = $1 AND photographer_id = $2`,
+            const del = await pool.query(
+                `DELETE FROM public.photo_staff_members WHERE id = $1 AND photographer_id = $2 RETURNING id, full_name, role`,
                 [memberId, photographerId]
             );
+            if (del.rows[0]) {
+                await logStudioActivity(pool, {
+                    photographerId,
+                    actorUserId: callerId || null,
+                    actorStaffId: actorAccess?.staffContext.staffId || null,
+                    actorName: actorAccess?.staffContext.fullName || 'Owner',
+                    actorRole: actorAccess?.staffContext.role || 'owner',
+                    action: 'staff_removed',
+                    targetType: 'staff',
+                    targetId: del.rows[0].id,
+                    summary: `Removed ${del.rows[0].full_name} from the studio team`,
+                });
+            }
             return res.status(200).json({ ok: true });
+        }
+
+        // -------------------------------------------------------------------
+        // GET: Studio Job Assignments List (Owner or Manager)
+        // -------------------------------------------------------------------
+        if (req.method === 'GET' && action === 'assignments_list') {
+            const photographerId = String(req.query.photographerId || '').trim();
+            if (!photographerId) return res.status(400).json({ error: 'photographerId is required' });
+
+            const { rows } = await pool.query(
+                `SELECT a.*, s.full_name AS staff_name, s.phone_number AS staff_phone, s.role AS staff_role,
+                        e.title AS event_title, e.event_date AS event_date
+                 FROM public.photo_staff_assignments a
+                 JOIN public.photo_staff_members s ON s.id = a.staff_id
+                 LEFT JOIN public.photo_events e ON e.id = a.event_id
+                 WHERE a.photographer_id = $1
+                 ORDER BY CASE WHEN a.status IN ('assigned','accepted','checked_in') THEN 0 ELSE 1 END,
+                          COALESCE(a.shoot_date, a.created_at) ASC
+                 LIMIT 200`,
+                [photographerId]
+            );
+            return res.status(200).json({ assignments: rows });
+        }
+
+        // -------------------------------------------------------------------
+        // GET: Signed-in Staff Member's Own Assignments
+        // -------------------------------------------------------------------
+        if (req.method === 'GET' && action === 'my_assignments') {
+            const userId = getCallerUserId(req);
+            if (!userId) return res.status(200).json({ assignments: [] });
+            const access = await resolveStudioAccess(pool, userId);
+            if (!access || !access.staffContext.staffId) {
+                return res.status(200).json({ assignments: [] });
+            }
+
+            const { rows } = await pool.query(
+                `SELECT a.*, s.full_name AS staff_name, s.phone_number AS staff_phone, s.role AS staff_role,
+                        e.title AS event_title, e.event_date AS event_date
+                 FROM public.photo_staff_assignments a
+                 JOIN public.photo_staff_members s ON s.id = a.staff_id
+                 LEFT JOIN public.photo_events e ON e.id = a.event_id
+                 WHERE a.staff_id = $1 AND a.status <> 'cancelled'
+                 ORDER BY CASE WHEN a.status IN ('assigned','accepted','checked_in') THEN 0 ELSE 1 END,
+                          COALESCE(a.shoot_date, a.created_at) ASC
+                 LIMIT 50`,
+                [access.staffContext.staffId]
+            );
+            return res.status(200).json({ assignments: rows });
+        }
+
+        // -------------------------------------------------------------------
+        // POST: Create Job Assignment + Auto-SMS Dispatch (Owner or Manager)
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'assignment_create') {
+            const {
+                photographerId,
+                staffId,
+                eventId,
+                title,
+                jobRole = 'Lead Shooter',
+                shootDate,
+                venue,
+                notes,
+                sendSms = true,
+                grantEventAccess = true,
+            } = req.body || {};
+            const callerId = getCallerUserId(req);
+
+            if (!photographerId || !staffId || !String(title || '').trim()) {
+                return res.status(400).json({ error: 'Staff member and job title are required.' });
+            }
+
+            let actorAccess: Awaited<ReturnType<typeof resolveStudioAccess>> = null;
+            if (callerId) {
+                actorAccess = await resolveStudioAccess(pool, callerId);
+                if (!actorAccess || actorAccess.photographer.id !== photographerId || !actorAccess.staffContext.canManageTeam) {
+                    return res.status(403).json({ error: 'Only the Studio Owner or Manager can assign jobs.' });
+                }
+            }
+
+            const staffRes = await pool.query(
+                `SELECT * FROM public.photo_staff_members WHERE id = $1 AND photographer_id = $2 LIMIT 1`,
+                [staffId, photographerId]
+            );
+            const staffMember = staffRes.rows[0];
+            if (!staffMember) return res.status(404).json({ error: 'Staff member not found.' });
+
+            const phRes = await pool.query(
+                `SELECT id, display_name, business_name FROM public.photo_photographers WHERE id = $1 LIMIT 1`,
+                [photographerId]
+            );
+            const ph = phRes.rows[0];
+
+            const cleanEventId = eventId && /^[0-9a-f-]{32,36}$/i.test(String(eventId)) ? String(eventId) : null;
+            const parsedDate = shootDate ? new Date(shootDate) : null;
+            const validDateIso = parsedDate && !isNaN(parsedDate.getTime()) ? parsedDate.toISOString() : null;
+
+            const { rows } = await pool.query(
+                `INSERT INTO public.photo_staff_assignments
+                    (photographer_id, staff_id, event_id, title, job_role, shoot_date, venue, notes, status, assigned_by_user_id)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'assigned',$9)
+                 RETURNING *`,
+                [
+                    photographerId,
+                    staffId,
+                    cleanEventId,
+                    String(title).trim().slice(0, 175),
+                    String(jobRole || 'Lead Shooter').trim().slice(0, 58),
+                    validDateIso,
+                    venue ? String(venue).trim().slice(0, 175) : null,
+                    notes ? String(notes).trim().slice(0, 1000) : null,
+                    callerId || null,
+                ]
+            );
+            const assignment = rows[0];
+
+            // Automatically append eventId to member's assigned_event_ids so scoped staff can open it
+            if (cleanEventId && grantEventAccess) {
+                await pool.query(
+                    `UPDATE public.photo_staff_members
+                     SET assigned_event_ids = CASE
+                         WHEN $2::uuid = ANY(assigned_event_ids) THEN assigned_event_ids
+                         ELSE array_append(assigned_event_ids, $2::uuid)
+                     END,
+                     updated_at = NOW()
+                     WHERE id = $1`,
+                    [staffId, cleanEventId]
+                ).catch(() => {});
+            }
+
+            let smsSent = false;
+            if (sendSms && staffMember.phone_number) {
+                const mobile = normalizeKePhone(String(staffMember.phone_number));
+                if (mobile) {
+                    const studioName = ph?.business_name || ph?.display_name || 'Studio';
+                    const datePart = validDateIso
+                        ? ` on ${new Date(validDateIso).toLocaleString('en-KE', { dateStyle: 'medium', timeStyle: 'short' })}`
+                        : '';
+                    const venuePart = venue ? ` @ ${String(venue).trim()}` : '';
+                    const smsMsg = `${studioName} Job Dispatch: Hi ${staffMember.full_name}, you are assigned as ${assignment.job_role} for "${assignment.title}"${datePart}${venuePart}. Check your EduAI Photos portal to accept.`;
+                    const gw = await sendViaSmsGateway(pool, mobile, smsMsg);
+                    smsSent = gw.ok;
+                    if (smsSent) {
+                        await pool.query(
+                            `UPDATE public.photo_staff_assignments SET sms_sent = TRUE WHERE id = $1`,
+                            [assignment.id]
+                        ).catch(() => {});
+                        assignment.sms_sent = true;
+                    }
+                }
+            }
+
+            await logStudioActivity(pool, {
+                photographerId,
+                actorUserId: callerId || null,
+                actorStaffId: actorAccess?.staffContext.staffId || null,
+                actorName: actorAccess?.staffContext.fullName || ph?.business_name || ph?.display_name || 'Owner',
+                actorRole: actorAccess?.staffContext.role || 'owner',
+                action: 'assignment_created',
+                targetType: 'assignment',
+                targetId: assignment.id,
+                summary: `Assigned ${staffMember.full_name} as ${assignment.job_role} for "${assignment.title}"${smsSent ? ' (SMS sent)' : ''}`,
+                metadata: { staffId, eventId: cleanEventId, jobRole: assignment.job_role, smsSent },
+            });
+
+            return res.status(200).json({
+                ok: true,
+                assignment: {
+                    ...assignment,
+                    staff_name: staffMember.full_name,
+                    staff_phone: staffMember.phone_number,
+                    staff_role: staffMember.role,
+                },
+                smsSent,
+            });
+        }
+
+        // -------------------------------------------------------------------
+        // POST: Update Assignment Status (Owner/Manager OR Assigned Staff)
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'assignment_status') {
+            const { assignmentId, photographerId, status } = req.body || {};
+            const callerId = getCallerUserId(req);
+            const allowedStatuses = ['assigned', 'accepted', 'checked_in', 'completed', 'cancelled'];
+            if (!assignmentId || !allowedStatuses.includes(String(status))) {
+                return res.status(400).json({ error: 'Valid assignmentId and status are required.' });
+            }
+
+            const existingRes = await pool.query(
+                `SELECT a.*, s.full_name AS staff_name
+                 FROM public.photo_staff_assignments a
+                 JOIN public.photo_staff_members s ON s.id = a.staff_id
+                 WHERE a.id = $1 LIMIT 1`,
+                [assignmentId]
+            );
+            const existing = existingRes.rows[0];
+            if (!existing) return res.status(404).json({ error: 'Assignment not found.' });
+            if (photographerId && existing.photographer_id !== photographerId) {
+                return res.status(403).json({ error: 'Assignment does not belong to this studio.' });
+            }
+
+            let actorAccess: Awaited<ReturnType<typeof resolveStudioAccess>> = null;
+            if (callerId) {
+                actorAccess = await resolveStudioAccess(pool, callerId);
+                const isManagerOrOwner = Boolean(
+                    actorAccess && actorAccess.photographer.id === existing.photographer_id && actorAccess.staffContext.canManageTeam
+                );
+                const isAssignee = Boolean(
+                    actorAccess && actorAccess.staffContext.staffId && actorAccess.staffContext.staffId === existing.staff_id
+                );
+                if (!isManagerOrOwner && !isAssignee) {
+                    return res.status(403).json({ error: 'You do not have permission to update this assignment.' });
+                }
+                if (!isManagerOrOwner && status === 'cancelled') {
+                    return res.status(403).json({ error: 'Only the Studio Owner or Manager can cancel assignments.' });
+                }
+            }
+
+            const { rows } = await pool.query(
+                `UPDATE public.photo_staff_assignments
+                 SET status = $2, updated_at = NOW()
+                 WHERE id = $1
+                 RETURNING *`,
+                [assignmentId, status]
+            );
+
+            await logStudioActivity(pool, {
+                photographerId: existing.photographer_id,
+                actorUserId: callerId || null,
+                actorStaffId: actorAccess?.staffContext.staffId || null,
+                actorName: actorAccess?.staffContext.fullName || existing.staff_name || 'Studio',
+                actorRole: actorAccess?.staffContext.role || 'staff',
+                action: 'assignment_status',
+                targetType: 'assignment',
+                targetId: existing.id,
+                summary: `Marked "${existing.title}" (${existing.staff_name}) as ${String(status).replace('_', ' ')}`,
+                metadata: { previousStatus: existing.status, newStatus: status },
+            });
+
+            return res.status(200).json({ ok: true, assignment: rows[0] });
+        }
+
+        // -------------------------------------------------------------------
+        // POST: Delete Assignment (Owner or Manager)
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'assignment_delete') {
+            const { assignmentId, photographerId } = req.body || {};
+            const callerId = getCallerUserId(req);
+            if (!assignmentId || !photographerId) {
+                return res.status(400).json({ error: 'assignmentId and photographerId are required.' });
+            }
+
+            let actorAccess: Awaited<ReturnType<typeof resolveStudioAccess>> = null;
+            if (callerId) {
+                actorAccess = await resolveStudioAccess(pool, callerId);
+                if (!actorAccess || actorAccess.photographer.id !== photographerId || !actorAccess.staffContext.canManageTeam) {
+                    return res.status(403).json({ error: 'Only the Studio Owner or Manager can delete assignments.' });
+                }
+            }
+
+            const del = await pool.query(
+                `DELETE FROM public.photo_staff_assignments WHERE id = $1 AND photographer_id = $2 RETURNING id, title`,
+                [assignmentId, photographerId]
+            );
+            if (del.rows[0]) {
+                await logStudioActivity(pool, {
+                    photographerId,
+                    actorUserId: callerId || null,
+                    actorStaffId: actorAccess?.staffContext.staffId || null,
+                    actorName: actorAccess?.staffContext.fullName || 'Owner',
+                    actorRole: actorAccess?.staffContext.role || 'owner',
+                    action: 'assignment_deleted',
+                    targetType: 'assignment',
+                    targetId: del.rows[0].id,
+                    summary: `Deleted job assignment "${del.rows[0].title}"`,
+                });
+            }
+            return res.status(200).json({ ok: true });
+        }
+
+        // -------------------------------------------------------------------
+        // GET: Studio Activity Audit Log (Owner or Manager)
+        // -------------------------------------------------------------------
+        if (req.method === 'GET' && action === 'activity_log') {
+            const photographerId = String(req.query.photographerId || '').trim();
+            const limit = Math.min(200, Math.max(10, Number(req.query.limit || 60)));
+            if (!photographerId) return res.status(400).json({ error: 'photographerId is required' });
+
+            const callerId = getCallerUserId(req);
+            if (callerId) {
+                const access = await resolveStudioAccess(pool, callerId);
+                if (!access || access.photographer.id !== photographerId || !access.staffContext.canManageTeam) {
+                    return res.status(403).json({ error: 'Only the Studio Owner or Manager can view the activity audit log.' });
+                }
+            }
+
+            const { rows } = await pool.query(
+                `SELECT id, photographer_id, actor_user_id, actor_staff_id, actor_name, actor_role,
+                        action, target_type, target_id, summary, metadata, created_at
+                 FROM public.photo_staff_activity_log
+                 WHERE photographer_id = $1
+                 ORDER BY created_at DESC
+                 LIMIT $2`,
+                [photographerId, limit]
+            );
+            return res.status(200).json({ logs: rows });
         }
 
         return res.status(400).json({ error: `Unknown action: ${action}` });

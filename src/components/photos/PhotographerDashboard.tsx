@@ -27,7 +27,7 @@ import { PhotographerPrintsTab } from './PhotographerPrintsTab';
 import { PhotographerVaultTab } from './PhotographerVaultTab';
 import { PhotographerSmsTab } from './PhotographerSmsTab';
 import { PhotographerTeamTab } from './PhotographerTeamTab';
-import { photoTeamService, type StaffContext, type StudioTabKey } from '../../services/photoTeamService';
+import { photoTeamService, type AssignmentStatus, type StaffContext, type StudioStaffAssignment, type StudioTabKey } from '../../services/photoTeamService';
 import { PrintStudioDashboard } from './PrintStudioDashboard';
 import { PhotoApertureLoader } from './PhotoApertureLoader';
 
@@ -74,6 +74,7 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
     const [loading, setLoading] = useState(true);
     const [tab, setTab] = useState<StudioTabKey>('events');
     const [staffContext, setStaffContext] = useState<StaffContext | null>(null);
+    const [myAssignments, setMyAssignments] = useState<StudioStaffAssignment[]>([]);
     const [archivingEventId, setArchivingEventId] = useState<string | null>(null);
     const [showPrintStudioPortal, setShowPrintStudioPortal] = useState<boolean>(() => {
         if (typeof window === 'undefined') return false;
@@ -197,16 +198,18 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                 setTab(prev => (sc.allowedTabs.includes(prev) ? prev : sc.allowedTabs[0]));
             }
             if (ph) {
-                const [evs, ords, wds, stor] = await Promise.all([
+                const [evs, ords, wds, stor, myAsgn] = await Promise.all([
                     photoMarketplaceService.listMyEvents(ph.id),
                     sc && !sc.canViewSales ? Promise.resolve([]) : photoMarketplaceService.listMyOrders(ph.id),
                     sc && !sc.canWithdraw ? Promise.resolve([]) : photoMarketplaceService.listMyWithdrawals(ph.id),
                     photoMarketplaceService.getMyStorage(ph.id).catch(() => null),
+                    sc && !sc.isOwner ? photoTeamService.listMyAssignments(currentUser.id).catch(() => []) : Promise.resolve([]),
                 ]);
                 setEvents(evs);
                 setOrders(ords);
                 setWithdrawals(wds);
                 setMyStorage(stor);
+                setMyAssignments(myAsgn);
             }
         } catch (e: any) {
             flash('err', e?.message || 'Failed to load photographer portal.');
@@ -521,6 +524,74 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                 </div>
             )}
 
+            {/* Staff Member's Own Assigned Jobs */}
+            {staffContext && !staffContext.isOwner && myAssignments.filter(a => a.status !== 'completed' && a.status !== 'cancelled').length > 0 && (
+                <div className="p-4 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                        <p className="text-xs font-black uppercase tracking-wider text-indigo-900 dark:text-indigo-200">
+                            My Assigned Jobs ({myAssignments.filter(a => a.status !== 'completed' && a.status !== 'cancelled').length})
+                        </p>
+                        {staffContext.restrictToAssignedEvents && (
+                            <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-300">
+                                Scoped to assigned events
+                            </span>
+                        )}
+                    </div>
+                    <div className="space-y-2">
+                        {myAssignments
+                            .filter(a => a.status !== 'completed' && a.status !== 'cancelled')
+                            .map(a => {
+                                const nextAction: { label: string; status: AssignmentStatus } | null =
+                                    a.status === 'assigned'
+                                        ? { label: 'Accept Job', status: 'accepted' }
+                                        : a.status === 'accepted'
+                                            ? { label: 'Check In', status: 'checked_in' }
+                                            : a.status === 'checked_in'
+                                                ? { label: 'Mark Done', status: 'completed' }
+                                                : null;
+                                return (
+                                    <div key={a.id} className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-indigo-100 dark:border-indigo-900/50 flex flex-wrap items-center justify-between gap-2">
+                                        <div className="min-w-0 space-y-0.5">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <span className="text-xs font-black text-slate-900 dark:text-white">{a.title}</span>
+                                                <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[9px] font-black uppercase">{a.jobRole}</span>
+                                                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[9px] font-black uppercase">{a.status.replace('_', ' ')}</span>
+                                            </div>
+                                            <p className="text-[11px] text-slate-500">
+                                                {a.shootDate ? new Date(a.shootDate).toLocaleString() : 'Flexible schedule'}
+                                                {a.venue ? ` · ${a.venue}` : ''}
+                                                {a.notes ? ` · ${a.notes}` : ''}
+                                            </p>
+                                        </div>
+                                        {nextAction && (
+                                            <button
+                                                type="button"
+                                                onClick={async () => {
+                                                    try {
+                                                        await photoTeamService.updateAssignmentStatus({
+                                                            assignmentId: a.id,
+                                                            photographerId: photographer.id,
+                                                            userId: currentUser.id,
+                                                            status: nextAction.status,
+                                                        });
+                                                        flash('ok', `"${a.title}" updated to ${nextAction.status.replace('_', ' ')}.`);
+                                                        await loadAll();
+                                                    } catch (err: any) {
+                                                        flash('err', err?.message || 'Could not update job status.');
+                                                    }
+                                                }}
+                                                className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black uppercase shrink-0"
+                                            >
+                                                {nextAction.label}
+                                            </button>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                    </div>
+                </div>
+            )}
+
             {/* Wallet Summary Cards (Owner & Manager only) */}
             {(staffContext?.canViewSales ?? true) && (
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -672,6 +743,7 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                     photographer={photographer}
                     currentUserId={currentUser.id}
                     staffContext={staffContext}
+                    events={events}
                     onFlash={flash}
                 />
             )}

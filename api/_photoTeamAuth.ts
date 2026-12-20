@@ -124,6 +124,7 @@ export interface StaffContext {
     canBroadcastSms: boolean;
     canDeleteEvents: boolean;
     assignedEventIds: string[];
+    restrictToAssignedEvents: boolean;
 }
 
 export async function ensurePhotoTeamTables(pool: any) {
@@ -138,38 +139,101 @@ export async function ensurePhotoTeamTables(pool: any) {
             role VARCHAR(30) NOT NULL DEFAULT 'shooter',
             status VARCHAR(20) NOT NULL DEFAULT 'invited',
             invite_token VARCHAR(80) UNIQUE,
+            invite_expires_at TIMESTAMPTZ,
             assigned_event_ids UUID[] NOT NULL DEFAULT '{}'::uuid[],
+            restrict_to_assigned_events BOOLEAN NOT NULL DEFAULT FALSE,
             invited_by_user_id TEXT,
             invited_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             accepted_at TIMESTAMPTZ,
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
-        CREATE INDEX IF NOT EXISTS idx_photo_staff_photographer
-            ON public.photo_staff_members (photographer_id, created_at DESC);
+        ALTER TABLE public.photo_staff_members
+            ADD COLUMN IF NOT EXISTS restrict_to_assigned_events BOOLEAN NOT NULL DEFAULT FALSE;
+        ALTER TABLE public.photo_staff_members
+            ADD COLUMN IF NOT EXISTS invite_expires_at TIMESTAMPTZ;
+        CREATE INDEX IF NOT EXISTS idx_photo_staff_photographer_inv
+            ON public.photo_staff_members (photographer_id, invited_at DESC);
         CREATE INDEX IF NOT EXISTS idx_photo_staff_user
             ON public.photo_staff_members (user_id)
             WHERE user_id IS NOT NULL;
-    `).catch(() => {
-        // Fallback if created_at missing on legacy attempt
-        return pool.query(`
-            CREATE TABLE IF NOT EXISTS public.photo_staff_members (
-                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                photographer_id UUID NOT NULL REFERENCES public.photo_photographers(id) ON DELETE CASCADE,
-                user_id TEXT,
-                full_name VARCHAR(160) NOT NULL,
-                phone_number VARCHAR(30) NOT NULL,
-                email VARCHAR(160),
-                role VARCHAR(30) NOT NULL DEFAULT 'shooter',
-                status VARCHAR(20) NOT NULL DEFAULT 'invited',
-                invite_token VARCHAR(80) UNIQUE,
-                assigned_event_ids UUID[] NOT NULL DEFAULT '{}'::uuid[],
-                invited_by_user_id TEXT,
-                invited_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                accepted_at TIMESTAMPTZ,
-                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-            );
-        `);
-    });
+
+        CREATE TABLE IF NOT EXISTS public.photo_staff_assignments (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            photographer_id UUID NOT NULL REFERENCES public.photo_photographers(id) ON DELETE CASCADE,
+            staff_id UUID NOT NULL REFERENCES public.photo_staff_members(id) ON DELETE CASCADE,
+            event_id UUID REFERENCES public.photo_events(id) ON DELETE SET NULL,
+            title VARCHAR(180) NOT NULL,
+            job_role VARCHAR(60) NOT NULL DEFAULT 'Lead Shooter',
+            shoot_date TIMESTAMPTZ,
+            venue VARCHAR(180),
+            notes TEXT,
+            status VARCHAR(24) NOT NULL DEFAULT 'assigned',
+            sms_sent BOOLEAN NOT NULL DEFAULT FALSE,
+            assigned_by_user_id TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_photo_staff_assign_ph
+            ON public.photo_staff_assignments (photographer_id, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_photo_staff_assign_staff
+            ON public.photo_staff_assignments (staff_id, status);
+
+        CREATE TABLE IF NOT EXISTS public.photo_staff_activity_log (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            photographer_id UUID NOT NULL REFERENCES public.photo_photographers(id) ON DELETE CASCADE,
+            actor_user_id TEXT,
+            actor_staff_id UUID REFERENCES public.photo_staff_members(id) ON DELETE SET NULL,
+            actor_name VARCHAR(160) NOT NULL,
+            actor_role VARCHAR(30) NOT NULL DEFAULT 'owner',
+            action VARCHAR(60) NOT NULL,
+            target_type VARCHAR(40),
+            target_id TEXT,
+            summary TEXT NOT NULL,
+            metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_photo_staff_activity_ph
+            ON public.photo_staff_activity_log (photographer_id, created_at DESC);
+    `);
+}
+
+export async function logStudioActivity(
+    pool: any,
+    params: {
+        photographerId: string;
+        actorUserId?: string | null;
+        actorStaffId?: string | null;
+        actorName: string;
+        actorRole: string;
+        action: string;
+        targetType?: string | null;
+        targetId?: string | null;
+        summary: string;
+        metadata?: Record<string, any>;
+    }
+): Promise<void> {
+    try {
+        await ensurePhotoTeamTables(pool);
+        await pool.query(
+            `INSERT INTO public.photo_staff_activity_log
+                (photographer_id, actor_user_id, actor_staff_id, actor_name, actor_role, action, target_type, target_id, summary, metadata)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)`,
+            [
+                params.photographerId,
+                params.actorUserId || null,
+                params.actorStaffId || null,
+                String(params.actorName || 'Studio').slice(0, 150),
+                String(params.actorRole || 'owner').slice(0, 30),
+                String(params.action || 'action').slice(0, 60),
+                params.targetType ? String(params.targetType).slice(0, 40) : null,
+                params.targetId ? String(params.targetId) : null,
+                String(params.summary || '').slice(0, 500),
+                JSON.stringify(params.metadata || {}),
+            ]
+        );
+    } catch (err) {
+        console.warn('[photoTeamAuth] Failed to log studio activity:', err);
+    }
 }
 
 export function buildStaffContext(params: {
@@ -179,6 +243,7 @@ export function buildStaffContext(params: {
     staffId?: string | null;
     fullName?: string;
     assignedEventIds?: string[];
+    restrictToAssignedEvents?: boolean;
 }): StaffContext {
     const safeRole: StudioRole = params.isOwner ? 'owner' : (STUDIO_ROLES[params.role] ? params.role : 'shooter');
     const def = STUDIO_ROLES[safeRole];
@@ -196,6 +261,7 @@ export function buildStaffContext(params: {
         canBroadcastSms: def.canBroadcastSms,
         canDeleteEvents: def.canDeleteEvents,
         assignedEventIds: Array.isArray(params.assignedEventIds) ? params.assignedEventIds : [],
+        restrictToAssignedEvents: params.isOwner ? false : Boolean(params.restrictToAssignedEvents),
     };
 }
 
@@ -258,6 +324,7 @@ export async function resolveStudioAccess(pool: any, userId: string): Promise<{
             staffId: member.id,
             fullName: member.full_name,
             assignedEventIds: member.assigned_event_ids || [],
+            restrictToAssignedEvents: Boolean(member.restrict_to_assigned_events),
         }),
     };
 }
