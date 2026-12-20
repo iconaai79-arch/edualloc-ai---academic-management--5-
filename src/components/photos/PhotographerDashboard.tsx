@@ -3,7 +3,8 @@ import {
     Camera, Copy, Check, Plus, Upload, Wallet, QrCode, Eye, EyeOff,
     Trash2, ExternalLink, ArrowLeft, ShieldCheck, Clock, RefreshCw,
     Calendar, Users, Palette, Download, LogOut, Smartphone, X, ScanFace,
-    HardDrive, TrendingUp, Cloud
+    HardDrive, TrendingUp, Cloud, MessageSquare, Printer, Package, Receipt,
+    Menu, Building2, Image as ImageIcon
 } from 'lucide-react';
 import { faceSearchService } from '../../services/faceSearchService';
 import { photoVaultService } from '../../services/photoVaultService';
@@ -88,6 +89,7 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
         return rawCat.includes('print studio') || rawCat.includes('photo lab');
     });
     const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+    const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
     const [failedUploadFiles, setFailedUploadFiles] = useState<File[]>([]);
     const [incomingSharedFiles, setIncomingSharedFiles] = useState<File[]>([]);
     const [sharedTargetEventId, setSharedTargetEventId] = useState<string>('');
@@ -236,6 +238,17 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
     }, [currentUser.id]);
 
     useEffect(() => { loadAll(); }, [loadAll]);
+
+    // Keep browser tab title & favicon branded for EduAI Photo Studio
+    useEffect(() => {
+        const studioLabel = photographer?.businessName || photographer?.displayName || 'Photo Studio';
+        document.title = `${studioLabel} | EduAI Photo Studio`;
+        const iconHref = photographer?.logoUrl || '/photo_studio_icon_192.png';
+        document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]').forEach(el => {
+            el.setAttribute('href', iconHref);
+            if (el.getAttribute('rel')?.includes('icon')) el.setAttribute('type', 'image/png');
+        });
+    }, [photographer?.businessName, photographer?.displayName, photographer?.logoUrl]);
 
     // Pick up photos shared from Android Gallery / Lightroom Mobile via Web Share Target
     useEffect(() => {
@@ -523,88 +536,289 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
 
     const effectiveCommission = resolveCommissionPct(settings, photographer, selectedEvent);
 
-    return (
-        <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-24 sm:pb-10">
-            {/* Android / Mobile-Friendly Sticky App Header */}
-            <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800">
-                <div className="max-w-6xl mx-auto px-3 sm:px-6 py-3 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                        {onBack && (
-                            <button onClick={onBack} className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 shrink-0">
-                                <ArrowLeft className="w-4 h-4" />
-                            </button>
-                        )}
-                        <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white overflow-hidden flex items-center justify-center shrink-0 shadow">
-                            {photographer.logoUrl ? (
-                                <img src={photographer.logoUrl} alt="Logo" className="w-full h-full object-cover" />
-                            ) : (
-                                <Camera className="w-5 h-5" />
-                            )}
-                        </div>
-                        <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                                <h1 className="text-sm sm:text-lg font-black text-slate-900 dark:text-white truncate">{photographer.businessName || photographer.displayName}</h1>
-                                <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase shrink-0 ${
-                                    photographer.verificationStatus === 'verified' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
-                                }`}>
-                                    {photographer.verificationStatus === 'verified' ? 'Verified' : photographer.verificationStatus}
-                                </span>
-                            </div>
-                            <p className="text-[11px] text-slate-500 truncate">
-                                Photo Studio · Commission {effectiveCommission}%
-                                {staffContext && !staffContext.isOwner ? ` · Staff: ${staffContext.roleLabel}` : ''}
+    const SECTION_META: Record<StudioTabKey, { title: string; subtitle: string }> = {
+        events: { title: 'My Events', subtitle: 'Upload watermarked galleries, share QR codes & sell HD soft copies' },
+        vault: { title: 'Cloud Vault', subtitle: 'Private RAW & HD backups with payment-locked client delivery' },
+        prints: { title: 'Prints & Frames', subtitle: 'Physical print catalog, framing orders & pickup dispatch' },
+        bookings: { title: 'Bookings & Invoices', subtitle: 'Client shoot bookings, M-Pesa deposits & letterhead invoices' },
+        clients: { title: 'Clients CRM', subtitle: 'Studio client directory, shoot history & contact records' },
+        packages: { title: 'Service Packages', subtitle: 'Wedding, graduation & portrait packages with deposit rules' },
+        sms: { title: 'Studio SMS', subtitle: 'SMS credit wallet, automated client reminders & promo broadcasts' },
+        branding: { title: 'Branding & Portfolio', subtitle: 'Public studio microsite, logo, letterheads & portfolio grid' },
+        team: { title: 'Team, Dispatch & Payroll', subtitle: 'Staff roles, SMS job dispatch, production queue, payroll & audit' },
+        sales: { title: 'Photo Sales', subtitle: 'Live M-Pesa gallery orders, commissions & settlement status' },
+        withdrawals: { title: 'Withdrawals', subtitle: 'Owner-only M-Pesa / NCBA cash-outs & payout history' },
+    };
+
+    const sidebarGroups: Array<{
+        heading: string;
+        items: Array<{ key: StudioTabKey | 'print_lab'; label: string; icon: any; badge?: number; show: boolean }>;
+    }> = [
+        {
+            heading: 'Galleries & Storage',
+            items: [
+                { key: 'events', label: 'My Events', icon: Camera, badge: events.length, show: !staffContext || staffContext.allowedTabs.includes('events') },
+                { key: 'vault', label: 'Cloud Vault', icon: Cloud, show: !staffContext || staffContext.allowedTabs.includes('vault') },
+                { key: 'prints', label: 'Prints & Frames', icon: ImageIcon, show: !staffContext || staffContext.allowedTabs.includes('prints') },
+            ],
+        },
+        {
+            heading: 'Clients & Studio',
+            items: [
+                { key: 'bookings', label: 'Bookings & Invoices', icon: Calendar, show: !staffContext || staffContext.allowedTabs.includes('bookings') },
+                { key: 'clients', label: 'Clients CRM', icon: Users, show: !staffContext || staffContext.allowedTabs.includes('clients') },
+                { key: 'packages', label: 'Service Packages', icon: Package, show: !staffContext || staffContext.allowedTabs.includes('packages') },
+                { key: 'sms', label: 'Studio SMS', icon: MessageSquare, show: !staffContext || staffContext.allowedTabs.includes('sms') },
+                { key: 'branding', label: 'Branding & Portfolio', icon: Palette, show: !staffContext || staffContext.allowedTabs.includes('branding') },
+            ],
+        },
+        {
+            heading: 'Team & Lab',
+            items: [
+                { key: 'team', label: 'Team & Roles', icon: ShieldCheck, show: staffContext?.canManageTeam ?? true },
+                { key: 'print_lab', label: 'Print Lab Portal', icon: Printer, show: !staffContext || staffContext.allowedTabs.includes('prints') },
+            ],
+        },
+        {
+            heading: 'Finance',
+            items: [
+                { key: 'sales', label: 'Photo Sales', icon: Receipt, badge: orders.length, show: staffContext?.canViewSales ?? true },
+                { key: 'withdrawals', label: 'Withdrawals', icon: Wallet, badge: withdrawals.length, show: staffContext?.canWithdraw ?? true },
+            ],
+        },
+    ];
+
+    const showContextualKpis = tab === 'events' || tab === 'sales' || tab === 'withdrawals';
+    const activeMeta = SECTION_META[tab] || SECTION_META.events;
+
+    const renderSidebarInner = () => {
+        const usedPct = myStorage && myStorage.quotaBytes > 0 ? Math.min(100, (myStorage.usedBytes / myStorage.quotaBytes) * 100) : 0;
+        const usedGb = myStorage ? myStorage.usedBytes / (1024 * 1024 * 1024) : 0;
+        const usedStr = myStorage
+            ? (usedGb >= 0.1 ? `${usedGb.toFixed(2)} GB` : `${(myStorage.usedBytes / (1024 * 1024)).toFixed(1)} MB`)
+            : '0.0 MB';
+
+        return (
+            <div className="flex flex-col h-full">
+                {/* Brand Header */}
+                <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white overflow-hidden flex items-center justify-center shrink-0 shadow">
+                        <img
+                            src={photographer.logoUrl || '/photo_studio_icon_192.png'}
+                            alt="Studio Logo"
+                            className="w-full h-full object-cover"
+                        />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                            <p className="text-sm font-black text-slate-900 dark:text-white truncate">
+                                {photographer.businessName || photographer.displayName}
                             </p>
                         </div>
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                            <span className={`px-1.5 py-0.5 rounded text-[8px] font-black uppercase ${
+                                photographer.verificationStatus === 'verified' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
+                            }`}>
+                                {photographer.verificationStatus === 'verified' ? 'Verified' : photographer.verificationStatus}
+                            </span>
+                            <span className="text-[10px] text-slate-500 truncate">
+                                {staffContext && !staffContext.isOwner ? staffContext.roleLabel : `Comm. ${effectiveCommission}%`}
+                            </span>
+                        </div>
                     </div>
-                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                        {!isStandaloneApp && (
-                            <>
-                                <a
-                                    href="/downloads/EduAI-Photo-Studio.apk"
-                                    download="EduAI-Photo-Studio.apk"
-                                    title="Download EduAI Photo Studio Android APK"
-                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 text-white text-[11px] font-black uppercase tracking-wider shadow-sm"
-                                >
-                                    <img src="/photo_studio_icon_192.png" alt="APK" className="w-4 h-4 rounded" />
-                                    <span className="hidden md:inline">Android APK</span>
-                                </a>
-                                <button onClick={handleInstallApp}
-                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-black uppercase tracking-wider shadow-sm">
-                                    <Download className="w-3.5 h-3.5" />
-                                    <span className="hidden xs:inline sm:inline">Install App</span>
-                                </button>
-                            </>
-                        )}
-                        <button onClick={() => setShowPrintStudioPortal(true)}
-                            className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black uppercase tracking-wider"
-                            title="Open Print Studio / Photo Lab Partner Portal">
-                            Print Lab
-                        </button>
-                        {(staffContext?.canWithdraw ?? true) && (
-                            <button onClick={() => setShowWithdraw(true)}
-                                className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-wider">
-                                <Wallet className="w-4 h-4" /> Withdraw
+                    <button
+                        type="button"
+                        onClick={() => setMobileSidebarOpen(false)}
+                        className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                        <X className="w-4 h-4" />
+                    </button>
+                </div>
+
+                {/* Grouped Navigation */}
+                <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+                    {sidebarGroups.map(group => {
+                        const visibleItems = group.items.filter(i => i.show);
+                        if (!visibleItems.length) return null;
+                        return (
+                            <div key={group.heading} className="space-y-1">
+                                <p className="px-3 text-[10px] font-black uppercase tracking-widest text-slate-400">
+                                    {group.heading}
+                                </p>
+                                {visibleItems.map(item => {
+                                    const Icon = item.icon;
+                                    const isActive = item.key !== 'print_lab' && tab === item.key;
+                                    return (
+                                        <button
+                                            key={item.key}
+                                            type="button"
+                                            onClick={() => {
+                                                if (item.key === 'print_lab') {
+                                                    setShowPrintStudioPortal(true);
+                                                } else {
+                                                    setTab(item.key);
+                                                    if (item.key !== 'events') setSelectedEvent(null);
+                                                }
+                                                setMobileSidebarOpen(false);
+                                            }}
+                                            className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-bold transition-all ${
+                                                isActive
+                                                    ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-500/20 font-black'
+                                                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-white'
+                                            }`}
+                                        >
+                                            <span className="flex items-center gap-2.5 min-w-0">
+                                                <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-slate-400'}`} />
+                                                <span className="truncate">{item.label}</span>
+                                            </span>
+                                            {typeof item.badge === 'number' && item.badge > 0 && (
+                                                <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-black ${
+                                                    isActive ? 'bg-white/20 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                                                }`}>
+                                                    {item.badge}
+                                                </span>
+                                            )}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        );
+                    })}
+                </nav>
+
+                {/* Sidebar Footer: Storage Meter + Mobile App + Sign Out */}
+                <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+                    {myStorage && (
+                        <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60 space-y-1.5">
+                            <div className="flex items-center justify-between text-[10px] font-bold">
+                                <span className="text-slate-600 dark:text-slate-300 flex items-center gap-1">
+                                    <HardDrive className="w-3 h-3 text-indigo-500" /> Event Space
+                                </span>
+                                <span className="font-mono text-slate-500">{usedStr} / {myStorage.quotaGb} GB</span>
+                            </div>
+                            <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                                <div className="h-full bg-indigo-600 rounded-full" style={{ width: `${usedPct}%` }} />
+                            </div>
+                        </div>
+                    )}
+
+                    {!isStandaloneApp && (
+                        <div className="grid grid-cols-2 gap-1.5">
+                            <a
+                                href="/downloads/EduAI-Photo-Studio.apk"
+                                download="EduAI-Photo-Studio.apk"
+                                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 text-white text-[10px] font-black uppercase"
+                            >
+                                <Download className="w-3 h-3 text-emerald-400" /> APK
+                            </a>
+                            <button
+                                type="button"
+                                onClick={handleInstallApp}
+                                className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-200 text-[10px] font-black uppercase"
+                            >
+                                <Smartphone className="w-3 h-3 text-indigo-500" /> Install
+                            </button>
+                        </div>
+                    )}
+
+                    <div className="flex items-center gap-1.5">
+                        {onBack && (
+                            <button
+                                type="button"
+                                onClick={onBack}
+                                className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-bold"
+                            >
+                                <ArrowLeft className="w-3.5 h-3.5" /> Galleries
                             </button>
                         )}
-                        {(staffContext ? staffContext.allowedTabs.includes('events') : true) && (
-                            <button onClick={() => setShowCreateEvent(true)}
-                                className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] sm:text-xs font-black uppercase tracking-wider">
-                                <Plus className="w-4 h-4" /> <span className="hidden sm:inline">New Event</span>
-                            </button>
-                        )}
-                        <button onClick={() => loadAll()} title="Refresh" className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50">
-                            <RefreshCw className="w-4 h-4 text-slate-500" />
-                        </button>
                         {onLogout && (
-                            <button onClick={onLogout} title="Sign Out" className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 hover:text-rose-600 text-slate-600">
-                                <LogOut className="w-4 h-4" />
+                            <button
+                                type="button"
+                                onClick={onLogout}
+                                className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-slate-500 hover:bg-rose-50 hover:text-rose-600 text-[11px] font-bold"
+                            >
+                                <LogOut className="w-3.5 h-3.5" /> Sign Out
                             </button>
                         )}
                     </div>
                 </div>
-            </header>
+            </div>
+        );
+    };
 
-            <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-5 space-y-5">
+    return (
+        <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-24 sm:pb-0 lg:flex">
+            {/* Desktop Fixed Vertical Sidebar */}
+            <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 z-30">
+                {renderSidebarInner()}
+            </aside>
+
+            {/* Mobile / Tablet Slide-Over Drawer */}
+            {mobileSidebarOpen && (
+                <div className="fixed inset-0 z-50 lg:hidden flex">
+                    <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs" onClick={() => setMobileSidebarOpen(false)} />
+                    <aside className="relative w-72 max-w-[85vw] bg-white dark:bg-slate-900 h-full shadow-2xl z-10">
+                        {renderSidebarInner()}
+                    </aside>
+                </div>
+            )}
+
+            {/* Main Workspace Column */}
+            <div className="flex-1 min-w-0 flex flex-col">
+                {/* Minimal Clean Top Action Bar */}
+                <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800">
+                    <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                            <button
+                                type="button"
+                                onClick={() => setMobileSidebarOpen(true)}
+                                className="lg:hidden p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 shrink-0"
+                                title="Open Studio Menu"
+                            >
+                                <Menu className="w-5 h-5" />
+                            </button>
+                            <div className="min-w-0">
+                                <h1 className="text-sm sm:text-base font-black text-slate-900 dark:text-white truncate">
+                                    {selectedEvent ? selectedEvent.title : activeMeta.title}
+                                </h1>
+                                <p className="text-[11px] text-slate-500 truncate hidden sm:block">
+                                    {selectedEvent ? 'Event gallery photos, QR code & publishing' : activeMeta.subtitle}
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                            {(staffContext?.canWithdraw ?? true) && (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowWithdraw(true)}
+                                    className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-wider shadow-xs"
+                                >
+                                    <Wallet className="w-4 h-4" /> Withdraw
+                                </button>
+                            )}
+                            {(staffContext ? staffContext.allowedTabs.includes('events') : true) && (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowCreateEvent(true)}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider shadow-xs"
+                                >
+                                    <Plus className="w-4 h-4" /> <span className="hidden sm:inline">New Event</span>
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() => loadAll()}
+                                title="Refresh Studio Data"
+                                className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+                            >
+                                <RefreshCw className="w-4 h-4 text-slate-500" />
+                            </button>
+                        </div>
+                    </div>
+                </header>
+
+                <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 pt-5 pb-10 space-y-5">
 
             {notice && (
                 <div className={`p-3 rounded-xl text-xs font-bold ${notice.type === 'ok' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
@@ -866,8 +1080,8 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                 </div>
             )}
 
-            {/* Wallet Summary Cards (Owner & Manager only) */}
-            {(staffContext?.canViewSales ?? true) && (
+            {/* Wallet Summary Cards (Owner & Manager only, contextual to Events / Sales / Withdrawals) */}
+            {showContextualKpis && (staffContext?.canViewSales ?? true) && (
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                     <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
                         <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Available</p>
@@ -893,8 +1107,8 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                 </div>
             )}
 
-            {/* Smart Storage & Sales-Tier Quota Bar */}
-            {myStorage && (() => {
+            {/* Smart Storage & Sales-Tier Quota Bar (contextual to Events / Sales / Withdrawals) */}
+            {showContextualKpis && myStorage && (() => {
                 const usedGb = myStorage.usedBytes / (1024 * 1024 * 1024);
                 const pct = myStorage.quotaBytes > 0 ? Math.min(100, (myStorage.usedBytes / myStorage.quotaBytes) * 100) : 0;
                 const usedLabel = usedGb >= 0.1 ? `${usedGb.toFixed(2)} GB` : `${(myStorage.usedBytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -942,8 +1156,8 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                 );
             })()}
 
-            {/* Desktop Horizontal Tabs (role-gated; mobile uses fixed Android bottom nav bar below) */}
-            <div className="hidden sm:flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+            {/* Mobile Studio sub-nav (horizontal pills only on small screens; desktop uses left vertical sidebar) */}
+            <div className="hidden">
                 {(['events', 'vault', 'sms', 'team', 'prints', 'bookings', 'clients', 'packages', 'branding', 'sales', 'withdrawals'] as const)
                     .filter(k => !staffContext || staffContext.allowedTabs.includes(k))
                     .map(k => (
@@ -1472,6 +1686,7 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                 </div>
             )}
 
+            </div>
             </div>
 
             {/* Android-Style Fixed Bottom Navigation Bar (Mobile, role-gated) */}
