@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
     Cloud, FolderPlus, Folder, Upload, Trash2, Copy, Check, Lock, Globe,
-    Download, ArrowLeft, HardDrive, ShieldCheck, Sparkles, FileImage, FileCode, RefreshCw, Heart, Bell
+    Download, ArrowLeft, HardDrive, ShieldCheck, Sparkles, FileImage, FileCode, RefreshCw, Heart, Bell, MessageSquare, Send, X
 } from 'lucide-react';
 import {
     photoVaultService,
@@ -11,6 +11,7 @@ import {
     type PhotoVaultOverview,
     type PhotoVaultPlan,
 } from '../../services/photoVaultService';
+import { photoSmsService, countSmsSegments } from '../../services/photoSmsService';
 import type { Photographer } from '../../types';
 
 interface Props {
@@ -43,6 +44,44 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
     const [loadingFiles, setLoadingFiles] = useState(false);
     const [uploadStatus, setUploadStatus] = useState<string | null>(null);
     const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
+    const [smsFolder, setSmsFolder] = useState<PhotoVaultFolder | null>(null);
+    const [smsPhone, setSmsPhone] = useState('');
+    const [smsMessage, setSmsMessage] = useState('');
+    const [sendingSms, setSendingSms] = useState(false);
+
+    const openSmsModal = (f: PhotoVaultFolder) => {
+        const origin = typeof window !== 'undefined' ? window.location.origin : 'https://portal.eduai.co.ke';
+        const link = `${origin}/?vault=${encodeURIComponent(f.shareSlug)}`;
+        const pinPart = f.accessPin ? ` PIN: ${f.accessPin}` : '';
+        const feePart = Number(f.unlockFeeKes || 0) > 0 && !f.isPaymentUnlocked
+            ? ` Unlock: KES ${Number(f.unlockFeeKes).toLocaleString()}`
+            : '';
+        setSmsFolder(f);
+        setSmsPhone(f.clientPhone || '');
+        setSmsMessage(`Hi ${f.clientName || 'there'}, your photos from ${photographer.businessName || photographer.displayName} are ready! View/download: ${link}${pinPart}${feePart}`);
+    };
+
+    const handleSendVaultSms = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!smsFolder || !smsPhone.trim()) return;
+        setSendingSms(true);
+        try {
+            const res = await photoSmsService.sendVaultLink({
+                photographerId: photographer.id,
+                folderId: smsFolder.id,
+                recipientPhone: smsPhone.trim(),
+                customMessage: smsMessage.trim() || undefined,
+                originUrl: typeof window !== 'undefined' ? window.location.origin : undefined,
+            });
+            onFlash('ok', `Gallery link sent via SMS (${res.creditsUsed} credit${res.creditsUsed === 1 ? '' : 's'} used, ${res.credits} left).`);
+            setSmsFolder(null);
+            await loadVault();
+        } catch (err: any) {
+            onFlash('err', err?.message || 'Could not send gallery SMS.');
+        } finally {
+            setSendingSms(false);
+        }
+    };
 
     // New folder modal
     const [showNewFolder, setShowNewFolder] = useState(false);
@@ -520,10 +559,16 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                                     {f.isShared ? <Globe className="w-4 h-4 text-emerald-600" /> : <Lock className="w-4 h-4" />}
                                 </button>
                                 {f.isShared && (
-                                    <button onClick={() => copyClientLink(f.shareSlug)} title="Copy Client Gallery Link"
-                                        className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600">
-                                        {copiedSlug === f.shareSlug ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-                                    </button>
+                                    <>
+                                        <button onClick={() => openSmsModal(f)} title="SMS Gallery Link to Client"
+                                            className="p-2 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100">
+                                            <MessageSquare className="w-4 h-4" />
+                                        </button>
+                                        <button onClick={() => copyClientLink(f.shareSlug)} title="Copy Client Gallery Link"
+                                            className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600">
+                                            {copiedSlug === f.shareSlug ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                                        </button>
+                                    </>
                                 )}
                                 <button onClick={() => handleDeleteFolder(f)} title="Delete Folder"
                                     className="p-2 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100">
@@ -556,11 +601,17 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                                 </button>
                             )}
                             {selectedFolder.isShared && (
-                                <button onClick={() => copyClientLink(selectedFolder.shareSlug)}
-                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">
-                                    {copiedSlug === selectedFolder.shareSlug ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-                                    Copy Client Link
-                                </button>
+                                <>
+                                    <button onClick={() => openSmsModal(selectedFolder)}
+                                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-bold">
+                                        <MessageSquare className="w-4 h-4" /> SMS Client
+                                    </button>
+                                    <button onClick={() => copyClientLink(selectedFolder.shareSlug)}
+                                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">
+                                        {copiedSlug === selectedFolder.shareSlug ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                                        Copy Client Link
+                                    </button>
+                                </>
                             )}
                             <label className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase cursor-pointer">
                                 <Upload className="w-4 h-4" /> Upload Photos / RAW
@@ -627,6 +678,55 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                     )}
                 </div>
             )}
+
+            {/* 1-Click SMS Client Gallery Link Modal */}
+            {smsFolder && (() => {
+                const smsSeg = countSmsSegments(smsMessage);
+                return (
+                    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setSmsFolder(null)}>
+                        <form onSubmit={handleSendVaultSms} onClick={e => e.stopPropagation()}
+                            className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-800">
+                            <div className="flex items-center justify-between">
+                                <div className="flex items-center gap-2">
+                                    <MessageSquare className="w-5 h-5 text-emerald-600" />
+                                    <h3 className="text-base font-black text-slate-900 dark:text-white">SMS Gallery Link</h3>
+                                </div>
+                                <button type="button" onClick={() => setSmsFolder(null)}><X className="w-5 h-5 text-slate-400" /></button>
+                            </div>
+                            <p className="text-xs text-slate-500">
+                                Folder: <b>{smsFolder.name}</b>
+                            </p>
+                            <label className="block">
+                                <span className="text-[10px] font-black uppercase text-slate-500">Client Phone *</span>
+                                <input required placeholder="0712 345 678"
+                                    className="form-input w-full rounded-xl mt-1 text-xs font-mono"
+                                    value={smsPhone} onChange={e => setSmsPhone(e.target.value)} />
+                            </label>
+                            <label className="block">
+                                <div className="flex items-center justify-between">
+                                    <span className="text-[10px] font-black uppercase text-slate-500">Message</span>
+                                    <span className={`text-[10px] font-bold ${smsSeg.encoding === 'UCS-2' ? 'text-amber-600' : 'text-slate-400'}`}>
+                                        {smsSeg.chars} chars · {smsSeg.segments} credit{smsSeg.segments === 1 ? '' : 's'} ({smsSeg.encoding})
+                                    </span>
+                                </div>
+                                <textarea rows={4} maxLength={900}
+                                    className="form-textarea w-full rounded-xl mt-1 text-xs"
+                                    value={smsMessage} onChange={e => setSmsMessage(e.target.value)} />
+                            </label>
+                            <div className="flex items-center justify-end gap-2 pt-1">
+                                <button type="button" onClick={() => setSmsFolder(null)}
+                                    className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">
+                                    Cancel
+                                </button>
+                                <button type="submit" disabled={sendingSms || !smsPhone.trim() || !smsMessage.trim()}
+                                    className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase disabled:opacity-50">
+                                    <Send className="w-3.5 h-3.5" /> {sendingSms ? 'Sending...' : 'Send SMS'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                );
+            })()}
         </div>
     );
 };
