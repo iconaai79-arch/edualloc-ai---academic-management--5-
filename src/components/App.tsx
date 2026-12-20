@@ -1593,6 +1593,17 @@ export const App: React.FC = () => {
 
     // Dynamic Browser Title Management
     useEffect(() => {
+        const p = (window.location.pathname || '').toLowerCase();
+        const s = (window.location.search || '').toLowerCase();
+        if (
+            p.includes('event_photos') || p.includes('event-photos') ||
+            p.includes('/photos') || p.includes('photo-login') ||
+            p.includes('cloud-vault') || p.includes('/vault') ||
+            s.includes('view=photos') || s.includes('view=photo-login') ||
+            s.includes('view=cloud-vault') || s.includes('view=vault')
+        ) {
+            return;
+        }
         const baseTitle = activeBranding.displayName || companyDetails.applicationTitle || "EduAlloc AI";
         let suffix = "";
         

@@ -549,9 +549,15 @@ export const ModuleLandingPage: React.FC<ModuleLandingPageProps> = ({
         window.scrollTo({ top: 0, behavior: 'smooth' });
         if (slug === 'event_photos') {
             document.title = 'EduAI Photo Studio — Cloud Vault, Galleries & Team OS';
-            document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]').forEach(el => {
-                el.setAttribute('href', '/photo_studio_icon_192.png');
-                if (el.getAttribute('rel')?.includes('icon')) el.setAttribute('type', 'image/png');
+            const iconUrl = '/photo_studio_icon_192.png?v=photo2';
+            document.querySelectorAll('link[rel~="icon"]').forEach(el => el.parentNode?.removeChild(el));
+            const fav = document.createElement('link');
+            fav.rel = 'icon';
+            fav.type = 'image/png';
+            fav.href = iconUrl;
+            document.head.appendChild(fav);
+            document.querySelectorAll('link[rel="apple-touch-icon"]').forEach(el => {
+                el.setAttribute('href', iconUrl);
             });
         } else {
             document.title = `${data.shortName} — EduAI OS`;

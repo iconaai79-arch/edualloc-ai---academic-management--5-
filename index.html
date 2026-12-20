@@ -9,7 +9,6 @@
   <meta name="keywords" content="eduai, school management, enterprise automation, PWA, hospital management, ERP Kenya, logistics" />
   <meta name="author" content="EduAI Team" />
   <link rel="canonical" href="https://portal.eduai.co.ke/" />
-  <link rel="icon" type="image/png" href="/eduai_logo_3d.png" />
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#0F172A" />
   
@@ -152,7 +151,7 @@
         title = "EduAI Photo Studio | Cloud Vault, Galleries & Team OS";
         desc = "Photography Studio OS: M-Pesa Cloud Vault, Selfie Face Search galleries, Auto-SMS, Team Dispatch, Production Queue & NCBA payouts.";
         manifest = "/manifest_photos.json";
-        icon = "/photo_studio_icon.png";
+        icon = "/photo_studio_icon_192.png?v=photo2";
         appleTitle = "EduAI Photos";
         themeColor = "#4F46E5";
       } else if (isMarketplace) {
@@ -220,20 +219,20 @@
         document.head.appendChild(newLink);
       }
 
-      // Update favicon (both rel="icon" and rel="shortcut icon")
-      var faviconLinks = document.querySelectorAll('link[rel~="icon"]');
-      if (faviconLinks.length > 0) {
-        faviconLinks.forEach(function(l) {
-          l.setAttribute('href', icon);
-          l.setAttribute('type', 'image/png');
-        });
-      } else {
-        var newFav = document.createElement('link');
-        newFav.rel = 'icon';
-        newFav.type = 'image/png';
-        newFav.href = icon;
-        document.head.appendChild(newFav);
-      }
+      // Replace favicon cleanly (remove old nodes & append fresh <link> so Firefox/Chrome always apply the new icon)
+      document.querySelectorAll('link[rel~="icon"]').forEach(function(l) {
+        if (l.parentNode) l.parentNode.removeChild(l);
+      });
+      var newFav = document.createElement('link');
+      newFav.rel = 'icon';
+      newFav.type = 'image/png';
+      newFav.href = icon;
+      document.head.appendChild(newFav);
+      var newShortcut = document.createElement('link');
+      newShortcut.rel = 'shortcut icon';
+      newShortcut.type = 'image/png';
+      newShortcut.href = icon;
+      document.head.appendChild(newShortcut);
 
       // Update theme-color
       var themeMetas = document.querySelectorAll('meta[name="theme-color"]');
