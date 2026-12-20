@@ -8880,6 +8880,7 @@ NOTIFY pgrst, 'reload schema';
     }
 
     // ── EARLY ESCAPE: Dedicated Photo Studio Login (?view=photo-login, /photo-login) ──
+    const photoUrlParams = new URLSearchParams(window.location.search);
     const isPhotoStudioLogin =
         photoUrlParams.get('view') === 'photo-login' ||
         /^\/photo[-_]login\/?$/i.test(window.location.pathname);
@@ -8895,7 +8896,6 @@ NOTIFY pgrst, 'reload schema';
 
     // ── EARLY ESCAPE: Open Event Photo Marketplace (?view=photos, ?view=photos&slug=..., /photos, /photos/:slug, /event_photos/:slug, /event-photos/:slug) ──
     // Bare /event_photos and /event-photos (without an event slug) fall through to ModuleLandingPage so visitors see the full service overview & Register button.
-    const photoUrlParams = new URLSearchParams(window.location.search);
     const isDirectPhotosPath =
         photoUrlParams.get('view') === 'photos' ||
         /^\/photos(?:\/|$)/i.test(window.location.pathname) ||
