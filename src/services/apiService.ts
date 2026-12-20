@@ -9200,6 +9200,21 @@ export const apiService = {
             return { success: false, message: e.message };
         }
     },
+    async getNcbaAccountStatement(params: { accountNo?: string; fromDate: string; toDate: string; country?: string }, config?: any) {
+        try {
+            const authToken = await apiService.getAuthToken().catch(() => '');
+            const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+            if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+            const response = await fetch('/api/openBanking?action=accountStatement', {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({ ...params, config })
+            });
+            return await response.json();
+        } catch (e: any) {
+            return { success: false, message: e.message || 'Failed to fetch NCBA full statement.' };
+        }
+    },
     async checkNcbaTransactionChecker(txnReferenceNo: string, debitAccountNumber?: string, config?: any, clientReference?: string) {
         try {
             const response = await fetch('/api/openBanking?action=transactionChecker', {

@@ -1008,10 +1008,84 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = (props: SuperAdminV
     const [isExecutingTransfer, setIsExecutingTransfer] = useState(false);
     const [isValidatingRecipient, setIsValidatingRecipient] = useState(false);
     const [isCheckingBalance, setIsCheckingBalance] = useState(false);
+    const [ncbaStmtFrom, setNcbaStmtFrom] = useState<string>(() => {
+        const d = new Date();
+        d.setDate(d.getDate() - 7);
+        return d.toISOString().slice(0, 10);
+    });
+    const [ncbaStmtTo, setNcbaStmtTo] = useState<string>(() => new Date().toISOString().slice(0, 10));
+    const [ncbaStmtAccount, setNcbaStmtAccount] = useState<string>('');
+    const [ncbaStmtSearch, setNcbaStmtSearch] = useState<string>('');
+    const [isLoadingNcbaStmt, setIsLoadingNcbaStmt] = useState(false);
+    const [ncbaStatement, setNcbaStatement] = useState<any | null>(null);
     const [isStampCustomizerOpen, setIsStampCustomizerOpen] = useState(false);
     const [coopIps, setCoopIps] = useState<{ serverIp: string; clientIp: string } | null>(null);
     const [ncbaIps, setNcbaIps] = useState<{ serverIp: string; clientIp: string } | null>(null);
     const [isLoadingNcbaIp, setIsLoadingNcbaIp] = useState(false);
+
+    const handleFetchNcbaStatement = async () => {
+        const acct = (ncbaStmtAccount || localNcbaConfig.debitAccount || '').trim();
+        if (!acct) {
+            alert('Enter a Debit Account number first.');
+            return;
+        }
+        if (!ncbaStmtFrom || !ncbaStmtTo) {
+            alert('Select both From Date and To Date.');
+            return;
+        }
+        setIsLoadingNcbaStmt(true);
+        try {
+            const res = await apiService.getNcbaAccountStatement(
+                { accountNo: acct, fromDate: ncbaStmtFrom, toDate: ncbaStmtTo },
+                localNcbaConfig
+            );
+            setNcbaStatement(res);
+            if (!res?.success && res?.message) {
+                alert(`NCBA Statement Error: ${res.message}`);
+            }
+        } catch (err: any) {
+            setNcbaStatement({ success: false, message: err?.message || 'Failed to fetch NCBA full statement.' });
+        } finally {
+            setIsLoadingNcbaStmt(false);
+        }
+    };
+
+    const handleExportNcbaStatementCsv = () => {
+        const rows: any[] = ncbaStatement?.transactions || [];
+        if (!rows.length) return;
+        const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        const header = ['Date', 'Reference', 'Type', 'Currency', 'Amount', 'Running Balance', 'Narration'];
+        const lines = [
+            header.join(','),
+            ...rows.map(r => [r.date, r.reference, r.type, r.currency || 'KES', r.amount, r.runningBalance ?? '', r.narration].map(esc).join(','))
+        ];
+        const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `NCBA_Statement_${ncbaStatement?.accountNumber || 'account'}_${ncbaStmtFrom}_to_${ncbaStmtTo}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+    };
+
+    const handlePrintNcbaStatement = () => {
+        const rows: any[] = ncbaStatement?.transactions || [];
+        const win = window.open('', '_blank', 'width=960,height=720');
+        if (!win) return;
+        const escHtml = (v: any) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        win.document.write(`<!doctype html><html><head><title>NCBA Full Statement - ${escHtml(ncbaStatement?.accountNumber || '')}</title>
+            <style>body{font-family:system-ui,sans-serif;padding:24px;color:#0f172a}h1{font-size:18px;margin:0 0 4px}p{margin:2px 0;font-size:12px;color:#475569}table{width:100%;border-collapse:collapse;margin-top:16px;font-size:11px}th,td{border:1px solid #e2e8f0;padding:6px 8px;text-align:left}th{background:#f8fafc;text-transform:uppercase;font-size:10px}.num{text-align:right;font-family:monospace}.cr{color:#047857;font-weight:700}.dr{color:#be123c;font-weight:700}</style>
+            </head><body>
+            <h1>NCBA Corporate Account Full Statement</h1>
+            <p><strong>Account:</strong> ${escHtml(ncbaStatement?.accountNumber || '')} · <strong>Period:</strong> ${escHtml(ncbaStmtFrom)} to ${escHtml(ncbaStmtTo)} · <strong>Generated:</strong> ${new Date().toLocaleString()}</p>
+            <p><strong>Total Credits:</strong> KES ${Number(ncbaStatement?.totalCredits || 0).toLocaleString()} · <strong>Total Debits:</strong> KES ${Number(ncbaStatement?.totalDebits || 0).toLocaleString()}${ncbaStatement?.availableBalance != null ? ` · <strong>Available Balance:</strong> KES ${escHtml(ncbaStatement.availableBalance)}` : ''}</p>
+            <table><thead><tr><th>Date</th><th>Reference</th><th>Type</th><th class="num">Amount</th><th class="num">Balance</th><th>Narration</th></tr></thead><tbody>
+            ${rows.map(r => `<tr><td>${escHtml(r.date)}</td><td>${escHtml(r.reference)}</td><td class="${r.type === 'DEBIT' ? 'dr' : 'cr'}">${escHtml(r.type)}</td><td class="num ${r.type === 'DEBIT' ? 'dr' : 'cr'}">${Number(r.amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td><td class="num">${escHtml(r.runningBalance ?? '')}</td><td>${escHtml(r.narration)}</td></tr>`).join('')}
+            </tbody></table></body></html>`);
+        win.document.close();
+        win.focus();
+        win.print();
+    };
 
     const loadNcbaIps = useCallback(async () => {
         setIsLoadingNcbaIp(true);
@@ -6951,6 +7025,167 @@ Please change it after login.`;
                                                             {b2cAuthResult.tokenSourceUrl && <p>Token Source: {b2cAuthResult.tokenSourceUrl}</p>}
                                                             {b2cAuthResult.transferEndpoint && <p>Transfer Endpoint: {b2cAuthResult.transferEndpoint}</p>}
                                                         </div>
+                                                    </div>
+                                                )}
+                                            </div>
+
+                                            {/* ── Live NCBA Full Account Statement Generator ── */}
+                                            <div className="bg-slate-50 dark:bg-slate-900/50 p-6 sm:p-8 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 space-y-5">
+                                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                                    <div>
+                                                        <h4 className="text-sm font-black uppercase tracking-tight flex items-center gap-2">
+                                                            <BanknotesIcon className="w-5 h-5 text-emerald-600" />
+                                                            Live NCBA Full Account Statement
+                                                        </h4>
+                                                        <p className="text-[11px] text-slate-500">
+                                                            Pull real bank statement transactions directly from NCBA Open Banking for any date range, with CSV &amp; printable PDF export.
+                                                        </p>
+                                                    </div>
+                                                    {ncbaStatement?.transactions?.length > 0 && (
+                                                        <div className="flex flex-wrap items-center gap-2">
+                                                            <button
+                                                                type="button"
+                                                                onClick={handleExportNcbaStatementCsv}
+                                                                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black uppercase tracking-wider"
+                                                            >
+                                                                Export CSV
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={handlePrintNcbaStatement}
+                                                                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-[10px] font-black uppercase tracking-wider"
+                                                            >
+                                                                Print / PDF
+                                                            </button>
+                                                        </div>
+                                                    )}
+                                                </div>
+
+                                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+                                                    <label className="block">
+                                                        <span className="text-[10px] font-black uppercase text-slate-400 tracking-widest">Account Number</span>
+                                                        <input
+                                                            type="text"
+                                                            className="form-input w-full rounded-xl mt-1 text-xs font-mono"
+                                                            placeholder={localNcbaConfig.debitAccount || 'e.g. 9115310018'}
+                                                            value={ncbaStmtAccount}
+                                                            onChange={e => setNcbaStmtAccount(e.target.value)}
+                                                        />
+                                                    </label>
+                                                    <label className="block">
+                                                        <span className="text-[10px] font-black uppercase text-slate-400 tracking-widest">From Date</span>
+                                                        <input
+                                                            type="date"
+                                                            className="form-input w-full rounded-xl mt-1 text-xs"
+                                                            value={ncbaStmtFrom}
+                                                            onChange={e => setNcbaStmtFrom(e.target.value)}
+                                                        />
+                                                    </label>
+                                                    <label className="block">
+                                                        <span className="text-[10px] font-black uppercase text-slate-400 tracking-widest">To Date</span>
+                                                        <input
+                                                            type="date"
+                                                            className="form-input w-full rounded-xl mt-1 text-xs"
+                                                            value={ncbaStmtTo}
+                                                            onChange={e => setNcbaStmtTo(e.target.value)}
+                                                        />
+                                                    </label>
+                                                    <button
+                                                        type="button"
+                                                        disabled={isLoadingNcbaStmt}
+                                                        onClick={handleFetchNcbaStatement}
+                                                        className="h-10 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider disabled:opacity-50"
+                                                    >
+                                                        {isLoadingNcbaStmt ? 'Fetching Live...' : 'Generate Full Statement'}
+                                                    </button>
+                                                </div>
+
+                                                {ncbaStatement && (
+                                                    <div className="space-y-4">
+                                                        {!ncbaStatement.success && (
+                                                            <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 font-semibold">
+                                                                {ncbaStatement.message || ncbaStatement.ErrorMessage || 'Could not retrieve statement from NCBA.'}
+                                                            </div>
+                                                        )}
+
+                                                        {ncbaStatement.success && (
+                                                            <>
+                                                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                                                    <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                                                                        <p className="text-[10px] font-black uppercase text-slate-400">Transactions</p>
+                                                                        <p className="text-lg font-black text-slate-900 dark:text-white mt-0.5">{(ncbaStatement.transactions || []).length}</p>
+                                                                    </div>
+                                                                    <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                                                                        <p className="text-[10px] font-black uppercase text-slate-400">Total Credits</p>
+                                                                        <p className="text-lg font-black text-emerald-600 mt-0.5">KES {Number(ncbaStatement.totalCredits || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
+                                                                    </div>
+                                                                    <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                                                                        <p className="text-[10px] font-black uppercase text-slate-400">Total Debits</p>
+                                                                        <p className="text-lg font-black text-rose-600 mt-0.5">KES {Number(ncbaStatement.totalDebits || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
+                                                                    </div>
+                                                                    <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                                                                        <p className="text-[10px] font-black uppercase text-slate-400">Available / Closing</p>
+                                                                        <p className="text-lg font-black text-indigo-600 mt-0.5">
+                                                                            {ncbaStatement.availableBalance ?? ncbaStatement.closingBalance ?? '—'}
+                                                                        </p>
+                                                                    </div>
+                                                                </div>
+
+                                                                <input
+                                                                    type="text"
+                                                                    placeholder="Filter by reference, narration, or amount..."
+                                                                    className="form-input w-full sm:w-80 rounded-xl text-xs"
+                                                                    value={ncbaStmtSearch}
+                                                                    onChange={e => setNcbaStmtSearch(e.target.value)}
+                                                                />
+
+                                                                <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-x-auto max-h-[420px]">
+                                                                    <table className="w-full text-left text-xs">
+                                                                        <thead className="bg-slate-50 dark:bg-slate-800/70 text-[10px] font-black uppercase text-slate-500 sticky top-0">
+                                                                            <tr>
+                                                                                <th className="px-3.5 py-2.5">Date</th>
+                                                                                <th className="px-3.5 py-2.5">Reference</th>
+                                                                                <th className="px-3.5 py-2.5">Type</th>
+                                                                                <th className="px-3.5 py-2.5 text-right">Amount</th>
+                                                                                <th className="px-3.5 py-2.5 text-right">Balance</th>
+                                                                                <th className="px-3.5 py-2.5">Narration</th>
+                                                                            </tr>
+                                                                        </thead>
+                                                                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                                                                            {(ncbaStatement.transactions || [])
+                                                                                .filter((r: any) => {
+                                                                                    if (!ncbaStmtSearch.trim()) return true;
+                                                                                    const q = ncbaStmtSearch.toLowerCase();
+                                                                                    return `${r.date} ${r.reference} ${r.type} ${r.amount} ${r.narration}`.toLowerCase().includes(q);
+                                                                                })
+                                                                                .map((r: any, idx: number) => (
+                                                                                    <tr key={r.id || idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                                                                                        <td className="px-3.5 py-2 font-mono whitespace-nowrap">{r.date}</td>
+                                                                                        <td className="px-3.5 py-2 font-mono text-indigo-600 whitespace-nowrap">{r.reference}</td>
+                                                                                        <td className="px-3.5 py-2">
+                                                                                            <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${r.type === 'DEBIT' ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                                                                                                {r.type}
+                                                                                            </span>
+                                                                                        </td>
+                                                                                        <td className={`px-3.5 py-2 text-right font-mono font-bold whitespace-nowrap ${r.type === 'DEBIT' ? 'text-rose-600' : 'text-emerald-600'}`}>
+                                                                                            {r.type === 'DEBIT' ? '-' : '+'}{Number(r.amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                                                                                        </td>
+                                                                                        <td className="px-3.5 py-2 text-right font-mono text-slate-500 whitespace-nowrap">{r.runningBalance ?? '—'}</td>
+                                                                                        <td className="px-3.5 py-2 text-slate-700 dark:text-slate-300">{r.narration}</td>
+                                                                                    </tr>
+                                                                                ))}
+                                                                            {(ncbaStatement.transactions || []).length === 0 && (
+                                                                                <tr>
+                                                                                    <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                                                                                        No transactions returned by NCBA for this date range.
+                                                                                    </td>
+                                                                                </tr>
+                                                                            )}
+                                                                        </tbody>
+                                                                    </table>
+                                                                </div>
+                                                            </>
+                                                        )}
                                                     </div>
                                                 )}
                                             </div>

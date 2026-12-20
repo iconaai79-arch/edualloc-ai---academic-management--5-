@@ -1892,24 +1892,161 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 });
             }
 
-            // 7b. Account Statement (v3.1 Section 5, dates DDMMYYYY)
+            // 7b. Account Statement (v3.1 Section 5, dates DDMMYYYY) — Super Admin only
             case 'accountStatement': {
-                const targetAccount = sanitizeVal(req.body.accountNo || debitAccount);
-                const { fromDate, toDate } = req.body;
-                if (!targetAccount || !fromDate || !toDate) {
-                    return res.status(400).json({ success: false, message: 'accountNo, fromDate (DDMMYYYY), and toDate (DDMMYYYY) are required.' });
+                const stmtAuth = await authorizeOutboundTransfer({ amount: 1, actorUserId: req.body.actorUserId });
+                if (!stmtAuth.ok) {
+                    return res.status(stmtAuth.status).json({ success: false, message: stmtAuth.error });
+                }
+                if (!stmtAuth.isSuperAdmin) {
+                    return res.status(403).json({ success: false, message: 'Only Super Admin can generate full NCBA account statements.' });
                 }
 
-                const apiResult = await callOpenBankingApi('/api/v1/AccountStatement/accountstatement', {
+                const targetAccount = sanitizeVal(req.body.accountNo || debitAccount);
+                const toDdMmYyyy = (val: any): string => {
+                    const s = sanitizeVal(val);
+                    const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+                    if (iso) return `${iso[3]}${iso[2]}${iso[1]}`;
+                    return s.replace(/[^0-9]/g, '');
+                };
+                const fromDate = toDdMmYyyy(req.body.fromDate);
+                const toDate = toDdMmYyyy(req.body.toDate);
+                if (!targetAccount || fromDate.length !== 8 || toDate.length !== 8) {
+                    return res.status(400).json({
+                        success: false,
+                        message: 'accountNo, fromDate, and toDate (YYYY-MM-DD or DDMMYYYY) are required.'
+                    });
+                }
+
+                const stmtPayload = {
                     country: sanitizeVal(req.body.country || defaultCountry),
                     accountNo: targetAccount,
-                    fromDate: String(fromDate),
-                    toDate: String(toDate),
+                    fromDate,
+                    toDate,
+                };
+                const stmtPaths = [
+                    '/api/v1/AccountStatement/accountstatement',
+                    '/api/v1/Account/statement',
+                    '/api/v1/AccountInquiry/statement',
+                ];
+
+                let apiResult: any = null;
+                let lastError = '';
+                const probeLog: string[] = [];
+
+                if (!isMock) {
+                    for (const p of stmtPaths) {
+                        try {
+                            apiResult = await callOpenBankingApi(p, stmtPayload);
+                            probeLog.push(`${p} -> OK`);
+                            break;
+                        } catch (err: any) {
+                            const status = (err.message || '').match(/\((\d{3})\)/)?.[1] || 'ERR';
+                            probeLog.push(`${p} -> ${status}`);
+                            lastError = err.message;
+                            if (status !== '404' && status !== '405') break;
+                        }
+                    }
+                }
+
+                if (!apiResult && !isMock) {
+                    return res.status(502).json({
+                        success: false,
+                        message: lastError || 'NCBA Full Account Statement endpoint unavailable.',
+                        probedPaths: probeLog,
+                    });
+                }
+
+                if (isMock && !apiResult) {
+                    apiResult = {
+                        ErrorCode: '000',
+                        ErrorMessage: 'success (Mock)',
+                        AccountNumber: targetAccount,
+                        Currency: 'KES',
+                        OpeningBalance: '450000.00',
+                        ClosingBalance: '485290.50',
+                        AvailableBalance: '485290.50',
+                        AccountStatementList: [
+                            {
+                                ValueDate: toDate,
+                                TransactionReference: 'FT261201MOCK1',
+                                CreditDebitFlag: 'Credit',
+                                TransactionAmount: '50000.00',
+                                RunningBalance: '500000.00',
+                                Narrative: 'MOCK FLOAT TOPUP',
+                            },
+                            {
+                                ValueDate: toDate,
+                                TransactionReference: 'FT261201MOCK2',
+                                CreditDebitFlag: 'Debit',
+                                TransactionAmount: '14709.50',
+                                RunningBalance: '485290.50',
+                                Narrative: 'MOCK B2C MPESA PAYOUT',
+                            },
+                        ],
+                    };
+                }
+
+                const rawRows: any[] =
+                    apiResult?.AccountStatementList ||
+                    apiResult?.accountStatementList ||
+                    apiResult?.StatementList ||
+                    apiResult?.statementList ||
+                    apiResult?.Transactions ||
+                    apiResult?.transactions ||
+                    apiResult?.MiniStatementList ||
+                    apiResult?.data?.AccountStatementList ||
+                    apiResult?.data?.transactions ||
+                    [];
+
+                const parseNum = (v: any) => {
+                    const n = Number(String(v ?? '').replace(/,/g, '').trim());
+                    return Number.isFinite(n) ? n : 0;
+                };
+
+                let totalCredits = 0;
+                let totalDebits = 0;
+                const transactions = (Array.isArray(rawRows) ? rawRows : []).map((r: any, idx: number) => {
+                    const rawFlag = String(r.CreditDebitFlag || r.creditDebitFlag || r.DrCrFlag || r.Type || r.type || '').toLowerCase();
+                    const debitAmt = parseNum(r.DebitAmount ?? r.debitAmount ?? 0);
+                    const creditAmt = parseNum(r.CreditAmount ?? r.creditAmount ?? 0);
+                    const txAmt = parseNum(r.TransactionAmount ?? r.transactionAmount ?? r.Amount ?? r.amount ?? (debitAmt || creditAmt));
+                    const isDebit = rawFlag.startsWith('d') || (debitAmt > 0 && creditAmt === 0);
+                    if (isDebit) totalDebits += txAmt;
+                    else totalCredits += txAmt;
+                    return {
+                        id: String(r.UniqueTransactionLegNo || r.TransactionReference || r.reference || idx),
+                        date: String(r.ValueDate || r.valueDate || r.TransactionDate || r.BookingDate || r.date || ''),
+                        reference: String(r.TransactionReference || r.transactionReference || r.Reference || r.reference || r.CoreReference || ''),
+                        type: isDebit ? 'DEBIT' : 'CREDIT',
+                        amount: txAmt,
+                        runningBalance: r.RunningBalance ?? r.runningBalance ?? r.Balance ?? r.balance ?? null,
+                        narration: String(r.Narrative || r.narrative || r.PaymentDetails || r.Description || r.TransactionCodeDescription || ''),
+                        currency: String(r.TransactionCurrency || r.Currency || apiResult?.Currency || 'KES'),
+                    };
                 });
 
+                const ok =
+                    apiResult?.ErrorCode === '000' ||
+                    apiResult?.errorCode === '000' ||
+                    apiResult?.succeeded === true ||
+                    String(apiResult?.ErrorMessage || '').toLowerCase().includes('success') ||
+                    transactions.length > 0;
+
                 return res.status(200).json({
-                    success: apiResult?.ErrorCode === '000',
-                    ...apiResult
+                    success: ok,
+                    accountNumber: apiResult?.AccountNumber || targetAccount,
+                    currency: apiResult?.Currency || 'KES',
+                    fromDate,
+                    toDate,
+                    openingBalance: apiResult?.OpeningBalance ?? apiResult?.openingBalance ?? null,
+                    closingBalance: apiResult?.ClosingBalance ?? apiResult?.closingBalance ?? null,
+                    availableBalance: apiResult?.AvailableBalance ?? apiResult?.availableBalance ?? null,
+                    totalCredits,
+                    totalDebits,
+                    transactions,
+                    probedPaths: probeLog,
+                    ...apiResult,
                 });
             }
 
