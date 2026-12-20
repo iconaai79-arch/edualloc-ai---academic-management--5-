@@ -4,7 +4,7 @@ import {
     Trash2, ExternalLink, ArrowLeft, ShieldCheck, Clock, RefreshCw,
     Calendar, Users, Palette, Download, LogOut, Smartphone, X, ScanFace,
     HardDrive, TrendingUp, Cloud, MessageSquare, Printer, Package, Receipt,
-    Menu, Building2, Image as ImageIcon
+    Menu, Building2, Image as ImageIcon, LayoutDashboard
 } from 'lucide-react';
 import { faceSearchService } from '../../services/faceSearchService';
 import { photoVaultService } from '../../services/photoVaultService';
@@ -28,6 +28,7 @@ import { PhotographerPrintsTab } from './PhotographerPrintsTab';
 import { PhotographerVaultTab } from './PhotographerVaultTab';
 import { PhotographerSmsTab } from './PhotographerSmsTab';
 import { PhotographerTeamTab } from './PhotographerTeamTab';
+import { PhotographerOverviewTab } from './PhotographerOverviewTab';
 import { photoTeamService, type AssignmentStatus, type PayoutSummary, type ProductionStage, type StaffContext, type StudioProductionJob, type StudioStaffAssignment, type StudioStaffPayout, type StudioTabKey } from '../../services/photoTeamService';
 import { PrintStudioDashboard } from './PrintStudioDashboard';
 import { PhotoApertureLoader } from './PhotoApertureLoader';
@@ -75,7 +76,7 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
         isOverride: boolean;
     } | null>(null);
     const [loading, setLoading] = useState(true);
-    const [tab, setTab] = useState<StudioTabKey>('events');
+    const [tab, setTab] = useState<StudioTabKey | 'dashboard'>('dashboard');
     const [staffContext, setStaffContext] = useState<StaffContext | null>(null);
     const [myAssignments, setMyAssignments] = useState<StudioStaffAssignment[]>([]);
     const [myProductionJobs, setMyProductionJobs] = useState<StudioProductionJob[]>([]);
@@ -206,7 +207,7 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
             setPhotographer(ph);
             setStaffContext(sc);
             if (sc && !sc.isOwner && sc.allowedTabs.length > 0) {
-                setTab(prev => (sc.allowedTabs.includes(prev) ? prev : sc.allowedTabs[0]));
+                setTab(prev => (prev === 'dashboard' || sc.allowedTabs.includes(prev as StudioTabKey) ? prev : 'dashboard'));
             }
             if (ph) {
                 const [evs, ords, wds, stor, myAsgn, myProd, myPay] = await Promise.all([
@@ -549,7 +550,8 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
 
     const effectiveCommission = resolveCommissionPct(settings, photographer, selectedEvent);
 
-    const SECTION_META: Record<StudioTabKey, { title: string; subtitle: string }> = {
+    const SECTION_META: Record<StudioTabKey | 'dashboard', { title: string; subtitle: string }> = {
+        dashboard: { title: 'Studio Dashboard', subtitle: 'Live revenue analytics, top galleries, storage capacity & studio activity' },
         events: { title: 'My Events', subtitle: 'Upload watermarked galleries, share QR codes & sell HD soft copies' },
         vault: { title: 'Cloud Vault', subtitle: 'Private RAW & HD backups with payment-locked client delivery' },
         prints: { title: 'Prints & Frames', subtitle: 'Physical print catalog, framing orders & pickup dispatch' },
@@ -565,8 +567,14 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
 
     const sidebarGroups: Array<{
         heading: string;
-        items: Array<{ key: StudioTabKey | 'print_lab'; label: string; icon: any; badge?: number; show: boolean }>;
+        items: Array<{ key: StudioTabKey | 'dashboard' | 'print_lab'; label: string; icon: any; badge?: number; show: boolean }>;
     }> = [
+        {
+            heading: 'Overview',
+            items: [
+                { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, show: true },
+            ],
+        },
         {
             heading: 'Galleries & Storage',
             items: [
@@ -1253,6 +1261,30 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                     <button onClick={() => setTab('sales')} className={`flex-1 py-2 rounded-xl text-xs font-black uppercase ${tab === 'sales' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Photo Sales ({orders.length})</button>
                     <button onClick={() => setTab('withdrawals')} className={`flex-1 py-2 rounded-xl text-xs font-black uppercase ${tab === 'withdrawals' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Withdrawals ({withdrawals.length})</button>
                 </div>
+            )}
+
+            {tab === 'dashboard' && (
+                <PhotographerOverviewTab
+                    photographer={photographer}
+                    events={events}
+                    orders={orders}
+                    withdrawals={withdrawals}
+                    myStorage={myStorage}
+                    staffContext={staffContext}
+                    myAssignments={myAssignments}
+                    myProductionJobs={myProductionJobs}
+                    myPayoutSummary={myPayoutSummary}
+                    onNavigateTab={(t) => {
+                        setTab(t);
+                        if (t !== 'events') setSelectedEvent(null);
+                    }}
+                    onOpenEvent={(ev) => {
+                        setTab('events');
+                        openEvent(ev);
+                    }}
+                    onNewEvent={() => setShowCreateEvent(true)}
+                    onOpenWithdraw={() => setShowWithdraw(true)}
+                />
             )}
 
             {tab === 'vault' && (
