@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
     MessageSquare, Send, RefreshCw, Smartphone, Wallet, CheckCircle2,
-    AlertTriangle, History, Settings2, Sparkles, Save, RotateCcw, Users
+    AlertTriangle, History, Settings2, Sparkles, Save, RotateCcw, Users, Megaphone
 } from 'lucide-react';
 import {
     photoSmsService,
@@ -28,12 +28,20 @@ const TRIGGER_LABELS: Record<string, string> = {
     booking_reminder: 'Reminder',
     order_receipt: 'Order Receipt',
     print_ready: 'Print Ready',
+    broadcast: 'Promo Broadcast',
 };
 
 export const PhotographerSmsTab: React.FC<Props> = ({ photographer, onFlash, onWalletChanged }) => {
     const [overview, setOverview] = useState<PhotoSmsOverview | null>(null);
     const [loading, setLoading] = useState(true);
-    const [section, setSection] = useState<'send' | 'bundles' | 'templates' | 'logs'>('send');
+    const [section, setSection] = useState<'send' | 'broadcast' | 'bundles' | 'templates' | 'logs'>('send');
+
+    // Bulk promo broadcast state
+    const [bcAudience, setBcAudience] = useState<'all_clients' | 'selected' | 'past_buyers'>('all_clients');
+    const [bcSelectedIds, setBcSelectedIds] = useState<string[]>([]);
+    const [bcMessage, setBcMessage] = useState('');
+    const [bcSending, setBcSending] = useState(false);
+    const [bcResult, setBcResult] = useState<{ sentCount: number; failedRefundedCount: number; skippedInvalid: number; creditsUsed: number } | null>(null);
 
     // Buy bundle state
     const [mpesaPhone, setMpesaPhone] = useState(photographer.phoneNumber || '');
@@ -159,6 +167,47 @@ export const PhotographerSmsTab: React.FC<Props> = ({ photographer, onFlash, onW
         }
     };
 
+    const handleSendBroadcast = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!bcMessage.trim()) return;
+        const estCount = bcAudience === 'selected'
+            ? bcSelectedIds.length
+            : bcAudience === 'past_buyers'
+                ? (overview?.pastBuyerCount ?? 0)
+                : (overview?.clients.length ?? 0);
+        if (estCount === 0) {
+            onFlash('err', 'No recipients in the selected audience.');
+            return;
+        }
+        const sampleRendered = bcMessage
+            .split('{client}').join('Grace')
+            .split('{studio}').join(photographer.businessName || photographer.displayName)
+            .split('{phone}').join(photographer.phoneNumber || '');
+        const estSeg = Math.max(1, countSmsSegments(sampleRendered).segments);
+        const estCredits = estCount * estSeg;
+        if (!window.confirm(`Send promo SMS to up to ${estCount} recipient(s) (~${estCredits} credits)? Failed deliveries are auto-refunded.`)) {
+            return;
+        }
+        setBcSending(true);
+        setBcResult(null);
+        try {
+            const res = await photoSmsService.sendBroadcast({
+                photographerId: photographer.id,
+                audience: bcAudience,
+                clientIds: bcAudience === 'selected' ? bcSelectedIds : undefined,
+                message: bcMessage.trim(),
+            });
+            setBcResult(res);
+            onFlash('ok', `Broadcast done: ${res.sentCount} sent, ${res.failedRefundedCount} failed/refunded (${res.creditsUsed} credits used).`);
+            await loadOverview();
+        } catch (err: any) {
+            onFlash('err', err?.message || 'Broadcast failed.');
+            await loadOverview();
+        } finally {
+            setBcSending(false);
+        }
+    };
+
     const seg = countSmsSegments(message);
 
     if (loading && !overview) {
@@ -250,6 +299,7 @@ export const PhotographerSmsTab: React.FC<Props> = ({ photographer, onFlash, onW
             <div className="flex flex-wrap gap-2">
                 {([
                     { id: 'send', label: 'Quick Send', icon: Send },
+                    { id: 'broadcast', label: 'Broadcast', icon: Megaphone },
                     { id: 'bundles', label: 'Buy SMS Packs', icon: Sparkles },
                     { id: 'templates', label: 'Templates & Auto', icon: Settings2 },
                     { id: 'logs', label: `Delivery Log (${overview?.logs.length ?? 0})`, icon: History },
@@ -359,6 +409,133 @@ export const PhotographerSmsTab: React.FC<Props> = ({ photographer, onFlash, onW
                     </div>
                 </form>
             )}
+
+            {/* BULK PROMO BROADCAST */}
+            {section === 'broadcast' && (() => {
+                const studioName = photographer.businessName || photographer.displayName;
+                const sampleMsg = bcMessage
+                    .split('{client}').join('Grace')
+                    .split('{studio}').join(studioName)
+                    .split('{phone}').join(photographer.phoneNumber || '');
+                const bcSeg = countSmsSegments(sampleMsg);
+                const audienceCount = bcAudience === 'selected'
+                    ? bcSelectedIds.length
+                    : bcAudience === 'past_buyers'
+                        ? (overview?.pastBuyerCount ?? 0)
+                        : (overview?.clients.length ?? 0);
+                const estTotalCredits = audienceCount * Math.max(1, bcSeg.segments);
+
+                return (
+                    <form onSubmit={handleSendBroadcast} className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-5">
+                        <div>
+                            <h3 className="font-black text-base text-slate-900 dark:text-white flex items-center gap-2">
+                                <Megaphone className="w-5 h-5 text-indigo-600" /> Bulk Client Promo Broadcast
+                            </h3>
+                            <p className="text-xs text-slate-500">
+                                Reach saved clients or past event buyers with seasonal offers. Duplicate numbers are automatically skipped (max 250 per batch).
+                            </p>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            {([
+                                { id: 'all_clients' as const, label: 'All Saved Clients', count: overview?.clients.length ?? 0 },
+                                { id: 'past_buyers' as const, label: 'Past Event Buyers', count: overview?.pastBuyerCount ?? 0 },
+                                { id: 'selected' as const, label: 'Pick Specific Clients', count: bcSelectedIds.length },
+                            ]).map(opt => (
+                                <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => setBcAudience(opt.id)}
+                                    className={`p-3.5 rounded-2xl border text-left transition ${
+                                        bcAudience === opt.id
+                                            ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/40'
+                                            : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                                    }`}
+                                >
+                                    <p className="text-xs font-black text-slate-900 dark:text-white">{opt.label}</p>
+                                    <p className="text-[11px] font-bold text-indigo-600 mt-0.5">{opt.count} recipient{opt.count === 1 ? '' : 's'}</p>
+                                </button>
+                            ))}
+                        </div>
+
+                        {bcAudience === 'selected' && (
+                            <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2">
+                                <div className="flex items-center justify-between text-[11px]">
+                                    <span className="font-black uppercase text-slate-500">Select Clients ({bcSelectedIds.length})</span>
+                                    <div className="flex gap-3">
+                                        <button type="button" className="font-bold text-indigo-600" onClick={() => setBcSelectedIds((overview?.clients || []).map(c => c.id))}>Select All</button>
+                                        <button type="button" className="font-bold text-slate-400" onClick={() => setBcSelectedIds([])}>Clear</button>
+                                    </div>
+                                </div>
+                                <div className="max-h-44 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                    {(overview?.clients || []).map(c => {
+                                        const checked = bcSelectedIds.includes(c.id);
+                                        return (
+                                            <label key={c.id} className="flex items-center gap-2 text-xs p-1.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={checked}
+                                                    onChange={e => setBcSelectedIds(prev => e.target.checked ? [...prev, c.id] : prev.filter(id => id !== c.id))}
+                                                />
+                                                <span className="truncate font-semibold">{c.name}</span>
+                                                <span className="text-[10px] font-mono text-slate-400 ml-auto">{c.phoneNumber}</span>
+                                            </label>
+                                        );
+                                    })}
+                                    {!overview?.clients.length && <p className="text-xs text-slate-400 col-span-full py-2">No saved clients yet.</p>}
+                                </div>
+                            </div>
+                        )}
+
+                        <label className="block">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-[10px] font-black uppercase text-slate-500">Promo Message *</span>
+                                <span className={`text-[11px] font-bold ${bcSeg.encoding === 'UCS-2' ? 'text-amber-600' : 'text-slate-500'}`}>
+                                    ~{bcSeg.chars} chars · {bcSeg.segments || 0} seg/SMS ({bcSeg.encoding})
+                                </span>
+                            </div>
+                            <textarea
+                                required
+                                rows={3}
+                                maxLength={500}
+                                placeholder={`Hi {client}! Book a festive studio mini-session with {studio} & save 20%. Call {phone}.`}
+                                className="form-textarea w-full rounded-2xl mt-1 text-sm"
+                                value={bcMessage}
+                                onChange={e => setBcMessage(e.target.value)}
+                            />
+                            <p className="text-[10px] text-slate-400 mt-1">
+                                Personalization tags: <code className="text-indigo-600">{'{client}'}</code> <code className="text-indigo-600">{'{studio}'}</code> <code className="text-indigo-600">{'{phone}'}</code>
+                            </p>
+                        </label>
+
+                        {bcMessage.trim() && (
+                            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs">
+                                <span className="text-[10px] font-black uppercase text-slate-400 block mb-0.5">Preview (example client)</span>
+                                <p className="text-slate-700 dark:text-slate-200">{sampleMsg}</p>
+                            </div>
+                        )}
+
+                        {bcResult && (
+                            <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+                                Broadcast complete: {bcResult.sentCount} sent · {bcResult.failedRefundedCount} failed &amp; refunded · {bcResult.skippedInvalid} invalid skipped · {bcResult.creditsUsed} credits used.
+                            </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                            <p className="text-xs text-slate-500">
+                                Estimated cost: <b>~{estTotalCredits} credit{estTotalCredits === 1 ? '' : 's'}</b> ({audienceCount} × {Math.max(1, bcSeg.segments)} seg) · Available: <b>{credits}</b>
+                            </p>
+                            <button
+                                type="submit"
+                                disabled={bcSending || !bcMessage.trim() || audienceCount === 0 || audienceCount > 250 || credits < estTotalCredits}
+                                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider disabled:opacity-50"
+                            >
+                                <Megaphone className="w-4 h-4" /> {bcSending ? 'Sending Broadcast...' : 'Send Broadcast'}
+                            </button>
+                        </div>
+                    </form>
+                );
+            })()}
 
             {/* BUY BUNDLES */}
             {section === 'bundles' && (

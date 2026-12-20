@@ -3,6 +3,7 @@ import { photoMarketplaceService, splitSale, DEFAULT_PHOTO_SETTINGS } from '../.
 import { ncbaOpenBankingService } from '../../services/ncbaOpenBankingService';
 import { apiService } from '../../services/apiService';
 import { PhotoVaultAdminPanel } from './PhotoVaultAdminPanel';
+import { PhotoSmsAdminPanel } from './PhotoSmsAdminPanel';
 import type { NcbaConfig, Photographer, PhotoMarketplaceSettings, PhotoPrintStudio, PhotoPrintStudioWithdrawal, PhotoWithdrawal } from '../../types';
 
 interface Props {
@@ -602,6 +603,9 @@ export const PhotoMarketplaceSettingsPanel: React.FC<Props> = ({ currentUserId, 
 
             {/* Resellable Studio Cloud Vault Business (Separate from Temporary Event Storage) */}
             <PhotoVaultAdminPanel photographers={photographers} onFlash={flash} />
+
+            {/* Resellable Studio Client SMS Business */}
+            <PhotoSmsAdminPanel photographers={photographers} onFlash={flash} />
         </div>
     );
 };

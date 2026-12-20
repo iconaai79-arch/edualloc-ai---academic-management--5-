@@ -4,6 +4,7 @@ import {
     countSmsSegments,
     debitAndSendStudioSms as debitAndSendSms,
     getSmsConfig,
+    normalizeKePhone,
     renderSmsTemplate as renderTemplate,
 } from './_photoSmsHelper';
 
@@ -184,7 +185,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             );
             const welcomeBonusGranted = bonusRes.rows.length > 0;
 
-            const [phRes, bundlesRes, settings, logsRes, clientsRes, statsRes, gwCfg] = await Promise.all([
+            const [phRes, bundlesRes, settings, logsRes, clientsRes, pastBuyersRes, statsRes, gwCfg] = await Promise.all([
                 pool.query(
                     `SELECT id, display_name, business_name, phone_number, COALESCE(sms_credits, 0)::int AS sms_credits, available_balance
                      FROM public.photo_photographers WHERE id = $1 LIMIT 1`,
@@ -200,6 +201,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     `SELECT id, name, phone_number FROM public.photo_clients WHERE photographer_id = $1 ORDER BY name ASC LIMIT 200`,
                     [photographerId]
                 ).catch(() => ({ rows: [] })),
+                pool.query(
+                    `SELECT COUNT(DISTINCT buyer_phone)::int AS past_buyer_count
+                     FROM public.photo_orders WHERE photographer_id = $1 AND status = 'paid' AND COALESCE(buyer_phone, '') <> ''`,
+                    [photographerId]
+                ).catch(() => ({ rows: [{ past_buyer_count: 0 }] })),
                 pool.query(
                     `SELECT
                         COUNT(*) FILTER (WHERE status = 'sent')::int AS total_sent,
@@ -225,6 +231,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 logs: logsRes.rows,
                 clients: clientsRes.rows,
                 stats: statsRes.rows[0] || { total_sent: 0, sent_this_month: 0, credits_spent: 0 },
+                pastBuyerCount: Number(pastBuyersRes.rows[0]?.past_buyer_count || 0),
             });
         }
 
@@ -443,6 +450,279 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 message,
             });
             return res.status(result.status).json(result.body);
+        }
+
+        // -------------------------------------------------------------------
+        // POST: Bulk Client Promo Broadcast (deduplicated, capped at 250/batch)
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'broadcast') {
+            const { photographerId, audience = 'all_clients', clientIds = [], message } = req.body || {};
+            if (!photographerId) return res.status(400).json({ error: 'photographerId is required' });
+            const rawMsg = String(message || '').trim();
+            if (!rawMsg) return res.status(400).json({ error: 'Broadcast message is required.' });
+            if (rawMsg.length > 500) return res.status(400).json({ error: 'Broadcast message max length is 500 chars.' });
+
+            let rows: { name: string | null; phone: string }[] = [];
+            if (audience === 'past_buyers') {
+                const r = await pool.query(
+                    `SELECT MAX(buyer_name) AS name, buyer_phone AS phone
+                     FROM public.photo_orders
+                     WHERE photographer_id = $1 AND status = 'paid' AND COALESCE(buyer_phone, '') <> ''
+                     GROUP BY buyer_phone
+                     LIMIT 500`,
+                    [photographerId]
+                );
+                rows = r.rows;
+            } else if (audience === 'selected' && Array.isArray(clientIds) && clientIds.length > 0) {
+                const r = await pool.query(
+                    `SELECT name, phone_number AS phone
+                     FROM public.photo_clients
+                     WHERE photographer_id = $1 AND id = ANY($2::uuid[])`,
+                    [photographerId, clientIds.slice(0, 500)]
+                );
+                rows = r.rows;
+            } else {
+                const r = await pool.query(
+                    `SELECT name, phone_number AS phone
+                     FROM public.photo_clients
+                     WHERE photographer_id = $1
+                     ORDER BY name ASC
+                     LIMIT 500`,
+                    [photographerId]
+                );
+                rows = r.rows;
+            }
+
+            // Normalize & deduplicate Kenyan phone numbers
+            const seen = new Set<string>();
+            const recipients: { phone: string; name: string }[] = [];
+            let skippedInvalid = 0;
+            for (const row of rows) {
+                const norm = normalizeKePhone(row.phone);
+                if (!norm) {
+                    skippedInvalid++;
+                    continue;
+                }
+                if (seen.has(norm)) continue;
+                seen.add(norm);
+                recipients.push({ phone: norm, name: String(row.name || '').trim() });
+            }
+
+            if (recipients.length === 0) {
+                return res.status(400).json({ error: 'No valid Kenyan phone numbers found for this audience.' });
+            }
+            if (recipients.length > 250) {
+                return res.status(400).json({
+                    error: `Single broadcast limit is 250 recipients (selected ${recipients.length}). Select fewer clients per batch.`,
+                });
+            }
+
+            const phMeta = await pool.query(
+                `SELECT display_name, business_name, phone_number, COALESCE(sms_credits, 0)::int AS sms_credits
+                 FROM public.photo_photographers WHERE id = $1 LIMIT 1`,
+                [photographerId]
+            );
+            const ph = phMeta.rows[0];
+            if (!ph) return res.status(404).json({ error: 'Photographer not found.' });
+            const studioName = ph.business_name || ph.display_name || 'Studio';
+            const studioPhone = ph.phone_number || '';
+
+            const renderedList = recipients.map(r => {
+                const msg = renderTemplate(rawMsg, {
+                    client: r.name || 'there',
+                    studio: studioName,
+                    phone: studioPhone,
+                });
+                const seg = countSmsSegments(msg);
+                return { ...r, msg, credits: Math.max(1, seg.segments) };
+            });
+
+            const totalCreditsNeeded = renderedList.reduce((sum, x) => sum + x.credits, 0);
+            if (Number(ph.sms_credits || 0) < totalCreditsNeeded) {
+                return res.status(402).json({
+                    error: `Not enough SMS credits for broadcast (need ${totalCreditsNeeded}, you have ${ph.sms_credits}). Top up first.`,
+                });
+            }
+
+            let sentCount = 0;
+            let failedRefundedCount = 0;
+            let creditsUsed = 0;
+            let lastCredits = Number(ph.sms_credits || 0);
+
+            for (const item of renderedList) {
+                const out = await debitAndSendSms({
+                    pool,
+                    photographerId: String(photographerId),
+                    recipientPhone: item.phone,
+                    recipientName: item.name || null,
+                    triggerKind: 'broadcast',
+                    message: item.msg,
+                });
+                if (out.status === 200) {
+                    sentCount++;
+                    creditsUsed += Number(out.body.creditsUsed || item.credits);
+                    lastCredits = Number(out.body.credits ?? lastCredits);
+                } else {
+                    failedRefundedCount++;
+                    if (out.body?.credits !== undefined) lastCredits = Number(out.body.credits);
+                }
+            }
+
+            return res.status(200).json({
+                ok: true,
+                totalTargeted: recipients.length,
+                sentCount,
+                failedRefundedCount,
+                skippedInvalid,
+                creditsUsed,
+                credits: lastCredits,
+            });
+        }
+
+        // -------------------------------------------------------------------
+        // GET: Super Admin SMS Reseller Overview (P&L, bundles, purchases)
+        // -------------------------------------------------------------------
+        if (req.method === 'GET' && action === 'admin_overview') {
+            const [bundlesRes, purchasesRes, balancesRes, usageRes, gwCfg] = await Promise.all([
+                pool.query(`SELECT * FROM public.photo_sms_bundles ORDER BY sort_order ASC, credits ASC`),
+                pool.query(`
+                    SELECT pu.*, ph.display_name, ph.business_name, ph.phone_number, b.name AS bundle_name
+                    FROM public.photo_sms_purchases pu
+                    JOIN public.photo_photographers ph ON ph.id = pu.photographer_id
+                    LEFT JOIN public.photo_sms_bundles b ON b.id = pu.bundle_id
+                    ORDER BY pu.created_at DESC
+                    LIMIT 40
+                `),
+                pool.query(`
+                    SELECT ph.id, ph.display_name, ph.business_name, ph.phone_number,
+                           COALESCE(ph.sms_credits, 0)::int AS sms_credits,
+                           COALESCE(u.sent_count, 0)::int AS sent_count,
+                           COALESCE(u.credits_spent, 0)::int AS credits_spent
+                    FROM public.photo_photographers ph
+                    LEFT JOIN (
+                        SELECT photographer_id,
+                               COUNT(*) FILTER (WHERE status = 'sent') AS sent_count,
+                               SUM(credits_used) FILTER (WHERE status = 'sent') AS credits_spent
+                        FROM public.photo_sms_logs GROUP BY photographer_id
+                    ) u ON u.photographer_id = ph.id
+                    ORDER BY ph.sms_credits DESC, u.credits_spent DESC NULLS LAST
+                    LIMIT 30
+                `),
+                pool.query(`
+                    SELECT
+                        COALESCE((SELECT SUM(amount_kes) FROM public.photo_sms_purchases WHERE payment_method <> 'admin_grant'), 0)::numeric AS revenue_kes,
+                        COALESCE((SELECT SUM(credits) FROM public.photo_sms_purchases WHERE payment_method <> 'admin_grant'), 0)::bigint AS credits_sold,
+                        COALESCE((SELECT SUM(credits_used) FROM public.photo_sms_logs WHERE status = 'sent'), 0)::bigint AS credits_sent,
+                        COALESCE((SELECT COUNT(*) FROM public.photo_sms_logs WHERE status = 'sent'), 0)::bigint AS messages_sent,
+                        COALESCE((SELECT AVG(wholesale_cost_per_sms_kes) FROM public.photo_sms_bundles WHERE is_active = TRUE), 0.45)::numeric AS avg_wholesale_cost
+                `),
+                getSmsConfig(pool),
+            ]);
+
+            const u = usageRes.rows[0] || {};
+            const totalRevenueKes = Number(u.revenue_kes || 0);
+            const totalCreditsSold = Number(u.credits_sold || 0);
+            const totalCreditsSent = Number(u.credits_sent || 0);
+            const avgWholesale = Number(u.avg_wholesale_cost || 0.45);
+            const estimatedWholesaleCostKes = totalCreditsSent * avgWholesale;
+            const estimatedGrossProfitKes = Math.max(0, totalRevenueKes - estimatedWholesaleCostKes);
+            const grossMarginPct = totalRevenueKes > 0 ? (estimatedGrossProfitKes / totalRevenueKes) * 100 : 0;
+
+            return res.status(200).json({
+                bundles: bundlesRes.rows,
+                purchases: purchasesRes.rows,
+                studios: balancesRes.rows,
+                metrics: {
+                    totalRevenueKes: Math.round(totalRevenueKes * 100) / 100,
+                    totalCreditsSold,
+                    totalCreditsSent,
+                    totalMessagesSent: Number(u.messages_sent || 0),
+                    avgWholesaleCostKes: Math.round(avgWholesale * 100) / 100,
+                    estimatedWholesaleCostKes: Math.round(estimatedWholesaleCostKes * 100) / 100,
+                    estimatedGrossProfitKes: Math.round(estimatedGrossProfitKes * 100) / 100,
+                    grossMarginPct: Math.round(grossMarginPct * 10) / 10,
+                    gatewayConfigured: Boolean(gwCfg),
+                },
+            });
+        }
+
+        // -------------------------------------------------------------------
+        // POST: Super Admin creates/updates an SMS bundle
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'bundle_save') {
+            const b = req.body || {};
+            const code = String(b.code || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+            const name = String(b.name || '').trim();
+            if (!code || !name) return res.status(400).json({ error: 'Bundle code and name are required.' });
+
+            const { rows } = await pool.query(
+                `INSERT INTO public.photo_sms_bundles
+                    (code, name, description, credits, price_kes, wholesale_cost_per_sms_kes, is_popular, is_active, sort_order)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+                 ON CONFLICT (code) DO UPDATE SET
+                    name = EXCLUDED.name,
+                    description = EXCLUDED.description,
+                    credits = EXCLUDED.credits,
+                    price_kes = EXCLUDED.price_kes,
+                    wholesale_cost_per_sms_kes = EXCLUDED.wholesale_cost_per_sms_kes,
+                    is_popular = EXCLUDED.is_popular,
+                    is_active = EXCLUDED.is_active,
+                    sort_order = EXCLUDED.sort_order,
+                    updated_at = NOW()
+                 RETURNING *`,
+                [
+                    code,
+                    name,
+                    String(b.description || ''),
+                    Math.max(1, Math.round(Number(b.credits || 100))),
+                    Math.max(0, Number(b.priceKes ?? b.price_kes ?? 150)),
+                    Math.max(0, Number(b.wholesaleCostPerSmsKes ?? b.wholesale_cost_per_sms_kes ?? 0.45)),
+                    Boolean(b.isPopular ?? b.is_popular),
+                    b.isActive !== false,
+                    Number(b.sortOrder ?? b.sort_order ?? 10),
+                ]
+            );
+            return res.status(200).json({ bundle: rows[0] });
+        }
+
+        // -------------------------------------------------------------------
+        // POST: Super Admin manually grants SMS credits to a studio
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'admin_topup') {
+            const { photographerId, credits, note } = req.body || {};
+            const amount = Math.round(Number(credits || 0));
+            if (!photographerId || amount <= 0) {
+                return res.status(400).json({ error: 'photographerId and positive credits amount are required.' });
+            }
+            const client = await pool.connect();
+            try {
+                await client.query('BEGIN');
+                const upd = await client.query(
+                    `UPDATE public.photo_photographers
+                     SET sms_credits = COALESCE(sms_credits, 0) + $1, updated_at = NOW()
+                     WHERE id = $2
+                     RETURNING sms_credits`,
+                    [amount, photographerId]
+                );
+                if (!upd.rows[0]) {
+                    await client.query('ROLLBACK');
+                    return res.status(404).json({ error: 'Photographer not found.' });
+                }
+                const ref = `ADMIN-${Date.now().toString(36).toUpperCase()}${note ? `-${String(note).replace(/[^a-zA-Z0-9]/g, '').slice(0, 16)}` : ''}`;
+                await client.query(
+                    `INSERT INTO public.photo_sms_purchases
+                        (photographer_id, credits, amount_kes, payment_method, payment_ref)
+                     VALUES ($1,$2,0,'admin_grant',$3)`,
+                    [photographerId, amount, ref]
+                );
+                await client.query('COMMIT');
+                return res.status(200).json({ ok: true, credits: Number(upd.rows[0].sms_credits) });
+            } catch (e) {
+                await client.query('ROLLBACK');
+                throw e;
+            } finally {
+                client.release();
+            }
         }
 
         return res.status(400).json({ error: `Unknown action: ${action}` });

@@ -68,6 +68,41 @@ export interface PhotoSmsOverview {
         sentThisMonth: number;
         creditsSpent: number;
     };
+    pastBuyerCount: number;
+}
+
+export interface PhotoSmsAdminOverview {
+    bundles: PhotoSmsBundle[];
+    purchases: {
+        id: string;
+        photographerId: string;
+        studioName: string;
+        bundleName: string;
+        credits: number;
+        amountKes: number;
+        paymentMethod: string;
+        paymentRef?: string | null;
+        createdAt: string;
+    }[];
+    studios: {
+        id: string;
+        studioName: string;
+        phoneNumber: string;
+        smsCredits: number;
+        sentCount: number;
+        creditsSpent: number;
+    }[];
+    metrics: {
+        totalRevenueKes: number;
+        totalCreditsSold: number;
+        totalCreditsSent: number;
+        totalMessagesSent: number;
+        avgWholesaleCostKes: number;
+        estimatedWholesaleCostKes: number;
+        estimatedGrossProfitKes: number;
+        grossMarginPct: number;
+        gatewayConfigured: boolean;
+    };
 }
 
 const GSM7_BASIC = new Set(
@@ -163,6 +198,7 @@ export const photoSmsService = {
                 sentThisMonth: Number(d.stats?.sent_this_month || 0),
                 creditsSpent: Number(d.stats?.credits_spent || 0),
             },
+            pastBuyerCount: Number(d.pastBuyerCount || 0),
         };
     },
 
@@ -212,6 +248,62 @@ export const photoSmsService = {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(params),
+        });
+    },
+
+    async sendBroadcast(params: {
+        photographerId: string;
+        audience: 'all_clients' | 'selected' | 'past_buyers';
+        clientIds?: string[];
+        message: string;
+    }) {
+        return apiJson('/api/photo-sms?action=broadcast', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(params),
+        });
+    },
+
+    async getAdminOverview(): Promise<PhotoSmsAdminOverview> {
+        const d = await apiJson('/api/photo-sms?action=admin_overview');
+        return {
+            bundles: (d.bundles || []).map(mapBundle),
+            purchases: (d.purchases || []).map((p: any) => ({
+                id: p.id,
+                photographerId: p.photographer_id,
+                studioName: p.business_name || p.display_name || 'Studio',
+                bundleName: p.bundle_name || (p.payment_method === 'admin_grant' ? 'Admin Grant' : 'Custom Pack'),
+                credits: Number(p.credits || 0),
+                amountKes: Number(p.amount_kes || 0),
+                paymentMethod: p.payment_method || 'mpesa',
+                paymentRef: p.payment_ref || null,
+                createdAt: p.created_at,
+            })),
+            studios: (d.studios || []).map((s: any) => ({
+                id: s.id,
+                studioName: s.business_name || s.display_name || 'Studio',
+                phoneNumber: s.phone_number || '',
+                smsCredits: Number(s.sms_credits || 0),
+                sentCount: Number(s.sent_count || 0),
+                creditsSpent: Number(s.credits_spent || 0),
+            })),
+            metrics: d.metrics,
+        };
+    },
+
+    async saveBundle(bundle: Partial<PhotoSmsBundle> & { code: string; name: string }) {
+        return apiJson('/api/photo-sms?action=bundle_save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(bundle),
+        });
+    },
+
+    async adminTopup(photographerId: string, credits: number, note?: string) {
+        return apiJson('/api/photo-sms?action=admin_topup', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ photographerId, credits, note }),
         });
     },
 };
