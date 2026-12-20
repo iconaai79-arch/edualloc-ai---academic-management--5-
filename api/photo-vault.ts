@@ -259,9 +259,11 @@ const signS3PresignedUrl = (
             }
         }
     }
-    queryParams.sort((a, b) => a[0].localeCompare(b[0]));
+    // AWS SigV4 requires strict UTF-8 / ASCII code-point sorting (NOT localeCompare, which sorts 'r' before 'X')
     const canonicalQuery = queryParams
-        .map(([k, v]) => `${encodeRfc3986(k)}=${encodeRfc3986(v)}`)
+        .map(([k, v]): [string, string] => [encodeRfc3986(k), encodeRfc3986(v)])
+        .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0))
+        .map(([k, v]) => `${k}=${v}`)
         .join('&');
 
     const canonicalRequest = [
