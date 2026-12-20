@@ -1214,6 +1214,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             try {
                 await client.query('BEGIN');
 
+                // Idempotency: if server reconciliation already activated this exact M-Pesa paymentRef, return it cleanly
+                const cleanPayRef = paymentRef ? String(paymentRef).trim() : '';
+                if (paymentMethod === 'mpesa' && cleanPayRef) {
+                    const existingSub = await client.query(
+                        `SELECT * FROM public.photo_vault_subscriptions
+                         WHERE photographer_id = $1 AND payment_ref = $2 AND status = 'active'
+                         ORDER BY created_at DESC LIMIT 1`,
+                        [photographerId, cleanPayRef]
+                    );
+                    if (existingSub.rows[0]) {
+                        await client.query('COMMIT');
+                        return res.status(200).json({ subscription: existingSub.rows[0], plan, alreadyActivated: true });
+                    }
+                }
+
                 if (paymentMethod === 'wallet' && amountKes > 0) {
                     const phRes = await client.query(
                         `SELECT available_balance FROM public.photo_photographers WHERE id = $1 FOR UPDATE`,

@@ -10,6 +10,7 @@ export async function payWithMpesaStk(params: {
     reference: string;
     description: string;
     payerName?: string;
+    metadata?: Record<string, any>;
     onStatus?: (msg: string) => void;
 }): Promise<string> {
     const { apiService } = await import('./apiService');
@@ -19,7 +20,7 @@ export async function payWithMpesaStk(params: {
         accountReference: params.reference.slice(0, 12),
         transactionDesc: params.description.slice(0, 60),
         payerName: params.payerName,
-        metadata: { type: 'photo_vault', reference: params.reference },
+        metadata: { type: 'photo_vault', reference: params.reference, ...(params.metadata || {}) },
     });
     const reqId = stk?.CheckoutRequestID || stk?.checkoutRequestId || stk?.requestId || stk?.MerchantRequestID;
     if (!reqId) throw new Error(stk?.message || stk?.error || 'Could not send the M-Pesa prompt. Check the phone number and try again.');

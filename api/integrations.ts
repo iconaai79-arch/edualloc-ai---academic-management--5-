@@ -4542,6 +4542,67 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 } catch (_) {}
             }
 
+            // 2.5 Auto-grant Studio Cloud Vault subscription when a Vault M-Pesa/NCBA payment confirms
+            if (meta?.type === 'photo_vault_subscribe' && meta?.photographerId && meta?.planId && pool) {
+                try {
+                    const pId = String(meta.photographerId).trim();
+                    const plId = String(meta.planId).trim();
+                    const cycle = meta.billingCycle === 'annual' ? 'annual' : 'monthly';
+                    const payRef = String(txn.receipt_number || txn.transaction_id || txn.checkout_request_id || txnPrimaryId || '').trim();
+                    const existingSub = payRef
+                        ? await pool.query(
+                            `SELECT id FROM public.photo_vault_subscriptions WHERE photographer_id = $1 AND payment_ref = $2 LIMIT 1`,
+                            [pId, payRef]
+                        ).catch(() => ({ rows: [] }))
+                        : { rows: [] };
+
+                    if (!existingSub.rows?.length) {
+                        const planRes = await pool.query(`SELECT * FROM public.photo_vault_plans WHERE id = $1 LIMIT 1`, [plId]).catch(() => ({ rows: [] }));
+                        const plan = planRes.rows?.[0];
+                        if (plan) {
+                            const durationDays = cycle === 'annual' ? 365 : 30;
+                            const startsAt = new Date();
+                            const expiresAt = new Date(startsAt.getTime() + durationDays * 86400000);
+                            const graceUntil = new Date(expiresAt.getTime() + 14 * 86400000);
+                            await pool.query(
+                                `UPDATE public.photo_vault_subscriptions
+                                 SET status = 'cancelled', updated_at = NOW()
+                                 WHERE photographer_id = $1 AND status IN ('active', 'grace')`,
+                                [pId]
+                            );
+                            await pool.query(
+                                `INSERT INTO public.photo_vault_subscriptions
+                                    (photographer_id, plan_id, billing_cycle, amount_kes, quota_gb, status, auto_renew_from_wallet, payment_method, payment_ref, starts_at, expires_at, grace_until)
+                                 VALUES ($1,$2,$3,$4,$5,'active',FALSE,'mpesa',$6,$7,$8,$9)`,
+                                [
+                                    pId,
+                                    plan.id,
+                                    cycle,
+                                    amt || Number(cycle === 'annual' ? plan.annual_price_kes : plan.monthly_price_kes),
+                                    Number(plan.quota_gb),
+                                    payRef || `MPESA-${Date.now()}`,
+                                    startsAt.toISOString(),
+                                    expiresAt.toISOString(),
+                                    graceUntil.toISOString(),
+                                ]
+                            );
+                            console.log(`[Reconcile] Auto-granted Studio Cloud Vault (${plan.name}, ${plan.quota_gb} GB) to photographer ${pId} (ref: ${payRef})`);
+                        }
+                    }
+
+                    const doneMeta = { ...meta, reconciled: true, reconciled_at: new Date().toISOString() };
+                    if (supabase && txnPrimaryId) {
+                        await supabase.from(table).update({ metadata: doneMeta }).eq('id', txnPrimaryId).catch(() => {});
+                    }
+                    if (txnPrimaryId) {
+                        await pool.query(`UPDATE public.${table} SET metadata = $1::jsonb WHERE id = $2`, [JSON.stringify(doneMeta), txnPrimaryId]).catch(() => {});
+                    }
+                    return;
+                } catch (vaultErr) {
+                    console.error('[Reconcile] Studio Cloud Vault auto-grant error:', vaultErr);
+                }
+            }
+
             // 3. Final Safeguard: Check if a receipt already exists for this transaction
             // Receipts are only created AFTER a successful balance increment.
             let existingReceipt: any = null;

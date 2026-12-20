@@ -126,13 +126,20 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
         if (selectedFolder) loadFiles(selectedFolder);
     }, [selectedFolder, loadFiles]);
 
-    const handleSubscribe = async (plan: PhotoVaultPlan, method: 'wallet' | 'mpesa') => {
+    const handleSubscribe = async (plan: PhotoVaultPlan, method: 'wallet' | 'mpesa' | 'mpesa_code') => {
         const price = billingCycle === 'annual' ? plan.annualPriceKes : plan.monthlyPriceKes;
         let paymentRef: string | undefined;
 
         setSubscribingId(plan.id);
         try {
-            if (method === 'mpesa') {
+            if (method === 'mpesa_code') {
+                const code = window.prompt(
+                    `Already paid ${fmt(price)} for ${plan.name} (${billingCycle}) via M-Pesa? Enter your M-Pesa receipt code (e.g. UCK7A1B2C3) to activate your storage immediately:`,
+                    ''
+                );
+                if (!code || !code.trim()) return;
+                paymentRef = code.trim().toUpperCase();
+            } else if (method === 'mpesa') {
                 const phone = window.prompt(
                     `Pay ${fmt(price)} for ${plan.name} (${billingCycle}). Enter the M-Pesa number to receive the payment prompt:`,
                     photographer.mpesaPhoneNumber || photographer.phoneNumber || ''
@@ -144,6 +151,12 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                     reference: `VAULT${plan.code.replace(/[^a-z0-9]/gi, '').slice(0, 7).toUpperCase()}`,
                     description: `Cloud Vault ${plan.name} (${billingCycle})`,
                     payerName: photographer.displayName,
+                    metadata: {
+                        type: 'photo_vault_subscribe',
+                        photographerId: photographer.id,
+                        planId: plan.id,
+                        billingCycle,
+                    },
                     onStatus: setStkStatus,
                 });
             } else {
@@ -157,7 +170,7 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                 photographerId: photographer.id,
                 planId: plan.id,
                 billingCycle,
-                paymentMethod: method,
+                paymentMethod: method === 'mpesa_code' ? 'mpesa' : method,
                 paymentRef,
                 autoRenewFromWallet: method === 'wallet',
             });
@@ -367,13 +380,22 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                                         {isCurrent ? 'Current Plan' : subscribingId === plan.id ? 'Activating...' : 'Pay from Studio Wallet'}
                                     </button>
                                     {!isCurrent && (
-                                        <button
-                                            disabled={subscribingId === plan.id}
-                                            onClick={() => handleSubscribe(plan, 'mpesa')}
-                                            className="w-full py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-black uppercase tracking-wider disabled:opacity-50"
-                                        >
-                                            Pay via M-Pesa (STK Push)
-                                        </button>
+                                        <>
+                                            <button
+                                                disabled={subscribingId === plan.id}
+                                                onClick={() => handleSubscribe(plan, 'mpesa')}
+                                                className="w-full py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-black uppercase tracking-wider disabled:opacity-50"
+                                            >
+                                                Pay via M-Pesa (STK Push)
+                                            </button>
+                                            <button
+                                                disabled={subscribingId === plan.id}
+                                                onClick={() => handleSubscribe(plan, 'mpesa_code')}
+                                                className="w-full py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-[10px] font-bold uppercase tracking-wider disabled:opacity-50"
+                                            >
+                                                Already Paid? Enter M-Pesa Code
+                                            </button>
+                                        </>
                                     )}
                                 </div>
                             </div>
