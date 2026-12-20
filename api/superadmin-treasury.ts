@@ -211,16 +211,16 @@ const loadAllTreasuryData = async (pool: any) => {
             pool,
             `SELECT rcl.*, i.name AS institution_name, u.name AS agent_name
              FROM public.retail_commission_ledger rcl
-             LEFT JOIN public.institutions i ON i.id::text = COALESCE(rcl.institution_id, rcl."institutionId")::text
-             LEFT JOIN public.users u ON u.id::text = COALESCE(rcl.agent_id, rcl."agentId")::text
-             ORDER BY COALESCE(rcl.created_at, rcl."createdAt") DESC
+             LEFT JOIN public.institutions i ON i.id::text = COALESCE(to_jsonb(rcl)->>'institution_id', to_jsonb(rcl)->>'institutionId')
+             LEFT JOIN public.users u ON u.id::text = COALESCE(to_jsonb(rcl)->>'agent_id', to_jsonb(rcl)->>'agentId')
+             ORDER BY COALESCE(to_jsonb(rcl)->>'created_at', to_jsonb(rcl)->>'createdAt') DESC NULLS LAST
              LIMIT 1000`
         ),
         safeQuery(
             pool,
             `SELECT cwr.*
              FROM public.commission_withdrawal_requests cwr
-             ORDER BY COALESCE(cwr.created_at, cwr."createdAt") DESC
+             ORDER BY COALESCE(to_jsonb(cwr)->>'created_at', to_jsonb(cwr)->>'createdAt') DESC NULLS LAST
              LIMIT 500`
         ),
     ]);
