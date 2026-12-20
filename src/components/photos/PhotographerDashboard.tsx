@@ -26,6 +26,8 @@ import { PhotographerBrandingTab } from './PhotographerBrandingTab';
 import { PhotographerPrintsTab } from './PhotographerPrintsTab';
 import { PhotographerVaultTab } from './PhotographerVaultTab';
 import { PhotographerSmsTab } from './PhotographerSmsTab';
+import { PhotographerTeamTab } from './PhotographerTeamTab';
+import { photoTeamService, type StaffContext, type StudioTabKey } from '../../services/photoTeamService';
 import { PrintStudioDashboard } from './PrintStudioDashboard';
 import { PhotoApertureLoader } from './PhotoApertureLoader';
 
@@ -70,7 +72,8 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
         isOverride: boolean;
     } | null>(null);
     const [loading, setLoading] = useState(true);
-    const [tab, setTab] = useState<'events' | 'vault' | 'sms' | 'prints' | 'bookings' | 'clients' | 'packages' | 'branding' | 'sales' | 'withdrawals'>('events');
+    const [tab, setTab] = useState<StudioTabKey>('events');
+    const [staffContext, setStaffContext] = useState<StaffContext | null>(null);
     const [archivingEventId, setArchivingEventId] = useState<string | null>(null);
     const [showPrintStudioPortal, setShowPrintStudioPortal] = useState<boolean>(() => {
         if (typeof window === 'undefined') return false;
@@ -165,17 +168,39 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
     const loadAll = useCallback(async () => {
         setLoading(true);
         try {
-            const [s, ph] = await Promise.all([
+            // Auto-accept ?staff_invite=... token when signed in
+            if (typeof window !== 'undefined') {
+                const params = new URLSearchParams(window.location.search);
+                const inviteTok = params.get('staff_invite');
+                if (inviteTok && currentUser?.id) {
+                    try {
+                        await photoTeamService.acceptInvite(inviteTok, currentUser.id);
+                        params.delete('staff_invite');
+                        const nextQs = params.toString();
+                        window.history.replaceState({}, '', `${window.location.pathname}${nextQs ? `?${nextQs}` : ''}`);
+                        flash('ok', 'Welcome to the studio team! Your staff access is now active.');
+                    } catch (invErr: any) {
+                        flash('err', invErr?.message || 'Could not accept staff invite.');
+                    }
+                }
+            }
+
+            const [s, ph, sc] = await Promise.all([
                 photoMarketplaceService.getSettings(),
                 photoMarketplaceService.getMyPhotographer(currentUser.id),
+                photoTeamService.getMyAccess(currentUser.id).catch(() => null),
             ]);
             setSettings(s);
             setPhotographer(ph);
+            setStaffContext(sc);
+            if (sc && !sc.isOwner && sc.allowedTabs.length > 0) {
+                setTab(prev => (sc.allowedTabs.includes(prev) ? prev : sc.allowedTabs[0]));
+            }
             if (ph) {
                 const [evs, ords, wds, stor] = await Promise.all([
                     photoMarketplaceService.listMyEvents(ph.id),
-                    photoMarketplaceService.listMyOrders(ph.id),
-                    photoMarketplaceService.listMyWithdrawals(ph.id),
+                    sc && !sc.canViewSales ? Promise.resolve([]) : photoMarketplaceService.listMyOrders(ph.id),
+                    sc && !sc.canWithdraw ? Promise.resolve([]) : photoMarketplaceService.listMyWithdrawals(ph.id),
                     photoMarketplaceService.getMyStorage(ph.id).catch(() => null),
                 ]);
                 setEvents(evs);
@@ -445,7 +470,10 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                                     {photographer.verificationStatus === 'verified' ? 'Verified' : photographer.verificationStatus}
                                 </span>
                             </div>
-                            <p className="text-[11px] text-slate-500 truncate">Photo Studio · Commission {effectiveCommission}%</p>
+                            <p className="text-[11px] text-slate-500 truncate">
+                                Photo Studio · Commission {effectiveCommission}%
+                                {staffContext && !staffContext.isOwner ? ` · Staff: ${staffContext.roleLabel}` : ''}
+                            </p>
                         </div>
                     </div>
                     <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -461,14 +489,18 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                             title="Open Print Studio / Photo Lab Partner Portal">
                             Print Lab
                         </button>
-                        <button onClick={() => setShowWithdraw(true)}
-                            className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-wider">
-                            <Wallet className="w-4 h-4" /> Withdraw
-                        </button>
-                        <button onClick={() => setShowCreateEvent(true)}
-                            className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] sm:text-xs font-black uppercase tracking-wider">
-                            <Plus className="w-4 h-4" /> <span className="hidden sm:inline">New Event</span>
-                        </button>
+                        {(staffContext?.canWithdraw ?? true) && (
+                            <button onClick={() => setShowWithdraw(true)}
+                                className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-wider">
+                                <Wallet className="w-4 h-4" /> Withdraw
+                            </button>
+                        )}
+                        {(staffContext ? staffContext.allowedTabs.includes('events') : true) && (
+                            <button onClick={() => setShowCreateEvent(true)}
+                                className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] sm:text-xs font-black uppercase tracking-wider">
+                                <Plus className="w-4 h-4" /> <span className="hidden sm:inline">New Event</span>
+                            </button>
+                        )}
                         <button onClick={() => loadAll()} title="Refresh" className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50">
                             <RefreshCw className="w-4 h-4 text-slate-500" />
                         </button>
@@ -489,28 +521,32 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                 </div>
             )}
 
-            {/* Wallet Summary Cards */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-                <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Available</p>
-                    <p className="text-base sm:text-xl font-black text-emerald-600 mt-1">{fmt(photographer.availableBalance)}</p>
-                    <button onClick={() => setShowWithdraw(true)} className="sm:hidden mt-2 w-full py-1.5 rounded-lg bg-emerald-600 text-white text-[10px] font-black uppercase">
-                        Withdraw M-Pesa
-                    </button>
+            {/* Wallet Summary Cards (Owner & Manager only) */}
+            {(staffContext?.canViewSales ?? true) && (
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                    <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Available</p>
+                        <p className="text-base sm:text-xl font-black text-emerald-600 mt-1">{fmt(photographer.availableBalance)}</p>
+                        {(staffContext?.canWithdraw ?? true) && (
+                            <button onClick={() => setShowWithdraw(true)} className="sm:hidden mt-2 w-full py-1.5 rounded-lg bg-emerald-600 text-white text-[10px] font-black uppercase">
+                                Withdraw M-Pesa
+                            </button>
+                        )}
+                    </div>
+                    <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Pending Hold ({settings.payoutHoldHours}h)</p>
+                        <p className="text-base sm:text-xl font-black text-amber-600 mt-1">{fmt(photographer.pendingBalance)}</p>
+                    </div>
+                    <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Total Earned</p>
+                        <p className="text-base sm:text-xl font-black text-slate-900 dark:text-white mt-1">{fmt(photographer.totalEarned)}</p>
+                    </div>
+                    <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Withdrawn</p>
+                        <p className="text-base sm:text-xl font-black text-indigo-600 mt-1">{fmt(photographer.totalWithdrawn)}</p>
+                    </div>
                 </div>
-                <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Pending Hold ({settings.payoutHoldHours}h)</p>
-                    <p className="text-base sm:text-xl font-black text-amber-600 mt-1">{fmt(photographer.pendingBalance)}</p>
-                </div>
-                <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Total Earned</p>
-                    <p className="text-base sm:text-xl font-black text-slate-900 dark:text-white mt-1">{fmt(photographer.totalEarned)}</p>
-                </div>
-                <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Withdrawn</p>
-                    <p className="text-base sm:text-xl font-black text-indigo-600 mt-1">{fmt(photographer.totalWithdrawn)}</p>
-                </div>
-            </div>
+            )}
 
             {/* Smart Storage & Sales-Tier Quota Bar */}
             {myStorage && (() => {
@@ -561,9 +597,11 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                 );
             })()}
 
-            {/* Desktop Horizontal Tabs (mobile uses fixed Android bottom nav bar below) */}
+            {/* Desktop Horizontal Tabs (role-gated; mobile uses fixed Android bottom nav bar below) */}
             <div className="hidden sm:flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
-                {(['events', 'vault', 'sms', 'prints', 'bookings', 'clients', 'packages', 'branding', 'sales', 'withdrawals'] as const).map(k => (
+                {(['events', 'vault', 'sms', 'team', 'prints', 'bookings', 'clients', 'packages', 'branding', 'sales', 'withdrawals'] as const)
+                    .filter(k => !staffContext || staffContext.allowedTabs.includes(k))
+                    .map(k => (
                     <button key={k} onClick={() => { setTab(k); if (k !== 'events') setSelectedEvent(null); }}
                         className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider ${
                             tab === k ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -571,6 +609,7 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                         {k === 'events' ? `My Events (${events.length})`
                             : k === 'vault' ? 'Cloud Vault'
                             : k === 'sms' ? 'Studio SMS'
+                            : k === 'team' ? 'Team & Roles'
                             : k === 'prints' ? 'Prints & Frames'
                             : k === 'bookings' ? 'Bookings & Invoices'
                             : k === 'clients' ? 'Clients CRM'
@@ -582,14 +621,27 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                 ))}
             </div>
 
-            {/* Mobile sub-tab switcher for Studio (Branding / Packages / Prints / Cloud Vault / SMS) and Wallet (Sales / Withdrawals) */}
-            {(tab === 'branding' || tab === 'packages' || tab === 'prints' || tab === 'vault' || tab === 'sms') && (
-                <div className="sm:hidden flex gap-1.5">
-                    <button onClick={() => setTab('vault')} className={`flex-1 py-2 rounded-xl text-[10px] font-black uppercase ${tab === 'vault' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Vault</button>
-                    <button onClick={() => setTab('sms')} className={`flex-1 py-2 rounded-xl text-[10px] font-black uppercase ${tab === 'sms' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>SMS</button>
-                    <button onClick={() => setTab('branding')} className={`flex-1 py-2 rounded-xl text-[10px] font-black uppercase ${tab === 'branding' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Brand</button>
-                    <button onClick={() => setTab('prints')} className={`flex-1 py-2 rounded-xl text-[10px] font-black uppercase ${tab === 'prints' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Prints</button>
-                    <button onClick={() => setTab('packages')} className={`flex-1 py-2 rounded-xl text-[10px] font-black uppercase ${tab === 'packages' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Packs</button>
+            {/* Mobile sub-tab switcher for Studio (Vault / SMS / Team / Branding / Prints / Packages) */}
+            {(tab === 'branding' || tab === 'packages' || tab === 'prints' || tab === 'vault' || tab === 'sms' || tab === 'team') && (
+                <div className="sm:hidden flex flex-wrap gap-1.5">
+                    {(!staffContext || staffContext.allowedTabs.includes('vault')) && (
+                        <button onClick={() => setTab('vault')} className={`flex-1 py-2 rounded-xl text-[10px] font-black uppercase ${tab === 'vault' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Vault</button>
+                    )}
+                    {(!staffContext || staffContext.allowedTabs.includes('sms')) && (
+                        <button onClick={() => setTab('sms')} className={`flex-1 py-2 rounded-xl text-[10px] font-black uppercase ${tab === 'sms' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>SMS</button>
+                    )}
+                    {(!staffContext || staffContext.allowedTabs.includes('team')) && (
+                        <button onClick={() => setTab('team')} className={`flex-1 py-2 rounded-xl text-[10px] font-black uppercase ${tab === 'team' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Team</button>
+                    )}
+                    {(!staffContext || staffContext.allowedTabs.includes('branding')) && (
+                        <button onClick={() => setTab('branding')} className={`flex-1 py-2 rounded-xl text-[10px] font-black uppercase ${tab === 'branding' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Brand</button>
+                    )}
+                    {(!staffContext || staffContext.allowedTabs.includes('prints')) && (
+                        <button onClick={() => setTab('prints')} className={`flex-1 py-2 rounded-xl text-[10px] font-black uppercase ${tab === 'prints' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Prints</button>
+                    )}
+                    {(!staffContext || staffContext.allowedTabs.includes('packages')) && (
+                        <button onClick={() => setTab('packages')} className={`flex-1 py-2 rounded-xl text-[10px] font-black uppercase ${tab === 'packages' ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-900 border'}`}>Packs</button>
+                    )}
                 </div>
             )}
             {(tab === 'sales' || tab === 'withdrawals') && (
@@ -612,6 +664,15 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                     photographer={photographer}
                     onFlash={flash}
                     onWalletChanged={() => loadAll()}
+                />
+            )}
+
+            {tab === 'team' && (staffContext?.canManageTeam ?? true) && (
+                <PhotographerTeamTab
+                    photographer={photographer}
+                    currentUserId={currentUser.id}
+                    staffContext={staffContext}
+                    onFlash={flash}
                 />
             )}
 
@@ -1067,32 +1128,39 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
 
             </div>
 
-            {/* Android-Style Fixed Bottom Navigation Bar (Mobile) */}
-            <nav className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 grid grid-cols-5 gap-1 shadow-2xl">
-                {([
-                    { key: 'events', label: 'Events', icon: Camera },
-                    { key: 'bookings', label: 'Bookings', icon: Calendar },
-                    { key: 'clients', label: 'Clients', icon: Users },
-                    { key: 'branding', label: 'Studio', icon: Palette },
-                    { key: 'sales', label: 'Wallet', icon: Wallet },
-                ] as const).map(item => {
-                    const Icon = item.icon;
-                    const active = tab === item.key || (item.key === 'branding' && (tab === 'packages' || tab === 'prints' || tab === 'vault' || tab === 'sms')) || (item.key === 'sales' && tab === 'withdrawals');
-                    return (
-                        <button
-                            key={item.key}
-                            type="button"
-                            onClick={() => { setTab(item.key); if (item.key !== 'events') setSelectedEvent(null); }}
-                            className={`flex flex-col items-center justify-center py-1.5 rounded-xl transition-all ${
-                                active ? 'text-indigo-600 bg-indigo-50 dark:bg-indigo-950/60 font-black' : 'text-slate-500 font-semibold'
-                            }`}
-                        >
-                            <Icon className="w-5 h-5" />
-                            <span className="text-[10px] mt-0.5">{item.label}</span>
-                        </button>
-                    );
-                })}
-            </nav>
+            {/* Android-Style Fixed Bottom Navigation Bar (Mobile, role-gated) */}
+            {(() => {
+                const studioSubTabs: StudioTabKey[] = ['vault', 'sms', 'team', 'branding', 'prints', 'packages'];
+                const firstStudioTab = studioSubTabs.find(t => !staffContext || staffContext.allowedTabs.includes(t));
+                const navItems = ([
+                    { key: 'events' as StudioTabKey, target: 'events' as StudioTabKey, label: 'Events', icon: Camera, show: !staffContext || staffContext.allowedTabs.includes('events') },
+                    { key: 'bookings' as StudioTabKey, target: 'bookings' as StudioTabKey, label: 'Bookings', icon: Calendar, show: !staffContext || staffContext.allowedTabs.includes('bookings') },
+                    { key: 'clients' as StudioTabKey, target: 'clients' as StudioTabKey, label: 'Clients', icon: Users, show: !staffContext || staffContext.allowedTabs.includes('clients') },
+                    { key: 'branding' as StudioTabKey, target: firstStudioTab || 'branding', label: 'Studio', icon: Palette, show: Boolean(firstStudioTab) },
+                    { key: 'sales' as StudioTabKey, target: 'sales' as StudioTabKey, label: 'Wallet', icon: Wallet, show: staffContext?.canViewSales ?? true },
+                ]).filter(i => i.show);
+                return (
+                    <nav className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 flex gap-1 shadow-2xl">
+                        {navItems.map(item => {
+                            const Icon = item.icon;
+                            const active = tab === item.key || (item.key === 'branding' && studioSubTabs.includes(tab)) || (item.key === 'sales' && tab === 'withdrawals');
+                            return (
+                                <button
+                                    key={item.key}
+                                    type="button"
+                                    onClick={() => { setTab(item.target); if (item.target !== 'events') setSelectedEvent(null); }}
+                                    className={`flex-1 flex flex-col items-center justify-center py-1.5 rounded-xl transition-all ${
+                                        active ? 'text-indigo-600 bg-indigo-50 dark:bg-indigo-950/60 font-black' : 'text-slate-500 font-semibold'
+                                    }`}
+                                >
+                                    <Icon className="w-5 h-5" />
+                                    <span className="text-[10px] mt-0.5">{item.label}</span>
+                                </button>
+                            );
+                        })}
+                    </nav>
+                );
+            })()}
         </div>
     );
 };

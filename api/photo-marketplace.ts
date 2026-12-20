@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { verifySessionToken } from './_sessionAuth';
 import { trySendAutoStudioSms } from './_photoSmsHelper';
+import { resolveStudioAccess } from './_photoTeamAuth';
 
 let _pgPool: any = null;
 let _schemaChecked = false;
@@ -1169,9 +1170,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         // =====================================================================
         if (action === 'photographer_me') {
             const { userId } = getCaller(req);
-            if (!userId) return res.status(200).json({ photographer: null });
-            const r = await pool.query(`SELECT * FROM public.photo_photographers WHERE user_id = $1 LIMIT 1`, [userId]);
-            return res.status(200).json({ photographer: r.rows[0] || null });
+            if (!userId) return res.status(200).json({ photographer: null, staffContext: null });
+            const access = await resolveStudioAccess(pool, userId);
+            return res.status(200).json({
+                photographer: access?.photographer || null,
+                staffContext: access?.staffContext || null,
+            });
         }
 
         if (action === 'photographer_register' && req.method === 'POST') {
@@ -1322,6 +1326,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
         if (action === 'withdraw_request' && req.method === 'POST') {
             const { photographerId, amount } = req.body || {};
+            const { userId: callerUserId } = getCaller(req);
+            if (callerUserId) {
+                const access = await resolveStudioAccess(pool, callerUserId);
+                if (!access || access.photographer.id !== photographerId || !access.staffContext.canWithdraw) {
+                    return res.status(403).json({ error: 'Only the Studio Owner can request M-Pesa withdrawals.' });
+                }
+            }
             const amt = round2(Number(amount || 0));
             if (!(amt > 0)) return res.status(400).json({ error: 'Enter a valid withdrawal amount.' });
 
