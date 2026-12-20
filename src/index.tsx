@@ -1,9 +1,41 @@
 
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import ReactDOM from 'react-dom/client';
-import { App } from './components/App';
 import { ToastProvider } from './services/ToastContext';
 import '../index.css';
+
+const App = lazy(() => import('./components/App').then(m => ({ default: m.App })));
+const PublicVaultGalleryView = lazy(() =>
+  import('./components/public/PublicVaultGalleryView').then(m => ({ default: m.PublicVaultGalleryView }))
+);
+
+// Fast-path detection for standalone Client Delivery Vault links (?view=vault&slug=... or /vault/:slug)
+// Bypasses loading the full ERP App bundle and prefetches the gallery API immediately in parallel with JS hydration.
+const detectDirectVaultSlug = (): string | null => {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  const path = window.location.pathname;
+  const isVault = params.get('view') === 'vault' || /^\/vault\/.+/i.test(path);
+  if (!isVault) return null;
+  const pathSlug = /^\/vault\//i.test(path)
+    ? decodeURIComponent(path.replace(/^\/vault\//i, '').replace(/\/$/, ''))
+    : null;
+  const slug = (params.get('slug') || pathSlug || '').trim();
+  return slug || null;
+};
+
+const directVaultSlug = detectDirectVaultSlug();
+if (directVaultSlug && typeof window !== 'undefined') {
+  (window as any).__vaultGalleryPrefetch = {
+    slug: directVaultSlug,
+    promise: fetch(`/api/photo-vault?action=public_gallery&slug=${encodeURIComponent(directVaultSlug)}`)
+      .then(async (r) => {
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d?.error || `Request failed (${r.status})`);
+        return d;
+      }),
+  };
+}
 
 // Suppress sensitive info and non-essential logs
 declare global {
@@ -161,7 +193,28 @@ ReactDOM.createRoot(rootElement).render(
   <React.StrictMode>
     <GlobalErrorBoundary>
       <ToastProvider>
-        <App />
+        {directVaultSlug ? (
+          <Suspense
+            fallback={
+              <div className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 gap-3">
+                <div className="w-10 h-10 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+                <p className="text-xs font-black uppercase tracking-widest text-indigo-300">Opening Studio Delivery Gallery...</p>
+              </div>
+            }
+          >
+            <PublicVaultGalleryView slug={directVaultSlug} />
+          </Suspense>
+        ) : (
+          <Suspense
+            fallback={
+              <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+                <div className="w-10 h-10 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+              </div>
+            }
+          >
+            <App />
+          </Suspense>
+        )}
       </ToastProvider>
     </GlobalErrorBoundary>
   </React.StrictMode>

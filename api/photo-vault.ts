@@ -418,15 +418,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const pool = await getPgPool();
     if (!pool) return res.status(503).json({ error: 'Database unavailable' });
 
-    try {
-        await ensureVaultTables(pool);
-    } catch (err: any) {
-        console.error('[api/photo-vault] Schema init error:', err);
-        return res.status(500).json({ error: err?.message || 'Vault schema initialization failed' });
-    }
-
     const action = String(req.query.action || req.body?.action || '').trim();
     const s3Cfg = getVaultS3Config();
+
+    // Fast path: skip heavy DDL schema checks on read-only public gallery requests
+    // (if tables don't exist yet on a brand-new DB, the query catch below falls back to ensureVaultTables)
+    if (!(req.method === 'GET' && action === 'public_gallery')) {
+        try {
+            await ensureVaultTables(pool);
+        } catch (err: any) {
+            console.error('[api/photo-vault] Schema init error:', err);
+            return res.status(500).json({ error: err?.message || 'Vault schema initialization failed' });
+        }
+    }
 
     try {
         // -------------------------------------------------------------------
@@ -540,23 +544,54 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const pin = String(req.query.pin || '').trim();
             if (!slug) return res.status(400).json({ error: 'slug is required' });
 
-            const { rows: fRows } = await pool.query(
-                `SELECT f.*, ph.display_name, ph.business_name, ph.logo_url, ph.accent_color, ph.phone_number
-                 FROM public.photo_vault_folders f
-                 JOIN public.photo_photographers ph ON ph.id = f.photographer_id
-                 WHERE f.share_slug = $1 AND f.is_shared = TRUE
-                 LIMIT 1`,
-                [slug]
-            );
+            let fRows: any[] = [];
+            try {
+                const q = await pool.query(
+                    `SELECT f.*, ph.display_name, ph.business_name, ph.logo_url, ph.accent_color, ph.phone_number
+                     FROM public.photo_vault_folders f
+                     JOIN public.photo_photographers ph ON ph.id = f.photographer_id
+                     WHERE f.share_slug = $1 AND f.is_shared = TRUE
+                     LIMIT 1`,
+                    [slug]
+                );
+                fRows = q.rows || [];
+            } catch (err: any) {
+                if (err?.code === '42P01') {
+                    await ensureVaultTables(pool);
+                    const q = await pool.query(
+                        `SELECT f.*, ph.display_name, ph.business_name, ph.logo_url, ph.accent_color, ph.phone_number
+                         FROM public.photo_vault_folders f
+                         JOIN public.photo_photographers ph ON ph.id = f.photographer_id
+                         WHERE f.share_slug = $1 AND f.is_shared = TRUE
+                         LIMIT 1`,
+                        [slug]
+                    );
+                    fRows = q.rows || [];
+                } else {
+                    throw err;
+                }
+            }
             const folder = fRows[0];
             if (!folder) return res.status(404).json({ error: 'Gallery not found or sharing is disabled.' });
 
-            const sub = await getActiveVaultSubscription(pool, folder.photographer_id);
+            const needsPin = Boolean(folder.access_pin && folder.access_pin !== pin);
+            const [sub, filesRes] = await Promise.all([
+                getActiveVaultSubscription(pool, folder.photographer_id),
+                needsPin
+                    ? Promise.resolve({ rows: [] })
+                    : pool.query(
+                        `SELECT id, file_name, content_type, size_bytes, storage_provider, storage_key, is_raw, is_client_favorite, client_note, created_at
+                         FROM public.photo_vault_files WHERE folder_id = $1 ORDER BY created_at ASC`,
+                        [folder.id]
+                    ),
+            ]);
+
             if (!sub || sub.status === 'suspended') {
                 return res.status(403).json({ error: 'This studio gallery is currently paused. Please contact your photographer.' });
             }
 
-            if (folder.access_pin && folder.access_pin !== pin) {
+            if (needsPin) {
+                res.setHeader('Cache-Control', 'private, max-age=15, stale-while-revalidate=60');
                 return res.status(200).json({
                     requiresPin: true,
                     folder: {
@@ -570,15 +605,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 });
             }
 
-            const { rows: files } = await pool.query(
-                `SELECT id, file_name, content_type, size_bytes, storage_provider, storage_key, is_raw, is_client_favorite, client_note, created_at
-                 FROM public.photo_vault_files WHERE folder_id = $1 ORDER BY created_at ASC`,
-                [folder.id]
-            );
-
+            const files = filesRes.rows || [];
             const unlockFeeKes = Number(folder.unlock_fee_kes || 0);
             const isPaymentUnlocked = unlockFeeKes <= 0 || Boolean(folder.is_payment_unlocked);
 
+            res.setHeader('Cache-Control', 'private, max-age=15, stale-while-revalidate=60');
             return res.status(200).json({
                 requiresPin: false,
                 folder: {

@@ -1,5 +1,4 @@
 // Standalone Studio Cloud Vault service (resellable storage, separate from temporary Event Sales Storage)
-import { apiService } from './apiService';
 
 /**
  * Sends an M-Pesa STK Push using the platform's existing payment gateway and polls until
@@ -13,6 +12,7 @@ export async function payWithMpesaStk(params: {
     payerName?: string;
     onStatus?: (msg: string) => void;
 }): Promise<string> {
+    const { apiService } = await import('./apiService');
     const stk: any = await apiService.initiateMpesaStkPush({
         phoneNumber: params.phoneNumber,
         amount: Math.ceil(params.amount),
@@ -420,6 +420,18 @@ export const photoVaultService = {
     },
 
     async getPublicGallery(slug: string, pin?: string): Promise<any> {
+        if (!pin && typeof window !== 'undefined') {
+            const pref = (window as any).__vaultGalleryPrefetch;
+            if (pref && pref.slug === slug && pref.promise) {
+                delete (window as any).__vaultGalleryPrefetch;
+                try {
+                    const data = await pref.promise;
+                    if (data) return data;
+                } catch {
+                    // Fall through to normal fetch on prefetch error
+                }
+            }
+        }
         return vaultGet<any>('public_gallery', { slug, pin });
     },
 

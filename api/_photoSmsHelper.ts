@@ -67,13 +67,58 @@ export function renderSmsTemplate(tpl: string, vars: Record<string, string>): st
 }
 
 export async function getSmsConfig(pool: any) {
-    const { rows } = await pool.query(`SELECT sms_config FROM public.system_settings LIMIT 1`).catch(() => ({ rows: [] }));
-    const cfg = rows[0]?.sms_config;
-    if (!cfg) return null;
-    const userid = cfg.apiKey || cfg.api_key || cfg.username || cfg.userId || '';
-    const password = cfg.apiSecret || cfg.api_secret || cfg.password || '';
-    if (!userid || !password) return null;
-    return cfg;
+    const isPh = (v: any) => {
+        const s = String(v || '').trim();
+        return !s || s.toUpperCase().startsWith('YOUR_') || s.toUpperCase().includes('PLACEHOLDER') || s === '••••••••' || s === '********';
+    };
+
+    const extractValid = (raw: any) => {
+        if (!raw) return null;
+        let cfg = raw;
+        if (typeof cfg === 'string') {
+            try { cfg = JSON.parse(cfg); } catch { return null; }
+        }
+        if (!cfg || typeof cfg !== 'object') return null;
+        const userid = String(cfg.apiKey || cfg.api_key || cfg.username || cfg.userId || '').trim();
+        const password = String(cfg.apiSecret || cfg.api_secret || cfg.password || '').trim();
+        if (isPh(userid) || isPh(password)) return null;
+        return { ...cfg, apiKey: userid, apiSecret: password };
+    };
+
+    try {
+        const { rows } = await pool.query(
+            `SELECT * FROM public.system_settings ORDER BY updated_at DESC NULLS LAST LIMIT 10`
+        );
+        for (const row of rows || []) {
+            if (String(row?.id || '') === 'ping') continue;
+            const data = typeof row?.data === 'string'
+                ? (() => { try { return JSON.parse(row.data); } catch { return {}; } })()
+                : (row?.data || {});
+            const found =
+                extractValid(data?.smsConfig) ||
+                extractValid(data?.sms_config) ||
+                extractValid(row?.sms_config) ||
+                extractValid(row?.smsConfig);
+            if (found) return found;
+        }
+    } catch (err) {
+        console.warn('[api/_photoSmsHelper] getSmsConfig DB lookup failed:', err);
+    }
+
+    // Fallback to environment variables if configured
+    const envUser = String(process.env.SMS_API_KEY || process.env.ZETTATEL_USER_ID || '').trim();
+    const envPass = String(process.env.SMS_API_SECRET || process.env.ZETTATEL_PASSWORD || '').trim();
+    if (!isPh(envUser) && !isPh(envPass)) {
+        return {
+            provider: process.env.SMS_PROVIDER || 'Zettatel',
+            baseUrl: process.env.SMS_BASE_URL || '',
+            apiKey: envUser,
+            apiSecret: envPass,
+            fromNumber: process.env.SMS_SENDER_ID || process.env.ZETTATEL_SENDER_ID || 'EduAI',
+        };
+    }
+
+    return null;
 }
 
 export async function sendViaSmsGateway(

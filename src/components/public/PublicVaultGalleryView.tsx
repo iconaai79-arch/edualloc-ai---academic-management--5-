@@ -323,7 +323,7 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
                                 <div key={file.id} className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm flex flex-col">
                                     <div className="h-48 bg-slate-100 dark:bg-slate-800 flex items-center justify-center relative overflow-hidden">
                                         {isImg && (file.preview_url || file.download_url) ? (
-                                            <img src={file.preview_url || file.download_url} alt={file.file_name} className="w-full h-full object-cover" loading="lazy" />
+                                            <img src={file.preview_url || file.download_url} alt={file.file_name} className="w-full h-full object-cover" loading="lazy" decoding="async" />
                                         ) : (
                                             <div className="text-center space-y-2 p-4">
                                                 {file.is_raw ? (

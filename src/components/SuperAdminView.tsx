@@ -1167,6 +1167,41 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = (props: SuperAdminV
         }
     }, [companyDetails]);
 
+    // Hydrate full Super Admin integration settings (SMS, Email, M-Pesa, NCBA) directly from server with Super Admin auth
+    useEffect(() => {
+        if (String(currentUser?.role || '').toLowerCase() !== 'super_admin') return;
+        let cancelled = false;
+        (async () => {
+            try {
+                const token = await apiService.getAuthToken().catch(() => null);
+                if (!token || cancelled) return;
+                const resp = await fetch(`/api/system?action=getSettings&fresh=1&includeSecrets=1&_t=${Date.now()}`, {
+                    headers: { Authorization: `Bearer ${token}` },
+                });
+                if (!resp.ok || cancelled) return;
+                const full = await resp.json();
+                if (!full || typeof full !== 'object' || cancelled) return;
+                const sms = full.smsConfig || full.sms_config;
+                if (sms && typeof sms === 'object') {
+                    setLocalSmsConfig(prev => ({ ...prev, ...sms }));
+                }
+                const email = full.emailConfig || full.email_config;
+                if (email && typeof email === 'object') {
+                    setLocalEmailConfig(prev => ({ ...prev, ...email }));
+                }
+                const mpesa = full.mpesaConfig || full.mpesa_config;
+                if (mpesa && typeof mpesa === 'object') {
+                    setLocalMpesaConfig(prev => ({ ...prev, ...mpesa }));
+                }
+                const ncba = full.ncbaConfig || full.ncba_config;
+                if (ncba && typeof ncba === 'object') {
+                    setLocalNcbaConfig(prev => ({ ...prev, ...ncba }));
+                }
+            } catch (_) {}
+        })();
+        return () => { cancelled = true; };
+    }, [currentUser?.role, settingsSubTab]);
+
     const handleLocalImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, type: 'logo' | 'letterhead' | 'footer' | 'stamp') => {
         const file = e.target.files?.[0];
         if (!file) return;
@@ -6019,15 +6054,15 @@ Please change it after login.`;
                                             <label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5 ml-1">
                                                 {localSmsConfig.provider === 'Sematime' ? 'Account ID' : localSmsConfig.provider === 'Zettatel' ? 'User ID' : 'User ID / API Key'}
                                             </label>
-                                            <input type="text" value={localSmsConfig.apiKey} onChange={e => setLocalSmsConfig({ ...localSmsConfig, apiKey: e.target.value })} className="form-input h-10" />
+                                            <input type="text" autoComplete="off" value={localSmsConfig.apiKey || ''} onChange={e => setLocalSmsConfig({ ...localSmsConfig, apiKey: e.target.value })} className="form-input h-10" />
                                         </div>
                                         <div>
                                             <label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5 ml-1">
                                                 {localSmsConfig.provider === 'Sematime' ? 'Auth Token' : localSmsConfig.provider === 'Zettatel' ? 'Password' : 'API Password / Secret'}
                                             </label>
-                                            <input type="password" value={localSmsConfig.apiSecret} onChange={e => setLocalSmsConfig({ ...localSmsConfig, apiSecret: e.target.value })} className="form-input h-10" />
+                                            <input type="password" autoComplete="new-password" value={localSmsConfig.apiSecret || ''} onChange={e => setLocalSmsConfig({ ...localSmsConfig, apiSecret: e.target.value })} className="form-input h-10" />
                                         </div>
-                                        <div><label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5 ml-1">Sender ID / Shortcode</label><input type="text" value={localSmsConfig.fromNumber} onChange={e => setLocalSmsConfig({ ...localSmsConfig, fromNumber: e.target.value })} className="form-input h-10" /></div>
+                                        <div><label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5 ml-1">Sender ID / Shortcode</label><input type="text" value={localSmsConfig.fromNumber || ''} onChange={e => setLocalSmsConfig({ ...localSmsConfig, fromNumber: e.target.value })} className="form-input h-10" /></div>
 
                                         <div className="md:col-span-2 pt-4">
                                             <div className="flex justify-between items-center mb-3">

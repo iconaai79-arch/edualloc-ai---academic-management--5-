@@ -2146,6 +2146,51 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             return merged;
         };
 
+        const verifySuperAdminCaller = async (): Promise<boolean> => {
+            const rawAuth = String(req.headers.authorization || '').trim();
+            const bearer = rawAuth.replace(/^Bearer\s+/i, '').trim();
+            if (!bearer) return false;
+            if (bearer.startsWith('eduai_v1.')) {
+                const claims = verifySessionToken(bearer);
+                if (claims && String(claims.role || '').toLowerCase() === 'super_admin') return true;
+            }
+            if (process.env.REQUIRE_SIGNED_TOKENS !== 'true') {
+                if (
+                    bearer === 'temp_admin_bypass' ||
+                    bearer === 'u_super_admin' ||
+                    bearer === 'super_admin' ||
+                    bearer.startsWith('temp_superadmin_') ||
+                    bearer.startsWith('temp_admin_')
+                ) {
+                    return true;
+                }
+            }
+            if (supabase) {
+                const u = await getAuthUser(supabase, rawAuth);
+                if (u && String(u.role || '').toLowerCase() === 'super_admin') return true;
+            }
+            try {
+                let lookupId = bearer;
+                if (bearer.split('.').length === 3 && bearer.length > 20) {
+                    const payload = JSON.parse(Buffer.from(bearer.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
+                    if (payload?.email === 'super@app.com') return true;
+                    if (payload?.sub) lookupId = String(payload.sub);
+                }
+                if (lookupId) {
+                    const pool = await getPgPool();
+                    if (pool) {
+                        const rawId = lookupId.replace(/^u_/, '');
+                        const r = await pool.query(
+                            `SELECT role FROM public.users WHERE id = $1 OR id = $2 LIMIT 1`,
+                            [rawId, `u_${rawId}`]
+                        ).catch(() => null);
+                        if (r?.rows?.[0] && String(r.rows[0].role || '').toLowerCase() === 'super_admin') return true;
+                    }
+                }
+            } catch (_) {}
+            return false;
+        };
+
         if (req.method === 'GET') {
             if (action === 'checkEmail') {
                 const { email } = req.query;
@@ -2172,6 +2217,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             if (action === 'getSettings') {
                 try {
                     const bypassCache = req.query.fresh === '1' || req.query.fresh === 'true' || Boolean(req.query._t);
+                    const wantsSecrets = req.query.includeSecrets === '1' || req.query.includeSecrets === 'true';
+                    const allowSecrets = wantsSecrets ? await verifySuperAdminCaller() : false;
+                    const formatSettings = (data: any) => (allowSecrets ? data : sanitizeSettingsForPublicResponse(data));
                     const cachedNcba = _cachedSettings?.data?.ncba_config || _cachedSettings?.data?.ncbaConfig;
                     const isPhVal = (v: any) => {
                         const s = String(v || '').trim();
@@ -2186,7 +2234,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     // Check in-memory fresh cache first (< 60s), unless bypass requested or cached settings lack NCBA config
                     if (!bypassCache && cachedHasNcba && _cachedSettings && (Date.now() - _cachedSettings.timestamp < SETTINGS_CACHE_TTL_MS)) {
                         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-                        return res.status(200).json(sanitizeSettingsForPublicResponse(_cachedSettings.data));
+                        return res.status(200).json(formatSettings(_cachedSettings.data));
                     }
 
                     // Fetch from Database (Direct PostgreSQL + Supabase merged)
@@ -2194,14 +2242,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     if (dbSettings) {
                         _cachedSettings = { data: dbSettings, timestamp: Date.now() };
                         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-                        return res.status(200).json(sanitizeSettingsForPublicResponse(dbSettings));
+                        return res.status(200).json(formatSettings(dbSettings));
                     }
 
                     // If DB fetch failed (e.g. temporary network reset) but we have previous cached data, serve stale
                     if (_cachedSettings?.data) {
                         console.warn('[System API] Serving stale cached settings due to upstream network reset.');
                         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-                        return res.status(200).json(sanitizeSettingsForPublicResponse(_cachedSettings.data));
+                        return res.status(200).json(formatSettings(_cachedSettings.data));
                     }
 
                     // Return empty settings as last resort
@@ -2262,57 +2310,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (req.method === 'POST') {
             if (action === 'saveSettings') {
                 // Require authenticated Super Admin before modifying global system settings
-                const rawAuth = String(req.headers.authorization || '').trim();
-                const bearer = rawAuth.replace(/^Bearer\s+/i, '').trim();
-                let isSuperAdminCaller = false;
-                if (bearer) {
-                    if (bearer.startsWith('eduai_v1.')) {
-                        const claims = verifySessionToken(bearer);
-                        if (claims && String(claims.role || '').toLowerCase() === 'super_admin') {
-                            isSuperAdminCaller = true;
-                        }
-                    }
-                    if (!isSuperAdminCaller && process.env.REQUIRE_SIGNED_TOKENS !== 'true') {
-                        if (
-                            bearer === 'temp_admin_bypass' ||
-                            bearer === 'u_super_admin' ||
-                            bearer === 'super_admin' ||
-                            bearer.startsWith('temp_superadmin_') ||
-                            bearer.startsWith('temp_admin_')
-                        ) {
-                            isSuperAdminCaller = true;
-                        }
-                    }
-                    if (!isSuperAdminCaller && supabase) {
-                        const u = await getAuthUser(supabase, rawAuth);
-                        if (u && String(u.role || '').toLowerCase() === 'super_admin') {
-                            isSuperAdminCaller = true;
-                        }
-                    }
-                    if (!isSuperAdminCaller) {
-                        try {
-                            let lookupId = bearer;
-                            if (bearer.split('.').length === 3 && bearer.length > 20) {
-                                const payload = JSON.parse(Buffer.from(bearer.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
-                                if (payload?.email === 'super@app.com') isSuperAdminCaller = true;
-                                if (payload?.sub) lookupId = String(payload.sub);
-                            }
-                            if (!isSuperAdminCaller && lookupId) {
-                                const pool = await getPgPool();
-                                if (pool) {
-                                    const rawId = lookupId.replace(/^u_/, '');
-                                    const r = await pool.query(
-                                        `SELECT role FROM public.users WHERE id = $1 OR id = $2 LIMIT 1`,
-                                        [rawId, `u_${rawId}`]
-                                    ).catch(() => null);
-                                    if (r?.rows?.[0] && String(r.rows[0].role || '').toLowerCase() === 'super_admin') {
-                                        isSuperAdminCaller = true;
-                                    }
-                                }
-                            }
-                        } catch (_) {}
-                    }
-                }
+                const isSuperAdminCaller = await verifySuperAdminCaller();
                 if (!isSuperAdminCaller) {
                     return res.status(403).json({ error: 'Only an authenticated Super Admin can modify global system settings.' });
                 }
