@@ -660,13 +660,23 @@ export const ModuleLandingPage: React.FC<ModuleLandingPageProps> = ({
                                 Get Started Free
                             </button>
                             {slug === 'event_photos' && (
-                                <a
-                                    href={typeof window !== 'undefined' && ['www.eduai.co.ke', 'eduai.co.ke', 'www.edual.co.ke', 'edual.co.ke'].includes(window.location.hostname.toLowerCase()) ? 'https://portal.eduai.co.ke/?view=photos' : '/?view=photos'}
-                                    className="px-6 py-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black transition-all shadow-sm inline-flex items-center gap-2"
-                                >
-                                    <Camera className="w-4 h-4 text-rose-400" />
-                                    <span>Open Live Gallery</span>
-                                </a>
+                                <>
+                                    <a
+                                        href={typeof window !== 'undefined' && ['www.eduai.co.ke', 'eduai.co.ke', 'www.edual.co.ke', 'edual.co.ke'].includes(window.location.hostname.toLowerCase()) ? 'https://portal.eduai.co.ke/?view=photos' : '/?view=photos'}
+                                        className="px-6 py-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-black transition-all shadow-sm inline-flex items-center gap-2"
+                                    >
+                                        <Camera className="w-4 h-4 text-rose-400" />
+                                        <span>Open Live Gallery</span>
+                                    </a>
+                                    <a
+                                        href={typeof window !== 'undefined' && ['www.eduai.co.ke', 'eduai.co.ke', 'www.edual.co.ke', 'edual.co.ke'].includes(window.location.hostname.toLowerCase()) ? 'https://portal.eduai.co.ke/downloads/EduAI-Photo-Studio.apk' : '/downloads/EduAI-Photo-Studio.apk'}
+                                        download="EduAI-Photo-Studio.apk"
+                                        className="px-5 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black transition-all shadow-sm inline-flex items-center gap-2"
+                                    >
+                                        <img src="/photo_studio_icon_192.png" alt="EduAI Photos APK" className="w-5 h-5 rounded-md" />
+                                        <span>Download Android App (.APK)</span>
+                                    </a>
+                                </>
                             )}
                         </div>
 
