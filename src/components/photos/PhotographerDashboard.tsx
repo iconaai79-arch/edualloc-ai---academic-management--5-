@@ -36,6 +36,8 @@ interface Props {
     currentUser: User;
     onBack?: () => void;
     onLogout?: () => void;
+    onReturnToSuperAdmin?: () => void;
+    returnLabel?: string;
 }
 
 const EVENT_TYPES = [
@@ -51,7 +53,7 @@ const EVENT_TYPES = [
 
 const fmt = (n: number) => `KES ${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, onLogout }) => {
+export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, onLogout, onReturnToSuperAdmin, returnLabel }) => {
     const [settings, setSettings] = useState<PhotoMarketplaceSettings>(DEFAULT_PHOTO_SETTINGS);
     const [photographer, setPhotographer] = useState<Photographer | null>(null);
     const [events, setEvents] = useState<PhotoEvent[]>([]);
@@ -610,7 +612,17 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                         />
                     </div>
                     <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
+                        {onReturnToSuperAdmin && (
+                        <button
+                            type="button"
+                            onClick={onReturnToSuperAdmin}
+                            className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-black uppercase tracking-wider"
+                        >
+                            <ArrowLeft className="w-3.5 h-3.5" /> {returnLabel || 'Return to Super Admin'}
+                        </button>
+                    )}
+
+                    <div className="flex items-center gap-1.5">
                             <p className="text-sm font-black text-slate-900 dark:text-white truncate">
                                 {photographer.businessName || photographer.displayName}
                             </p>
@@ -721,6 +733,16 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                         </div>
                     )}
 
+                    {onReturnToSuperAdmin && (
+                        <button
+                            type="button"
+                            onClick={onReturnToSuperAdmin}
+                            className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-black uppercase tracking-wider"
+                        >
+                            <ArrowLeft className="w-3.5 h-3.5" /> {returnLabel || 'Return to Super Admin'}
+                        </button>
+                    )}
+
                     <div className="flex items-center gap-1.5">
                         {onBack && (
                             <button
@@ -788,6 +810,18 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
+                            {onReturnToSuperAdmin && (
+                                <button
+                                    type="button"
+                                    onClick={onReturnToSuperAdmin}
+                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-black uppercase tracking-wider shadow-xs"
+                                    title={returnLabel || 'Return to Super Admin'}
+                                >
+                                    <ArrowLeft className="w-3.5 h-3.5" />
+                                    <span className="hidden md:inline">{returnLabel || 'Return to Super Admin'}</span>
+                                    <span className="md:hidden">Super Admin</span>
+                                </button>
+                            )}
                             {(staffContext?.canWithdraw ?? true) && (
                                 <button
                                     type="button"
