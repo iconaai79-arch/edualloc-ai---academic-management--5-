@@ -367,18 +367,62 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const supabase = getSupabase();
         let config: any = req.body?.config || {};
 
-        // If config not passed in body, try to hydrate from Supabase
-        if ((!config.subscriptionKey || !config.openBankingUserId) && supabase && institutionId) {
-            if (institutionId === 'SYSTEM' || institutionId === 'GLOBAL') {
-                const { data: settings } = await supabase.from('system_settings').select('data').eq('id', 1).maybeSingle();
-                if (settings?.data?.ncbaConfig) {
-                    config = { ...settings.data.ncbaConfig, ...config };
+        const mergeKeepingDbSecrets = (dbCfg: any, reqCfg: any) => {
+            if (!dbCfg || typeof dbCfg !== 'object') return reqCfg || {};
+            const out: Record<string, any> = { ...dbCfg };
+            if (reqCfg && typeof reqCfg === 'object') {
+                for (const [k, v] of Object.entries(reqCfg)) {
+                    if (v !== undefined && v !== null && String(v).trim() !== '') {
+                        out[k] = v;
+                    }
                 }
-            } else {
-                const { data: inst } = await supabase.from('institutions').select('ncba_config').eq('id', institutionId).maybeSingle();
-                if (inst?.ncba_config) {
-                    config = { ...inst.ncba_config, ...config };
+            }
+            return out;
+        };
+
+        // Always hydrate missing NCBA Open Banking secrets from Direct PG or Supabase (system_settings / institutions)
+        if (!sanitizeVal(config.subscriptionKey) || !sanitizeVal(config.openBankingUserId) || !sanitizeVal(config.openBankingPassword)) {
+            let dbNcba: any = null;
+            const isSpecificInst = Boolean(institutionId && institutionId !== 'SYSTEM' && institutionId !== 'GLOBAL');
+
+            // 1. Primary: Direct PostgreSQL
+            try {
+                const pool = await getPgPool();
+                if (pool) {
+                    if (isSpecificInst) {
+                        const r = await pool.query(
+                            `SELECT ncba_config, data FROM public.institutions WHERE id::text = $1 LIMIT 1`,
+                            [String(institutionId)]
+                        ).catch(() => null);
+                        const row = r?.rows?.[0];
+                        dbNcba = row?.ncba_config || row?.data?.ncbaConfig || row?.data?.ncba_config || null;
+                    }
+                    if (!dbNcba) {
+                        const r = await pool.query(
+                            `SELECT data, ncba_config FROM public.system_settings WHERE id::text IN ('1', 'global') ORDER BY updated_at DESC NULLS LAST LIMIT 1`
+                        ).catch(() => null);
+                        const row = r?.rows?.[0];
+                        dbNcba = row?.data?.ncbaConfig || row?.data?.ncba_config || row?.ncba_config || null;
+                    }
                 }
+            } catch (_) {}
+
+            // 2. Fallback: Supabase
+            if (!dbNcba && supabase) {
+                try {
+                    if (isSpecificInst) {
+                        const { data: inst } = await supabase.from('institutions').select('ncba_config').eq('id', institutionId).maybeSingle();
+                        if (inst?.ncba_config) dbNcba = inst.ncba_config;
+                    }
+                    if (!dbNcba) {
+                        const { data: settings } = await supabase.from('system_settings').select('data').eq('id', 1).maybeSingle();
+                        dbNcba = settings?.data?.ncbaConfig || settings?.data?.ncba_config || null;
+                    }
+                } catch (_) {}
+            }
+
+            if (dbNcba && typeof dbNcba === 'object') {
+                config = mergeKeepingDbSecrets(dbNcba, config);
             }
         }
 
