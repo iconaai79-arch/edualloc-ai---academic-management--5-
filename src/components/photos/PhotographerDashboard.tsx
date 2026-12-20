@@ -558,11 +558,22 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                     </div>
                     <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                         {!isStandaloneApp && (
-                            <button onClick={handleInstallApp}
-                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-black uppercase tracking-wider shadow-sm">
-                                <Download className="w-3.5 h-3.5" />
-                                <span className="hidden xs:inline sm:inline">Install App</span>
-                            </button>
+                            <>
+                                <a
+                                    href="/downloads/EduAI-Photo-Studio.apk"
+                                    download="EduAI-Photo-Studio.apk"
+                                    title="Download EduAI Photo Studio Android APK"
+                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 text-white text-[11px] font-black uppercase tracking-wider shadow-sm"
+                                >
+                                    <img src="/photo_studio_icon_192.png" alt="APK" className="w-4 h-4 rounded" />
+                                    <span className="hidden md:inline">Android APK</span>
+                                </a>
+                                <button onClick={handleInstallApp}
+                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-black uppercase tracking-wider shadow-sm">
+                                    <Download className="w-3.5 h-3.5" />
+                                    <span className="hidden xs:inline sm:inline">Install App</span>
+                                </button>
+                            </>
                         )}
                         <button onClick={() => setShowPrintStudioPortal(true)}
                             className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black uppercase tracking-wider"

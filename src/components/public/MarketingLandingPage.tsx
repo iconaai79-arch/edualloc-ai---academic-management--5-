@@ -948,6 +948,14 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
                 <Camera className="w-4 h-4 text-rose-300" />
                 <span>Open Live Gallery</span>
               </a>
+              <a
+                href={typeof window !== 'undefined' && ['www.eduai.co.ke', 'eduai.co.ke', 'www.edual.co.ke', 'edual.co.ke'].includes(window.location.hostname.toLowerCase()) ? 'https://portal.eduai.co.ke/downloads/EduAI-Photo-Studio.apk' : '/downloads/EduAI-Photo-Studio.apk'}
+                download="EduAI-Photo-Studio.apk"
+                className="px-5 py-3.5 rounded-2xl bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-100 border border-indigo-400/30 text-xs sm:text-sm font-black inline-flex items-center gap-2 transition-all"
+              >
+                <img src="/photo_studio_icon_192.png" alt="EduAI Photos APK" className="w-5 h-5 rounded-md" />
+                <span>Android App (.APK)</span>
+              </a>
             </div>
           </div>
 
