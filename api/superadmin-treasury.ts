@@ -306,12 +306,28 @@ const loadAllTreasuryData = async (pool: any) => {
         });
     }
 
-    // 3. Event Photo Studio Booking Deposit Payments
+    // 3. Event Photo Studio Booking Deposit Payments (online platform-collected only; exclude offline/manual cash/bank records)
     for (const pbp of photoBookingPayments) {
+        const method = String(pbp.payment_method || '').toLowerCase().trim();
+        const isOfflineManual =
+            ['cash', 'bank', 'manual', 'cheque', 'eft', 'offline'].includes(method) ||
+            (Number(pbp.commission_pct_applied || 0) === 0 && !pbp.checkout_request_id);
+        // Offline studio deposits are collected directly by the studio outside the platform and never credit the platform wallet
+        if (isOfflineManual) continue;
+
         const gross = round2(Number(pbp.amount || pbp.gross_amount || 0));
         const commission = round2(Number(pbp.platform_commission || 0));
         const net = round2(Number(pbp.photographer_earning ?? Math.max(0, gross - commission)));
         const owner = pbp.studio_name || pbp.photographer_name || 'Photo Studio';
+        const rawStatus = String(pbp.status || 'pending').toUpperCase();
+        const hasGatewayConfirmation = Boolean(pbp.mpesa_receipt || pbp.checkout_request_id);
+        const normalizedStatus =
+            rawStatus === 'PAID' && hasGatewayConfirmation
+                ? 'COMPLETED'
+                : rawStatus === 'PAID'
+                    ? 'PENDING'
+                    : rawStatus;
+
         transactions.push({
             id: `pbp_${pbp.id}`,
             date: new Date(pbp.paid_at || pbp.created_at).toISOString(),
@@ -329,7 +345,7 @@ const loadAllTreasuryData = async (pool: any) => {
             transactionCharge: 0,
             netAmount: net,
             paymentMethod: String(pbp.payment_method || 'MPESA').toUpperCase(),
-            status: String(pbp.status || 'completed').toUpperCase() === 'PAID' ? 'COMPLETED' : String(pbp.status || 'COMPLETED').toUpperCase(),
+            status: normalizedStatus,
             description: `Studio Booking Payment ${pbp.booking_ref || ''}`.trim(),
         });
     }
