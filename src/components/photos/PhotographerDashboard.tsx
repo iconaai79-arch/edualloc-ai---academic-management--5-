@@ -27,7 +27,7 @@ import { PhotographerPrintsTab } from './PhotographerPrintsTab';
 import { PhotographerVaultTab } from './PhotographerVaultTab';
 import { PhotographerSmsTab } from './PhotographerSmsTab';
 import { PhotographerTeamTab } from './PhotographerTeamTab';
-import { photoTeamService, type AssignmentStatus, type StaffContext, type StudioStaffAssignment, type StudioTabKey } from '../../services/photoTeamService';
+import { photoTeamService, type AssignmentStatus, type PayoutSummary, type StaffContext, type StudioStaffAssignment, type StudioStaffPayout, type StudioTabKey } from '../../services/photoTeamService';
 import { PrintStudioDashboard } from './PrintStudioDashboard';
 import { PhotoApertureLoader } from './PhotoApertureLoader';
 
@@ -75,6 +75,9 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
     const [tab, setTab] = useState<StudioTabKey>('events');
     const [staffContext, setStaffContext] = useState<StaffContext | null>(null);
     const [myAssignments, setMyAssignments] = useState<StudioStaffAssignment[]>([]);
+    const [myPayouts, setMyPayouts] = useState<StudioStaffPayout[]>([]);
+    const [myPayoutSummary, setMyPayoutSummary] = useState<PayoutSummary>({ pendingTotal: 0, approvedTotal: 0, paidTotal: 0 });
+    const [showMyEarningsList, setShowMyEarningsList] = useState(false);
     const [archivingEventId, setArchivingEventId] = useState<string | null>(null);
     const [showPrintStudioPortal, setShowPrintStudioPortal] = useState<boolean>(() => {
         if (typeof window === 'undefined') return false;
@@ -198,18 +201,26 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                 setTab(prev => (sc.allowedTabs.includes(prev) ? prev : sc.allowedTabs[0]));
             }
             if (ph) {
-                const [evs, ords, wds, stor, myAsgn] = await Promise.all([
+                const [evs, ords, wds, stor, myAsgn, myPay] = await Promise.all([
                     photoMarketplaceService.listMyEvents(ph.id),
                     sc && !sc.canViewSales ? Promise.resolve([]) : photoMarketplaceService.listMyOrders(ph.id),
                     sc && !sc.canWithdraw ? Promise.resolve([]) : photoMarketplaceService.listMyWithdrawals(ph.id),
                     photoMarketplaceService.getMyStorage(ph.id).catch(() => null),
                     sc && !sc.isOwner ? photoTeamService.listMyAssignments(currentUser.id).catch(() => []) : Promise.resolve([]),
+                    sc && !sc.isOwner
+                        ? photoTeamService.listMyPayouts(currentUser.id).catch(() => ({
+                            payouts: [],
+                            summary: { pendingTotal: 0, approvedTotal: 0, paidTotal: 0 },
+                        }))
+                        : Promise.resolve({ payouts: [], summary: { pendingTotal: 0, approvedTotal: 0, paidTotal: 0 } }),
                 ]);
                 setEvents(evs);
                 setOrders(ords);
                 setWithdrawals(wds);
                 setMyStorage(stor);
                 setMyAssignments(myAsgn);
+                setMyPayouts(myPay.payouts);
+                setMyPayoutSummary(myPay.summary);
             }
         } catch (e: any) {
             flash('err', e?.message || 'Failed to load photographer portal.');
@@ -589,6 +600,57 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                                 );
                             })}
                     </div>
+                </div>
+            )}
+
+            {/* Staff Member's Private Earnings Summary (never exposes studio revenue) */}
+            {staffContext && !staffContext.isOwner && (myPayouts.length > 0 || myPayoutSummary.pendingTotal > 0 || myPayoutSummary.approvedTotal > 0 || myPayoutSummary.paidTotal > 0) && (
+                <div className="p-4 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-800 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <p className="text-xs font-black uppercase tracking-wider text-emerald-900 dark:text-emerald-200">
+                                My Earnings ({staffContext.fullName})
+                            </p>
+                            <div className="flex flex-wrap items-center gap-3 mt-1 text-xs">
+                                <span className="font-bold text-amber-700">Pending: KES {myPayoutSummary.pendingTotal.toLocaleString()}</span>
+                                <span className="font-bold text-sky-700">Approved: KES {myPayoutSummary.approvedTotal.toLocaleString()}</span>
+                                <span className="font-black text-emerald-700">Paid: KES {myPayoutSummary.paidTotal.toLocaleString()}</span>
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => setShowMyEarningsList(prev => !prev)}
+                            className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 text-[10px] font-black uppercase text-emerald-700"
+                        >
+                            {showMyEarningsList ? 'Hide History' : `History (${myPayouts.length})`}
+                        </button>
+                    </div>
+                    {showMyEarningsList && myPayouts.length > 0 && (
+                        <div className="divide-y divide-emerald-100 dark:divide-emerald-900/50 rounded-xl bg-white dark:bg-slate-900 border border-emerald-100 dark:border-emerald-900/50 overflow-hidden">
+                            {myPayouts.slice(0, 15).map(p => (
+                                <div key={p.id} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                    <div className="min-w-0">
+                                        <p className="font-bold text-slate-800 dark:text-slate-100 truncate">{p.description}</p>
+                                        <p className="text-[10px] font-mono text-slate-400">
+                                            {p.entryType.replace('_', ' ')}
+                                            {p.mpesaReference ? ` · Ref: ${p.mpesaReference}` : ''}
+                                            {p.paidAt ? ` · Paid ${new Date(p.paidAt).toLocaleDateString()}` : ` · ${new Date(p.createdAt).toLocaleDateString()}`}
+                                        </p>
+                                    </div>
+                                    <div className="flex items-center gap-2 shrink-0">
+                                        <span className="font-black font-mono text-emerald-700">KES {p.amountKes.toLocaleString()}</span>
+                                        <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
+                                            p.status === 'paid' ? 'bg-emerald-100 text-emerald-700'
+                                            : p.status === 'approved' ? 'bg-sky-100 text-sky-800'
+                                            : 'bg-amber-100 text-amber-800'
+                                        }`}>
+                                            {p.status}
+                                        </span>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
                 </div>
             )}
 

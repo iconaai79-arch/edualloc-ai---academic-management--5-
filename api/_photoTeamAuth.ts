@@ -194,6 +194,12 @@ export async function ensurePhotoTeamTables(pool: any) {
             ADD COLUMN IF NOT EXISTS restrict_to_assigned_events BOOLEAN NOT NULL DEFAULT FALSE;
         ALTER TABLE public.photo_staff_members
             ADD COLUMN IF NOT EXISTS invite_expires_at TIMESTAMPTZ;
+        ALTER TABLE public.photo_staff_members
+            ADD COLUMN IF NOT EXISTS pay_model VARCHAR(24) NOT NULL DEFAULT 'per_shoot';
+        ALTER TABLE public.photo_staff_members
+            ADD COLUMN IF NOT EXISTS pay_rate NUMERIC(12, 2) NOT NULL DEFAULT 0;
+        ALTER TABLE public.photo_staff_members
+            ADD COLUMN IF NOT EXISTS mpesa_phone VARCHAR(30);
         CREATE INDEX IF NOT EXISTS idx_photo_staff_photographer_inv
             ON public.photo_staff_members (photographer_id, invited_at DESC);
         CREATE INDEX IF NOT EXISTS idx_photo_staff_user
@@ -210,16 +216,43 @@ export async function ensurePhotoTeamTables(pool: any) {
             shoot_date TIMESTAMPTZ,
             venue VARCHAR(180),
             notes TEXT,
+            pay_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
             status VARCHAR(24) NOT NULL DEFAULT 'assigned',
             sms_sent BOOLEAN NOT NULL DEFAULT FALSE,
             assigned_by_user_id TEXT,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+        ALTER TABLE public.photo_staff_assignments
+            ADD COLUMN IF NOT EXISTS pay_amount NUMERIC(12, 2) NOT NULL DEFAULT 0;
         CREATE INDEX IF NOT EXISTS idx_photo_staff_assign_ph
             ON public.photo_staff_assignments (photographer_id, created_at DESC);
         CREATE INDEX IF NOT EXISTS idx_photo_staff_assign_staff
             ON public.photo_staff_assignments (staff_id, status);
+
+        CREATE TABLE IF NOT EXISTS public.photo_staff_payouts (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            photographer_id UUID NOT NULL REFERENCES public.photo_photographers(id) ON DELETE CASCADE,
+            staff_id UUID NOT NULL REFERENCES public.photo_staff_members(id) ON DELETE CASCADE,
+            assignment_id UUID REFERENCES public.photo_staff_assignments(id) ON DELETE SET NULL,
+            entry_type VARCHAR(24) NOT NULL DEFAULT 'gig_fee',
+            description VARCHAR(240) NOT NULL,
+            amount_kes NUMERIC(12, 2) NOT NULL,
+            status VARCHAR(20) NOT NULL DEFAULT 'pending',
+            mpesa_phone VARCHAR(30),
+            mpesa_reference VARCHAR(80),
+            paid_at TIMESTAMPTZ,
+            created_by_user_id TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_photo_staff_payouts_ph
+            ON public.photo_staff_payouts (photographer_id, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_photo_staff_payouts_staff
+            ON public.photo_staff_payouts (staff_id, created_at DESC);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_photo_staff_payouts_assign_uniq
+            ON public.photo_staff_payouts (assignment_id)
+            WHERE assignment_id IS NOT NULL AND status <> 'cancelled';
 
         CREATE TABLE IF NOT EXISTS public.photo_staff_activity_log (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

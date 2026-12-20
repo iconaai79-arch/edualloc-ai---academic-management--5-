@@ -34,6 +34,8 @@ export interface StudioRoleDef {
     canDeleteEvents: boolean;
 }
 
+export type StaffPayModel = 'per_shoot' | 'per_photo' | 'commission' | 'retainer';
+
 export interface StudioStaffMember {
     id: string;
     photographerId: string;
@@ -47,6 +49,9 @@ export interface StudioStaffMember {
     inviteExpiresAt?: string | null;
     assignedEventIds: string[];
     restrictToAssignedEvents: boolean;
+    payModel: StaffPayModel;
+    payRate: number;
+    mpesaPhone?: string | null;
     invitedAt: string;
     acceptedAt?: string | null;
 }
@@ -67,10 +72,37 @@ export interface StudioStaffAssignment {
     shootDate?: string | null;
     venue?: string | null;
     notes?: string | null;
+    payAmount: number;
     status: AssignmentStatus;
     smsSent: boolean;
     createdAt: string;
     updatedAt: string;
+}
+
+export type PayoutEntryType = 'gig_fee' | 'edit_fee' | 'commission' | 'retainer' | 'bonus' | 'adjustment';
+export type PayoutStatus = 'pending' | 'approved' | 'paid' | 'cancelled';
+
+export interface StudioStaffPayout {
+    id: string;
+    photographerId: string;
+    staffId: string;
+    staffName: string;
+    staffRole?: StudioRole;
+    assignmentId?: string | null;
+    entryType: PayoutEntryType;
+    description: string;
+    amountKes: number;
+    status: PayoutStatus;
+    mpesaPhone?: string | null;
+    mpesaReference?: string | null;
+    paidAt?: string | null;
+    createdAt: string;
+}
+
+export interface PayoutSummary {
+    pendingTotal: number;
+    approvedTotal: number;
+    paidTotal: number;
 }
 
 export interface StudioActivityLogEntry {
@@ -118,6 +150,9 @@ const mapMember = (r: any): StudioStaffMember => ({
     inviteExpiresAt: r.invite_expires_at || null,
     assignedEventIds: Array.isArray(r.assigned_event_ids) ? r.assigned_event_ids : [],
     restrictToAssignedEvents: Boolean(r.restrict_to_assigned_events),
+    payModel: (r.pay_model || 'per_shoot') as StaffPayModel,
+    payRate: Number(r.pay_rate || 0),
+    mpesaPhone: r.mpesa_phone || null,
     invitedAt: r.invited_at,
     acceptedAt: r.accepted_at || null,
 });
@@ -136,10 +171,28 @@ const mapAssignment = (r: any): StudioStaffAssignment => ({
     shootDate: r.shoot_date || null,
     venue: r.venue || null,
     notes: r.notes || null,
+    payAmount: Number(r.pay_amount || 0),
     status: (r.status || 'assigned') as AssignmentStatus,
     smsSent: Boolean(r.sms_sent),
     createdAt: r.created_at,
     updatedAt: r.updated_at || r.created_at,
+});
+
+const mapPayout = (r: any): StudioStaffPayout => ({
+    id: r.id,
+    photographerId: r.photographer_id,
+    staffId: r.staff_id,
+    staffName: r.staff_name || 'Staff',
+    staffRole: r.staff_role || undefined,
+    assignmentId: r.assignment_id || null,
+    entryType: (r.entry_type || 'gig_fee') as PayoutEntryType,
+    description: r.description || '',
+    amountKes: Number(r.amount_kes || 0),
+    status: (r.status || 'pending') as PayoutStatus,
+    mpesaPhone: r.resolved_phone || r.mpesa_phone || null,
+    mpesaReference: r.mpesa_reference || null,
+    paidAt: r.paid_at || null,
+    createdAt: r.created_at,
 });
 
 const mapLog = (r: any): StudioActivityLogEntry => ({
@@ -239,6 +292,9 @@ export const photoTeamService = {
         status?: 'active' | 'suspended';
         restrictToAssignedEvents?: boolean;
         assignedEventIds?: string[];
+        payModel?: StaffPayModel;
+        payRate?: number;
+        mpesaPhone?: string;
     }) {
         const d = await apiJson('/api/photo-team?action=update_member', {
             method: 'POST',
@@ -276,6 +332,7 @@ export const photoTeamService = {
         shootDate?: string | null;
         venue?: string;
         notes?: string;
+        payAmount?: number;
         sendSms?: boolean;
         grantEventAccess?: boolean;
     }): Promise<{ assignment: StudioStaffAssignment; smsSent: boolean }> {
@@ -316,5 +373,54 @@ export const photoTeamService = {
             `/api/photo-team?action=activity_log&photographerId=${encodeURIComponent(photographerId)}&userId=${encodeURIComponent(userId)}&limit=${limit}`
         );
         return (d.logs || []).map(mapLog);
+    },
+
+    async listPayouts(photographerId: string): Promise<{ payouts: StudioStaffPayout[]; summary: PayoutSummary }> {
+        const d = await apiJson(`/api/photo-team?action=payouts_list&photographerId=${encodeURIComponent(photographerId)}`);
+        return {
+            payouts: (d.payouts || []).map(mapPayout),
+            summary: d.summary || { pendingTotal: 0, approvedTotal: 0, paidTotal: 0 },
+        };
+    },
+
+    async listMyPayouts(userId: string): Promise<{ payouts: StudioStaffPayout[]; summary: PayoutSummary }> {
+        const d = await apiJson(`/api/photo-team?action=my_payouts&userId=${encodeURIComponent(userId)}`);
+        return {
+            payouts: (d.payouts || []).map(mapPayout),
+            summary: d.summary || { pendingTotal: 0, approvedTotal: 0, paidTotal: 0 },
+        };
+    },
+
+    async createPayout(params: {
+        photographerId: string;
+        userId: string;
+        staffId: string;
+        entryType: PayoutEntryType;
+        description: string;
+        amountKes: number;
+        autoApprove?: boolean;
+    }): Promise<StudioStaffPayout> {
+        const d = await apiJson('/api/photo-team?action=payout_create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(params),
+        });
+        return mapPayout(d.payout);
+    },
+
+    async updatePayoutStatus(params: {
+        payoutId: string;
+        photographerId: string;
+        userId: string;
+        status: PayoutStatus;
+        mpesaReference?: string;
+        sendSms?: boolean;
+    }): Promise<{ smsSent: boolean }> {
+        const d = await apiJson('/api/photo-team?action=payout_status', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(params),
+        });
+        return { smsSent: Boolean(d.smsSent) };
     },
 };

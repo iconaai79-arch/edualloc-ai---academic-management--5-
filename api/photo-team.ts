@@ -94,6 +94,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const { rows: members } = await pool.query(
                 `SELECT id, photographer_id, user_id, full_name, phone_number, email, role, status,
                         invite_token, invite_expires_at, assigned_event_ids, restrict_to_assigned_events,
+                        pay_model, pay_rate, mpesa_phone,
                         invited_at, accepted_at, updated_at
                  FROM public.photo_staff_members
                  WHERE photographer_id = $1
@@ -329,7 +330,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         // POST: Update member role / status / event scoping (Owner or Manager)
         // -------------------------------------------------------------------
         if (req.method === 'POST' && action === 'update_member') {
-            const { memberId, photographerId, role, status, restrictToAssignedEvents, assignedEventIds } = req.body || {};
+            const {
+                memberId,
+                photographerId,
+                role,
+                status,
+                restrictToAssignedEvents,
+                assignedEventIds,
+                payModel,
+                payRate,
+                mpesaPhone,
+            } = req.body || {};
             const callerId = getCallerUserId(req);
             if (!memberId || !photographerId) {
                 return res.status(400).json({ error: 'memberId and photographerId are required.' });
@@ -354,6 +365,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const cleanEventIds = hasEventIds
                 ? assignedEventIds.filter((id: any) => typeof id === 'string' && /^[0-9a-f-]{32,36}$/i.test(id))
                 : null;
+            const validPayModel = payModel && ['per_shoot', 'per_photo', 'commission', 'retainer'].includes(String(payModel))
+                ? String(payModel)
+                : null;
+            const hasPayRate = payRate !== undefined && payRate !== null && !isNaN(Number(payRate)) && Number(payRate) >= 0;
+            const cleanPayRate = hasPayRate ? Math.round(Number(payRate) * 100) / 100 : null;
+            const hasMpesaPhone = typeof mpesaPhone === 'string';
+            const cleanMpesaPhone = hasMpesaPhone ? mpesaPhone.trim().slice(0, 30) : null;
 
             const { rows } = await pool.query(
                 `UPDATE public.photo_staff_members
@@ -361,10 +379,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                      status = COALESCE($4, status),
                      restrict_to_assigned_events = CASE WHEN $5::boolean IS NOT NULL THEN $5::boolean ELSE restrict_to_assigned_events END,
                      assigned_event_ids = CASE WHEN $6::uuid[] IS NOT NULL THEN $6::uuid[] ELSE assigned_event_ids END,
+                     pay_model = COALESCE($7, pay_model),
+                     pay_rate = COALESCE($8, pay_rate),
+                     mpesa_phone = CASE WHEN $9::text IS NOT NULL THEN NULLIF($9::text, '') ELSE mpesa_phone END,
                      updated_at = NOW()
                  WHERE id = $1 AND photographer_id = $2
                  RETURNING *`,
-                [memberId, photographerId, validRole, validStatus, hasRestrict ? restrictToAssignedEvents : null, cleanEventIds]
+                [
+                    memberId,
+                    photographerId,
+                    validRole,
+                    validStatus,
+                    hasRestrict ? restrictToAssignedEvents : null,
+                    cleanEventIds,
+                    validPayModel,
+                    cleanPayRate,
+                    cleanMpesaPhone,
+                ]
             );
             if (!rows[0]) return res.status(404).json({ error: 'Team member not found.' });
 
@@ -373,6 +404,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             if (validStatus) changedParts.push(`status → ${validStatus}`);
             if (hasRestrict) changedParts.push(restrictToAssignedEvents ? 'scoped to assigned events' : 'access to all studio events');
             if (hasEventIds) changedParts.push(`${cleanEventIds?.length || 0} assigned event(s)`);
+            if (validPayModel || hasPayRate) changedParts.push(`pay → ${rows[0].pay_model} (${Number(rows[0].pay_rate || 0)})`);
 
             await logStudioActivity(pool, {
                 photographerId,
@@ -495,6 +527,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 shootDate,
                 venue,
                 notes,
+                payAmount,
                 sendSms = true,
                 grantEventAccess = true,
             } = req.body || {};
@@ -529,11 +562,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const cleanEventId = eventId && /^[0-9a-f-]{32,36}$/i.test(String(eventId)) ? String(eventId) : null;
             const parsedDate = shootDate ? new Date(shootDate) : null;
             const validDateIso = parsedDate && !isNaN(parsedDate.getTime()) ? parsedDate.toISOString() : null;
+            const defaultPay = staffMember.pay_model === 'per_shoot' ? Number(staffMember.pay_rate || 0) : 0;
+            const cleanPayAmount = payAmount !== undefined && payAmount !== null && payAmount !== '' && !isNaN(Number(payAmount)) && Number(payAmount) >= 0
+                ? Math.round(Number(payAmount) * 100) / 100
+                : defaultPay;
 
             const { rows } = await pool.query(
                 `INSERT INTO public.photo_staff_assignments
-                    (photographer_id, staff_id, event_id, title, job_role, shoot_date, venue, notes, status, assigned_by_user_id)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'assigned',$9)
+                    (photographer_id, staff_id, event_id, title, job_role, shoot_date, venue, notes, pay_amount, status, assigned_by_user_id)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'assigned',$10)
                  RETURNING *`,
                 [
                     photographerId,
@@ -544,6 +581,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     validDateIso,
                     venue ? String(venue).trim().slice(0, 175) : null,
                     notes ? String(notes).trim().slice(0, 1000) : null,
+                    cleanPayAmount,
                     callerId || null,
                 ]
             );
@@ -660,6 +698,34 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 [assignmentId, status]
             );
 
+            // Auto-accrue pending payout when a paid job is marked completed
+            let accruedPayout: any = null;
+            const agreedPay = Number(existing.pay_amount || 0);
+            if (status === 'completed' && agreedPay > 0) {
+                const staffPhoneRes = await pool.query(
+                    `SELECT phone_number, mpesa_phone FROM public.photo_staff_members WHERE id = $1 LIMIT 1`,
+                    [existing.staff_id]
+                );
+                const payPhone = staffPhoneRes.rows[0]?.mpesa_phone || staffPhoneRes.rows[0]?.phone_number || null;
+                const pIns = await pool.query(
+                    `INSERT INTO public.photo_staff_payouts
+                        (photographer_id, staff_id, assignment_id, entry_type, description, amount_kes, status, mpesa_phone, created_by_user_id)
+                     VALUES ($1,$2,$3,'gig_fee',$4,$5,'pending',$6,$7)
+                     ON CONFLICT DO NOTHING
+                     RETURNING *`,
+                    [
+                        existing.photographer_id,
+                        existing.staff_id,
+                        existing.id,
+                        `${existing.job_role}: ${existing.title}`.slice(0, 235),
+                        agreedPay,
+                        payPhone,
+                        callerId || null,
+                    ]
+                ).catch(() => ({ rows: [] }));
+                accruedPayout = pIns.rows[0] || null;
+            }
+
             await logStudioActivity(pool, {
                 photographerId: existing.photographer_id,
                 actorUserId: callerId || null,
@@ -669,11 +735,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 action: 'assignment_status',
                 targetType: 'assignment',
                 targetId: existing.id,
-                summary: `Marked "${existing.title}" (${existing.staff_name}) as ${String(status).replace('_', ' ')}`,
-                metadata: { previousStatus: existing.status, newStatus: status },
+                summary: `Marked "${existing.title}" (${existing.staff_name}) as ${String(status).replace('_', ' ')}${accruedPayout ? ` (accrued KES ${agreedPay.toLocaleString()})` : ''}`,
+                metadata: { previousStatus: existing.status, newStatus: status, accruedPayoutId: accruedPayout?.id || null },
             });
 
-            return res.status(200).json({ ok: true, assignment: rows[0] });
+            return res.status(200).json({ ok: true, assignment: rows[0], accruedPayout });
         }
 
         // -------------------------------------------------------------------
@@ -742,6 +808,226 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 [photographerId, limit]
             );
             return res.status(200).json({ logs: rows });
+        }
+
+        // -------------------------------------------------------------------
+        // GET: Studio Staff Payouts Ledger (Owner or Manager)
+        // -------------------------------------------------------------------
+        if (req.method === 'GET' && action === 'payouts_list') {
+            const photographerId = String(req.query.photographerId || '').trim();
+            if (!photographerId) return res.status(400).json({ error: 'photographerId is required' });
+
+            const gate = await requireStudioAccess(pool, getCallerUserId(req), photographerId, sc =>
+                sc.canManageTeam ? null : 'Only the Studio Owner or Manager can view staff payroll.'
+            );
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
+
+            const { rows } = await pool.query(
+                `SELECT p.*, s.full_name AS staff_name, s.role AS staff_role,
+                        COALESCE(p.mpesa_phone, s.mpesa_phone, s.phone_number) AS resolved_phone
+                 FROM public.photo_staff_payouts p
+                 JOIN public.photo_staff_members s ON s.id = p.staff_id
+                 WHERE p.photographer_id = $1
+                 ORDER BY CASE WHEN p.status = 'pending' THEN 0 WHEN p.status = 'approved' THEN 1 ELSE 2 END,
+                          p.created_at DESC
+                 LIMIT 250`,
+                [photographerId]
+            );
+
+            let pendingTotal = 0;
+            let approvedTotal = 0;
+            let paidTotal = 0;
+            for (const r of rows) {
+                const amt = Number(r.amount_kes || 0);
+                if (r.status === 'pending') pendingTotal += amt;
+                else if (r.status === 'approved') approvedTotal += amt;
+                else if (r.status === 'paid') paidTotal += amt;
+            }
+
+            return res.status(200).json({
+                payouts: rows,
+                summary: { pendingTotal, approvedTotal, paidTotal },
+            });
+        }
+
+        // -------------------------------------------------------------------
+        // GET: Signed-in Staff Member's Own Earnings (never exposes studio revenue)
+        // -------------------------------------------------------------------
+        if (req.method === 'GET' && action === 'my_payouts') {
+            const userId = getCallerUserId(req);
+            if (!userId) return res.status(200).json({ payouts: [], summary: { pendingTotal: 0, approvedTotal: 0, paidTotal: 0 } });
+            const access = await resolveStudioAccess(pool, userId);
+            if (!access || !access.staffContext.staffId) {
+                return res.status(200).json({ payouts: [], summary: { pendingTotal: 0, approvedTotal: 0, paidTotal: 0 } });
+            }
+
+            const { rows } = await pool.query(
+                `SELECT p.*, s.full_name AS staff_name, s.role AS staff_role,
+                        COALESCE(p.mpesa_phone, s.mpesa_phone, s.phone_number) AS resolved_phone
+                 FROM public.photo_staff_payouts p
+                 JOIN public.photo_staff_members s ON s.id = p.staff_id
+                 WHERE p.staff_id = $1 AND p.status <> 'cancelled'
+                 ORDER BY p.created_at DESC
+                 LIMIT 100`,
+                [access.staffContext.staffId]
+            );
+
+            let pendingTotal = 0;
+            let approvedTotal = 0;
+            let paidTotal = 0;
+            for (const r of rows) {
+                const amt = Number(r.amount_kes || 0);
+                if (r.status === 'pending') pendingTotal += amt;
+                else if (r.status === 'approved') approvedTotal += amt;
+                else if (r.status === 'paid') paidTotal += amt;
+            }
+
+            return res.status(200).json({
+                payouts: rows,
+                summary: { pendingTotal, approvedTotal, paidTotal },
+            });
+        }
+
+        // -------------------------------------------------------------------
+        // POST: Log a Staff Earning / Commission / Retainer (Owner or Manager)
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'payout_create') {
+            const { photographerId, staffId, entryType = 'gig_fee', description, amountKes, autoApprove = false } = req.body || {};
+            const callerId = getCallerUserId(req);
+            const gate = await requireStudioAccess(pool, callerId, photographerId, sc =>
+                sc.canManageTeam ? null : 'Only the Studio Owner or Manager can log staff earnings.'
+            );
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
+
+            const amt = Math.round(Number(amountKes || 0) * 100) / 100;
+            if (!staffId || !String(description || '').trim() || !(amt > 0)) {
+                return res.status(400).json({ error: 'Staff member, description, and positive KES amount are required.' });
+            }
+
+            const staffRes = await pool.query(
+                `SELECT id, full_name, phone_number, mpesa_phone, role FROM public.photo_staff_members WHERE id = $1 AND photographer_id = $2 LIMIT 1`,
+                [staffId, photographerId]
+            );
+            const staffMember = staffRes.rows[0];
+            if (!staffMember) return res.status(404).json({ error: 'Staff member not found.' });
+
+            const validType = ['gig_fee', 'edit_fee', 'commission', 'retainer', 'bonus', 'adjustment'].includes(String(entryType))
+                ? String(entryType)
+                : 'gig_fee';
+            const initialStatus = autoApprove ? 'approved' : 'pending';
+
+            const { rows } = await pool.query(
+                `INSERT INTO public.photo_staff_payouts
+                    (photographer_id, staff_id, entry_type, description, amount_kes, status, mpesa_phone, created_by_user_id)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+                 RETURNING *`,
+                [
+                    photographerId,
+                    staffId,
+                    validType,
+                    String(description).trim().slice(0, 235),
+                    amt,
+                    initialStatus,
+                    staffMember.mpesa_phone || staffMember.phone_number || null,
+                    callerId,
+                ]
+            );
+
+            await logStudioActivity(pool, {
+                photographerId,
+                actorUserId: callerId,
+                actorStaffId: gate.access.staffContext.staffId,
+                actorName: gate.access.staffContext.fullName,
+                actorRole: gate.access.staffContext.role,
+                action: 'payout_logged',
+                targetType: 'payout',
+                targetId: rows[0].id,
+                summary: `Logged KES ${amt.toLocaleString()} (${validType.replace('_', ' ')}) for ${staffMember.full_name}: ${rows[0].description}`,
+                metadata: { staffId, amountKes: amt, entryType: validType },
+            });
+
+            return res.status(200).json({
+                ok: true,
+                payout: {
+                    ...rows[0],
+                    staff_name: staffMember.full_name,
+                    staff_role: staffMember.role,
+                    resolved_phone: staffMember.mpesa_phone || staffMember.phone_number || null,
+                },
+            });
+        }
+
+        // -------------------------------------------------------------------
+        // POST: Approve, Mark Paid (Owner only), or Cancel Payout Entry
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'payout_status') {
+            const { payoutId, photographerId, status, mpesaReference, sendSms = true } = req.body || {};
+            const callerId = getCallerUserId(req);
+            const allowed = ['pending', 'approved', 'paid', 'cancelled'];
+            if (!payoutId || !photographerId || !allowed.includes(String(status))) {
+                return res.status(400).json({ error: 'Valid payoutId, photographerId, and status are required.' });
+            }
+
+            const gate = await requireStudioAccess(pool, callerId, photographerId, sc => {
+                if (status === 'paid' && !sc.isOwner && !sc.canWithdraw) {
+                    return 'Only the Studio Owner can mark staff payouts as Paid.';
+                }
+                if (!sc.canManageTeam) {
+                    return 'Only the Studio Owner or Manager can update staff payouts.';
+                }
+                return null;
+            });
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
+
+            const existingRes = await pool.query(
+                `SELECT p.*, s.full_name AS staff_name, COALESCE(p.mpesa_phone, s.mpesa_phone, s.phone_number) AS pay_phone
+                 FROM public.photo_staff_payouts p
+                 JOIN public.photo_staff_members s ON s.id = p.staff_id
+                 WHERE p.id = $1 AND p.photographer_id = $2
+                 LIMIT 1`,
+                [payoutId, photographerId]
+            );
+            const existing = existingRes.rows[0];
+            if (!existing) return res.status(404).json({ error: 'Payout entry not found.' });
+
+            const cleanRef = mpesaReference ? String(mpesaReference).trim().slice(0, 80) : null;
+            const { rows } = await pool.query(
+                `UPDATE public.photo_staff_payouts
+                 SET status = $3,
+                     mpesa_reference = COALESCE($4, mpesa_reference),
+                     paid_at = CASE WHEN $3 = 'paid' THEN COALESCE(paid_at, NOW()) ELSE paid_at END,
+                     updated_at = NOW()
+                 WHERE id = $1 AND photographer_id = $2
+                 RETURNING *`,
+                [payoutId, photographerId, status, cleanRef]
+            );
+
+            let smsSent = false;
+            if (status === 'paid' && sendSms && existing.pay_phone) {
+                const mobile = normalizeKePhone(String(existing.pay_phone));
+                if (mobile) {
+                    const studioName = gate.access.photographer.business_name || gate.access.photographer.display_name || 'Studio';
+                    const refPart = cleanRef ? ` Ref: ${cleanRef}.` : '';
+                    const msg = `${studioName} Payout: Hi ${existing.staff_name}, KES ${Number(existing.amount_kes || 0).toLocaleString()} for "${existing.description}" has been paid via M-Pesa.${refPart}`;
+                    const gw = await sendViaSmsGateway(pool, mobile, msg);
+                    smsSent = gw.ok;
+                }
+            }
+
+            await logStudioActivity(pool, {
+                photographerId,
+                actorUserId: callerId,
+                actorStaffId: gate.access.staffContext.staffId,
+                actorName: gate.access.staffContext.fullName,
+                actorRole: gate.access.staffContext.role,
+                action: `payout_${status}`,
+                targetType: 'payout',
+                targetId: existing.id,
+                summary: `Marked KES ${Number(existing.amount_kes || 0).toLocaleString()} payout for ${existing.staff_name} as ${status}${cleanRef ? ` (M-Pesa: ${cleanRef})` : ''}`,
+                metadata: { status, mpesaReference: cleanRef, smsSent },
+            });
+
+            return res.status(200).json({ ok: true, payout: rows[0], smsSent });
         }
 
         return res.status(400).json({ error: `Unknown action: ${action}` });

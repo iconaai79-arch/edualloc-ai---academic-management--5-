@@ -2,17 +2,22 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
     Users, UserPlus, Copy, Check, RefreshCw, ShieldCheck,
     Ban, Trash2, Send, CheckCircle2, Clock, Briefcase,
-    Calendar, MapPin, Lock, Unlock, History, RotateCcw, MessageSquare
+    Calendar, MapPin, Lock, Unlock, History, RotateCcw, MessageSquare, Banknote
 } from 'lucide-react';
 import {
     photoTeamService,
     type AssignmentStatus,
+    type PayoutEntryType,
+    type PayoutStatus,
+    type PayoutSummary,
     type StaffContext,
+    type StaffPayModel,
     type StudioActivityLogEntry,
     type StudioRole,
     type StudioRoleDef,
     type StudioStaffAssignment,
     type StudioStaffMember,
+    type StudioStaffPayout,
 } from '../../services/photoTeamService';
 import type { PhotoEvent, Photographer } from '../../types';
 
@@ -41,6 +46,20 @@ const STATUS_BADGE: Record<AssignmentStatus, string> = {
     cancelled: 'bg-slate-100 text-slate-500',
 };
 
+const PAY_MODEL_LABEL: Record<StaffPayModel, string> = {
+    per_shoot: '/ shoot',
+    per_photo: '/ photo',
+    commission: '% comm.',
+    retainer: '/ month',
+};
+
+const PAYOUT_STATUS_BADGE: Record<PayoutStatus, string> = {
+    pending: 'bg-amber-100 text-amber-800',
+    approved: 'bg-sky-100 text-sky-800',
+    paid: 'bg-emerald-100 text-emerald-700',
+    cancelled: 'bg-slate-100 text-slate-500',
+};
+
 export const PhotographerTeamTab: React.FC<Props> = ({
     photographer,
     currentUserId,
@@ -48,10 +67,12 @@ export const PhotographerTeamTab: React.FC<Props> = ({
     events = [],
     onFlash,
 }) => {
-    const [subTab, setSubTab] = useState<'team' | 'assignments' | 'audit'>('team');
+    const [subTab, setSubTab] = useState<'team' | 'assignments' | 'payroll' | 'audit'>('team');
     const [members, setMembers] = useState<StudioStaffMember[]>([]);
     const [roles, setRoles] = useState<StudioRoleDef[]>([]);
     const [assignments, setAssignments] = useState<StudioStaffAssignment[]>([]);
+    const [payouts, setPayouts] = useState<StudioStaffPayout[]>([]);
+    const [payoutSummary, setPayoutSummary] = useState<PayoutSummary>({ pendingTotal: 0, approvedTotal: 0, paidTotal: 0 });
     const [activityLogs, setActivityLogs] = useState<StudioActivityLogEntry[]>([]);
     const [loading, setLoading] = useState(true);
 
@@ -67,9 +88,14 @@ export const PhotographerTeamTab: React.FC<Props> = ({
     const [lastInviteUrl, setLastInviteUrl] = useState<string | null>(null);
     const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-    // Event scoping drawer per member
+    // Event scoping & pay-rate drawers per member
     const [scopingMemberId, setScopingMemberId] = useState<string | null>(null);
     const [savingScopeId, setSavingScopeId] = useState<string | null>(null);
+    const [payEditMemberId, setPayEditMemberId] = useState<string | null>(null);
+    const [editPayModel, setEditPayModel] = useState<StaffPayModel>('per_shoot');
+    const [editPayRate, setEditPayRate] = useState('');
+    const [editMpesaPhone, setEditMpesaPhone] = useState('');
+    const [savingPayId, setSavingPayId] = useState<string | null>(null);
 
     // Job Dispatch state
     const [assignStaffId, setAssignStaffId] = useState('');
@@ -79,8 +105,17 @@ export const PhotographerTeamTab: React.FC<Props> = ({
     const [assignDate, setAssignDate] = useState('');
     const [assignVenue, setAssignVenue] = useState('');
     const [assignNotes, setAssignNotes] = useState('');
+    const [assignPayAmount, setAssignPayAmount] = useState('');
     const [assignSendSms, setAssignSendSms] = useState(true);
     const [assigning, setAssigning] = useState(false);
+
+    // Payroll form state
+    const [payStaffId, setPayStaffId] = useState('');
+    const [payEntryType, setPayEntryType] = useState<PayoutEntryType>('gig_fee');
+    const [payDesc, setPayDesc] = useState('');
+    const [payAmountKes, setPayAmountKes] = useState('');
+    const [payAutoApprove, setPayAutoApprove] = useState(false);
+    const [loggingPayout, setLoggingPayout] = useState(false);
 
     const isOwner = staffContext?.isOwner !== false;
 
@@ -90,14 +125,20 @@ export const PhotographerTeamTab: React.FC<Props> = ({
     const load = useCallback(async () => {
         setLoading(true);
         try {
-            const [teamData, assignData, logData] = await Promise.all([
+            const [teamData, assignData, payoutData, logData] = await Promise.all([
                 photoTeamService.getOverview(photographer.id),
                 photoTeamService.listAssignments(photographer.id).catch(() => []),
+                photoTeamService.listPayouts(photographer.id).catch(() => ({
+                    payouts: [],
+                    summary: { pendingTotal: 0, approvedTotal: 0, paidTotal: 0 },
+                })),
                 photoTeamService.getActivityLog(photographer.id, currentUserId, 80).catch(() => []),
             ]);
             setMembers(teamData.members);
             setRoles(teamData.roles);
             setAssignments(assignData);
+            setPayouts(payoutData.payouts);
+            setPayoutSummary(payoutData.summary);
             setActivityLogs(logData);
         } catch (err: any) {
             onFlashRef.current('err', err?.message || 'Failed to load studio team.');
@@ -302,6 +343,7 @@ export const PhotographerTeamTab: React.FC<Props> = ({
                 shootDate: assignDate ? new Date(assignDate).toISOString() : null,
                 venue: assignVenue.trim() || undefined,
                 notes: assignNotes.trim() || undefined,
+                payAmount: assignPayAmount !== '' ? Number(assignPayAmount) : undefined,
                 sendSms: assignSendSms,
                 grantEventAccess: true,
             });
@@ -316,6 +358,7 @@ export const PhotographerTeamTab: React.FC<Props> = ({
             setAssignDate('');
             setAssignVenue('');
             setAssignNotes('');
+            setAssignPayAmount('');
             await load();
         } catch (err: any) {
             onFlash('err', err?.message || 'Could not create assignment.');
@@ -354,9 +397,98 @@ export const PhotographerTeamTab: React.FC<Props> = ({
         }
     };
 
+    const handleOpenPayEditor = (m: StudioStaffMember) => {
+        if (payEditMemberId === m.id) {
+            setPayEditMemberId(null);
+            return;
+        }
+        setPayEditMemberId(m.id);
+        setEditPayModel(m.payModel || 'per_shoot');
+        setEditPayRate(m.payRate > 0 ? String(m.payRate) : '');
+        setEditMpesaPhone(m.mpesaPhone || m.phoneNumber || '');
+    };
+
+    const handleSavePayRate = async (m: StudioStaffMember) => {
+        setSavingPayId(m.id);
+        try {
+            await photoTeamService.updateMember({
+                memberId: m.id,
+                photographerId: photographer.id,
+                userId: currentUserId,
+                payModel: editPayModel,
+                payRate: Number(editPayRate || 0),
+                mpesaPhone: editMpesaPhone.trim(),
+            });
+            onFlash('ok', `Saved pay settings for ${m.fullName}.`);
+            setPayEditMemberId(null);
+            await load();
+        } catch (err: any) {
+            onFlash('err', err?.message || 'Could not save pay settings.');
+        } finally {
+            setSavingPayId(null);
+        }
+    };
+
+    const handleCreatePayout = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!payStaffId || !payDesc.trim() || !(Number(payAmountKes) > 0)) return;
+        setLoggingPayout(true);
+        try {
+            await photoTeamService.createPayout({
+                photographerId: photographer.id,
+                userId: currentUserId,
+                staffId: payStaffId,
+                entryType: payEntryType,
+                description: payDesc.trim(),
+                amountKes: Number(payAmountKes),
+                autoApprove: payAutoApprove,
+            });
+            onFlash('ok', 'Staff earning logged.');
+            setPayDesc('');
+            setPayAmountKes('');
+            await load();
+        } catch (err: any) {
+            onFlash('err', err?.message || 'Could not log earning.');
+        } finally {
+            setLoggingPayout(false);
+        }
+    };
+
+    const handlePayoutStatus = async (p: StudioStaffPayout, nextStatus: PayoutStatus) => {
+        let mpesaReference: string | undefined;
+        if (nextStatus === 'paid') {
+            const entered = window.prompt(
+                `Mark KES ${p.amountKes.toLocaleString()} to ${p.staffName} (${p.mpesaPhone || 'no phone'}) as PAID.\nOptional M-Pesa transaction code (e.g. SLK89X21AB):`,
+                ''
+            );
+            if (entered === null) return;
+            mpesaReference = entered.trim() || undefined;
+        }
+        try {
+            const res = await photoTeamService.updatePayoutStatus({
+                payoutId: p.id,
+                photographerId: photographer.id,
+                userId: currentUserId,
+                status: nextStatus,
+                mpesaReference,
+                sendSms: nextStatus === 'paid',
+            });
+            onFlash(
+                'ok',
+                nextStatus === 'paid'
+                    ? `Marked paid${res.smsSent ? ' & SMS receipt sent' : ''}!`
+                    : `Payout marked as ${nextStatus}.`
+            );
+            await load();
+        } catch (err: any) {
+            onFlash('err', err?.message || 'Could not update payout.');
+        }
+    };
+
     const roleLabel = (key: StudioRole) => roles.find(r => r.key === key)?.label || key;
     const assignableRoles = isOwner ? roles : roles.filter(r => r.key !== 'manager');
     const activeAssignmentsCount = assignments.filter(a => ['assigned', 'accepted', 'checked_in'].includes(a.status)).length;
+    const openPayoutsCount = payouts.filter(p => p.status === 'pending' || p.status === 'approved').length;
 
     return (
         <div className="space-y-5">
@@ -399,6 +531,17 @@ export const PhotographerTeamTab: React.FC<Props> = ({
                     }`}
                 >
                     <Briefcase className="w-3.5 h-3.5" /> Job Dispatch ({activeAssignmentsCount})
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setSubTab('payroll')}
+                    className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition ${
+                        subTab === 'payroll'
+                            ? 'bg-indigo-600 text-white shadow-sm'
+                            : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                    }`}
+                >
+                    <Banknote className="w-3.5 h-3.5" /> Payroll &amp; Payouts ({openPayoutsCount})
                 </button>
                 <button
                     type="button"
@@ -518,6 +661,14 @@ export const PhotographerTeamTab: React.FC<Props> = ({
                                                                 <Lock className="w-2.5 h-2.5" /> Scoped ({m.assignedEventIds.length} event{m.assignedEventIds.length === 1 ? '' : 's'})
                                                             </span>
                                                         )}
+                                                        {m.payRate > 0 && (
+                                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[9px] font-black uppercase">
+                                                                <Banknote className="w-2.5 h-2.5" />
+                                                                {m.payModel === 'commission'
+                                                                    ? `${m.payRate}% comm.`
+                                                                    : `KES ${m.payRate.toLocaleString()} ${PAY_MODEL_LABEL[m.payModel]}`}
+                                                            </span>
+                                                        )}
                                                     </div>
                                                     <p className="text-[11px] font-mono text-slate-500">
                                                         {m.phoneNumber} {m.email ? `· ${m.email}` : ''}
@@ -533,6 +684,18 @@ export const PhotographerTeamTab: React.FC<Props> = ({
                                                             <option key={r.key} value={r.key}>{r.label}</option>
                                                         ))}
                                                     </select>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleOpenPayEditor(m)}
+                                                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase ${
+                                                            payEditMemberId === m.id
+                                                                ? 'bg-emerald-600 text-white'
+                                                                : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                                        }`}
+                                                        title="Configure Staff Pay Rate & M-Pesa"
+                                                    >
+                                                        <Banknote className="w-3 h-3" /> Pay
+                                                    </button>
                                                     {canScopeEvents && (
                                                         <button
                                                             type="button"
@@ -580,6 +743,58 @@ export const PhotographerTeamTab: React.FC<Props> = ({
                                                     </button>
                                                 </div>
                                             </div>
+
+                                            {/* Expandable Pay Rate Editor */}
+                                            {payEditMemberId === m.id && (
+                                                <div className="p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-3">
+                                                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
+                                                        <label className="block">
+                                                            <span className="text-[10px] font-black uppercase text-slate-500">Pay Model</span>
+                                                            <select
+                                                                className="form-select w-full rounded-xl mt-1 text-xs"
+                                                                value={editPayModel}
+                                                                onChange={e => setEditPayModel(e.target.value as StaffPayModel)}
+                                                            >
+                                                                <option value="per_shoot">Per Shoot (KES)</option>
+                                                                <option value="per_photo">Per Edited Photo (KES)</option>
+                                                                <option value="commission">Sales Commission (%)</option>
+                                                                <option value="retainer">Monthly Retainer (KES)</option>
+                                                            </select>
+                                                        </label>
+                                                        <label className="block">
+                                                            <span className="text-[10px] font-black uppercase text-slate-500">
+                                                                {editPayModel === 'commission' ? 'Commission %' : 'Rate (KES)'}
+                                                            </span>
+                                                            <input
+                                                                type="number"
+                                                                min="0"
+                                                                step="any"
+                                                                placeholder={editPayModel === 'commission' ? '10' : '3500'}
+                                                                className="form-input w-full rounded-xl mt-1 text-xs font-mono"
+                                                                value={editPayRate}
+                                                                onChange={e => setEditPayRate(e.target.value)}
+                                                            />
+                                                        </label>
+                                                        <label className="block">
+                                                            <span className="text-[10px] font-black uppercase text-slate-500">M-Pesa Payout Phone</span>
+                                                            <input
+                                                                placeholder="0712 345 678"
+                                                                className="form-input w-full rounded-xl mt-1 text-xs font-mono"
+                                                                value={editMpesaPhone}
+                                                                onChange={e => setEditMpesaPhone(e.target.value)}
+                                                            />
+                                                        </label>
+                                                        <button
+                                                            type="button"
+                                                            disabled={savingPayId === m.id}
+                                                            onClick={() => handleSavePayRate(m)}
+                                                            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase disabled:opacity-50"
+                                                        >
+                                                            {savingPayId === m.id ? 'Saving...' : 'Save Pay'}
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            )}
 
                                             {/* Expandable Event Scope Panel */}
                                             {isScopingOpen && canScopeEvents && (
@@ -674,7 +889,14 @@ export const PhotographerTeamTab: React.FC<Props> = ({
                                     required
                                     className="form-select w-full rounded-xl mt-1 text-xs"
                                     value={assignStaffId}
-                                    onChange={e => setAssignStaffId(e.target.value)}
+                                    onChange={e => {
+                                        const sid = e.target.value;
+                                        setAssignStaffId(sid);
+                                        const st = members.find(x => x.id === sid);
+                                        if (st && st.payModel === 'per_shoot' && st.payRate > 0) {
+                                            setAssignPayAmount(String(st.payRate));
+                                        }
+                                    }}
                                 >
                                     <option value="">Select staff member...</option>
                                     {members.filter(m => m.status !== 'suspended').map(m => (
@@ -738,15 +960,28 @@ export const PhotographerTeamTab: React.FC<Props> = ({
                                 />
                             </label>
                         </div>
-                        <label className="block">
-                            <span className="text-[10px] font-black uppercase text-slate-500">Gear / Instructions (Optional)</span>
-                            <input
-                                placeholder="e.g. Bring 70-200mm + spare Godox battery; upload selects to Vault by 8 PM"
-                                className="form-input w-full rounded-xl mt-1 text-xs"
-                                value={assignNotes}
-                                onChange={e => setAssignNotes(e.target.value)}
-                            />
-                        </label>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <label className="block sm:col-span-2">
+                                <span className="text-[10px] font-black uppercase text-slate-500">Gear / Instructions (Optional)</span>
+                                <input
+                                    placeholder="e.g. Bring 70-200mm + spare Godox battery; upload selects to Vault by 8 PM"
+                                    className="form-input w-full rounded-xl mt-1 text-xs"
+                                    value={assignNotes}
+                                    onChange={e => setAssignNotes(e.target.value)}
+                                />
+                            </label>
+                            <label className="block">
+                                <span className="text-[10px] font-black uppercase text-slate-500">Agreed Job Pay (KES)</span>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    placeholder="Auto-accrues on completion"
+                                    className="form-input w-full rounded-xl mt-1 text-xs font-mono"
+                                    value={assignPayAmount}
+                                    onChange={e => setAssignPayAmount(e.target.value)}
+                                />
+                            </label>
+                        </div>
                         <div className="flex flex-wrap items-center justify-between gap-3">
                             <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
                                 <input type="checkbox" checked={assignSendSms} onChange={e => setAssignSendSms(e.target.checked)} />
@@ -784,6 +1019,11 @@ export const PhotographerTeamTab: React.FC<Props> = ({
                                                 <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[9px] font-black uppercase">
                                                     {a.jobRole}
                                                 </span>
+                                                {a.payAmount > 0 && (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[9px] font-black uppercase">
+                                                        <Banknote className="w-2.5 h-2.5" /> KES {a.payAmount.toLocaleString()}
+                                                    </span>
+                                                )}
                                                 {a.smsSent && (
                                                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[9px] font-black uppercase">
                                                         <MessageSquare className="w-2.5 h-2.5" /> SMS Sent
@@ -834,7 +1074,182 @@ export const PhotographerTeamTab: React.FC<Props> = ({
                 </>
             )}
 
-            {/* SUB-TAB 3: ACTIVITY AUDIT LOG */}
+            {/* SUB-TAB 3: PAYROLL & PAYOUTS */}
+            {subTab === 'payroll' && (
+                <>
+                    {/* Summary Cards */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                            <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Pending Approval</p>
+                            <p className="text-xl font-black text-amber-600 mt-1">KES {payoutSummary.pendingTotal.toLocaleString()}</p>
+                        </div>
+                        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                            <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Approved (Ready to Pay)</p>
+                            <p className="text-xl font-black text-sky-600 mt-1">KES {payoutSummary.approvedTotal.toLocaleString()}</p>
+                        </div>
+                        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                            <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Total Paid Out</p>
+                            <p className="text-xl font-black text-emerald-600 mt-1">KES {payoutSummary.paidTotal.toLocaleString()}</p>
+                        </div>
+                    </div>
+
+                    {/* Log Staff Earning Form */}
+                    <form onSubmit={handleCreatePayout} className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+                        <h3 className="font-black text-base text-slate-900 dark:text-white flex items-center gap-2">
+                            <Banknote className="w-5 h-5 text-emerald-600" /> Log Staff Earning / Commission / Retainer
+                        </h3>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                            <label className="block">
+                                <span className="text-[10px] font-black uppercase text-slate-500">Staff Member *</span>
+                                <select
+                                    required
+                                    className="form-select w-full rounded-xl mt-1 text-xs"
+                                    value={payStaffId}
+                                    onChange={e => {
+                                        const sid = e.target.value;
+                                        setPayStaffId(sid);
+                                        const st = members.find(x => x.id === sid);
+                                        if (st && st.payRate > 0 && st.payModel !== 'commission') {
+                                            setPayAmountKes(String(st.payRate));
+                                        }
+                                    }}
+                                >
+                                    <option value="">Select staff member...</option>
+                                    {members.map(m => (
+                                        <option key={m.id} value={m.id}>
+                                            {m.fullName} ({roleLabel(m.role)})
+                                        </option>
+                                    ))}
+                                </select>
+                            </label>
+                            <label className="block">
+                                <span className="text-[10px] font-black uppercase text-slate-500">Earning Type</span>
+                                <select
+                                    className="form-select w-full rounded-xl mt-1 text-xs"
+                                    value={payEntryType}
+                                    onChange={e => setPayEntryType(e.target.value as PayoutEntryType)}
+                                >
+                                    <option value="gig_fee">Shoot / Gig Fee</option>
+                                    <option value="edit_fee">Editing / Retouching Batch</option>
+                                    <option value="commission">Sales Commission</option>
+                                    <option value="retainer">Monthly Retainer / Salary</option>
+                                    <option value="bonus">Bonus / Allowance</option>
+                                    <option value="adjustment">Adjustment</option>
+                                </select>
+                            </label>
+                            <label className="block">
+                                <span className="text-[10px] font-black uppercase text-slate-500">Amount (KES) *</span>
+                                <input
+                                    required
+                                    type="number"
+                                    min="1"
+                                    step="any"
+                                    placeholder="e.g. 3500"
+                                    className="form-input w-full rounded-xl mt-1 text-xs font-mono"
+                                    value={payAmountKes}
+                                    onChange={e => setPayAmountKes(e.target.value)}
+                                />
+                            </label>
+                            <label className="block">
+                                <span className="text-[10px] font-black uppercase text-slate-500">Description *</span>
+                                <input
+                                    required
+                                    placeholder="e.g. Edited 120 graduation photos"
+                                    className="form-input w-full rounded-xl mt-1 text-xs"
+                                    value={payDesc}
+                                    onChange={e => setPayDesc(e.target.value)}
+                                />
+                            </label>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                                <input type="checkbox" checked={payAutoApprove} onChange={e => setPayAutoApprove(e.target.checked)} />
+                                Auto-approve immediately (skip pending review)
+                            </label>
+                            <button
+                                type="submit"
+                                disabled={loggingPayout || !members.length}
+                                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-wider disabled:opacity-50"
+                            >
+                                <Banknote className="w-4 h-4" /> {loggingPayout ? 'Logging...' : 'Log Earning'}
+                            </button>
+                        </div>
+                    </form>
+
+                    {/* Payouts Ledger */}
+                    <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
+                        <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                            <h3 className="text-xs font-black uppercase text-slate-500">Staff Payout Ledger ({payouts.length})</h3>
+                            <span className="text-[10px] font-bold text-slate-400">
+                                {isOwner ? 'Owner can mark Paid & send M-Pesa SMS receipt' : 'Only Studio Owner can mark Paid'}
+                            </span>
+                        </div>
+                        {!payouts.length ? (
+                            <div className="p-10 text-center text-xs text-slate-400">
+                                No staff earnings yet. Completed jobs with an agreed pay auto-appear here, or log an earning above.
+                            </div>
+                        ) : (
+                            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                                {payouts.map(p => (
+                                    <div key={p.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+                                        <div className="space-y-1 min-w-0">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <span className="text-sm font-black text-slate-900 dark:text-white">{p.staffName}</span>
+                                                <span className="text-sm font-black text-emerald-700 font-mono">
+                                                    KES {p.amountKes.toLocaleString()}
+                                                </span>
+                                                <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${PAYOUT_STATUS_BADGE[p.status]}`}>
+                                                    {p.status}
+                                                </span>
+                                                <span className="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[9px] font-black uppercase">
+                                                    {p.entryType.replace('_', ' ')}
+                                                </span>
+                                            </div>
+                                            <p className="text-xs text-slate-600 dark:text-slate-300">{p.description}</p>
+                                            <p className="text-[10px] font-mono text-slate-400">
+                                                {p.mpesaPhone ? `M-Pesa: ${p.mpesaPhone}` : ''}
+                                                {p.mpesaReference ? ` · Ref: ${p.mpesaReference}` : ''}
+                                                {p.paidAt ? ` · Paid ${new Date(p.paidAt).toLocaleDateString()}` : ` · Logged ${new Date(p.createdAt).toLocaleDateString()}`}
+                                            </p>
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            {p.status === 'pending' && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handlePayoutStatus(p, 'approved')}
+                                                    className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-black uppercase"
+                                                >
+                                                    Approve
+                                                </button>
+                                            )}
+                                            {(p.status === 'pending' || p.status === 'approved') && isOwner && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handlePayoutStatus(p, 'paid')}
+                                                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black uppercase"
+                                                >
+                                                    Mark Paid
+                                                </button>
+                                            )}
+                                            {(p.status === 'pending' || p.status === 'approved') && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handlePayoutStatus(p, 'cancelled')}
+                                                    className="px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 text-[10px] font-black uppercase"
+                                                >
+                                                    Cancel
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                </>
+            )}
+
+            {/* SUB-TAB 4: ACTIVITY AUDIT LOG */}
             {subTab === 'audit' && (
                 <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
                     <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
