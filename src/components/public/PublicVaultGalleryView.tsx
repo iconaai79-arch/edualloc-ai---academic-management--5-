@@ -105,19 +105,23 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
         }
     };
 
+    const triggerDownload = (url: string, fileName: string) => {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        a.rel = 'noopener noreferrer';
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+    };
+
     const handleDownloadAll = async (list: any[]) => {
         const downloadable = list.filter(f => f.download_url);
         if (!downloadable.length) return;
         for (let i = 0; i < downloadable.length; i++) {
             setDownloadingAll(`Downloading ${i + 1} of ${downloadable.length}...`);
-            const a = document.createElement('a');
-            a.href = downloadable[i].download_url;
-            a.download = downloadable[i].file_name;
-            a.target = '_blank';
-            a.rel = 'noopener noreferrer';
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
+            triggerDownload(downloadable[i].download_url, downloadable[i].file_name);
             await new Promise(r => setTimeout(r, 900));
         }
         setDownloadingAll(null);
@@ -306,8 +310,8 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
                             return (
                                 <div key={file.id} className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm flex flex-col">
                                     <div className="h-48 bg-slate-100 dark:bg-slate-800 flex items-center justify-center relative overflow-hidden">
-                                        {isImg && file.download_url ? (
-                                            <img src={file.download_url} alt={file.file_name} className="w-full h-full object-cover" loading="lazy" />
+                                        {isImg && (file.preview_url || file.download_url) ? (
+                                            <img src={file.preview_url || file.download_url} alt={file.file_name} className="w-full h-full object-cover" loading="lazy" />
                                         ) : (
                                             <div className="text-center space-y-2 p-4">
                                                 {file.is_raw ? (
@@ -340,15 +344,13 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
                                             <p className="text-[10px] text-slate-400">{fmtBytes(Number(file.size_bytes || 0))}</p>
                                         </div>
                                         {file.download_url ? (
-                                            <a
-                                                href={file.download_url}
-                                                download={file.file_name}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
+                                            <button
+                                                type="button"
+                                                onClick={() => triggerDownload(file.download_url, file.file_name)}
                                                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black uppercase shrink-0"
                                             >
                                                 <Download className="w-3.5 h-3.5" /> Download
-                                            </a>
+                                            </button>
                                         ) : (
                                             <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 text-[10px] font-black uppercase shrink-0">
                                                 <Lock className="w-3 h-3" /> Locked

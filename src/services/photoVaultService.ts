@@ -119,6 +119,7 @@ export interface PhotoVaultFile {
     storageProvider: string;
     storageKey: string;
     publicUrl?: string | null;
+    previewUrl?: string | null;
     downloadUrl: string;
     isRaw: boolean;
     isClientFavorite?: boolean;
@@ -237,6 +238,7 @@ const mapFile = (r: any): PhotoVaultFile => ({
     storageProvider: r.storage_provider || 'local_db',
     storageKey: r.storage_key,
     publicUrl: r.public_url || null,
+    previewUrl: r.preview_url || null,
     downloadUrl: r.download_url || `/api/photo-vault?action=file_download&fileId=${encodeURIComponent(r.id)}`,
     isRaw: Boolean(r.is_raw),
     isClientFavorite: Boolean(r.is_client_favorite),

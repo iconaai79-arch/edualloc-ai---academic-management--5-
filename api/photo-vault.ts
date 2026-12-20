@@ -231,7 +231,8 @@ const signS3PresignedUrl = (
     cfg: S3Config,
     method: 'PUT' | 'GET' | 'DELETE',
     objectKey: string,
-    expiresSeconds = 900
+    expiresSeconds = 900,
+    extraQueryParams?: Record<string, string>
 ): string => {
     const now = new Date();
     const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
@@ -250,6 +251,13 @@ const signS3PresignedUrl = (
         ['X-Amz-Expires', String(expiresSeconds)],
         ['X-Amz-SignedHeaders', 'host'],
     ];
+    if (extraQueryParams) {
+        for (const [k, v] of Object.entries(extraQueryParams)) {
+            if (v !== undefined && v !== null && v !== '') {
+                queryParams.push([k, v]);
+            }
+        }
+    }
     queryParams.sort((a, b) => a[0].localeCompare(b[0]));
     const canonicalQuery = queryParams
         .map(([k, v]) => `${encodeRfc3986(k)}=${encodeRfc3986(v)}`)
@@ -278,6 +286,52 @@ const signS3PresignedUrl = (
     const signature = crypto.createHmac('sha256', kSigning).update(stringToSign, 'utf8').digest('hex');
 
     return `${cfg.endpoint}${canonicalUri}?${canonicalQuery}&X-Amz-Signature=${signature}`;
+};
+
+const sanitizeDownloadFilename = (raw?: string): string => {
+    const cleaned = String(raw || 'download')
+        .replace(/[\r\n"]/g, '')
+        .replace(/[\\/]+/g, '_')
+        .trim()
+        .slice(0, 180);
+    return cleaned || 'download';
+};
+
+const getVaultProxyConfig = (provider?: string): { baseUrl: string; secret: string } | null => {
+    if (provider !== 'r2') return null;
+    const baseUrl = cleanEnv(process.env.VAULT_PROXY_URL || process.env.R2_DOWNLOAD_PROXY_URL).replace(/\/$/, '');
+    const secret = cleanEnv(process.env.VAULT_PROXY_SECRET || process.env.R2_DOWNLOAD_PROXY_SECRET);
+    if (!baseUrl || !secret) return null;
+    return { baseUrl, secret };
+};
+
+const buildVaultFileUrl = (
+    cfg: S3Config,
+    storageKey: string,
+    fileName: string,
+    expiresSeconds = 3600,
+    disposition: 'attachment' | 'inline' = 'attachment'
+): string => {
+    const safeName = sanitizeDownloadFilename(fileName);
+    const proxyCfg = getVaultProxyConfig(cfg.provider);
+    if (proxyCfg) {
+        const exp = String(Math.floor(Date.now() / 1000) + expiresSeconds);
+        const payload = `${storageKey}\n${exp}\n${disposition}\n${safeName}`;
+        const sig = crypto.createHmac('sha256', proxyCfg.secret).update(payload, 'utf8').digest('hex');
+        const encodedKey = storageKey.split('/').map(encodeURIComponent).join('/');
+        const qs = new URLSearchParams({ exp, name: safeName, disp: disposition, sig });
+        return `${proxyCfg.baseUrl}/d/${encodedKey}?${qs.toString()}`;
+    }
+
+    if (cfg.publicBaseUrl && disposition === 'inline') {
+        const encodedKey = storageKey.split('/').map(encodeRfc3986).join('/');
+        return `${cfg.publicBaseUrl}/${encodedKey}`;
+    }
+
+    const asciiFallback = safeName.replace(/[^\x20-\x7E]/g, '_');
+    return signS3PresignedUrl(cfg, 'GET', storageKey, expiresSeconds, {
+        'response-content-disposition': `${disposition}; filename="${asciiFallback}"`,
+    });
 };
 
 const RAW_EXTS = new Set(['cr2', 'cr3', 'nef', 'arw', 'dng', 'raf', 'orf', 'rw2', 'pef', 'srw', 'tif', 'tiff']);
@@ -458,13 +512,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 photographerId ? [folderId, photographerId] : [folderId]
             );
 
-            const files = rows.map((f: any) => ({
-                ...f,
-                download_url:
-                    f.storage_provider !== 'local_db' && s3Cfg
-                        ? (s3Cfg.publicBaseUrl ? `${s3Cfg.publicBaseUrl}/${f.storage_key}` : signS3PresignedUrl(s3Cfg, 'GET', f.storage_key, 3600))
-                        : `/api/photo-vault?action=file_download&fileId=${encodeURIComponent(f.id)}`,
-            }));
+            const files = rows.map((f: any) => {
+                const cfgForFile = f.storage_provider === 's3' ? getVaultS3Config('b2_archive') : getVaultS3Config('r2_standard');
+                const localUrl = `/api/photo-vault?action=file_download&fileId=${encodeURIComponent(f.id)}`;
+                return {
+                    ...f,
+                    preview_url:
+                        f.storage_provider !== 'local_db' && cfgForFile
+                            ? buildVaultFileUrl(cfgForFile, f.storage_key, f.file_name, 3600, 'inline')
+                            : `${localUrl}&disp=inline`,
+                    download_url:
+                        f.storage_provider !== 'local_db' && cfgForFile
+                            ? buildVaultFileUrl(cfgForFile, f.storage_key, f.file_name, 3600, 'attachment')
+                            : localUrl,
+                };
+            });
 
             return res.status(200).json({ files });
         }
@@ -531,12 +593,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 },
                 files: files.map((f: any) => {
                     const cfgForFile = f.storage_provider === 's3' ? getVaultS3Config('b2_archive') : getVaultS3Config('r2_standard');
+                    const localUrl = `/api/photo-vault?action=file_download&fileId=${encodeURIComponent(f.id)}&slug=${encodeURIComponent(slug)}`;
                     return {
                         ...f,
+                        preview_url: isPaymentUnlocked
+                            ? (f.storage_provider !== 'local_db' && cfgForFile
+                                ? buildVaultFileUrl(cfgForFile, f.storage_key, f.file_name, 3600, 'inline')
+                                : `${localUrl}&disp=inline`)
+                            : null,
                         download_url: isPaymentUnlocked
                             ? (f.storage_provider !== 'local_db' && cfgForFile
-                                ? (cfgForFile.publicBaseUrl ? `${cfgForFile.publicBaseUrl}/${f.storage_key}` : signS3PresignedUrl(cfgForFile, 'GET', f.storage_key, 3600))
-                                : `/api/photo-vault?action=file_download&fileId=${encodeURIComponent(f.id)}&slug=${encodeURIComponent(slug)}`)
+                                ? buildVaultFileUrl(cfgForFile, f.storage_key, f.file_name, 3600, 'attachment')
+                                : localUrl)
                             : null,
                     };
                 }),
@@ -757,8 +825,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const file = rows[0];
             if (!file) return res.status(404).json({ error: 'File not found' });
 
-            if (file.storage_provider !== 'local_db' && s3Cfg) {
-                const signed = signS3PresignedUrl(s3Cfg, 'GET', file.storage_key, 900);
+            const disp: 'inline' | 'attachment' = String(req.query.disp || '').toLowerCase() === 'inline' ? 'inline' : 'attachment';
+            const cfgForFile = file.storage_provider === 's3' ? getVaultS3Config('b2_archive') : getVaultS3Config('r2_standard');
+            if (file.storage_provider !== 'local_db' && cfgForFile) {
+                const signed = buildVaultFileUrl(cfgForFile, file.storage_key, file.file_name, 900, disp);
                 return res.redirect(302, signed);
             }
 
@@ -781,9 +851,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             if (!blob) return res.status(404).json({ error: 'File payload not found' });
 
             const buf = Buffer.from(blob.data_base64, 'base64');
+            const safeName = sanitizeDownloadFilename(file.file_name).replace(/[^\x20-\x7E]/g, '_');
             res.setHeader('Content-Type', blob.content_type || file.content_type || 'application/octet-stream');
-            res.setHeader('Content-Disposition', `inline; filename="${file.file_name.replace(/"/g, '')}"`);
-            res.setHeader('Cache-Control', 'private, max-age=3600');
+            res.setHeader('Content-Disposition', `${disp}; filename="${safeName}"`);
+            res.setHeader('Cache-Control', disp === 'inline' ? 'private, max-age=3600' : 'private, no-store');
             return res.status(200).send(buf);
         }
 
@@ -961,6 +1032,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     grossMarginPct: Math.round(grossMarginPct * 10) / 10,
                     providerConfigured: Boolean(s3Cfg),
                     providerName: s3Cfg ? s3Cfg.providerLabel : 'Local Fallback (Not connected to R2/B2 yet)',
+                    proxyConfigured: Boolean(getVaultProxyConfig('r2')),
+                    proxyUrl: getVaultProxyConfig('r2')?.baseUrl || null,
                 },
             });
         }

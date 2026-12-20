@@ -599,10 +599,23 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                                         </div>
                                     </div>
                                     <div className="flex items-center gap-1.5 shrink-0">
-                                        <a href={file.downloadUrl} target="_blank" rel="noopener noreferrer" title="Download"
-                                            className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 hover:text-indigo-600">
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                const a = document.createElement('a');
+                                                a.href = file.downloadUrl;
+                                                a.download = file.fileName;
+                                                a.rel = 'noopener noreferrer';
+                                                a.style.display = 'none';
+                                                document.body.appendChild(a);
+                                                a.click();
+                                                a.remove();
+                                            }}
+                                            title="Download"
+                                            className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 hover:text-indigo-600"
+                                        >
                                             <Download className="w-3.5 h-3.5" />
-                                        </a>
+                                        </button>
                                         <button onClick={() => handleDeleteFile(file)} title="Delete"
                                             className="p-2 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100">
                                             <Trash2 className="w-3.5 h-3.5" />
