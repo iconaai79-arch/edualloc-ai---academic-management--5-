@@ -351,8 +351,21 @@ const makeSlug = (base: string) => {
 const sendPlatformSms = async (pool: any, rawPhone: string | null | undefined, message: string): Promise<boolean> => {
     try {
         if (!rawPhone || !message) return false;
-        const { rows } = await pool.query(`SELECT sms_config FROM public.system_settings LIMIT 1`).catch(() => ({ rows: [] }));
-        const smsConfig = rows[0]?.sms_config;
+        const { rows } = await pool.query(
+            `SELECT * FROM public.system_settings ORDER BY updated_at DESC NULLS LAST LIMIT 10`
+        ).catch(() => ({ rows: [] }));
+        let smsConfig: any = null;
+        for (const row of rows || []) {
+            if (String(row?.id || '') === 'ping') continue;
+            const data = typeof row?.data === 'string'
+                ? (() => { try { return JSON.parse(row.data); } catch { return {}; } })()
+                : (row?.data || {});
+            const candidate = data?.smsConfig || data?.sms_config || row?.sms_config || row?.smsConfig;
+            if (candidate && (candidate.apiKey || candidate.api_key || candidate.username || candidate.userId)) {
+                smsConfig = candidate;
+                break;
+            }
+        }
         if (!smsConfig) return false;
         let mobile = String(rawPhone).replace(/[^\d]/g, '');
         if (mobile.startsWith('0')) mobile = '254' + mobile.slice(1);
