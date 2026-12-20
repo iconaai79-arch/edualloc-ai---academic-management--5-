@@ -105,6 +105,53 @@ export interface PayoutSummary {
     paidTotal: number;
 }
 
+export type ProductionStage = 'shooting' | 'raws_uploaded' | 'editing' | 'edits_ready' | 'printing' | 'delivered';
+
+export interface StudioProductionJob {
+    id: string;
+    photographerId: string;
+    eventId?: string | null;
+    eventTitle?: string | null;
+    title: string;
+    stage: ProductionStage;
+    shooterStaffId?: string | null;
+    shooterName?: string | null;
+    editorStaffId?: string | null;
+    editorName?: string | null;
+    printStaffId?: string | null;
+    printName?: string | null;
+    dueDate?: string | null;
+    vaultFolderHint?: string | null;
+    notes?: string | null;
+    createdAt: string;
+    completedAt?: string | null;
+}
+
+export interface StaffUnavailabilityBlock {
+    id: string;
+    photographerId: string;
+    staffId: string;
+    staffName: string;
+    staffRole?: StudioRole;
+    startDate: string;
+    endDate: string;
+    reason?: string | null;
+}
+
+export interface StaffKpiRow {
+    staffId: string;
+    fullName: string;
+    role: StudioRole;
+    status: string;
+    totalAssignments: number;
+    completedAssignments: number;
+    activeAssignments: number;
+    deliveredJobs: number;
+    overdueJobs: number;
+    totalEarnedKes: number;
+    totalPaidKes: number;
+}
+
 export interface StudioActivityLogEntry {
     id: string;
     photographerId: string;
@@ -193,6 +240,51 @@ const mapPayout = (r: any): StudioStaffPayout => ({
     mpesaReference: r.mpesa_reference || null,
     paidAt: r.paid_at || null,
     createdAt: r.created_at,
+});
+
+const mapProductionJob = (r: any): StudioProductionJob => ({
+    id: r.id,
+    photographerId: r.photographer_id,
+    eventId: r.event_id || null,
+    eventTitle: r.event_title || null,
+    title: r.title || '',
+    stage: (r.stage || 'shooting') as ProductionStage,
+    shooterStaffId: r.shooter_staff_id || null,
+    shooterName: r.shooter_name || null,
+    editorStaffId: r.editor_staff_id || null,
+    editorName: r.editor_name || null,
+    printStaffId: r.print_staff_id || null,
+    printName: r.print_name || null,
+    dueDate: r.due_date || null,
+    vaultFolderHint: r.vault_folder_hint || null,
+    notes: r.notes || null,
+    createdAt: r.created_at,
+    completedAt: r.completed_at || null,
+});
+
+const mapUnavailBlock = (r: any): StaffUnavailabilityBlock => ({
+    id: r.id,
+    photographerId: r.photographer_id,
+    staffId: r.staff_id,
+    staffName: r.staff_name || 'Staff',
+    staffRole: r.staff_role || undefined,
+    startDate: String(r.start_date || '').slice(0, 10),
+    endDate: String(r.end_date || '').slice(0, 10),
+    reason: r.reason || null,
+});
+
+const mapKpiRow = (r: any): StaffKpiRow => ({
+    staffId: r.staff_id,
+    fullName: r.full_name || '',
+    role: (r.role || 'shooter') as StudioRole,
+    status: r.status || 'active',
+    totalAssignments: Number(r.total_assignments || 0),
+    completedAssignments: Number(r.completed_assignments || 0),
+    activeAssignments: Number(r.active_assignments || 0),
+    deliveredJobs: Number(r.delivered_jobs || 0),
+    overdueJobs: Number(r.overdue_jobs || 0),
+    totalEarnedKes: Number(r.total_earned_kes || 0),
+    totalPaidKes: Number(r.total_paid_kes || 0),
 });
 
 const mapLog = (r: any): StudioActivityLogEntry => ({
@@ -422,5 +514,92 @@ export const photoTeamService = {
             body: JSON.stringify(params),
         });
         return { smsSent: Boolean(d.smsSent) };
+    },
+
+    async listProductionJobs(photographerId: string): Promise<StudioProductionJob[]> {
+        const d = await apiJson(`/api/photo-team?action=production_list&photographerId=${encodeURIComponent(photographerId)}`);
+        return (d.jobs || []).map(mapProductionJob);
+    },
+
+    async listMyProductionJobs(userId: string): Promise<StudioProductionJob[]> {
+        const d = await apiJson(`/api/photo-team?action=my_production&userId=${encodeURIComponent(userId)}`);
+        return (d.jobs || []).map(mapProductionJob);
+    },
+
+    async createProductionJob(params: {
+        photographerId: string;
+        userId: string;
+        eventId?: string | null;
+        title: string;
+        stage?: ProductionStage;
+        shooterStaffId?: string | null;
+        editorStaffId?: string | null;
+        printStaffId?: string | null;
+        dueDate?: string | null;
+        vaultFolderHint?: string;
+        notes?: string;
+    }) {
+        const d = await apiJson('/api/photo-team?action=production_create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(params),
+        });
+        return mapProductionJob(d.job);
+    },
+
+    async advanceProductionStage(params: {
+        jobId: string;
+        photographerId?: string;
+        userId: string;
+        stage: ProductionStage;
+        sendHandoffSms?: boolean;
+    }): Promise<{ handoffSmsSent: boolean }> {
+        const d = await apiJson('/api/photo-team?action=production_stage', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(params),
+        });
+        return { handoffSmsSent: Boolean(d.handoffSmsSent) };
+    },
+
+    async deleteProductionJob(params: { jobId: string; photographerId: string; userId: string }) {
+        return apiJson('/api/photo-team?action=production_delete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(params),
+        });
+    },
+
+    async listAvailability(photographerId: string): Promise<StaffUnavailabilityBlock[]> {
+        const d = await apiJson(`/api/photo-team?action=availability_list&photographerId=${encodeURIComponent(photographerId)}`);
+        return (d.blocks || []).map(mapUnavailBlock);
+    },
+
+    async addAvailability(params: {
+        photographerId: string;
+        userId: string;
+        staffId: string;
+        startDate: string;
+        endDate?: string;
+        reason?: string;
+    }) {
+        return apiJson('/api/photo-team?action=availability_add', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(params),
+        });
+    },
+
+    async deleteAvailability(params: { blockId: string; photographerId: string; userId: string }) {
+        return apiJson('/api/photo-team?action=availability_delete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(params),
+        });
+    },
+
+    async getStaffKpis(photographerId: string): Promise<StaffKpiRow[]> {
+        const d = await apiJson(`/api/photo-team?action=staff_kpis&photographerId=${encodeURIComponent(photographerId)}`);
+        return (d.kpis || []).map(mapKpiRow);
     },
 };

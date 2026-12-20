@@ -254,6 +254,39 @@ export async function ensurePhotoTeamTables(pool: any) {
             ON public.photo_staff_payouts (assignment_id)
             WHERE assignment_id IS NOT NULL AND status <> 'cancelled';
 
+        CREATE TABLE IF NOT EXISTS public.photo_production_jobs (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            photographer_id UUID NOT NULL REFERENCES public.photo_photographers(id) ON DELETE CASCADE,
+            event_id UUID REFERENCES public.photo_events(id) ON DELETE SET NULL,
+            title VARCHAR(180) NOT NULL,
+            stage VARCHAR(30) NOT NULL DEFAULT 'shooting',
+            shooter_staff_id UUID REFERENCES public.photo_staff_members(id) ON DELETE SET NULL,
+            editor_staff_id UUID REFERENCES public.photo_staff_members(id) ON DELETE SET NULL,
+            print_staff_id UUID REFERENCES public.photo_staff_members(id) ON DELETE SET NULL,
+            due_date TIMESTAMPTZ,
+            vault_folder_hint VARCHAR(180),
+            notes TEXT,
+            created_by_user_id TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            completed_at TIMESTAMPTZ
+        );
+        CREATE INDEX IF NOT EXISTS idx_photo_prod_jobs_ph
+            ON public.photo_production_jobs (photographer_id, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS public.photo_staff_unavailability (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            photographer_id UUID NOT NULL REFERENCES public.photo_photographers(id) ON DELETE CASCADE,
+            staff_id UUID NOT NULL REFERENCES public.photo_staff_members(id) ON DELETE CASCADE,
+            start_date DATE NOT NULL,
+            end_date DATE NOT NULL,
+            reason VARCHAR(160),
+            created_by_user_id TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_photo_staff_unavail_ph
+            ON public.photo_staff_unavailability (photographer_id, start_date ASC);
+
         CREATE TABLE IF NOT EXISTS public.photo_staff_activity_log (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
             photographer_id UUID NOT NULL REFERENCES public.photo_photographers(id) ON DELETE CASCADE,

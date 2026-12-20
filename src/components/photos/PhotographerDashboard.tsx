@@ -27,7 +27,7 @@ import { PhotographerPrintsTab } from './PhotographerPrintsTab';
 import { PhotographerVaultTab } from './PhotographerVaultTab';
 import { PhotographerSmsTab } from './PhotographerSmsTab';
 import { PhotographerTeamTab } from './PhotographerTeamTab';
-import { photoTeamService, type AssignmentStatus, type PayoutSummary, type StaffContext, type StudioStaffAssignment, type StudioStaffPayout, type StudioTabKey } from '../../services/photoTeamService';
+import { photoTeamService, type AssignmentStatus, type PayoutSummary, type ProductionStage, type StaffContext, type StudioProductionJob, type StudioStaffAssignment, type StudioStaffPayout, type StudioTabKey } from '../../services/photoTeamService';
 import { PrintStudioDashboard } from './PrintStudioDashboard';
 import { PhotoApertureLoader } from './PhotoApertureLoader';
 
@@ -75,6 +75,7 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
     const [tab, setTab] = useState<StudioTabKey>('events');
     const [staffContext, setStaffContext] = useState<StaffContext | null>(null);
     const [myAssignments, setMyAssignments] = useState<StudioStaffAssignment[]>([]);
+    const [myProductionJobs, setMyProductionJobs] = useState<StudioProductionJob[]>([]);
     const [myPayouts, setMyPayouts] = useState<StudioStaffPayout[]>([]);
     const [myPayoutSummary, setMyPayoutSummary] = useState<PayoutSummary>({ pendingTotal: 0, approvedTotal: 0, paidTotal: 0 });
     const [showMyEarningsList, setShowMyEarningsList] = useState(false);
@@ -201,12 +202,13 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                 setTab(prev => (sc.allowedTabs.includes(prev) ? prev : sc.allowedTabs[0]));
             }
             if (ph) {
-                const [evs, ords, wds, stor, myAsgn, myPay] = await Promise.all([
+                const [evs, ords, wds, stor, myAsgn, myProd, myPay] = await Promise.all([
                     photoMarketplaceService.listMyEvents(ph.id),
                     sc && !sc.canViewSales ? Promise.resolve([]) : photoMarketplaceService.listMyOrders(ph.id),
                     sc && !sc.canWithdraw ? Promise.resolve([]) : photoMarketplaceService.listMyWithdrawals(ph.id),
                     photoMarketplaceService.getMyStorage(ph.id).catch(() => null),
                     sc && !sc.isOwner ? photoTeamService.listMyAssignments(currentUser.id).catch(() => []) : Promise.resolve([]),
+                    sc && !sc.isOwner ? photoTeamService.listMyProductionJobs(currentUser.id).catch(() => []) : Promise.resolve([]),
                     sc && !sc.isOwner
                         ? photoTeamService.listMyPayouts(currentUser.id).catch(() => ({
                             payouts: [],
@@ -219,6 +221,7 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                 setWithdrawals(wds);
                 setMyStorage(stor);
                 setMyAssignments(myAsgn);
+                setMyProductionJobs(myProd);
                 setMyPayouts(myPay.payouts);
                 setMyPayoutSummary(myPay.summary);
             }
@@ -599,6 +602,68 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                                     </div>
                                 );
                             })}
+                    </div>
+                </div>
+            )}
+
+            {/* Staff Member's Production Handoff Tasks */}
+            {staffContext && !staffContext.isOwner && myProductionJobs.length > 0 && (
+                <div className="p-4 rounded-2xl bg-purple-50/70 dark:bg-purple-950/25 border border-purple-200 dark:border-purple-800 space-y-2.5">
+                    <p className="text-xs font-black uppercase tracking-wider text-purple-900 dark:text-purple-200">
+                        My Production Queue ({myProductionJobs.length})
+                    </p>
+                    <div className="space-y-2">
+                        {myProductionJobs.map(job => {
+                            const nextMap: Record<ProductionStage, { label: string; next: ProductionStage } | null> = {
+                                shooting: { label: 'Mark RAWs Uploaded', next: 'raws_uploaded' },
+                                raws_uploaded: { label: 'Start Editing', next: 'editing' },
+                                editing: { label: 'Mark Edits Ready', next: 'edits_ready' },
+                                edits_ready: { label: 'Start Printing', next: 'printing' },
+                                printing: { label: 'Mark Delivered', next: 'delivered' },
+                                delivered: null,
+                            };
+                            const action = nextMap[job.stage];
+                            return (
+                                <div key={job.id} className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-purple-100 dark:border-purple-900/50 flex flex-wrap items-center justify-between gap-2">
+                                    <div className="min-w-0 space-y-0.5">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className="text-xs font-black text-slate-900 dark:text-white">{job.title}</span>
+                                            <span className="px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 text-[9px] font-black uppercase">
+                                                {job.stage.replace('_', ' ')}
+                                            </span>
+                                        </div>
+                                        <p className="text-[11px] text-slate-500">
+                                            {job.dueDate ? `Due ${new Date(job.dueDate).toLocaleDateString()}` : 'No deadline'}
+                                            {job.vaultFolderHint ? ` · Vault: ${job.vaultFolderHint}` : ''}
+                                            {job.notes ? ` · ${job.notes}` : ''}
+                                        </p>
+                                    </div>
+                                    {action && (
+                                        <button
+                                            type="button"
+                                            onClick={async () => {
+                                                try {
+                                                    const res = await photoTeamService.advanceProductionStage({
+                                                        jobId: job.id,
+                                                        photographerId: photographer.id,
+                                                        userId: currentUser.id,
+                                                        stage: action.next,
+                                                        sendHandoffSms: true,
+                                                    });
+                                                    flash('ok', `"${job.title}" updated${res.handoffSmsSent ? ' & next staff notified via SMS!' : '.'}`);
+                                                    await loadAll();
+                                                } catch (err: any) {
+                                                    flash('err', err?.message || 'Could not advance stage.');
+                                                }
+                                            }}
+                                            className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-[10px] font-black uppercase shrink-0"
+                                        >
+                                            {action.label}
+                                        </button>
+                                    )}
+                                </div>
+                            );
+                        })}
                     </div>
                 </div>
             )}

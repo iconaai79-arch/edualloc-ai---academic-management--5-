@@ -1030,6 +1030,362 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             return res.status(200).json({ ok: true, payout: rows[0], smsSent });
         }
 
+        // -------------------------------------------------------------------
+        // GET: Production Handoff Queue (Owner or Manager)
+        // -------------------------------------------------------------------
+        if (req.method === 'GET' && action === 'production_list') {
+            const photographerId = String(req.query.photographerId || '').trim();
+            const gate = await requireStudioAccess(pool, getCallerUserId(req), photographerId, sc =>
+                sc.canManageTeam ? null : 'Only the Studio Owner or Manager can view the full production queue.'
+            );
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
+
+            const { rows } = await pool.query(
+                `SELECT j.*,
+                        sh.full_name AS shooter_name,
+                        ed.full_name AS editor_name,
+                        pr.full_name AS print_name,
+                        e.title AS event_title
+                 FROM public.photo_production_jobs j
+                 LEFT JOIN public.photo_staff_members sh ON sh.id = j.shooter_staff_id
+                 LEFT JOIN public.photo_staff_members ed ON ed.id = j.editor_staff_id
+                 LEFT JOIN public.photo_staff_members pr ON pr.id = j.print_staff_id
+                 LEFT JOIN public.photo_events e ON e.id = j.event_id
+                 WHERE j.photographer_id = $1
+                 ORDER BY CASE WHEN j.stage = 'delivered' THEN 1 ELSE 0 END,
+                          COALESCE(j.due_date, j.created_at) ASC
+                 LIMIT 200`,
+                [photographerId]
+            );
+            return res.status(200).json({ jobs: rows });
+        }
+
+        // -------------------------------------------------------------------
+        // GET: Signed-in Staff Member's Production Queue Tasks
+        // -------------------------------------------------------------------
+        if (req.method === 'GET' && action === 'my_production') {
+            const userId = getCallerUserId(req);
+            if (!userId) return res.status(200).json({ jobs: [] });
+            const access = await resolveStudioAccess(pool, userId);
+            if (!access || !access.staffContext.staffId) return res.status(200).json({ jobs: [] });
+
+            const sid = access.staffContext.staffId;
+            const { rows } = await pool.query(
+                `SELECT j.*,
+                        sh.full_name AS shooter_name,
+                        ed.full_name AS editor_name,
+                        pr.full_name AS print_name,
+                        e.title AS event_title
+                 FROM public.photo_production_jobs j
+                 LEFT JOIN public.photo_staff_members sh ON sh.id = j.shooter_staff_id
+                 LEFT JOIN public.photo_staff_members ed ON ed.id = j.editor_staff_id
+                 LEFT JOIN public.photo_staff_members pr ON pr.id = j.print_staff_id
+                 LEFT JOIN public.photo_events e ON e.id = j.event_id
+                 WHERE j.stage <> 'delivered'
+                   AND (j.shooter_staff_id = $1 OR j.editor_staff_id = $1 OR j.print_staff_id = $1)
+                 ORDER BY COALESCE(j.due_date, j.created_at) ASC
+                 LIMIT 60`,
+                [sid]
+            );
+            return res.status(200).json({ jobs: rows });
+        }
+
+        // -------------------------------------------------------------------
+        // POST: Create Production Pipeline Job (Owner or Manager)
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'production_create') {
+            const {
+                photographerId,
+                eventId,
+                title,
+                stage = 'shooting',
+                shooterStaffId,
+                editorStaffId,
+                printStaffId,
+                dueDate,
+                vaultFolderHint,
+                notes,
+            } = req.body || {};
+            const callerId = getCallerUserId(req);
+            const gate = await requireStudioAccess(pool, callerId, photographerId, sc =>
+                sc.canManageTeam ? null : 'Only the Studio Owner or Manager can create production jobs.'
+            );
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
+            if (!String(title || '').trim()) return res.status(400).json({ error: 'Job title is required.' });
+
+            const validStages = ['shooting', 'raws_uploaded', 'editing', 'edits_ready', 'printing', 'delivered'];
+            const cleanStage = validStages.includes(String(stage)) ? String(stage) : 'shooting';
+            const cleanUuid = (v: any) => (v && /^[0-9a-f-]{32,36}$/i.test(String(v)) ? String(v) : null);
+            const parsedDue = dueDate ? new Date(dueDate) : null;
+            const validDueIso = parsedDue && !isNaN(parsedDue.getTime()) ? parsedDue.toISOString() : null;
+
+            const { rows } = await pool.query(
+                `INSERT INTO public.photo_production_jobs
+                    (photographer_id, event_id, title, stage, shooter_staff_id, editor_staff_id, print_staff_id,
+                     due_date, vault_folder_hint, notes, created_by_user_id)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+                 RETURNING *`,
+                [
+                    photographerId,
+                    cleanUuid(eventId),
+                    String(title).trim().slice(0, 175),
+                    cleanStage,
+                    cleanUuid(shooterStaffId),
+                    cleanUuid(editorStaffId),
+                    cleanUuid(printStaffId),
+                    validDueIso,
+                    vaultFolderHint ? String(vaultFolderHint).trim().slice(0, 175) : null,
+                    notes ? String(notes).trim().slice(0, 1000) : null,
+                    callerId,
+                ]
+            );
+
+            await logStudioActivity(pool, {
+                photographerId,
+                actorUserId: callerId,
+                actorStaffId: gate.access.staffContext.staffId,
+                actorName: gate.access.staffContext.fullName,
+                actorRole: gate.access.staffContext.role,
+                action: 'production_created',
+                targetType: 'production_job',
+                targetId: rows[0].id,
+                summary: `Created production pipeline job "${rows[0].title}" (stage: ${cleanStage.replace('_', ' ')})`,
+            });
+
+            return res.status(200).json({ ok: true, job: rows[0] });
+        }
+
+        // -------------------------------------------------------------------
+        // POST: Advance Production Stage + Auto-SMS Handoff Alert
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'production_stage') {
+            const { jobId, photographerId, stage, sendHandoffSms = true } = req.body || {};
+            const callerId = getCallerUserId(req);
+            const validStages = ['shooting', 'raws_uploaded', 'editing', 'edits_ready', 'printing', 'delivered'];
+            if (!jobId || !validStages.includes(String(stage))) {
+                return res.status(400).json({ error: 'Valid jobId and stage are required.' });
+            }
+            if (!callerId) return res.status(401).json({ error: 'Please sign in to your studio account to continue.' });
+
+            const existingRes = await pool.query(
+                `SELECT j.*,
+                        sh.full_name AS shooter_name, sh.phone_number AS shooter_phone,
+                        ed.full_name AS editor_name, ed.phone_number AS editor_phone,
+                        pr.full_name AS print_name, pr.phone_number AS print_phone
+                 FROM public.photo_production_jobs j
+                 LEFT JOIN public.photo_staff_members sh ON sh.id = j.shooter_staff_id
+                 LEFT JOIN public.photo_staff_members ed ON ed.id = j.editor_staff_id
+                 LEFT JOIN public.photo_staff_members pr ON pr.id = j.print_staff_id
+                 WHERE j.id = $1 LIMIT 1`,
+                [jobId]
+            );
+            const job = existingRes.rows[0];
+            if (!job) return res.status(404).json({ error: 'Production job not found.' });
+            if (photographerId && String(job.photographer_id) !== String(photographerId)) {
+                return res.status(403).json({ error: 'Job does not belong to this studio.' });
+            }
+
+            const access = await resolveStudioAccess(pool, callerId);
+            const isMgr = Boolean(access && access.photographer.id === job.photographer_id && access.staffContext.canManageTeam);
+            const sid = access?.staffContext.staffId;
+            const isAssigned = Boolean(sid && [job.shooter_staff_id, job.editor_staff_id, job.print_staff_id].includes(sid));
+            if (!isMgr && !isAssigned) {
+                return res.status(403).json({ error: 'You are not assigned to this production job.' });
+            }
+
+            const { rows } = await pool.query(
+                `UPDATE public.photo_production_jobs
+                 SET stage = $2,
+                     completed_at = CASE WHEN $2 = 'delivered' THEN COALESCE(completed_at, NOW()) ELSE completed_at END,
+                     updated_at = NOW()
+                 WHERE id = $1
+                 RETURNING *`,
+                [jobId, stage]
+            );
+
+            // Auto-SMS handoff notification to the next person in the pipeline
+            let handoffSmsSent = false;
+            if (sendHandoffSms) {
+                const studioName = access?.photographer?.business_name || access?.photographer?.display_name || 'Studio';
+                const folderPart = job.vault_folder_hint ? ` (Folder: ${job.vault_folder_hint})` : '';
+                let targetPhone: string | null = null;
+                let handoffMsg = '';
+                if (stage === 'raws_uploaded' && job.editor_phone) {
+                    targetPhone = job.editor_phone;
+                    handoffMsg = `${studioName} Handoff: Hi ${job.editor_name}, RAWs are uploaded for "${job.title}"${folderPart}. Ready for editing!`;
+                } else if (stage === 'edits_ready' && job.print_phone) {
+                    targetPhone = job.print_phone;
+                    handoffMsg = `${studioName} Handoff: Hi ${job.print_name}, edits are ready for "${job.title}"${folderPart}. Ready for printing/dispatch!`;
+                }
+                if (targetPhone && handoffMsg) {
+                    const mobile = normalizeKePhone(targetPhone);
+                    if (mobile) {
+                        const gw = await sendViaSmsGateway(pool, mobile, handoffMsg);
+                        handoffSmsSent = gw.ok;
+                    }
+                }
+            }
+
+            await logStudioActivity(pool, {
+                photographerId: job.photographer_id,
+                actorUserId: callerId,
+                actorStaffId: access?.staffContext.staffId || null,
+                actorName: access?.staffContext.fullName || 'Studio',
+                actorRole: access?.staffContext.role || 'staff',
+                action: 'production_stage',
+                targetType: 'production_job',
+                targetId: job.id,
+                summary: `Moved "${job.title}" to ${String(stage).replace('_', ' ')}${handoffSmsSent ? ' (handoff SMS sent)' : ''}`,
+                metadata: { fromStage: job.stage, toStage: stage, handoffSmsSent },
+            });
+
+            return res.status(200).json({ ok: true, job: rows[0], handoffSmsSent });
+        }
+
+        // -------------------------------------------------------------------
+        // POST: Delete Production Job (Owner or Manager)
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'production_delete') {
+            const { jobId, photographerId } = req.body || {};
+            const gate = await requireStudioAccess(pool, getCallerUserId(req), photographerId, sc =>
+                sc.canManageTeam ? null : 'Only the Studio Owner or Manager can delete production jobs.'
+            );
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
+
+            await pool.query(
+                `DELETE FROM public.photo_production_jobs WHERE id = $1 AND photographer_id = $2`,
+                [jobId, photographerId]
+            );
+            return res.status(200).json({ ok: true });
+        }
+
+        // -------------------------------------------------------------------
+        // GET: Staff Unavailability / Days Off
+        // -------------------------------------------------------------------
+        if (req.method === 'GET' && action === 'availability_list') {
+            const photographerId = String(req.query.photographerId || '').trim();
+            const gate = await requireStudioAccess(pool, getCallerUserId(req), photographerId);
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
+
+            const { rows } = await pool.query(
+                `SELECT u.*, s.full_name AS staff_name, s.role AS staff_role
+                 FROM public.photo_staff_unavailability u
+                 JOIN public.photo_staff_members s ON s.id = u.staff_id
+                 WHERE u.photographer_id = $1 AND u.end_date >= CURRENT_DATE - INTERVAL '7 days'
+                 ORDER BY u.start_date ASC
+                 LIMIT 200`,
+                [photographerId]
+            );
+            return res.status(200).json({ blocks: rows });
+        }
+
+        // -------------------------------------------------------------------
+        // POST: Add Staff Unavailability Block (Owner/Manager OR self)
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'availability_add') {
+            const { photographerId, staffId, startDate, endDate, reason } = req.body || {};
+            const callerId = getCallerUserId(req);
+            const gate = await requireStudioAccess(pool, callerId, photographerId, sc => {
+                if (sc.canManageTeam) return null;
+                if (sc.staffId && sc.staffId === staffId) return null;
+                return 'You can only update your own availability.';
+            });
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
+            if (!staffId || !startDate) return res.status(400).json({ error: 'staffId and startDate are required.' });
+
+            const cleanEnd = endDate && String(endDate) >= String(startDate) ? String(endDate) : String(startDate);
+            const { rows } = await pool.query(
+                `INSERT INTO public.photo_staff_unavailability
+                    (photographer_id, staff_id, start_date, end_date, reason, created_by_user_id)
+                 VALUES ($1,$2,$3::date,$4::date,$5,$6)
+                 RETURNING *`,
+                [photographerId, staffId, String(startDate).slice(0, 10), cleanEnd.slice(0, 10), reason ? String(reason).trim().slice(0, 155) : null, callerId]
+            );
+            return res.status(200).json({ ok: true, block: rows[0] });
+        }
+
+        // -------------------------------------------------------------------
+        // POST: Delete Staff Unavailability Block
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'availability_delete') {
+            const { blockId, photographerId } = req.body || {};
+            const callerId = getCallerUserId(req);
+            const gate = await requireStudioAccess(pool, callerId, photographerId);
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
+
+            const bRes = await pool.query(
+                `SELECT id, staff_id FROM public.photo_staff_unavailability WHERE id = $1 AND photographer_id = $2 LIMIT 1`,
+                [blockId, photographerId]
+            );
+            if (!bRes.rows[0]) return res.status(404).json({ error: 'Availability entry not found.' });
+            if (!gate.access.staffContext.canManageTeam && gate.access.staffContext.staffId !== bRes.rows[0].staff_id) {
+                return res.status(403).json({ error: 'You cannot delete another staff member’s availability.' });
+            }
+            await pool.query(`DELETE FROM public.photo_staff_unavailability WHERE id = $1`, [blockId]);
+            return res.status(200).json({ ok: true });
+        }
+
+        // -------------------------------------------------------------------
+        // GET: Staff Performance KPIs (Owner or Manager)
+        // -------------------------------------------------------------------
+        if (req.method === 'GET' && action === 'staff_kpis') {
+            const photographerId = String(req.query.photographerId || '').trim();
+            const gate = await requireStudioAccess(pool, getCallerUserId(req), photographerId, sc =>
+                sc.canManageTeam ? null : 'Only the Studio Owner or Manager can view staff KPIs.'
+            );
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
+
+            const { rows } = await pool.query(
+                `SELECT
+                    s.id AS staff_id,
+                    s.full_name,
+                    s.role,
+                    s.status,
+                    COALESCE(a.total_assignments, 0)::int AS total_assignments,
+                    COALESCE(a.completed_assignments, 0)::int AS completed_assignments,
+                    COALESCE(a.active_assignments, 0)::int AS active_assignments,
+                    COALESCE(j.delivered_jobs, 0)::int AS delivered_jobs,
+                    COALESCE(j.overdue_jobs, 0)::int AS overdue_jobs,
+                    COALESCE(p.total_earned_kes, 0)::numeric AS total_earned_kes,
+                    COALESCE(p.total_paid_kes, 0)::numeric AS total_paid_kes
+                 FROM public.photo_staff_members s
+                 LEFT JOIN (
+                    SELECT staff_id,
+                           COUNT(*) FILTER (WHERE status <> 'cancelled') AS total_assignments,
+                           COUNT(*) FILTER (WHERE status = 'completed') AS completed_assignments,
+                           COUNT(*) FILTER (WHERE status IN ('assigned','accepted','checked_in')) AS active_assignments
+                    FROM public.photo_staff_assignments
+                    WHERE photographer_id = $1
+                    GROUP BY staff_id
+                 ) a ON a.staff_id = s.id
+                 LEFT JOIN (
+                    SELECT staff_id,
+                           COUNT(*) FILTER (WHERE stage = 'delivered') AS delivered_jobs,
+                           COUNT(*) FILTER (WHERE stage <> 'delivered' AND due_date IS NOT NULL AND due_date < NOW()) AS overdue_jobs
+                    FROM (
+                        SELECT shooter_staff_id AS staff_id, stage, due_date FROM public.photo_production_jobs WHERE photographer_id = $1 AND shooter_staff_id IS NOT NULL
+                        UNION ALL
+                        SELECT editor_staff_id AS staff_id, stage, due_date FROM public.photo_production_jobs WHERE photographer_id = $1 AND editor_staff_id IS NOT NULL
+                        UNION ALL
+                        SELECT print_staff_id AS staff_id, stage, due_date FROM public.photo_production_jobs WHERE photographer_id = $1 AND print_staff_id IS NOT NULL
+                    ) sub
+                    GROUP BY staff_id
+                 ) j ON j.staff_id = s.id
+                 LEFT JOIN (
+                    SELECT staff_id,
+                           COALESCE(SUM(amount_kes) FILTER (WHERE status <> 'cancelled'), 0) AS total_earned_kes,
+                           COALESCE(SUM(amount_kes) FILTER (WHERE status = 'paid'), 0) AS total_paid_kes
+                    FROM public.photo_staff_payouts
+                    WHERE photographer_id = $1
+                    GROUP BY staff_id
+                 ) p ON p.staff_id = s.id
+                 WHERE s.photographer_id = $1
+                 ORDER BY completed_assignments DESC, delivered_jobs DESC, s.full_name ASC`,
+                [photographerId]
+            );
+            return res.status(200).json({ kpis: rows });
+        }
+
         return res.status(400).json({ error: `Unknown action: ${action}` });
     } catch (err: any) {
         console.error('[api/photo-team] Error:', err);

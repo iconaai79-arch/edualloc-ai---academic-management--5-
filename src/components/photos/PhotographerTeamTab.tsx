@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
     Users, UserPlus, Copy, Check, RefreshCw, ShieldCheck,
     Ban, Trash2, Send, CheckCircle2, Clock, Briefcase,
-    Calendar, MapPin, Lock, Unlock, History, RotateCcw, MessageSquare, Banknote
+    Calendar, MapPin, Lock, Unlock, History, RotateCcw, MessageSquare, Banknote,
+    Layers, BarChart3, AlertTriangle, ArrowRight
 } from 'lucide-react';
 import {
     photoTeamService,
@@ -10,9 +11,13 @@ import {
     type PayoutEntryType,
     type PayoutStatus,
     type PayoutSummary,
+    type ProductionStage,
     type StaffContext,
+    type StaffKpiRow,
     type StaffPayModel,
+    type StaffUnavailabilityBlock,
     type StudioActivityLogEntry,
+    type StudioProductionJob,
     type StudioRole,
     type StudioRoleDef,
     type StudioStaffAssignment,
@@ -60,6 +65,15 @@ const PAYOUT_STATUS_BADGE: Record<PayoutStatus, string> = {
     cancelled: 'bg-slate-100 text-slate-500',
 };
 
+const PROD_STAGES: { key: ProductionStage; label: string; nextLabel?: string; nextStage?: ProductionStage; badge: string }[] = [
+    { key: 'shooting', label: 'Shooting', nextLabel: 'RAWs Uploaded', nextStage: 'raws_uploaded', badge: 'bg-amber-100 text-amber-800' },
+    { key: 'raws_uploaded', label: 'RAWs Uploaded', nextLabel: 'Start Editing', nextStage: 'editing', badge: 'bg-sky-100 text-sky-800' },
+    { key: 'editing', label: 'Editing', nextLabel: 'Edits Ready', nextStage: 'edits_ready', badge: 'bg-indigo-100 text-indigo-800' },
+    { key: 'edits_ready', label: 'Edits Ready', nextLabel: 'Send to Print', nextStage: 'printing', badge: 'bg-purple-100 text-purple-800' },
+    { key: 'printing', label: 'Printing / Dispatch', nextLabel: 'Mark Delivered', nextStage: 'delivered', badge: 'bg-pink-100 text-pink-800' },
+    { key: 'delivered', label: 'Delivered', badge: 'bg-emerald-100 text-emerald-700' },
+];
+
 export const PhotographerTeamTab: React.FC<Props> = ({
     photographer,
     currentUserId,
@@ -67,10 +81,13 @@ export const PhotographerTeamTab: React.FC<Props> = ({
     events = [],
     onFlash,
 }) => {
-    const [subTab, setSubTab] = useState<'team' | 'assignments' | 'payroll' | 'audit'>('team');
+    const [subTab, setSubTab] = useState<'team' | 'assignments' | 'production' | 'payroll' | 'kpis' | 'audit'>('team');
     const [members, setMembers] = useState<StudioStaffMember[]>([]);
     const [roles, setRoles] = useState<StudioRoleDef[]>([]);
     const [assignments, setAssignments] = useState<StudioStaffAssignment[]>([]);
+    const [productionJobs, setProductionJobs] = useState<StudioProductionJob[]>([]);
+    const [unavailBlocks, setUnavailBlocks] = useState<StaffUnavailabilityBlock[]>([]);
+    const [kpis, setKpis] = useState<StaffKpiRow[]>([]);
     const [payouts, setPayouts] = useState<StudioStaffPayout[]>([]);
     const [payoutSummary, setPayoutSummary] = useState<PayoutSummary>({ pendingTotal: 0, approvedTotal: 0, paidTotal: 0 });
     const [activityLogs, setActivityLogs] = useState<StudioActivityLogEntry[]>([]);
@@ -117,6 +134,24 @@ export const PhotographerTeamTab: React.FC<Props> = ({
     const [payAutoApprove, setPayAutoApprove] = useState(false);
     const [loggingPayout, setLoggingPayout] = useState(false);
 
+    // Production Queue form state
+    const [prodEventId, setProdEventId] = useState('');
+    const [prodTitle, setProdTitle] = useState('');
+    const [prodShooterId, setProdShooterId] = useState('');
+    const [prodEditorId, setProdEditorId] = useState('');
+    const [prodPrintId, setProdPrintId] = useState('');
+    const [prodDueDate, setProdDueDate] = useState('');
+    const [prodVaultHint, setProdVaultHint] = useState('');
+    const [prodNotes, setProdNotes] = useState('');
+    const [creatingProd, setCreatingProd] = useState(false);
+
+    // Availability form state
+    const [availStaffId, setAvailStaffId] = useState('');
+    const [availStart, setAvailStart] = useState('');
+    const [availEnd, setAvailEnd] = useState('');
+    const [availReason, setAvailReason] = useState('');
+    const [addingAvail, setAddingAvail] = useState(false);
+
     const isOwner = staffContext?.isOwner !== false;
 
     const onFlashRef = useRef(onFlash);
@@ -125,9 +160,12 @@ export const PhotographerTeamTab: React.FC<Props> = ({
     const load = useCallback(async () => {
         setLoading(true);
         try {
-            const [teamData, assignData, payoutData, logData] = await Promise.all([
+            const [teamData, assignData, prodData, availData, kpiData, payoutData, logData] = await Promise.all([
                 photoTeamService.getOverview(photographer.id),
                 photoTeamService.listAssignments(photographer.id).catch(() => []),
+                photoTeamService.listProductionJobs(photographer.id).catch(() => []),
+                photoTeamService.listAvailability(photographer.id).catch(() => []),
+                photoTeamService.getStaffKpis(photographer.id).catch(() => []),
                 photoTeamService.listPayouts(photographer.id).catch(() => ({
                     payouts: [],
                     summary: { pendingTotal: 0, approvedTotal: 0, paidTotal: 0 },
@@ -137,6 +175,9 @@ export const PhotographerTeamTab: React.FC<Props> = ({
             setMembers(teamData.members);
             setRoles(teamData.roles);
             setAssignments(assignData);
+            setProductionJobs(prodData);
+            setUnavailBlocks(availData);
+            setKpis(kpiData);
             setPayouts(payoutData.payouts);
             setPayoutSummary(payoutData.summary);
             setActivityLogs(logData);
@@ -485,10 +526,121 @@ export const PhotographerTeamTab: React.FC<Props> = ({
         }
     };
 
+    const handleCreateProductionJob = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!prodTitle.trim()) return;
+        setCreatingProd(true);
+        try {
+            await photoTeamService.createProductionJob({
+                photographerId: photographer.id,
+                userId: currentUserId,
+                eventId: prodEventId || null,
+                title: prodTitle.trim(),
+                shooterStaffId: prodShooterId || null,
+                editorStaffId: prodEditorId || null,
+                printStaffId: prodPrintId || null,
+                dueDate: prodDueDate ? new Date(prodDueDate).toISOString() : null,
+                vaultFolderHint: prodVaultHint.trim() || undefined,
+                notes: prodNotes.trim() || undefined,
+            });
+            onFlash('ok', `Added "${prodTitle.trim()}" to the production pipeline.`);
+            setProdTitle('');
+            setProdEventId('');
+            setProdDueDate('');
+            setProdVaultHint('');
+            setProdNotes('');
+            await load();
+        } catch (err: any) {
+            onFlash('err', err?.message || 'Could not create production job.');
+        } finally {
+            setCreatingProd(false);
+        }
+    };
+
+    const handleAdvanceStage = async (job: StudioProductionJob, nextStage: ProductionStage) => {
+        try {
+            const res = await photoTeamService.advanceProductionStage({
+                jobId: job.id,
+                photographerId: photographer.id,
+                userId: currentUserId,
+                stage: nextStage,
+                sendHandoffSms: true,
+            });
+            onFlash(
+                'ok',
+                `"${job.title}" moved to ${nextStage.replace('_', ' ')}${res.handoffSmsSent ? ' — handoff SMS sent!' : '.'}`
+            );
+            await load();
+        } catch (err: any) {
+            onFlash('err', err?.message || 'Could not update stage.');
+        }
+    };
+
+    const handleDeleteProductionJob = async (job: StudioProductionJob) => {
+        if (!window.confirm(`Delete "${job.title}" from the production queue?`)) return;
+        try {
+            await photoTeamService.deleteProductionJob({
+                jobId: job.id,
+                photographerId: photographer.id,
+                userId: currentUserId,
+            });
+            onFlash('ok', 'Production job deleted.');
+            await load();
+        } catch (err: any) {
+            onFlash('err', err?.message || 'Could not delete job.');
+        }
+    };
+
+    const handleAddAvailability = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!availStaffId || !availStart) return;
+        setAddingAvail(true);
+        try {
+            await photoTeamService.addAvailability({
+                photographerId: photographer.id,
+                userId: currentUserId,
+                staffId: availStaffId,
+                startDate: availStart,
+                endDate: availEnd || availStart,
+                reason: availReason.trim() || undefined,
+            });
+            onFlash('ok', 'Unavailability dates recorded.');
+            setAvailStart('');
+            setAvailEnd('');
+            setAvailReason('');
+            await load();
+        } catch (err: any) {
+            onFlash('err', err?.message || 'Could not save unavailability.');
+        } finally {
+            setAddingAvail(false);
+        }
+    };
+
+    const handleDeleteAvailability = async (block: StaffUnavailabilityBlock) => {
+        try {
+            await photoTeamService.deleteAvailability({
+                blockId: block.id,
+                photographerId: photographer.id,
+                userId: currentUserId,
+            });
+            onFlash('ok', 'Unavailability removed.');
+            await load();
+        } catch (err: any) {
+            onFlash('err', err?.message || 'Could not remove entry.');
+        }
+    };
+
     const roleLabel = (key: StudioRole) => roles.find(r => r.key === key)?.label || key;
     const assignableRoles = isOwner ? roles : roles.filter(r => r.key !== 'manager');
     const activeAssignmentsCount = assignments.filter(a => ['assigned', 'accepted', 'checked_in'].includes(a.status)).length;
+    const openProdCount = productionJobs.filter(j => j.stage !== 'delivered').length;
     const openPayoutsCount = payouts.filter(p => p.status === 'pending' || p.status === 'approved').length;
+
+    // Check if selected staff member in Job Dispatch has an unavailability conflict on assignDate
+    const dispatchDateOnly = assignDate ? assignDate.slice(0, 10) : '';
+    const dispatchConflict = assignStaffId && dispatchDateOnly
+        ? unavailBlocks.find(b => b.staffId === assignStaffId && dispatchDateOnly >= b.startDate && dispatchDateOnly <= b.endDate)
+        : null;
 
     return (
         <div className="space-y-5">
@@ -534,6 +686,17 @@ export const PhotographerTeamTab: React.FC<Props> = ({
                 </button>
                 <button
                     type="button"
+                    onClick={() => setSubTab('production')}
+                    className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition ${
+                        subTab === 'production'
+                            ? 'bg-indigo-600 text-white shadow-sm'
+                            : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                    }`}
+                >
+                    <Layers className="w-3.5 h-3.5" /> Production Queue ({openProdCount})
+                </button>
+                <button
+                    type="button"
                     onClick={() => setSubTab('payroll')}
                     className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition ${
                         subTab === 'payroll'
@@ -542,6 +705,17 @@ export const PhotographerTeamTab: React.FC<Props> = ({
                     }`}
                 >
                     <Banknote className="w-3.5 h-3.5" /> Payroll &amp; Payouts ({openPayoutsCount})
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setSubTab('kpis')}
+                    className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition ${
+                        subTab === 'kpis'
+                            ? 'bg-indigo-600 text-white shadow-sm'
+                            : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                    }`}
+                >
+                    <BarChart3 className="w-3.5 h-3.5" /> Availability &amp; KPIs
                 </button>
                 <button
                     type="button"
@@ -982,6 +1156,15 @@ export const PhotographerTeamTab: React.FC<Props> = ({
                                 />
                             </label>
                         </div>
+                        {dispatchConflict && (
+                            <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold flex items-center gap-2">
+                                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                                <span>
+                                    Schedule conflict: {dispatchConflict.staffName} is marked unavailable from {dispatchConflict.startDate} to {dispatchConflict.endDate}
+                                    {dispatchConflict.reason ? ` (${dispatchConflict.reason})` : ''}.
+                                </span>
+                            </div>
+                        )}
                         <div className="flex flex-wrap items-center justify-between gap-3">
                             <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
                                 <input type="checkbox" checked={assignSendSms} onChange={e => setAssignSendSms(e.target.checked)} />
@@ -1074,7 +1257,180 @@ export const PhotographerTeamTab: React.FC<Props> = ({
                 </>
             )}
 
-            {/* SUB-TAB 3: PAYROLL & PAYOUTS */}
+            {/* SUB-TAB 3: PRODUCTION HANDOFF QUEUE */}
+            {subTab === 'production' && (
+                <>
+                    <form onSubmit={handleCreateProductionJob} className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+                        <h3 className="font-black text-base text-slate-900 dark:text-white flex items-center gap-2">
+                            <Layers className="w-5 h-5 text-indigo-600" /> Add Shoot to Production Pipeline (Shooter → Editor → Print Desk)
+                        </h3>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                            <label className="block">
+                                <span className="text-[10px] font-black uppercase text-slate-500">Event (Optional)</span>
+                                <select
+                                    className="form-select w-full rounded-xl mt-1 text-xs"
+                                    value={prodEventId}
+                                    onChange={e => {
+                                        setProdEventId(e.target.value);
+                                        const ev = events.find(x => x.id === e.target.value);
+                                        if (ev && !prodTitle.trim()) setProdTitle(ev.title);
+                                    }}
+                                >
+                                    <option value="">Custom job (no event)</option>
+                                    {events.map(ev => (
+                                        <option key={ev.id} value={ev.id}>{ev.title}</option>
+                                    ))}
+                                </select>
+                            </label>
+                            <label className="block">
+                                <span className="text-[10px] font-black uppercase text-slate-500">Job Title *</span>
+                                <input
+                                    required
+                                    placeholder="e.g. Wanjiku Wedding — Album & Prints"
+                                    className="form-input w-full rounded-xl mt-1 text-xs"
+                                    value={prodTitle}
+                                    onChange={e => setProdTitle(e.target.value)}
+                                />
+                            </label>
+                            <label className="block">
+                                <span className="text-[10px] font-black uppercase text-slate-500">Delivery Deadline</span>
+                                <input
+                                    type="datetime-local"
+                                    className="form-input w-full rounded-xl mt-1 text-xs"
+                                    value={prodDueDate}
+                                    onChange={e => setProdDueDate(e.target.value)}
+                                />
+                            </label>
+                            <label className="block">
+                                <span className="text-[10px] font-black uppercase text-slate-500">Vault Folder / Ref</span>
+                                <input
+                                    placeholder="e.g. RAWs - Wanjiku Wedding"
+                                    className="form-input w-full rounded-xl mt-1 text-xs"
+                                    value={prodVaultHint}
+                                    onChange={e => setProdVaultHint(e.target.value)}
+                                />
+                            </label>
+                            <label className="block">
+                                <span className="text-[10px] font-black uppercase text-slate-500">Shooter</span>
+                                <select className="form-select w-full rounded-xl mt-1 text-xs" value={prodShooterId} onChange={e => setProdShooterId(e.target.value)}>
+                                    <option value="">Unassigned</option>
+                                    {members.map(m => <option key={m.id} value={m.id}>{m.fullName} ({roleLabel(m.role)})</option>)}
+                                </select>
+                            </label>
+                            <label className="block">
+                                <span className="text-[10px] font-black uppercase text-slate-500">Editor / Retoucher</span>
+                                <select className="form-select w-full rounded-xl mt-1 text-xs" value={prodEditorId} onChange={e => setProdEditorId(e.target.value)}>
+                                    <option value="">Unassigned</option>
+                                    {members.map(m => <option key={m.id} value={m.id}>{m.fullName} ({roleLabel(m.role)})</option>)}
+                                </select>
+                            </label>
+                            <label className="block">
+                                <span className="text-[10px] font-black uppercase text-slate-500">Print Desk</span>
+                                <select className="form-select w-full rounded-xl mt-1 text-xs" value={prodPrintId} onChange={e => setProdPrintId(e.target.value)}>
+                                    <option value="">Unassigned</option>
+                                    {members.map(m => <option key={m.id} value={m.id}>{m.fullName} ({roleLabel(m.role)})</option>)}
+                                </select>
+                            </label>
+                            <label className="block">
+                                <span className="text-[10px] font-black uppercase text-slate-500">Notes</span>
+                                <input
+                                    placeholder="e.g. Color grade warm; 20x30 canvas"
+                                    className="form-input w-full rounded-xl mt-1 text-xs"
+                                    value={prodNotes}
+                                    onChange={e => setProdNotes(e.target.value)}
+                                />
+                            </label>
+                        </div>
+                        <div className="flex justify-end">
+                            <button
+                                type="submit"
+                                disabled={creatingProd}
+                                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider disabled:opacity-50"
+                            >
+                                <Layers className="w-4 h-4" /> {creatingProd ? 'Adding...' : 'Add to Pipeline'}
+                            </button>
+                        </div>
+                    </form>
+
+                    <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
+                        <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                            <h3 className="text-xs font-black uppercase text-slate-500">Production Pipeline ({productionJobs.length})</h3>
+                            <span className="text-[10px] font-bold text-slate-400">Auto-SMS notifies next person on handoff</span>
+                        </div>
+                        {!productionJobs.length ? (
+                            <div className="p-10 text-center text-xs text-slate-400">
+                                No active production jobs yet. Track shoots from RAW upload → Editing → Print Dispatch above.
+                            </div>
+                        ) : (
+                            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                                {productionJobs.map(job => {
+                                    const stageDef = PROD_STAGES.find(s => s.key === job.stage) || PROD_STAGES[0];
+                                    const isOverdue = job.stage !== 'delivered' && job.dueDate && new Date(job.dueDate).getTime() < Date.now();
+                                    return (
+                                        <div key={job.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+                                            <div className="space-y-1 min-w-0">
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <span className="text-sm font-black text-slate-900 dark:text-white">{job.title}</span>
+                                                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${stageDef.badge}`}>
+                                                        {stageDef.label}
+                                                    </span>
+                                                    {isOverdue && (
+                                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[9px] font-black uppercase">
+                                                            <AlertTriangle className="w-2.5 h-2.5" /> Overdue
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                                                    <span>Shooter: <strong className="text-slate-700 dark:text-slate-300">{job.shooterName || '—'}</strong></span>
+                                                    <span>Editor: <strong className="text-slate-700 dark:text-slate-300">{job.editorName || '—'}</strong></span>
+                                                    <span>Print: <strong className="text-slate-700 dark:text-slate-300">{job.printName || '—'}</strong></span>
+                                                    {job.dueDate && (
+                                                        <span className="inline-flex items-center gap-1">
+                                                            <Calendar className="w-3 h-3" /> Due {new Date(job.dueDate).toLocaleDateString()}
+                                                        </span>
+                                                    )}
+                                                    {job.vaultFolderHint && <span className="font-mono text-indigo-600">Vault: {job.vaultFolderHint}</span>}
+                                                </div>
+                                                {job.notes && <p className="text-[11px] text-slate-500 italic">{job.notes}</p>}
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                {stageDef.nextStage && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleAdvanceStage(job, stageDef.nextStage!)}
+                                                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black uppercase"
+                                                    >
+                                                        {stageDef.nextLabel} <ArrowRight className="w-3 h-3" />
+                                                    </button>
+                                                )}
+                                                <select
+                                                    className="form-select rounded-lg text-xs py-1.5"
+                                                    value={job.stage}
+                                                    onChange={e => handleAdvanceStage(job, e.target.value as ProductionStage)}
+                                                >
+                                                    {PROD_STAGES.map(s => (
+                                                        <option key={s.key} value={s.key}>{s.label}</option>
+                                                    ))}
+                                                </select>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleDeleteProductionJob(job)}
+                                                    className="p-2 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100"
+                                                    title="Delete Production Job"
+                                                >
+                                                    <Trash2 className="w-4 h-4" />
+                                                </button>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
+                </>
+            )}
+
+            {/* SUB-TAB 4: PAYROLL & PAYOUTS */}
             {subTab === 'payroll' && (
                 <>
                     {/* Summary Cards */}
@@ -1249,7 +1605,122 @@ export const PhotographerTeamTab: React.FC<Props> = ({
                 </>
             )}
 
-            {/* SUB-TAB 4: ACTIVITY AUDIT LOG */}
+            {/* SUB-TAB 5: AVAILABILITY & KPIs */}
+            {subTab === 'kpis' && (
+                <>
+                    {/* Staff Performance KPIs */}
+                    <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
+                        <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                            <h3 className="text-xs font-black uppercase text-slate-500 flex items-center gap-1.5">
+                                <BarChart3 className="w-3.5 h-3.5 text-indigo-600" /> Staff Performance Snapshot
+                            </h3>
+                            <span className="text-[10px] font-bold text-slate-400">{kpis.length} team member(s)</span>
+                        </div>
+                        {!kpis.length ? (
+                            <div className="p-10 text-center text-xs text-slate-400">No staff performance data yet.</div>
+                        ) : (
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left text-xs">
+                                    <thead className="bg-slate-50 dark:bg-slate-800/60 text-[10px] font-black uppercase text-slate-500">
+                                        <tr>
+                                            <th className="px-4 py-3">Staff Member</th>
+                                            <th className="px-4 py-3">Role</th>
+                                            <th className="px-4 py-3 text-center">Active Jobs</th>
+                                            <th className="px-4 py-3 text-center">Completed</th>
+                                            <th className="px-4 py-3 text-center">Delivered</th>
+                                            <th className="px-4 py-3 text-center">Overdue</th>
+                                            <th className="px-4 py-3 text-right">Earned</th>
+                                            <th className="px-4 py-3 text-right">Paid</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                                        {kpis.map(k => (
+                                            <tr key={k.staffId}>
+                                                <td className="px-4 py-3 font-black text-slate-900 dark:text-white">{k.fullName}</td>
+                                                <td className="px-4 py-3 text-slate-500">{roleLabel(k.role)}</td>
+                                                <td className="px-4 py-3 text-center font-mono">{k.activeAssignments}</td>
+                                                <td className="px-4 py-3 text-center font-mono font-bold text-emerald-700">{k.completedAssignments}/{k.totalAssignments}</td>
+                                                <td className="px-4 py-3 text-center font-mono">{k.deliveredJobs}</td>
+                                                <td className="px-4 py-3 text-center font-mono">
+                                                    <span className={k.overdueJobs > 0 ? 'px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-black' : 'text-slate-400'}>
+                                                        {k.overdueJobs}
+                                                    </span>
+                                                </td>
+                                                <td className="px-4 py-3 text-right font-mono font-bold">KES {k.totalEarnedKes.toLocaleString()}</td>
+                                                <td className="px-4 py-3 text-right font-mono text-emerald-700 font-bold">KES {k.totalPaidKes.toLocaleString()}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Staff Unavailability / Days Off */}
+                    <form onSubmit={handleAddAvailability} className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+                        <h3 className="font-black text-base text-slate-900 dark:text-white flex items-center gap-2">
+                            <Calendar className="w-5 h-5 text-amber-600" /> Record Staff Days Off / Unavailable Dates
+                        </h3>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                            <label className="block">
+                                <span className="text-[10px] font-black uppercase text-slate-500">Staff Member *</span>
+                                <select required className="form-select w-full rounded-xl mt-1 text-xs" value={availStaffId} onChange={e => setAvailStaffId(e.target.value)}>
+                                    <option value="">Select staff...</option>
+                                    {members.map(m => <option key={m.id} value={m.id}>{m.fullName}</option>)}
+                                </select>
+                            </label>
+                            <label className="block">
+                                <span className="text-[10px] font-black uppercase text-slate-500">From Date *</span>
+                                <input required type="date" className="form-input w-full rounded-xl mt-1 text-xs" value={availStart} onChange={e => setAvailStart(e.target.value)} />
+                            </label>
+                            <label className="block">
+                                <span className="text-[10px] font-black uppercase text-slate-500">To Date</span>
+                                <input type="date" className="form-input w-full rounded-xl mt-1 text-xs" value={availEnd} onChange={e => setAvailEnd(e.target.value)} />
+                            </label>
+                            <label className="block">
+                                <span className="text-[10px] font-black uppercase text-slate-500">Reason (Optional)</span>
+                                <input placeholder="e.g. Off duty / Out of town" className="form-input w-full rounded-xl mt-1 text-xs" value={availReason} onChange={e => setAvailReason(e.target.value)} />
+                            </label>
+                        </div>
+                        <div className="flex justify-end">
+                            <button type="submit" disabled={addingAvail || !members.length}
+                                className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black uppercase tracking-wider disabled:opacity-50">
+                                {addingAvail ? 'Saving...' : 'Mark Unavailable'}
+                            </button>
+                        </div>
+                    </form>
+
+                    <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
+                        <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                            <h3 className="text-xs font-black uppercase text-slate-500">Upcoming Unavailable Dates ({unavailBlocks.length})</h3>
+                            <span className="text-[10px] font-bold text-slate-400">Checked automatically in Job Dispatch</span>
+                        </div>
+                        {!unavailBlocks.length ? (
+                            <div className="p-8 text-center text-xs text-slate-400">All team members are currently marked available.</div>
+                        ) : (
+                            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                                {unavailBlocks.map(b => (
+                                    <div key={b.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                        <div>
+                                            <span className="font-black text-slate-900 dark:text-white">{b.staffName}</span>
+                                            <span className="mx-2 font-mono text-amber-700 font-bold">
+                                                {b.startDate}{b.endDate !== b.startDate ? ` → ${b.endDate}` : ''}
+                                            </span>
+                                            {b.reason && <span className="text-slate-500">· {b.reason}</span>}
+                                        </div>
+                                        <button type="button" onClick={() => handleDeleteAvailability(b)}
+                                            className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100" title="Remove">
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                </>
+            )}
+
+            {/* SUB-TAB 6: ACTIVITY AUDIT LOG */}
             {subTab === 'audit' && (
                 <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
                     <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
