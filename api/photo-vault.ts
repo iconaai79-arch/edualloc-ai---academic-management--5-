@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import * as crypto from 'crypto';
+import { trySendAutoStudioSms } from './_photoSmsHelper';
 
 let _pgPool: any = null;
 let _vaultSchemaChecked = false;
@@ -679,6 +680,36 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     ]
                 );
                 await client.query('COMMIT');
+
+                // Phase 2 Auto-SMS: Send unlocked gallery link receipt to client (non-blocking)
+                const notifyPhone = clientPhone || folder.client_phone;
+                if (notifyPhone) {
+                    const phMeta = await pool.query(
+                        `SELECT display_name, business_name, phone_number FROM public.photo_photographers WHERE id = $1 LIMIT 1`,
+                        [folder.photographer_id]
+                    ).catch(() => ({ rows: [] }));
+                    const studio = phMeta.rows[0]?.business_name || phMeta.rows[0]?.display_name || 'Studio';
+                    const baseOrigin = String(process.env.PUBLIC_PORTAL_URL || 'https://portal.eduai.co.ke').replace(/\/$/, '');
+                    const link = `${baseOrigin}/?vault=${encodeURIComponent(folder.share_slug)}`;
+                    await trySendAutoStudioSms({
+                        pool,
+                        photographerId: folder.photographer_id,
+                        trigger: 'gallery_delivery',
+                        recipientPhone: String(notifyPhone),
+                        recipientName: folder.client_name || null,
+                        vars: {
+                            client: folder.client_name || 'there',
+                            studio,
+                            link,
+                            pin: folder.access_pin || '',
+                            pin_part: folder.access_pin ? ` PIN: ${folder.access_pin}` : '',
+                            fee_part: ' (Paid - Unlocked)',
+                            amount: fee.toLocaleString(),
+                            phone: phMeta.rows[0]?.phone_number || '',
+                        },
+                    });
+                }
+
                 return res.status(200).json({ ok: true, unlocked: true, paymentRef: cleanRef });
             } catch (txErr) {
                 await client.query('ROLLBACK');
@@ -811,7 +842,50 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 console.warn('[api/photo-vault] Event expiry upsell skipped:', evErr);
             }
 
-            return res.status(200).json({ ok: true, autoRenewed, movedToGrace, suspended, remindersSent, eventUpsellsSent });
+            // Phase 2 Auto-SMS: 24-hour Shoot Day reminders for confirmed bookings tomorrow
+            let bookingRemindersSent = 0;
+            try {
+                await pool.query(
+                    `ALTER TABLE public.photo_bookings ADD COLUMN IF NOT EXISTS reminder_sms_sent_at TIMESTAMPTZ`
+                ).catch(() => {});
+                const { rows: upcoming } = await pool.query(`
+                    SELECT b.id, b.booking_ref, b.photographer_id, b.client_name, b.client_phone, b.event_date, b.venue,
+                           ph.display_name, ph.business_name, ph.phone_number AS studio_phone
+                    FROM public.photo_bookings b
+                    JOIN public.photo_photographers ph ON ph.id = b.photographer_id
+                    WHERE b.event_date = (CURRENT_DATE + 1)
+                      AND b.status IN ('confirmed', 'deposit_paid')
+                      AND b.reminder_sms_sent_at IS NULL
+                      AND COALESCE(b.client_phone, '') <> ''
+                `);
+                for (const bk of upcoming) {
+                    const sentRes = await trySendAutoStudioSms({
+                        pool,
+                        photographerId: bk.photographer_id,
+                        trigger: 'booking_reminder',
+                        recipientPhone: bk.client_phone,
+                        recipientName: bk.client_name || null,
+                        vars: {
+                            studio: bk.business_name || bk.display_name || 'Studio',
+                            date: bk.event_date ? new Date(bk.event_date).toLocaleDateString('en-KE') : 'tomorrow',
+                            venue_part: bk.venue ? ` at ${bk.venue}` : '',
+                            ref: bk.booking_ref || '',
+                            phone: bk.studio_phone || '',
+                        },
+                    });
+                    if (sentRes.sent) {
+                        await pool.query(
+                            `UPDATE public.photo_bookings SET reminder_sms_sent_at = NOW() WHERE id = $1`,
+                            [bk.id]
+                        ).catch(() => {});
+                        bookingRemindersSent++;
+                    }
+                }
+            } catch (remErr) {
+                console.warn('[api/photo-vault] Booking reminder SMS skipped:', remErr);
+            }
+
+            return res.status(200).json({ ok: true, autoRenewed, movedToGrace, suspended, remindersSent, eventUpsellsSent, bookingRemindersSent });
         }
 
         // -------------------------------------------------------------------

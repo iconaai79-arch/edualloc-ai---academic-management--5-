@@ -447,30 +447,30 @@ export const PhotographerSmsTab: React.FC<Props> = ({ photographer, onFlash, onW
                         {
                             key: 'tplGalleryDelivery' as const,
                             toggleKey: 'autoGalleryDelivery' as const,
-                            label: 'Cloud Vault Gallery Link',
+                            label: 'Cloud Vault Gallery Link (Auto on Unlock)',
                             tags: '{client} {studio} {link} {pin_part} {fee_part}',
-                            hint: 'Used by the 1-click "SMS Client" button inside Cloud Vault folders.',
+                            hint: 'Used by 1-click "SMS Client" in Cloud Vault and auto-sent after gallery unlock payment.',
                         },
                         {
                             key: 'tplBookingConfirmed' as const,
                             toggleKey: 'autoBookingConfirmed' as const,
-                            label: 'Booking Confirmed (Phase 2 Auto)',
+                            label: 'Booking Confirmed (Auto)',
                             tags: '{client} {studio} {date} {ref} {paid} {balance}',
-                            hint: 'Sent when a booking deposit is confirmed.',
+                            hint: 'Automatically sent when a booking deposit or payment is confirmed.',
                         },
                         {
                             key: 'tplOrderReceipt' as const,
                             toggleKey: 'autoOrderReceipt' as const,
-                            label: 'Event Photo Receipt (Phase 2 Auto)',
+                            label: 'Event Photo Receipt (Auto)',
                             tags: '{studio} {amount} {event} {link}',
-                            hint: 'Sent to event buyers after M-Pesa payment.',
+                            hint: 'Automatically sent to event buyers right after M-Pesa payment.',
                         },
                         {
                             key: 'tplPrintReady' as const,
                             toggleKey: 'autoPrintReady' as const,
-                            label: 'Print Ready / Dispatched (Phase 2 Auto)',
+                            label: 'Print Ready / Dispatched (Auto)',
                             tags: '{client} {studio} {ref} {phone}',
-                            hint: 'Sent when a client print order is ready for pickup.',
+                            hint: 'Automatically sent when a print order is marked Ready or Dispatched.',
                         },
                     ]).map(item => {
                         const s = countSmsSegments(draftSettings[item.key]);
@@ -501,6 +501,19 @@ export const PhotographerSmsTab: React.FC<Props> = ({ photographer, onFlash, onW
                             </div>
                         );
                     })}
+
+                    <label className="flex items-start gap-2.5 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 cursor-pointer">
+                        <input
+                            type="checkbox"
+                            className="mt-0.5"
+                            checked={Boolean(draftSettings.autoBookingReminder)}
+                            onChange={e => setDraftSettings({ ...draftSettings, autoBookingReminder: e.target.checked })}
+                        />
+                        <span>
+                            <span className="block text-sm font-black text-slate-900 dark:text-white">24-Hour Shoot Day Reminder (Auto Daily)</span>
+                            <span className="block text-xs text-slate-500">Automatically reminds confirmed booking clients 1 day before their shoot date (sent once per booking).</span>
+                        </span>
+                    </label>
 
                     <div className="flex justify-end">
                         <button

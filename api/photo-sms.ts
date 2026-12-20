@@ -1,20 +1,18 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import {
+    DEFAULT_SMS_TEMPLATES as DEFAULT_TEMPLATES,
+    countSmsSegments,
+    debitAndSendStudioSms as debitAndSendSms,
+    getSmsConfig,
+    renderSmsTemplate as renderTemplate,
+} from './_photoSmsHelper';
+
+export { countSmsSegments };
 
 let _pgPool: any = null;
 let _smsSchemaChecked = false;
 
 const WELCOME_BONUS_SMS = 10;
-
-const DEFAULT_TEMPLATES = {
-    gallery_delivery:
-        'Hi {client}, your photos from {studio} are ready! View/download: {link}{pin_part}{fee_part}',
-    booking_confirmed:
-        'Confirmed! {studio} booked for {date}. Ref: {ref}. Paid: KES {paid}. Balance: KES {balance}.',
-    order_receipt:
-        'Thank you! Payment of KES {amount} received by {studio}. Download your {event} photos: {link}',
-    print_ready:
-        'Hi {client}, your print order #{ref} from {studio} is ready for collection! Call {phone}.',
-};
 
 const getPgPool = async () => {
     if (_pgPool) return _pgPool;
@@ -133,123 +131,6 @@ const ensureSmsTables = async (pool: any) => {
     _smsSchemaChecked = true;
 };
 
-// GSM-7 basic & extended character sets for accurate SMS billing
-const GSM7_BASIC = new Set(
-    '@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&\'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà'
-);
-const GSM7_EXTENDED = new Set('^{}\\[~]|€\f');
-
-export function countSmsSegments(text: string): {
-    chars: number;
-    encoding: 'GSM-7' | 'UCS-2';
-    segments: number;
-    perSegment: number;
-} {
-    const str = String(text || '');
-    if (!str.length) return { chars: 0, encoding: 'GSM-7', segments: 0, perSegment: 160 };
-
-    let isGsm7 = true;
-    let septets = 0;
-    for (const ch of str) {
-        if (GSM7_BASIC.has(ch)) {
-            septets += 1;
-        } else if (GSM7_EXTENDED.has(ch)) {
-            septets += 2;
-        } else {
-            isGsm7 = false;
-            break;
-        }
-    }
-
-    if (isGsm7) {
-        if (septets <= 160) return { chars: septets, encoding: 'GSM-7', segments: 1, perSegment: 160 };
-        return { chars: septets, encoding: 'GSM-7', segments: Math.ceil(septets / 153), perSegment: 153 };
-    }
-
-    const units = str.length; // JS string length matches UTF-16 code units (what UCS-2 SMS uses)
-    if (units <= 70) return { chars: units, encoding: 'UCS-2', segments: 1, perSegment: 70 };
-    return { chars: units, encoding: 'UCS-2', segments: Math.ceil(units / 67), perSegment: 67 };
-}
-
-const normalizeKePhone = (raw: string | null | undefined): string => {
-    let mobile = String(raw || '').replace(/[^\d]/g, '');
-    if (!mobile) return '';
-    if (mobile.startsWith('00')) mobile = mobile.slice(2);
-    if (mobile.startsWith('0') && mobile.length === 10) mobile = `254${mobile.slice(1)}`;
-    else if (mobile.length === 9 && (mobile.startsWith('7') || mobile.startsWith('1'))) mobile = `254${mobile}`;
-    if (mobile.length < 10 || mobile.length > 15) return '';
-    return mobile;
-};
-
-const getSmsConfig = async (pool: any) => {
-    const { rows } = await pool.query(`SELECT sms_config FROM public.system_settings LIMIT 1`).catch(() => ({ rows: [] }));
-    const cfg = rows[0]?.sms_config;
-    if (!cfg) return null;
-    const userid = cfg.apiKey || cfg.api_key || cfg.username || cfg.userId || '';
-    const password = cfg.apiSecret || cfg.api_secret || cfg.password || '';
-    if (!userid || !password) return null;
-    return cfg;
-};
-
-const sendViaGateway = async (
-    pool: any,
-    mobile: string,
-    message: string
-): Promise<{ ok: boolean; gatewayRef?: string | null; error?: string | null }> => {
-    try {
-        const smsConfig = await getSmsConfig(pool);
-        if (!smsConfig) {
-            return { ok: false, error: 'Platform SMS gateway is not configured yet. Ask Super Admin to configure SMS settings.' };
-        }
-
-        const provider = smsConfig.provider || 'Zettatel';
-        const baseUrl =
-            smsConfig.baseUrl ||
-            smsConfig.api_url ||
-            (provider === 'Zettatel' ? 'https://sms.zettatel.com/smsapi/send' : 'https://sms.abmis.co.ke/SMSApi/send');
-
-        const params = new URLSearchParams({
-            userid: smsConfig.apiKey || smsConfig.api_key || smsConfig.username || smsConfig.userId || '',
-            password: smsConfig.apiSecret || smsConfig.api_secret || smsConfig.password || '',
-            mobile,
-            msg: message,
-            senderid: smsConfig.fromNumber || provider,
-            msgType: 'text',
-            output: 'json',
-            sendMethod: 'quick',
-            duplicatecheck: 'true',
-        });
-
-        const resp = await fetch(`${baseUrl}?${params.toString()}`);
-        const text = await resp.text().catch(() => '');
-        let parsed: any = null;
-        try { parsed = text ? JSON.parse(text) : null; } catch { /* non-JSON body */ }
-
-        const gatewayStatus = String(parsed?.status || '').toLowerCase();
-        const failedBody = gatewayStatus === 'error' || gatewayStatus === 'failed' || (parsed?.statusCode && Number(parsed.statusCode) >= 400);
-
-        if (!resp.ok || failedBody) {
-            return {
-                ok: false,
-                error: parsed?.reason || parsed?.message || parsed?.description || text.slice(0, 180) || `Gateway HTTP ${resp.status}`,
-            };
-        }
-
-        const ref = parsed?.transactionId || parsed?.messageId || parsed?.id || null;
-        return { ok: true, gatewayRef: ref ? String(ref).slice(0, 150) : null };
-    } catch (err: any) {
-        return { ok: false, error: err?.message || 'SMS gateway network error' };
-    }
-};
-
-const renderTemplate = (tpl: string, vars: Record<string, string>) => {
-    let out = tpl;
-    for (const [k, v] of Object.entries(vars)) {
-        out = out.split(`{${k}}`).join(v);
-    }
-    return out.replace(/\s{2,}/g, ' ').trim();
-};
-
 const getOrInitSettings = async (pool: any, photographerId: string) => {
     const { rows } = await pool.query(
         `SELECT * FROM public.photo_sms_settings WHERE photographer_id = $1 LIMIT 1`,
@@ -269,109 +150,6 @@ const getOrInitSettings = async (pool: any, photographerId: string) => {
         tplPrintReady: r.tpl_print_ready || DEFAULT_TEMPLATES.print_ready,
     };
 };
-
-async function debitAndSendSms(params: {
-    pool: any;
-    photographerId: string;
-    recipientPhone: string;
-    recipientName?: string | null;
-    triggerKind: string;
-    message: string;
-}) {
-    const { pool, photographerId, recipientName, triggerKind } = params;
-    const mobile = normalizeKePhone(params.recipientPhone);
-    if (!mobile) {
-        return { status: 400, body: { error: 'Enter a valid Kenyan phone number (e.g. 0712 345 678).' } };
-    }
-    const cleanMsg = String(params.message || '').trim();
-    if (!cleanMsg) {
-        return { status: 400, body: { error: 'Message text cannot be empty.' } };
-    }
-    if (cleanMsg.length > 900) {
-        return { status: 400, body: { error: 'Message is too long (max 900 characters).' } };
-    }
-
-    const seg = countSmsSegments(cleanMsg);
-    const creditsNeeded = Math.max(1, seg.segments);
-
-    // Atomic debit BEFORE sending so concurrent clicks can never go negative
-    const debitRes = await pool.query(
-        `UPDATE public.photo_photographers
-         SET sms_credits = COALESCE(sms_credits, 0) - $1, updated_at = NOW()
-         WHERE id = $2 AND COALESCE(sms_credits, 0) >= $1
-         RETURNING sms_credits`,
-        [creditsNeeded, photographerId]
-    );
-    if (!debitRes.rows[0]) {
-        const cur = await pool.query(`SELECT COALESCE(sms_credits, 0)::int AS sms_credits FROM public.photo_photographers WHERE id = $1`, [photographerId]);
-        const have = Number(cur.rows[0]?.sms_credits || 0);
-        return {
-            status: 402,
-            body: {
-                error: `Not enough SMS credits (need ${creditsNeeded}, you have ${have}). Top up an SMS bundle to send.`,
-            },
-        };
-    }
-    let remainingCredits = Number(debitRes.rows[0].sms_credits);
-
-    const gw = await sendViaGateway(pool, mobile, cleanMsg);
-
-    if (!gw.ok) {
-        // Auto-refund credits if the gateway rejected/failed the message
-        const refundRes = await pool.query(
-            `UPDATE public.photo_photographers
-             SET sms_credits = COALESCE(sms_credits, 0) + $1, updated_at = NOW()
-             WHERE id = $2
-             RETURNING sms_credits`,
-            [creditsNeeded, photographerId]
-        );
-        remainingCredits = Number(refundRes.rows[0]?.sms_credits ?? remainingCredits);
-    }
-
-    const logStatus = gw.ok ? 'sent' : 'refunded';
-    const { rows: logRows } = await pool.query(
-        `INSERT INTO public.photo_sms_logs
-            (photographer_id, recipient_phone, recipient_name, trigger_kind, message, encoding, segments, credits_used, status, gateway_ref, error_message)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-         RETURNING *`,
-        [
-            photographerId,
-            mobile,
-            recipientName ? String(recipientName).slice(0, 150) : null,
-            triggerKind,
-            cleanMsg,
-            seg.encoding,
-            seg.segments,
-            gw.ok ? creditsNeeded : 0,
-            logStatus,
-            gw.gatewayRef || null,
-            gw.error || null,
-        ]
-    );
-
-    if (!gw.ok) {
-        return {
-            status: 502,
-            body: {
-                error: `SMS failed and ${creditsNeeded} credit(s) were refunded: ${gw.error}`,
-                credits: remainingCredits,
-                log: logRows[0],
-            },
-        };
-    }
-
-    return {
-        status: 200,
-        body: {
-            ok: true,
-            credits: remainingCredits,
-            creditsUsed: creditsNeeded,
-            segments: seg.segments,
-            encoding: seg.encoding,
-            log: logRows[0],
-        },
-    };
-}
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.setHeader('Access-Control-Allow-Origin', '*');

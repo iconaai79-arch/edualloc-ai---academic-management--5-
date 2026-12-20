@@ -3,6 +3,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { verifySessionToken } from './_sessionAuth';
+import { trySendAutoStudioSms } from './_photoSmsHelper';
 
 let _pgPool: any = null;
 let _schemaChecked = false;
@@ -858,6 +859,34 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                updated_at = NOW()
                          WHERE id = $1
                     `, [order.photographer_id, releaseImmediate ? earning : 0, releaseImmediate ? 0 : earning, earning]);
+
+                    // Phase 2 Auto-SMS: Event Order Receipt + Link (non-blocking, skips if disabled/no credits)
+                    if (order.buyer_phone) {
+                        const metaRes = await pool.query(
+                            `SELECT ph.display_name, ph.business_name, ph.phone_number, e.title AS event_title
+                             FROM public.photo_photographers ph
+                             LEFT JOIN public.photo_events e ON e.id = $2
+                             WHERE ph.id = $1 LIMIT 1`,
+                            [order.photographer_id, order.event_id]
+                        ).catch(() => ({ rows: [] }));
+                        const meta = metaRes.rows[0] || {};
+                        const baseOrigin = String(process.env.PUBLIC_PORTAL_URL || 'https://portal.eduai.co.ke').replace(/\/$/, '');
+                        await trySendAutoStudioSms({
+                            pool,
+                            photographerId: order.photographer_id,
+                            trigger: 'order_receipt',
+                            recipientPhone: order.buyer_phone,
+                            recipientName: order.buyer_name || null,
+                            vars: {
+                                studio: meta.business_name || meta.display_name || 'Studio',
+                                amount: Number(order.gross_amount || 0).toLocaleString(),
+                                event: meta.event_title || 'event',
+                                ref: order.order_ref || '',
+                                phone: meta.phone_number || '',
+                                link: `${baseOrigin}/?view=photos`,
+                            },
+                        });
+                    }
                 }
             }
 
@@ -1583,6 +1612,33 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                             `UPDATE public.photo_bookings SET amount_paid = $2, status = $3, updated_at = NOW() WHERE id = $1`,
                             [booking.id, newPaid, nextStatus]
                         );
+
+                        // Phase 2 Auto-SMS: Booking Confirmed (non-blocking, skips if disabled/no credits)
+                        if (booking.client_phone) {
+                            const phMeta = await pool.query(
+                                `SELECT display_name, business_name, phone_number FROM public.photo_photographers WHERE id = $1 LIMIT 1`,
+                                [pay.photographer_id]
+                            ).catch(() => ({ rows: [] }));
+                            const studio = phMeta.rows[0]?.business_name || phMeta.rows[0]?.display_name || 'Studio';
+                            const bal = Math.max(0, round2(Number(booking.total_amount || 0) - newPaid));
+                            const dateStr = booking.event_date ? new Date(booking.event_date).toLocaleDateString('en-KE') : 'TBD';
+                            await trySendAutoStudioSms({
+                                pool,
+                                photographerId: pay.photographer_id,
+                                trigger: 'booking_confirmed',
+                                recipientPhone: booking.client_phone,
+                                recipientName: booking.client_name || null,
+                                vars: {
+                                    client: booking.client_name || 'there',
+                                    studio,
+                                    date: dateStr,
+                                    ref: booking.booking_ref || '',
+                                    paid: newPaid.toLocaleString(),
+                                    balance: bal.toLocaleString(),
+                                    phone: phMeta.rows[0]?.phone_number || '',
+                                },
+                            });
+                        }
                     }
                     const earning = Number(pay.photographer_earning || 0);
                     await pool.query(`
@@ -1810,6 +1866,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             if (!orderId || !photographerId || !allowed.has(String(fulfillmentStatus))) {
                 return res.status(400).json({ error: 'Valid orderId, photographerId, and fulfillmentStatus are required.' });
             }
+            const prevRes = await pool.query(
+                `SELECT fulfillment_status FROM public.photo_orders WHERE id = $1 AND photographer_id = $2 LIMIT 1`,
+                [orderId, photographerId]
+            );
+            const prevStatus = prevRes.rows[0]?.fulfillment_status;
+
             const r = await pool.query(`
                 UPDATE public.photo_orders
                    SET fulfillment_status = $3,
@@ -1818,7 +1880,36 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                  WHERE id = $1 AND photographer_id = $2
                  RETURNING *
             `, [orderId, photographerId, String(fulfillmentStatus), fulfillmentNotes ?? null]);
-            return res.status(200).json({ order: r.rows[0] });
+            const updatedOrder = r.rows[0];
+
+            // Phase 2 Auto-SMS: Print Ready / Dispatched (only on status transition)
+            if (
+                updatedOrder &&
+                ['ready', 'dispatched'].includes(String(fulfillmentStatus)) &&
+                prevStatus !== String(fulfillmentStatus) &&
+                updatedOrder.buyer_phone
+            ) {
+                const phMeta = await pool.query(
+                    `SELECT display_name, business_name, phone_number FROM public.photo_photographers WHERE id = $1 LIMIT 1`,
+                    [photographerId]
+                ).catch(() => ({ rows: [] }));
+                const studio = phMeta.rows[0]?.business_name || phMeta.rows[0]?.display_name || 'Studio';
+                await trySendAutoStudioSms({
+                    pool,
+                    photographerId: String(photographerId),
+                    trigger: 'print_ready',
+                    recipientPhone: updatedOrder.buyer_phone,
+                    recipientName: updatedOrder.buyer_name || null,
+                    vars: {
+                        client: updatedOrder.buyer_name || 'there',
+                        studio,
+                        ref: updatedOrder.order_ref || '',
+                        phone: phMeta.rows[0]?.phone_number || '',
+                    },
+                });
+            }
+
+            return res.status(200).json({ order: updatedOrder });
         }
 
         if (action === 'photographer_download_original' && req.method === 'GET') {
