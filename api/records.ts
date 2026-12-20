@@ -3259,13 +3259,21 @@ const fetchViaDirectPg = async (
   const wherePart = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
 
   let orderPart = '';
+  const isPublicRetailMarketplace =
+    table === 'retail_inventory_items' &&
+    /marketplace_enabled|marketplaceEnabled/i.test(wherePart);
+
   if (orderBy) {
     const [rawCol, dir] = orderBy.split('.');
     const col = (table === 'activity_log' && rawCol === 'created_at') ? 'timestamp' : rawCol;
     if (/^[a-zA-Z0-9_]+$/.test(col)) {
       const isDesc = dir?.toLowerCase() === 'desc';
-      orderPart = `ORDER BY "${col}" ${isDesc ? 'DESC' : 'ASC'}`;
+      orderPart = isPublicRetailMarketplace
+        ? `ORDER BY (CASE WHEN COALESCE(NULLIF(TRIM(COALESCE(to_jsonb("retail_inventory_items")->>'image_url', '')), ''), NULLIF(TRIM(COALESCE(to_jsonb("retail_inventory_items")->>'imageUrl', '')), '')) IS NOT NULL THEN 0 ELSE 1 END) ASC, "${col}" ${isDesc ? 'DESC' : 'ASC'}`
+        : `ORDER BY "${col}" ${isDesc ? 'DESC' : 'ASC'}`;
     }
+  } else if (isPublicRetailMarketplace) {
+    orderPart = `ORDER BY (CASE WHEN COALESCE(NULLIF(TRIM(COALESCE(to_jsonb("retail_inventory_items")->>'image_url', '')), ''), NULLIF(TRIM(COALESCE(to_jsonb("retail_inventory_items")->>'imageUrl', '')), '')) IS NOT NULL THEN 0 ELSE 1 END) ASC, "created_at" DESC`;
   }
 
   const finalLimit = Math.min(Math.max(limit, 1), 100000);

@@ -510,6 +510,13 @@ export const PropertyMarketplaceView: React.FC<PropertyMarketplaceViewProps> = (
                     const fallbackRetail = await apiService.fetchModuleRecords<RetailInventoryItem>('retail_inventory_items', 'ALL', undefined, { limit: 1000 }).catch(() => []);
                     liveRetailItems = (fallbackRetail || []).filter(isPublishedItem);
                 }
+                const hasProductImg = (p: any) => Boolean(
+                    (p?.imageUrl && String(p.imageUrl).trim()) ||
+                    (p?.image_url && String(p.image_url).trim()) ||
+                    (Array.isArray(p?.images) && p.images[0]) ||
+                    (p?.metadata?.galleryImages && p.metadata.galleryImages[0])
+                );
+                liveRetailItems.sort((a, b) => (hasProductImg(b) ? 1 : 0) - (hasProductImg(a) ? 1 : 0));
 
                 let cars = globalCars || [];
                 if (carListings && carListings.length > 0) {
