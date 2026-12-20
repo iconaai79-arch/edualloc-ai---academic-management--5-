@@ -649,7 +649,15 @@ export class WalletService {
                             }
                         }
                     } catch (b2cErr: any) {
-                        console.warn('[WalletService] NCBA Open Banking B2C auto-dispatch note:', b2cErr.message);
+                        console.error('[WalletService] NCBA Open Banking B2C dispatch blocked/failed:', b2cErr.message);
+                        return {
+                            success: false,
+                            message: `Wallet debited (Ref: ${extRef}) but M-Pesa payout was not sent: ${b2cErr.message || 'NCBA disbursement blocked'}. Contact admin to reverse or retry.`,
+                            grossAmount: data.gross_amount,
+                            convenienceFee: data.convenience_fee,
+                            netDisbursedMpesa: data.net_disbursed_mpesa,
+                            newBalance: data.teacher_new_balance
+                        };
                     }
 
                     return {

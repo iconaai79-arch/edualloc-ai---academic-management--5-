@@ -1,4 +1,4 @@
-import { safeLocalStorage } from './apiService';
+import { apiService, safeLocalStorage } from './apiService';
 import type { 
     NcbaConfig, 
     NcbaB2cMpesaRequest, 
@@ -23,11 +23,12 @@ export class NcbaOpenBankingService {
 
         let res: Response;
         try {
+            const authToken = await apiService.getAuthToken().catch(() => '');
+            const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+            if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
             res = await fetch(`${this.baseUrl}?action=${encodeURIComponent(action)}`, {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
+                headers,
                 body: JSON.stringify({
                     ...payload,
                     config: mergedConfig

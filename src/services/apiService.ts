@@ -9162,9 +9162,12 @@ export const apiService = {
                     debitAccount: params.debitAccount
                 };
             }
+            const authToken = await apiService.getAuthToken().catch(() => '');
+            const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+            if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
             const response = await fetch(`/api/openBanking?action=${action}`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers,
                 body: JSON.stringify(body)
             });
             return await response.json();
