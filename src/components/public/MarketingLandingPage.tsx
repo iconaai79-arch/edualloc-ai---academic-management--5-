@@ -165,26 +165,26 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
     },
     {
       id: 'event_photos',
-      badge: 'New • Studio OS + Print Labs',
-      title: 'Event Photo Marketplace: Soft Copies, Prints & Selfie Search',
-      subtitle: 'Auto-watermarked QR galleries, 4×6/A4/Frame print checkout, Partner Print Labs, and instant M-Pesa & NCBA payouts.',
+      badge: 'New • Studio OS + Cloud Vault + Team',
+      title: 'Event Photo Studio OS: Cloud Vault, SMS, Team & Prints',
+      subtitle: '100 GB M-Pesa Cloud Vault, Selfie Face Search, Auto-SMS alerts, Staff Roles & Payroll, Partner Print Labs, and instant NCBA payouts.',
       gradient: 'from-slate-950 via-rose-950 to-indigo-950',
       accentText: 'text-rose-300',
       badgeClass: 'bg-rose-500/20 border-rose-400/30 text-rose-200',
       primaryCta: 'Explore Studio OS',
       primaryModule: 'event_photos' as ModuleSlug,
-      secondaryCta: 'Open Live Gallery',
-      secondaryHref: typeof window !== 'undefined' && ['www.eduai.co.ke', 'eduai.co.ke', 'www.edual.co.ke', 'edual.co.ke'].includes(window.location.hostname.toLowerCase()) ? 'https://portal.eduai.co.ke/?view=photos' : '/?view=photos',
+      secondaryCta: 'Cloud Vault (KES 300/mo)',
+      secondaryHref: typeof window !== 'undefined' && ['www.eduai.co.ke', 'eduai.co.ke', 'www.edual.co.ke', 'edual.co.ke'].includes(window.location.hostname.toLowerCase()) ? 'https://portal.eduai.co.ke/?view=cloud-vault' : '/?view=cloud-vault',
       image: '/showcase/photos/african-wedding.jpg',
       fannedPhotos: [
         '/showcase/photos/african-wedding.jpg',
         '/showcase/photos/african-graduation.jpg',
         '/showcase/photos/african-beach-holiday.jpg',
       ],
-      metricTop: 'Selfie AI',
-      metricTopLabel: 'Private Face Search',
-      metricBottom: 'M-Pesa Unlock • 85/15 NCBA Split',
-      tag: 'Live Galleries',
+      metricTop: 'KES 300/mo',
+      metricTopLabel: '100 GB M-Pesa Cloud Vault',
+      metricBottom: 'Selfie AI • Auto-SMS • Team & Payroll',
+      tag: 'Studio OS',
     },
     {
       id: 'transport_biometrics',
@@ -267,6 +267,8 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
     { module: 'Academics', color: 'text-violet-700 bg-violet-50', title: 'AI Timetable Solved', detail: '1,840 Weekly Lessons Scheduled • 0 Teacher Clashes' },
     { module: 'Biometrics', color: 'text-sky-700 bg-sky-50', title: 'Gate Face ID Check-In', detail: 'Arrival SMS sent to Parent • Staff Payroll Synced' },
     { module: 'Event Photos', color: 'text-rose-700 bg-rose-50', title: 'Graduation Gallery • 5 Photos Paid', detail: 'M-Pesa KES 400 Confirmed • Clean HD Links Delivered' },
+    { module: 'Cloud Vault', color: 'text-indigo-700 bg-indigo-50', title: 'Studio Pro 250 GB Vault Activated', detail: 'Paid via M-Pesa KES 750 • Branded Client Gallery Locked' },
+    { module: 'Studio Team', color: 'text-emerald-700 bg-emerald-50', title: 'Wedding RAWs Handed Off to Editor', detail: 'Auto-SMS Sent • Production Queue & Payroll Updated' },
   ];
 
   return (
@@ -897,23 +899,25 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
           <div className="lg:col-span-6 space-y-6">
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-rose-500/15 border border-rose-400/30 text-rose-300 text-[11px] font-black uppercase tracking-widest">
               <span className="w-2 h-2 rounded-full bg-rose-400 animate-ping" />
-              <span>New Open Marketplace • All Events</span>
+              <span>All-in-One Photography Studio OS</span>
             </div>
             <h2 className="text-3xl sm:text-4xl font-black tracking-tight leading-tight">
-              Event Photo Studio, Prints &amp; Lab Network:{' '}
+              Event Photo Studio, Cloud Vault &amp; Team OS:{' '}
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-rose-400 via-amber-300 to-emerald-300">
-                Soft Copies, Frames, Selfie Search &amp; Print Labs.
+                Shoot, Store, Deliver, Manage Staff &amp; Get Paid.
               </span>
             </h2>
             <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
-              Built for African wedding, graduation, beach holiday photographers &amp; Print Studios. Launch your branded studio page with logo &amp; portfolio, let guests find their photos via private Selfie Face Search, sell clean HD soft copies alongside 4×6, 5×7, A4, Passports &amp; Frames, and forward full-resolution batches straight to partner Print Labs with zero WhatsApp compression.
+              Built for African wedding, graduation, commercial photographers &amp; Print Labs. Back up RAWs and deliver payment-locked galleries in our M-Pesa Cloud Vault (from KES 300/mo), automate client SMS reminders &amp; promos, manage shooters, editors &amp; print desk with role-based permissions and payroll, and sell soft copies + prints with instant NCBA payouts.
             </p>
             <div className="grid grid-cols-2 gap-3 pt-1">
               {[
-                { title: 'Soft Copies + Prints & Frames', sub: '4×6, 5×7, A4, Passports, Mounts & Canvas' },
-                { title: 'Print Studio (Photo Lab) Portal', sub: 'Wholesale lab rates & uncompressed batch upload' },
-                { title: 'Selfie Face Search & QR Galleries', sub: 'Guests snap a selfie to find their photos instantly' },
-                { title: 'Bookings, CRM & Letterheads', sub: 'M-Pesa deposits, branded invoices & NCBA payouts' },
+                { title: 'Studio Cloud Vault (KES 300/mo)', sub: '100 GB–2 TB RAW & HD storage, PIN lock & payment-gated links' },
+                { title: 'Selfie Face Search & QR Galleries', sub: 'Guests snap a selfie to find & buy HD soft copies or prints' },
+                { title: 'Automated Studio SMS & Promos', sub: 'Auto booking confirmations, reminders, vault links & broadcasts' },
+                { title: 'Team Roles, Dispatch & Queue', sub: 'Shooter → Editor → Print Desk handoffs without sharing passwords' },
+                { title: 'Staff Payroll & Owner-Only Cashout', sub: 'Per-shoot/photo/commission ledger; M-Pesa withdrawals locked to Owner' },
+                { title: 'Print Studio (Photo Lab) Network', sub: 'Wholesale lab rates & uncompressed full-res batch forwarding' },
               ].map((item) => (
                 <div key={item.title} className="p-3.5 rounded-2xl bg-white/5 border border-white/10 backdrop-blur">
                   <p className="text-xs font-black text-white">{item.title}</p>
@@ -927,9 +931,16 @@ export const MarketingLandingPage: React.FC<MarketingLandingPageProps> = ({
                 onClick={() => handleModuleClick('event_photos')}
                 className="px-6 py-3.5 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-black shadow-lg shadow-rose-600/30 inline-flex items-center gap-2 transition-all"
               >
-                <span>Explore Full Details</span>
+                <span>Explore Full Studio OS</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
+              <a
+                href={typeof window !== 'undefined' && ['www.eduai.co.ke', 'eduai.co.ke', 'www.edual.co.ke', 'edual.co.ke'].includes(window.location.hostname.toLowerCase()) ? 'https://portal.eduai.co.ke/?view=cloud-vault' : '/?view=cloud-vault'}
+                className="px-6 py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs sm:text-sm font-black shadow-lg shadow-emerald-500/20 inline-flex items-center gap-2 transition-all"
+              >
+                <span>Cloud Vault (KES 300/mo)</span>
+                <ArrowRight className="w-4 h-4" />
+              </a>
               <a
                 href={typeof window !== 'undefined' && ['www.eduai.co.ke', 'eduai.co.ke', 'www.edual.co.ke', 'edual.co.ke'].includes(window.location.hostname.toLowerCase()) ? 'https://portal.eduai.co.ke/?view=photos' : '/?view=photos'}
                 className="px-6 py-3.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs sm:text-sm font-black inline-flex items-center gap-2 transition-all"

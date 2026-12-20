@@ -167,6 +167,9 @@ export const CloudVaultLandingPage: React.FC<Props> = ({ onRegister, onLogin }) 
                                         {p.is_popular && <span className="px-2 py-0.5 rounded-full bg-indigo-500 text-[9px] font-black uppercase">Popular</span>}
                                     </div>
                                     <p className="text-4xl font-black">{gb >= 1000 ? `${gb / 1000} TB` : `${gb} GB`}</p>
+                                    <p className="text-[11px] font-bold text-indigo-300">
+                                        ~{Math.round(gb * 30).toLocaleString()} RAWs or ~{Math.round(gb * 250).toLocaleString()} HD JPEGs
+                                    </p>
                                     <p className="text-lg font-black text-emerald-400">{fmt(price)} <span className="text-xs font-normal text-slate-400">/ {cycle === 'annual' ? 'year' : 'month'}</span></p>
                                     <p className="text-sm text-slate-400">{p.description}</p>
                                     <ul className="text-xs text-slate-300 space-y-1.5 pt-3 border-t border-white/10">
@@ -182,6 +185,34 @@ export const CloudVaultLandingPage: React.FC<Props> = ({ onRegister, onLogin }) 
                             </div>
                         );
                     })}
+                </div>
+            </section>
+
+            {/* Included Studio OS Tools Strip */}
+            <section className="max-w-6xl mx-auto px-4 sm:px-6 pb-16">
+                <div className="rounded-3xl bg-gradient-to-br from-indigo-950/80 to-slate-900 border border-indigo-500/20 p-6 sm:p-8 space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400">Included with Every Vault</span>
+                            <h2 className="text-xl sm:text-2xl font-black mt-1">Part of the Complete EduAI Photo Studio OS</h2>
+                        </div>
+                        <button onClick={register} className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-black uppercase tracking-wider">
+                            Open Studio Free
+                        </button>
+                    </div>
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        {[
+                            { t: '1-Click SMS Gallery Links', d: 'Text your client their Vault link, PIN & unlock fee directly from your Studio SMS wallet.' },
+                            { t: 'Team & Role Permissions', d: 'Let editors download RAWs and shooters upload without sharing your owner password.' },
+                            { t: 'Production Queue & Payroll', d: 'Track Shooting → Editing → Print handoffs and auto-accrue crew gig pay.' },
+                            { t: 'Branded Domain Downloads', d: 'Clients download full-resolution files cleanly from branded links with zero compression.' },
+                        ].map(item => (
+                            <div key={item.t} className="p-4 rounded-2xl bg-slate-950/60 border border-white/10 space-y-1">
+                                <p className="text-xs font-black text-white">{item.t}</p>
+                                <p className="text-[11px] text-slate-400">{item.d}</p>
+                            </div>
+                        ))}
+                    </div>
                 </div>
             </section>
 
