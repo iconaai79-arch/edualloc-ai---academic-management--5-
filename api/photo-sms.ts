@@ -7,21 +7,9 @@ import {
     normalizeKePhone,
     renderSmsTemplate as renderTemplate,
 } from './_photoSmsHelper';
-import { logStudioActivity, resolveStudioAccess } from './_photoTeamAuth';
-import { verifySessionToken } from './_sessionAuth';
+import { extractCallerUserId, logStudioActivity, requireStudioAccess } from './_photoTeamAuth';
 
-const getCallerUserId = (req: VercelRequest): string => {
-    const auth = req.headers.authorization || '';
-    if (auth.startsWith('Bearer ')) {
-        try {
-            const claims = verifySessionToken(auth.slice(7).trim());
-            if (claims?.id) return String(claims.id);
-        } catch {
-            // fall through
-        }
-    }
-    return String(req.query.userId || req.body?.userId || '').trim();
-};
+const getCallerUserId = (req: VercelRequest): string => extractCallerUserId(req) || '';
 
 export { countSmsSegments };
 
@@ -258,6 +246,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             if (!photographerId || !bundleId) {
                 return res.status(400).json({ error: 'photographerId and bundleId are required' });
             }
+            const gate = await requireStudioAccess(pool, getCallerUserId(req), photographerId, sc =>
+                sc.canManageTeam ? null : 'Only the Studio Owner or Studio Manager can purchase SMS bundles.'
+            );
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
             if (paymentMethod === 'mpesa' && !String(paymentRef || '').trim()) {
                 return res.status(400).json({ error: 'M-Pesa payment reference is required.' });
             }
@@ -346,6 +338,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const b = req.body || {};
             const photographerId = String(b.photographerId || '').trim();
             if (!photographerId) return res.status(400).json({ error: 'photographerId is required' });
+            const gate = await requireStudioAccess(pool, getCallerUserId(req), photographerId, sc =>
+                sc.canManageTeam ? null : 'Only the Studio Owner or Studio Manager can update SMS settings.'
+            );
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
 
             await pool.query(
                 `INSERT INTO public.photo_sms_settings
@@ -388,6 +384,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (req.method === 'POST' && action === 'send_sms') {
             const { photographerId, recipientPhone, recipientName, message, triggerKind = 'manual' } = req.body || {};
             if (!photographerId) return res.status(400).json({ error: 'photographerId is required' });
+            const gate = await requireStudioAccess(pool, getCallerUserId(req), photographerId, sc =>
+                sc.allowedTabs.includes('sms') ? null : 'Your staff role does not have permission to send SMS.'
+            );
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
 
             const result = await debitAndSendSms({
                 pool,
@@ -408,6 +408,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             if (!photographerId || !folderId) {
                 return res.status(400).json({ error: 'photographerId and folderId are required' });
             }
+            const gate = await requireStudioAccess(pool, getCallerUserId(req), photographerId, sc =>
+                sc.allowedTabs.includes('vault') || sc.allowedTabs.includes('sms')
+                    ? null
+                    : 'Your staff role does not have permission to share Vault links.'
+            );
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
 
             const { rows } = await pool.query(
                 `SELECT f.*, ph.display_name, ph.business_name, ph.phone_number AS studio_phone
@@ -478,13 +484,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             if (rawMsg.length > 500) return res.status(400).json({ error: 'Broadcast message max length is 500 chars.' });
 
             const callerId = getCallerUserId(req);
-            let actorAccess: Awaited<ReturnType<typeof resolveStudioAccess>> = null;
-            if (callerId) {
-                actorAccess = await resolveStudioAccess(pool, callerId);
-                if (actorAccess && actorAccess.photographer.id === photographerId && !actorAccess.staffContext.canBroadcastSms) {
-                    return res.status(403).json({ error: 'Only the Studio Owner or Studio Manager can send bulk promo SMS broadcasts.' });
-                }
-            }
+            const gate = await requireStudioAccess(pool, callerId, photographerId, sc =>
+                sc.canBroadcastSms ? null : 'Only the Studio Owner or Studio Manager can send bulk promo SMS broadcasts.'
+            );
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
+            const actorAccess = gate.access;
 
             let rows: { name: string | null; phone: string }[] = [];
             if (audience === 'past_buyers') {

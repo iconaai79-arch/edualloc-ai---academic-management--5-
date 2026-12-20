@@ -4,12 +4,13 @@ import {
     ASSIGNABLE_STAFF_ROLES,
     STUDIO_ROLES,
     ensurePhotoTeamTables,
+    extractCallerUserId,
     logStudioActivity,
+    requireStudioAccess,
     resolveStudioAccess,
     type StudioRole,
 } from './_photoTeamAuth';
 import { normalizeKePhone, sendViaSmsGateway } from './_photoSmsHelper';
-import { verifySessionToken } from './_sessionAuth';
 
 let _pgPool: any = null;
 let _teamSchemaChecked = false;
@@ -47,18 +48,7 @@ const getPgPool = async () => {
     }
 };
 
-const getCallerUserId = (req: VercelRequest): string => {
-    const auth = req.headers.authorization || '';
-    if (auth.startsWith('Bearer ')) {
-        try {
-            const claims = verifySessionToken(auth.slice(7).trim());
-            if (claims?.id) return String(claims.id);
-        } catch {
-            // fall through to explicit userId param
-        }
-    }
-    return String(req.query.userId || req.body?.userId || '').trim();
-};
+const getCallerUserId = (req: VercelRequest): string => extractCallerUserId(req) || '';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.setHeader('Access-Control-Allow-Origin', '*');
@@ -95,6 +85,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (req.method === 'GET' && action === 'overview') {
             const photographerId = String(req.query.photographerId || '').trim();
             if (!photographerId) return res.status(400).json({ error: 'photographerId is required' });
+
+            const gate = await requireStudioAccess(pool, getCallerUserId(req), photographerId, sc =>
+                sc.canManageTeam ? null : 'Only the Studio Owner or Manager can view the studio team.'
+            );
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
 
             const { rows: members } = await pool.query(
                 `SELECT id, photographer_id, user_id, full_name, phone_number, email, role, status,
@@ -134,6 +129,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const cleanRole = (ASSIGNABLE_STAFF_ROLES.includes(role) ? role : 'shooter') as StudioRole;
 
             let actorAccess: Awaited<ReturnType<typeof resolveStudioAccess>> = null;
+            if (!callerId) return res.status(401).json({ error: 'Please sign in to your studio account to continue.' });
             if (callerId) {
                 actorAccess = await resolveStudioAccess(pool, callerId);
                 if (!actorAccess || actorAccess.photographer.id !== photographerId || !actorAccess.staffContext.canManageTeam) {
@@ -213,6 +209,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             }
 
             let actorAccess: Awaited<ReturnType<typeof resolveStudioAccess>> = null;
+            if (!callerId) return res.status(401).json({ error: 'Please sign in to your studio account to continue.' });
             if (callerId) {
                 actorAccess = await resolveStudioAccess(pool, callerId);
                 if (!actorAccess || actorAccess.photographer.id !== photographerId || !actorAccess.staffContext.canManageTeam) {
@@ -339,6 +336,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             }
 
             let actorAccess: Awaited<ReturnType<typeof resolveStudioAccess>> = null;
+            if (!callerId) return res.status(401).json({ error: 'Please sign in to your studio account to continue.' });
             if (callerId) {
                 actorAccess = await resolveStudioAccess(pool, callerId);
                 if (!actorAccess || actorAccess.photographer.id !== photographerId || !actorAccess.staffContext.canManageTeam) {
@@ -403,6 +401,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             }
 
             let actorAccess: Awaited<ReturnType<typeof resolveStudioAccess>> = null;
+            if (!callerId) return res.status(401).json({ error: 'Please sign in to your studio account to continue.' });
             if (callerId) {
                 actorAccess = await resolveStudioAccess(pool, callerId);
                 if (!actorAccess || actorAccess.photographer.id !== photographerId || !actorAccess.staffContext.canManageTeam) {
@@ -436,6 +435,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (req.method === 'GET' && action === 'assignments_list') {
             const photographerId = String(req.query.photographerId || '').trim();
             if (!photographerId) return res.status(400).json({ error: 'photographerId is required' });
+
+            const gate = await requireStudioAccess(pool, getCallerUserId(req), photographerId, sc =>
+                sc.canManageTeam ? null : 'Only the Studio Owner or Manager can view all job assignments.'
+            );
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
 
             const { rows } = await pool.query(
                 `SELECT a.*, s.full_name AS staff_name, s.phone_number AS staff_phone, s.role AS staff_role,
@@ -501,6 +505,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             }
 
             let actorAccess: Awaited<ReturnType<typeof resolveStudioAccess>> = null;
+            if (!callerId) return res.status(401).json({ error: 'Please sign in to your studio account to continue.' });
             if (callerId) {
                 actorAccess = await resolveStudioAccess(pool, callerId);
                 if (!actorAccess || actorAccess.photographer.id !== photographerId || !actorAccess.staffContext.canManageTeam) {
@@ -630,6 +635,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             }
 
             let actorAccess: Awaited<ReturnType<typeof resolveStudioAccess>> = null;
+            if (!callerId) return res.status(401).json({ error: 'Please sign in to your studio account to continue.' });
             if (callerId) {
                 actorAccess = await resolveStudioAccess(pool, callerId);
                 const isManagerOrOwner = Boolean(
@@ -681,6 +687,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             }
 
             let actorAccess: Awaited<ReturnType<typeof resolveStudioAccess>> = null;
+            if (!callerId) return res.status(401).json({ error: 'Please sign in to your studio account to continue.' });
             if (callerId) {
                 actorAccess = await resolveStudioAccess(pool, callerId);
                 if (!actorAccess || actorAccess.photographer.id !== photographerId || !actorAccess.staffContext.canManageTeam) {
@@ -717,6 +724,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             if (!photographerId) return res.status(400).json({ error: 'photographerId is required' });
 
             const callerId = getCallerUserId(req);
+            if (!callerId) return res.status(401).json({ error: 'Please sign in to your studio account to continue.' });
             if (callerId) {
                 const access = await resolveStudioAccess(pool, callerId);
                 if (!access || access.photographer.id !== photographerId || !access.staffContext.canManageTeam) {

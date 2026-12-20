@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { verifySessionToken } from './_sessionAuth';
 import { trySendAutoStudioSms } from './_photoSmsHelper';
-import { logStudioActivity, resolveStudioAccess } from './_photoTeamAuth';
+import { extractCallerUserId, logStudioActivity, requireStudioAccess, resolveStudioAccess } from './_photoTeamAuth';
 
 let _pgPool: any = null;
 let _schemaChecked = false;
@@ -329,12 +329,12 @@ const priceCartServer = (
 
 const getCaller = (req: VercelRequest): { userId: string | null; role: string | null } => {
     const auth = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
-    if (auth) {
+    if (auth && auth.startsWith('eduai_v1.')) {
         const claims = verifySessionToken(auth);
         if (claims?.id) return { userId: String(claims.id), role: String(claims.role || '') };
     }
-    const fallbackUser = req.body?.userId || req.query.userId;
-    return { userId: fallbackUser ? String(fallbackUser) : null, role: null };
+    const uid = extractCallerUserId(req);
+    return { userId: uid, role: null };
 };
 
 const getSettingsRow = async (pool: any) => {
@@ -1191,20 +1191,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
         if (action === 'my_events') {
             const photographerId = String(req.query.photographerId || req.body?.photographerId || '');
-            const { userId: callerUserId } = getCaller(req);
-            if (callerUserId) {
-                const access = await resolveStudioAccess(pool, callerUserId);
-                if (access && access.photographer.id === photographerId && access.staffContext.restrictToAssignedEvents) {
-                    const assignedIds = access.staffContext.assignedEventIds || [];
-                    if (assignedIds.length === 0) {
-                        return res.status(200).json({ events: [] });
-                    }
-                    const r = await pool.query(
-                        `SELECT * FROM public.photo_events WHERE photographer_id = $1 AND id = ANY($2::uuid[]) ORDER BY created_at DESC`,
-                        [photographerId, assignedIds]
-                    );
-                    return res.status(200).json({ events: r.rows });
+            const gate = await requireStudioAccess(pool, getCaller(req).userId, photographerId);
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
+            if (gate.access.staffContext.restrictToAssignedEvents) {
+                const assignedIds = gate.access.staffContext.assignedEventIds || [];
+                if (assignedIds.length === 0) {
+                    return res.status(200).json({ events: [] });
                 }
+                const r = await pool.query(
+                    `SELECT * FROM public.photo_events WHERE photographer_id = $1 AND id = ANY($2::uuid[]) ORDER BY created_at DESC`,
+                    [photographerId, assignedIds]
+                );
+                return res.status(200).json({ events: r.rows });
             }
             const r = await pool.query(`SELECT * FROM public.photo_events WHERE photographer_id = $1 ORDER BY created_at DESC`, [photographerId]);
             return res.status(200).json({ events: r.rows });
@@ -1213,13 +1211,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (action === 'event_create' && req.method === 'POST') {
             const b = req.body || {};
             const { userId: callerUserId } = getCaller(req);
-            let actorAccess: Awaited<ReturnType<typeof resolveStudioAccess>> = null;
-            if (callerUserId && b.photographerId) {
-                actorAccess = await resolveStudioAccess(pool, callerUserId);
-                if (actorAccess && actorAccess.photographer.id === b.photographerId && !actorAccess.staffContext.allowedTabs.includes('events')) {
-                    return res.status(403).json({ error: 'Your staff role does not have permission to create events.' });
-                }
-            }
+            const gate = await requireStudioAccess(pool, callerUserId, b.photographerId, sc =>
+                sc.allowedTabs.includes('events') ? null : 'Your staff role does not have permission to create events.'
+            );
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
+            const actorAccess = gate.access;
             const settingsRow = await getSettingsRow(pool);
             const pRes = await pool.query(`SELECT * FROM public.photo_photographers WHERE id = $1 LIMIT 1`, [b.photographerId]);
             const storageState = pRes.rows[0]
@@ -1263,13 +1259,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const { userId: callerUserId } = getCaller(req);
             const evRes = await pool.query(`SELECT id, photographer_id, title FROM public.photo_events WHERE id = $1 LIMIT 1`, [eventId]);
             const ev = evRes.rows[0];
-            let actorAccess: Awaited<ReturnType<typeof resolveStudioAccess>> = null;
-            if (callerUserId && ev) {
-                actorAccess = await resolveStudioAccess(pool, callerUserId);
-                if (actorAccess && actorAccess.photographer.id === ev.photographer_id && (status === 'archived' || status === 'closed') && !actorAccess.staffContext.canDeleteEvents) {
-                    return res.status(403).json({ error: 'Only the Studio Owner or Studio Manager can close or archive events.' });
+            if (!ev) return res.status(404).json({ error: 'Event not found.' });
+            const gate = await requireStudioAccess(pool, callerUserId, ev.photographer_id, sc => {
+                if (!sc.allowedTabs.includes('events')) return 'Your staff role cannot manage events.';
+                if ((status === 'archived' || status === 'closed') && !sc.canDeleteEvents) {
+                    return 'Only the Studio Owner or Studio Manager can close or archive events.';
                 }
-            }
+                if (sc.restrictToAssignedEvents && !sc.assignedEventIds.includes(ev.id)) {
+                    return 'You can only manage your assigned events.';
+                }
+                return null;
+            });
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
+            const actorAccess = gate.access;
             await pool.query(`UPDATE public.photo_events SET status = $2, updated_at = NOW() WHERE id = $1`, [eventId, status]);
             if (ev) {
                 await logStudioActivity(pool, {
@@ -1301,17 +1303,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const { eventId, photographerId, album, caption, previewUrl, originalBase64, originalContentType, originalExt, width, height, fileSizeBytes, faceDescriptors } = req.body || {};
             if (!eventId || !photographerId || !previewUrl || !originalBase64) return res.status(400).json({ error: 'Missing required photo upload fields.' });
 
-            const { userId: callerUserId } = getCaller(req);
-            if (callerUserId) {
-                const access = await resolveStudioAccess(pool, callerUserId);
-                if (access && access.photographer.id === photographerId) {
-                    if (!access.staffContext.allowedTabs.includes('events')) {
-                        return res.status(403).json({ error: 'Your staff role cannot upload event photos.' });
-                    }
-                    if (access.staffContext.restrictToAssignedEvents && !access.staffContext.assignedEventIds.includes(eventId)) {
-                        return res.status(403).json({ error: 'You are only permitted to upload photos to your assigned events.' });
-                    }
+            const gate = await requireStudioAccess(pool, getCaller(req).userId, photographerId, sc => {
+                if (!sc.allowedTabs.includes('events')) return 'Your staff role cannot upload event photos.';
+                if (sc.restrictToAssignedEvents && !sc.assignedEventIds.includes(eventId)) {
+                    return 'You are only permitted to upload photos to your assigned events.';
                 }
+                return null;
+            });
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
+            const evOwnerRes = await pool.query(`SELECT photographer_id FROM public.photo_events WHERE id = $1 LIMIT 1`, [eventId]);
+            if (!evOwnerRes.rows[0] || String(evOwnerRes.rows[0].photographer_id) !== String(photographerId)) {
+                return res.status(403).json({ error: 'This event does not belong to your studio.' });
             }
 
             const settingsRow = await getSettingsRow(pool);
@@ -1356,30 +1358,43 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (action === 'photo_index_faces' && req.method === 'POST') {
             const { photoId, faceDescriptors } = req.body || {};
             if (!photoId) return res.status(400).json({ error: 'photoId is required.' });
+            const itemRes = await pool.query(`SELECT photographer_id FROM public.photo_items WHERE id = $1 LIMIT 1`, [photoId]);
+            if (!itemRes.rows[0]) return res.status(404).json({ error: 'Photo not found.' });
+            const gate = await requireStudioAccess(pool, getCaller(req).userId, itemRes.rows[0].photographer_id, sc =>
+                sc.allowedTabs.includes('events') ? null : 'Your staff role cannot edit event photos.'
+            );
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
             const descriptorsJson = JSON.stringify(Array.isArray(faceDescriptors) ? faceDescriptors.slice(0, 30) : []);
             await pool.query(`UPDATE public.photo_items SET face_descriptors = $2::jsonb WHERE id = $1`, [photoId, descriptorsJson]);
             return res.status(200).json({ ok: true });
         }
 
         if (action === 'photo_hide' && req.method === 'POST') {
+            const itemRes = await pool.query(`SELECT photographer_id FROM public.photo_items WHERE id = $1 LIMIT 1`, [req.body?.photoId]);
+            if (!itemRes.rows[0]) return res.status(404).json({ error: 'Photo not found.' });
+            const gate = await requireStudioAccess(pool, getCaller(req).userId, itemRes.rows[0].photographer_id, sc =>
+                sc.allowedTabs.includes('events') ? null : 'Your staff role cannot edit event photos.'
+            );
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
             await pool.query(`UPDATE public.photo_items SET is_hidden = $2 WHERE id = $1`, [req.body?.photoId, Boolean(req.body?.isHidden)]);
             return res.status(200).json({ ok: true });
         }
 
         if (action === 'photo_delete' && req.method === 'POST') {
-            const { photoId, originalPath } = req.body || {};
+            const { photoId } = req.body || {};
             const { userId: callerUserId } = getCaller(req);
-            const itemRes = await pool.query(`SELECT id, photographer_id, event_id FROM public.photo_items WHERE id = $1 LIMIT 1`, [photoId]);
+            const itemRes = await pool.query(`SELECT id, photographer_id, event_id, original_path FROM public.photo_items WHERE id = $1 LIMIT 1`, [photoId]);
             const item = itemRes.rows[0];
-            let actorAccess: Awaited<ReturnType<typeof resolveStudioAccess>> = null;
-            if (callerUserId && item) {
-                actorAccess = await resolveStudioAccess(pool, callerUserId);
-                if (actorAccess && actorAccess.photographer.id === item.photographer_id && !actorAccess.staffContext.canDeleteEvents) {
-                    return res.status(403).json({ error: 'Only the Studio Owner or Studio Manager can delete photos.' });
-                }
-            }
+            if (!item) return res.status(404).json({ error: 'Photo not found.' });
+            const gate = await requireStudioAccess(pool, callerUserId, item.photographer_id, sc =>
+                sc.canDeleteEvents ? null : 'Only the Studio Owner or Studio Manager can delete photos.'
+            );
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
+            const actorAccess = gate.access;
             await pool.query(`DELETE FROM public.photo_items WHERE id = $1`, [photoId]);
-            if (originalPath) await deleteOriginalFile(pool, originalPath);
+            // Only delete the stored original that belongs to this photo (never a caller-supplied path)
+            const safeOriginalPath = item.original_path || null;
+            if (safeOriginalPath) await deleteOriginalFile(pool, safeOriginalPath);
             if (item) {
                 await logStudioActivity(pool, {
                     photographerId: item.photographer_id,
@@ -1399,26 +1414,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
         if (action === 'my_orders') {
             const photographerId = String(req.query.photographerId || '');
-            const { userId: callerUserId } = getCaller(req);
-            if (callerUserId) {
-                const access = await resolveStudioAccess(pool, callerUserId);
-                if (access && access.photographer.id === photographerId && !access.staffContext.canViewSales) {
-                    return res.status(403).json({ error: 'Your staff role does not have access to studio sales.' });
-                }
-            }
+            const gate = await requireStudioAccess(pool, getCaller(req).userId, photographerId, sc =>
+                sc.canViewSales ? null : 'Your staff role does not have access to studio sales.'
+            );
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
             const r = await pool.query(`SELECT * FROM public.photo_orders WHERE photographer_id = $1 ORDER BY created_at DESC LIMIT 200`, [photographerId]);
             return res.status(200).json({ orders: r.rows });
         }
 
         if (action === 'my_withdrawals') {
             const photographerId = String(req.query.photographerId || '');
-            const { userId: callerUserId } = getCaller(req);
-            if (callerUserId) {
-                const access = await resolveStudioAccess(pool, callerUserId);
-                if (access && access.photographer.id === photographerId && !access.staffContext.canWithdraw) {
-                    return res.status(403).json({ error: 'Only the Studio Owner can view M-Pesa withdrawals.' });
-                }
-            }
+            const gate = await requireStudioAccess(pool, getCaller(req).userId, photographerId, sc =>
+                sc.canWithdraw ? null : 'Only the Studio Owner can view M-Pesa withdrawals.'
+            );
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
             const r = await pool.query(`SELECT * FROM public.photo_withdrawals WHERE photographer_id = $1 ORDER BY requested_at DESC LIMIT 100`, [photographerId]);
             return res.status(200).json({ withdrawals: r.rows });
         }
@@ -1437,12 +1446,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (action === 'withdraw_request' && req.method === 'POST') {
             const { photographerId, amount } = req.body || {};
             const { userId: callerUserId } = getCaller(req);
-            if (callerUserId) {
-                const access = await resolveStudioAccess(pool, callerUserId);
-                if (!access || access.photographer.id !== photographerId || !access.staffContext.canWithdraw) {
-                    return res.status(403).json({ error: 'Only the Studio Owner can request M-Pesa withdrawals.' });
-                }
-            }
+            const gate = await requireStudioAccess(pool, callerUserId, photographerId, sc =>
+                sc.canWithdraw ? null : 'Only the Studio Owner can request M-Pesa withdrawals.'
+            );
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
             const amt = round2(Number(amount || 0));
             if (!(amt > 0)) return res.status(400).json({ error: 'Enter a valid withdrawal amount.' });
 

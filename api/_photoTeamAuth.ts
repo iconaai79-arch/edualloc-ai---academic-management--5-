@@ -1,4 +1,47 @@
 // Shared Studio Team & RBAC helper (prefixed with _ so Vercel bundles it cleanly)
+import { verifySessionToken } from './_sessionAuth';
+
+/**
+ * Resolves the caller's userId from Authorization header (eduai_v1 HMAC token,
+ * Supabase JWT, or legacy session token when REQUIRE_SIGNED_TOKENS !== 'true')
+ * with optional query/body fallback. Returns null for anonymous requests.
+ */
+export function extractCallerUserId(req: { headers?: any; query?: any; body?: any }): string | null {
+    const rawAuth = String(req?.headers?.authorization || '').trim();
+    const bearer = rawAuth.replace(/^Bearer\s+/i, '').trim();
+    if (bearer) {
+        // 1. HMAC-signed session token (`eduai_v1.<payload>.<sig>`)
+        if (bearer.startsWith('eduai_v1.')) {
+            const claims = verifySessionToken(bearer);
+            return claims?.id ? String(claims.id) : null;
+        }
+        // 2. Supabase / standard 3-part JWT (decode sub & verify not expired)
+        if (bearer.split('.').length === 3 && bearer.length > 20) {
+            try {
+                const payloadStr = Buffer.from(
+                    bearer.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'),
+                    'base64'
+                ).toString('utf8');
+                const payload = JSON.parse(payloadStr);
+                if (payload?.exp && payload.exp * 1000 < Date.now()) return null;
+                if (payload?.sub) return String(payload.sub);
+            } catch {
+                return null;
+            }
+        }
+        // 3. Legacy raw session user ID (matches api/records.ts behavior)
+        if (process.env.REQUIRE_SIGNED_TOKENS !== 'true' && bearer.length >= 3 && bearer.length <= 128) {
+            return bearer;
+        }
+        return null;
+    }
+
+    if (process.env.REQUIRE_SIGNED_TOKENS !== 'true') {
+        const fallback = String(req?.query?.userId || req?.body?.userId || '').trim();
+        if (fallback) return fallback;
+    }
+    return null;
+}
 
 export type StudioRole =
     | 'owner'
@@ -327,4 +370,41 @@ export async function resolveStudioAccess(pool: any, userId: string): Promise<{
             restrictToAssignedEvents: Boolean(member.restrict_to_assigned_events),
         }),
     };
+}
+
+
+export type StudioGateResult =
+    | { ok: true; access: { photographer: any; staffContext: StaffContext }; status: 200; error: '' }
+    | { ok: false; access: null; status: number; error: string };
+
+/**
+ * Hard gate for studio actions: the caller MUST be identified and MUST be the Owner
+ * or an active Staff member of `photographerId`. An optional `check` returns an error
+ * message when the caller's role lacks a specific permission.
+ *
+ * Anonymous requests (no session token and no userId) are always rejected.
+ */
+export async function requireStudioAccess(
+    pool: any,
+    userId: string | null | undefined,
+    photographerId: string | null | undefined,
+    check?: (sc: StaffContext) => string | null
+): Promise<StudioGateResult> {
+    const uid = String(userId || '').trim();
+    if (!uid) {
+        return { ok: false, access: null, status: 401, error: 'Please sign in to your studio account to continue.' };
+    }
+    const pid = String(photographerId || '').trim();
+    if (!pid) {
+        return { ok: false, access: null, status: 400, error: 'photographerId is required.' };
+    }
+    const access = await resolveStudioAccess(pool, uid);
+    if (!access || String(access.photographer.id) !== pid) {
+        return { ok: false, access: null, status: 403, error: 'You do not have access to this studio.' };
+    }
+    const denied = check ? check(access.staffContext) : null;
+    if (denied) {
+        return { ok: false, access: null, status: 403, error: denied };
+    }
+    return { ok: true, access, status: 200, error: '' };
 }
