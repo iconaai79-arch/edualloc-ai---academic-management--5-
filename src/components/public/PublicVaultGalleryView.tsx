@@ -47,6 +47,18 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
 
     useEffect(() => { loadGallery(); }, [loadGallery]);
 
+    // Ensure client delivery gallery tab title & favicon show studio/Photo Studio branding (never Principal/School Portal)
+    useEffect(() => {
+        document.title = folder?.name
+            ? `${folder.name} | ${folder.studio_name || 'EduAI Photo Studio'}`
+            : 'Client Delivery Gallery | EduAI Photo Studio';
+        const iconHref = folder?.logo_url || '/photo_studio_icon_192.png';
+        document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]').forEach(el => {
+            el.setAttribute('href', iconHref);
+            if (el.getAttribute('rel')?.includes('icon')) el.setAttribute('type', 'image/png');
+        });
+    }, [folder?.name, folder?.studio_name, folder?.logo_url]);
+
     const handlePinSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         if (!pinInput.trim()) return;
