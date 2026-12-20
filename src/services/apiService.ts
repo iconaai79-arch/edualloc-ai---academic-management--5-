@@ -7889,15 +7889,15 @@ export const apiService = {
         };
         try {
             safeLocalStorage.setItem('eduai_system_settings_cache', JSON.stringify(payload));
-            if (settings.ncbaConfig && (settings.ncbaConfig.username || settings.ncbaConfig.clientId)) {
-                safeLocalStorage.setItem('eduai_ncba_config_cache', JSON.stringify(settings.ncbaConfig));
-            }
             ls.upsert('system_settings', { id: 1, data: payload });
         } catch (_) {}
         try {
+            const token = await apiService.getAuthToken().catch(() => '');
+            const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+            if (token) headers['Authorization'] = `Bearer ${token}`;
             const response = await fetch('/api/system?action=saveSettings', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers,
                 body: JSON.stringify({ settings: payload })
             });
             if (response.ok) return;
@@ -9023,13 +9023,13 @@ export const apiService = {
                         baseUrl: (config.baseUrl && !String(config.baseUrl).includes('sandbox.ncbagroup.com')) ? config.baseUrl : 'https://c2bapis.ncbagroup.com'
                     };
                     try {
-                        safeLocalStorage.setItem('eduai_ncba_config_cache', JSON.stringify(normalized));
                         const existingSys = JSON.parse(localStorage.getItem('eduai_system_settings_cache') || '{}');
                         const mergedSys = { ...existingSys, ncbaConfig: normalized, ncba_config: normalized };
-                        safeLocalStorage.setItem('eduai_system_settings_cache', JSON.stringify(mergedSys));
+                        const saveHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+                        if (token) saveHeaders['Authorization'] = `Bearer ${token}`;
                         fetch('/api/system?action=saveSettings', {
                             method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
+                            headers: saveHeaders,
                             body: JSON.stringify({ settings: mergedSys })
                         }).catch(() => {});
                     } catch (_) {}

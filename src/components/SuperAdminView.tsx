@@ -1083,33 +1083,14 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = (props: SuperAdminV
             setLocalFtpConfig(companyDetails.ftpConfig || { host: '', port: 21, user: '', password: '', remoteRoot: '/', publicUrlRoot: '' });
             setLocalKcbConfig(companyDetails.kcbConfig || { appKey: '', appSecret: '', environment: 'sandbox' });
             setLocalCoopConfig(companyDetails.coopConfig || { serviceName: 'KEWISCO SACCO', connectionID: 'TEST', connectionPassword: 'CoopTest', institutionCode: '210001918' });
-            let initialNcba = companyDetails.ncbaConfig || { clientId: '', clientSecret: '', username: '', password: '', baseUrl: 'https://c2bapis.ncbagroup.com', environment: 'production' };
-            if (!initialNcba.username && !initialNcba.clientId) {
-                try {
-                    const cachedNcba = localStorage.getItem('eduai_ncba_config_cache');
-                    if (cachedNcba) {
-                        const parsed = JSON.parse(cachedNcba);
-                        if (parsed && (parsed.username || parsed.clientId)) {
-                            initialNcba = { ...initialNcba, ...parsed };
-                        }
-                    }
-                } catch (_) {}
-            } else {
-                try {
-                    localStorage.setItem('eduai_ncba_config_cache', JSON.stringify(initialNcba));
-                } catch (_) {}
-            }
+            const initialNcba = companyDetails.ncbaConfig || { clientId: '', clientSecret: '', username: '', password: '', baseUrl: 'https://c2bapis.ncbagroup.com', environment: 'production' };
+            try {
+                // Purge any legacy client-side NCBA secret cache so stale/demo browser values never overwrite server credentials
+                localStorage.removeItem('eduai_ncba_config_cache');
+            } catch (_) {}
             setLocalNcbaConfig(initialNcba);
         }
     }, [companyDetails]);
-
-    useEffect(() => {
-        if (localNcbaConfig && (localNcbaConfig.username || localNcbaConfig.clientId) && (localNcbaConfig.clientSecret || localNcbaConfig.password)) {
-            try {
-                localStorage.setItem('eduai_ncba_config_cache', JSON.stringify(localNcbaConfig));
-            } catch (_) {}
-        }
-    }, [localNcbaConfig]);
 
     const handleLocalImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, type: 'logo' | 'letterhead' | 'footer' | 'stamp') => {
         const file = e.target.files?.[0];
@@ -6484,20 +6465,24 @@ Please change it after login.`;
                                                             <label className="block text-[10px] font-black uppercase text-slate-400 tracking-widest mb-1.5 ml-1">Username</label>
                                                             <input
                                                                 type="text"
+                                                                autoComplete="off"
+                                                                name="ncba_c2b_username"
                                                                 value={localNcbaConfig.username || localNcbaConfig.clientId || ''}
                                                                 onChange={e => setLocalNcbaConfig({ ...localNcbaConfig, username: e.target.value, clientId: e.target.value })}
                                                                 className="form-input w-full rounded-2xl text-xs font-mono"
-                                                                placeholder="e.g. NCBA API Username"
+                                                                placeholder={(localNcbaConfig as any)?.isConfigured ? 'Saved on server (leave blank to keep)' : 'e.g. NCBA API Username'}
                                                             />
                                                         </div>
                                                         <div>
                                                             <label className="block text-[10px] font-black uppercase text-slate-400 tracking-widest mb-1.5 ml-1">Secret Key</label>
                                                             <input
                                                                 type="password"
+                                                                autoComplete="new-password"
+                                                                name="ncba_c2b_secret"
                                                                 value={localNcbaConfig.clientSecret || localNcbaConfig.password || ''}
                                                                 onChange={e => setLocalNcbaConfig({ ...localNcbaConfig, clientSecret: e.target.value, password: e.target.value })}
                                                                 className="form-input w-full rounded-2xl text-xs font-mono"
-                                                                placeholder="e.g. NCBA Secret Key"
+                                                                placeholder={(localNcbaConfig as any)?.isConfigured ? 'Saved on server (leave blank to keep)' : 'e.g. NCBA Secret Key'}
                                                             />
                                                         </div>
                                                     </div>
@@ -6538,24 +6523,35 @@ Please change it after login.`;
                                                         <span className="text-[9px] font-black px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 uppercase tracking-widest">Enterprise</span>
                                                     </div>
 
+                                                    {(localNcbaConfig as any)?.isConfigured && (
+                                                        <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 text-[11px] font-bold text-emerald-800 dark:text-emerald-200">
+                                                            Credentials are stored securely on the server and hidden from browser responses. Leave fields blank to keep your existing live credentials, or enter new values to replace them.
+                                                        </div>
+                                                    )}
+
                                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                                         <div>
                                                             <label className="block text-[10px] font-black uppercase text-slate-400 tracking-widest mb-1.5 ml-1">Open Banking User ID</label>
                                                             <input
                                                                 type="text"
+                                                                autoComplete="off"
+                                                                name="ncba_ob_user_id"
                                                                 value={localNcbaConfig.openBankingUserId || ''}
                                                                 onChange={e => setLocalNcbaConfig({ ...localNcbaConfig, openBankingUserId: e.target.value })}
                                                                 className="form-input w-full rounded-2xl text-xs font-bold"
-                                                                placeholder="e.g. NCBA_CORP_USER"
+                                                                placeholder={(localNcbaConfig as any)?.isConfigured ? 'Saved on server (leave blank to keep)' : 'e.g. NCBA_CORP_USER'}
                                                             />
                                                         </div>
                                                         <div>
                                                             <label className="block text-[10px] font-black uppercase text-slate-400 tracking-widest mb-1.5 ml-1">Open Banking Password</label>
                                                             <input
                                                                 type="password"
+                                                                autoComplete="new-password"
+                                                                name="ncba_ob_password"
                                                                 value={localNcbaConfig.openBankingPassword || ''}
                                                                 onChange={e => setLocalNcbaConfig({ ...localNcbaConfig, openBankingPassword: e.target.value })}
                                                                 className="form-input w-full rounded-2xl text-xs font-bold"
+                                                                placeholder={(localNcbaConfig as any)?.isConfigured ? 'Saved on server (leave blank to keep)' : ''}
                                                             />
                                                         </div>
                                                     </div>
@@ -6564,10 +6560,12 @@ Please change it after login.`;
                                                         <label className="block text-[10px] font-black uppercase text-slate-400 tracking-widest mb-1.5 ml-1">Subscription Key (Ocp-Apim)</label>
                                                         <input
                                                             type="password"
+                                                            autoComplete="new-password"
+                                                            name="ncba_ob_subscription_key"
                                                             value={localNcbaConfig.subscriptionKey || ''}
                                                             onChange={e => setLocalNcbaConfig({ ...localNcbaConfig, subscriptionKey: e.target.value })}
                                                             className="form-input w-full rounded-2xl text-xs font-mono"
-                                                            placeholder="Azure APIM Subscription Key"
+                                                            placeholder={(localNcbaConfig as any)?.isConfigured ? 'Saved on server (leave blank to keep)' : 'Azure APIM Subscription Key'}
                                                         />
                                                     </div>
 
