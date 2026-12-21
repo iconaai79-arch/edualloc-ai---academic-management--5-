@@ -2,7 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
-import { verifySessionToken } from './_sessionAuth';
+import { signSessionToken, verifySessionToken } from './_sessionAuth';
 import { trySendAutoStudioSms } from './_photoSmsHelper';
 import { extractCallerUserId, logStudioActivity, requireStudioAccess, resolveStudioAccess } from './_photoTeamAuth';
 
@@ -1200,6 +1200,146 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 photographer: access?.photographer || null,
                 staffContext: access?.staffContext || null,
             });
+        }
+
+        if (action === 'studio_signup' && req.method === 'POST') {
+            const b = req.body || {};
+            const fullName = String(b.fullName || b.displayName || '').trim();
+            const studioName = String(b.studioName || b.businessName || fullName).trim();
+            const rawEmail = String(b.email || '').trim().toLowerCase();
+            const rawPhone = String(b.phoneNumber || b.phone || '').trim();
+            const mpesaPhone = String(b.mpesaPhoneNumber || rawPhone).trim();
+            const password = String(b.password || '');
+
+            if (!fullName || !rawPhone || !password) {
+                return res.status(400).json({ error: 'Full name, phone number, and password are required.' });
+            }
+            if (password.length < 6) {
+                return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+            }
+
+            const phoneDigits = rawPhone.replace(/\D/g, '');
+            const phone9 = phoneDigits.length >= 9 ? phoneDigits.slice(-9) : phoneDigits;
+            if (phone9.length < 9) {
+                return res.status(400).json({ error: 'Enter a valid phone number (e.g. 0712 345 678).' });
+            }
+            const cleanEmail = rawEmail || `studio_${phone9}@photos.eduai.co.ke`;
+
+            // Prevent duplicate account by email or phone
+            const dupCheck = await pool.query(
+                `SELECT id, email, phone_number FROM public.users
+                 WHERE LOWER(COALESCE(email, '')) = $1
+                    OR RIGHT(REGEXP_REPLACE(COALESCE(phone_number, ''), '[^0-9]', '', 'g'), 9) = $2
+                 LIMIT 1`,
+                [cleanEmail, phone9]
+            ).catch(() => ({ rows: [] }));
+            if (dupCheck.rows?.[0]) {
+                return res.status(409).json({ error: 'An account with this email or phone number already exists. Please sign in instead.' });
+            }
+
+            const rand = crypto.randomBytes(3).toString('hex');
+            const nowMs = Date.now();
+            const instId = `inst_${nowMs}_${rand}`;
+            const userId = `u_${nowMs}_${rand}`;
+            const nowIso = new Date().toISOString();
+
+            const instData = {
+                id: instId,
+                name: studioName,
+                institutionType: 'Event Photography',
+                category: 'Event Photography',
+                businessSubType: 'Event Photography',
+                email: cleanEmail,
+                phoneNumber: rawPhone,
+                status: 'active',
+                createdAt: nowIso,
+            };
+
+            const userData = {
+                id: userId,
+                institutionId: instId,
+                name: fullName,
+                email: cleanEmail,
+                phoneNumber: rawPhone,
+                role: 'admin',
+                passwordLastUpdated: nowIso,
+                category: 'Event Photography',
+                businessSubType: 'Event Photography',
+            };
+
+            const client = await pool.connect();
+            try {
+                await client.query('BEGIN');
+
+                // Create Event Photography studio institution
+                await client.query(
+                    `INSERT INTO public.institutions (id, name, institution_type, category, email, phone_number, status, data, created_at, updated_at)
+                     VALUES ($1, $2, 'Event Photography', 'Event Photography', $3, $4, 'active', $5::jsonb, NOW(), NOW())
+                     ON CONFLICT (id) DO NOTHING`,
+                    [instId, studioName, cleanEmail, rawPhone, JSON.stringify(instData)]
+                ).catch(async () => {
+                    // Fallback if institutions table uses slightly different column set
+                    await client.query(
+                        `INSERT INTO public.institutions (id, name, email, status, data)
+                         VALUES ($1, $2, $3, 'active', $4::jsonb)
+                         ON CONFLICT (id) DO NOTHING`,
+                        [instId, studioName, cleanEmail, JSON.stringify(instData)]
+                    );
+                });
+
+                // Create user account
+                await client.query(
+                    `INSERT INTO public.users (id, institution_id, name, email, phone_number, role, password, data, created_at, updated_at)
+                     VALUES ($1, $2, $3, $4, $5, 'admin', $6, $7::jsonb, NOW(), NOW())`,
+                    [userId, instId, fullName, cleanEmail, rawPhone, password, JSON.stringify(userData)]
+                ).catch(async () => {
+                    await client.query(
+                        `INSERT INTO public.users (id, institution_id, name, email, phone_number, role, password)
+                         VALUES ($1, $2, $3, $4, $5, 'admin', $6)`,
+                        [userId, instId, fullName, cleanEmail, rawPhone, password]
+                    );
+                });
+
+                // Create photographer profile immediately
+                const phRes = await client.query(
+                    `INSERT INTO public.photo_photographers (user_id, display_name, business_name, phone_number, email, mpesa_phone_number, verification_status)
+                     VALUES ($1, $2, $3, $4, $5, $6, 'verified')
+                     RETURNING *`,
+                    [userId, fullName, studioName, rawPhone, cleanEmail, mpesaPhone]
+                );
+
+                await client.query('COMMIT');
+
+                const signedToken = signSessionToken({
+                    sub: userId,
+                    role: 'admin',
+                    institutionId: instId,
+                });
+
+                return res.status(200).json({
+                    success: true,
+                    token: signedToken,
+                    user: {
+                        id: userId,
+                        institutionId: instId,
+                        name: fullName,
+                        email: cleanEmail,
+                        phoneNumber: rawPhone,
+                        role: 'admin',
+                        passwordLastUpdated: nowIso,
+                        category: 'Event Photography',
+                        businessSubType: 'Event Photography',
+                    },
+                    institution: instData,
+                    photographer: phRes.rows[0],
+                });
+            } catch (txErr: any) {
+                await client.query('ROLLBACK').catch(() => {});
+                console.error('[api/photo-marketplace] studio_signup error:', txErr);
+                return res.status(500).json({ error: txErr?.message || 'Could not create studio account.' });
+            } finally {
+                client.release();
+            }
         }
 
         if (action === 'photographer_register' && req.method === 'POST') {

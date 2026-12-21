@@ -8928,7 +8928,7 @@ NOTIFY pgrst, 'reload schema';
                             : `${window.location.origin}/?view=photo-login`;
                     }}
                     onOpenRegister={() => {
-                        window.location.href = `${window.location.origin}/?view=register&module=event_photos`;
+                        window.location.href = `${window.location.origin}/?view=photo-login&mode=register`;
                     }}
                 />
             </Suspense>
