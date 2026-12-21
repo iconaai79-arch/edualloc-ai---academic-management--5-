@@ -1269,38 +1269,87 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
             const client = await pool.connect();
             try {
+                // Introspect actual columns of public.institutions & public.users so INSERT never aborts the PG transaction
+                const colRes = await client.query(
+                    `SELECT table_name, column_name
+                     FROM information_schema.columns
+                     WHERE table_schema = 'public' AND table_name IN ('institutions', 'users')`
+                );
+                const instCols = new Set<string>();
+                const userCols = new Set<string>();
+                for (const row of colRes.rows || []) {
+                    if (row.table_name === 'institutions') instCols.add(String(row.column_name));
+                    if (row.table_name === 'users') userCols.add(String(row.column_name));
+                }
+
+                const buildDynamicInsert = (table: string, existingCols: Set<string>, candidateValues: Record<string, { val: any; cast?: string }>, onConflict = '') => {
+                    const cols: string[] = [];
+                    const placeholders: string[] = [];
+                    const params: any[] = [];
+                    for (const [col, spec] of Object.entries(candidateValues)) {
+                        if (existingCols.has(col)) {
+                            cols.push(`"${col}"`);
+                            params.push(spec.val);
+                            placeholders.push(`$${params.length}${spec.cast ? `::${spec.cast}` : ''}`);
+                        }
+                    }
+                    return {
+                        sql: `INSERT INTO public."${table}" (${cols.join(', ')}) VALUES (${placeholders.join(', ')}) ${onConflict}`,
+                        params,
+                    };
+                };
+
                 await client.query('BEGIN');
 
-                // Create Event Photography studio institution
-                await client.query(
-                    `INSERT INTO public.institutions (id, name, institution_type, category, email, phone_number, status, data, created_at, updated_at)
-                     VALUES ($1, $2, 'Event Photography', 'Event Photography', $3, $4, 'active', $5::jsonb, NOW(), NOW())
-                     ON CONFLICT (id) DO NOTHING`,
-                    [instId, studioName, cleanEmail, rawPhone, JSON.stringify(instData)]
-                ).catch(async () => {
-                    // Fallback if institutions table uses slightly different column set
-                    await client.query(
-                        `INSERT INTO public.institutions (id, name, email, status, data)
-                         VALUES ($1, $2, $3, 'active', $4::jsonb)
-                         ON CONFLICT (id) DO NOTHING`,
-                        [instId, studioName, cleanEmail, JSON.stringify(instData)]
-                    );
-                });
+                // 1. Create Event Photography studio institution
+                const instInsert = buildDynamicInsert(
+                    'institutions',
+                    instCols,
+                    {
+                        id: { val: instId },
+                        name: { val: studioName },
+                        institution_type: { val: 'Event Photography' },
+                        institutionType: { val: 'Event Photography' },
+                        category: { val: 'Event Photography' },
+                        business_sub_type: { val: 'Event Photography' },
+                        businessSubType: { val: 'Event Photography' },
+                        email: { val: cleanEmail },
+                        phone_number: { val: rawPhone },
+                        phoneNumber: { val: rawPhone },
+                        status: { val: 'active' },
+                        data: { val: JSON.stringify(instData), cast: 'jsonb' },
+                        created_at: { val: nowIso, cast: 'timestamptz' },
+                        updated_at: { val: nowIso, cast: 'timestamptz' },
+                    },
+                    'ON CONFLICT (id) DO NOTHING'
+                );
+                await client.query(instInsert.sql, instInsert.params);
 
-                // Create user account
-                await client.query(
-                    `INSERT INTO public.users (id, institution_id, name, email, phone_number, role, password, data, created_at, updated_at)
-                     VALUES ($1, $2, $3, $4, $5, 'admin', $6, $7::jsonb, NOW(), NOW())`,
-                    [userId, instId, fullName, cleanEmail, rawPhone, password, JSON.stringify(userData)]
-                ).catch(async () => {
-                    await client.query(
-                        `INSERT INTO public.users (id, institution_id, name, email, phone_number, role, password)
-                         VALUES ($1, $2, $3, $4, $5, 'admin', $6)`,
-                        [userId, instId, fullName, cleanEmail, rawPhone, password]
-                    );
-                });
+                // 2. Create user account
+                const userInsert = buildDynamicInsert(
+                    'users',
+                    userCols,
+                    {
+                        id: { val: userId },
+                        institution_id: { val: instId },
+                        institutionId: { val: instId },
+                        name: { val: fullName },
+                        email: { val: cleanEmail },
+                        phone_number: { val: rawPhone },
+                        phoneNumber: { val: rawPhone },
+                        role: { val: 'admin' },
+                        password: { val: password },
+                        password_last_updated: { val: nowIso, cast: 'timestamptz' },
+                        passwordLastUpdated: { val: nowIso },
+                        status: { val: 'active' },
+                        data: { val: JSON.stringify(userData), cast: 'jsonb' },
+                        created_at: { val: nowIso, cast: 'timestamptz' },
+                        updated_at: { val: nowIso, cast: 'timestamptz' },
+                    }
+                );
+                await client.query(userInsert.sql, userInsert.params);
 
-                // Create photographer profile immediately
+                // 3. Create photographer profile immediately
                 const phRes = await client.query(
                     `INSERT INTO public.photo_photographers (user_id, display_name, business_name, phone_number, email, mpesa_phone_number, verification_status)
                      VALUES ($1, $2, $3, $4, $5, $6, 'verified')
