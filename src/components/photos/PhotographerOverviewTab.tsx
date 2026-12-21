@@ -331,87 +331,87 @@ export const PhotographerOverviewTab: React.FC<Props> = ({
                 </div>
             </div>
 
-            {/* Row 1: 4 Executive KPI Cards */}
+            {/* Row 1: 4 Executive KPI Cards (2x2 compact grid on mobile, 4-across on desktop) */}
             {canViewSales ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
                     <button
                         type="button"
                         onClick={() => canWithdraw ? onOpenWithdraw() : onNavigateTab('sales')}
-                        className="text-left bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 hover:border-emerald-300 transition shadow-xs group"
+                        className="text-left bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-5 border border-slate-200 dark:border-slate-800 hover:border-emerald-300 transition shadow-xs group"
                     >
-                        <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Available Wallet</span>
-                            <span className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 flex items-center justify-center">
-                                <Wallet className="w-4 h-4" />
+                        <div className="flex items-center justify-between gap-1">
+                            <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider text-slate-400 truncate">Available Wallet</span>
+                            <span className="w-7 h-7 sm:w-9 sm:h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 flex items-center justify-center shrink-0">
+                                <Wallet className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                             </span>
                         </div>
-                        <p className="text-2xl font-black text-emerald-600 mt-2">{fmtKes(photographer.availableBalance)}</p>
-                        <p className="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
-                            <span>Pending Hold: <b>{fmtKes(photographer.pendingBalance)}</b></span>
-                            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-600" />
+                        <p className="text-lg sm:text-2xl font-black text-emerald-600 mt-1.5 sm:mt-2 truncate">{fmtKes(photographer.availableBalance)}</p>
+                        <p className="text-[10px] sm:text-[11px] text-slate-500 mt-1 flex items-center justify-between gap-1">
+                            <span className="truncate">Hold: <b>{fmtKes(photographer.pendingBalance)}</b></span>
+                            <ArrowUpRight className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-400 group-hover:text-emerald-600 shrink-0" />
                         </p>
                     </button>
 
                     <button
                         type="button"
                         onClick={() => onNavigateTab('sales')}
-                        className="text-left bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 hover:border-indigo-300 transition shadow-xs group"
+                        className="text-left bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-5 border border-slate-200 dark:border-slate-800 hover:border-indigo-300 transition shadow-xs group"
                     >
-                        <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">30-Day Earnings</span>
-                            <span className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 flex items-center justify-center">
-                                <TrendingUp className="w-4 h-4" />
+                        <div className="flex items-center justify-between gap-1">
+                            <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider text-slate-400 truncate">30-Day Earnings</span>
+                            <span className="w-7 h-7 sm:w-9 sm:h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 flex items-center justify-center shrink-0">
+                                <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                             </span>
                         </div>
-                        <p className="text-2xl font-black text-slate-900 dark:text-white mt-2">{fmtKes(periodStats.current30)}</p>
-                        <div className="flex items-center justify-between mt-1">
-                            <span className={`text-[11px] font-bold ${periodStats.deltaPct >= 0 ? 'text-emerald-600' : 'text-rose-500'}`}>
-                                {periodStats.deltaPct >= 0 ? '+' : ''}{periodStats.deltaPct}% vs prior 30d
+                        <p className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white mt-1.5 sm:mt-2 truncate">{fmtKes(periodStats.current30)}</p>
+                        <div className="flex items-center justify-between gap-1 mt-1">
+                            <span className={`text-[10px] sm:text-[11px] font-bold truncate ${periodStats.deltaPct >= 0 ? 'text-emerald-600' : 'text-rose-500'}`}>
+                                {periodStats.deltaPct >= 0 ? '+' : ''}{periodStats.deltaPct}% vs 30d
                             </span>
-                            <span className="text-[11px] text-slate-400">{paidOrders.length} paid orders</span>
+                            <span className="text-[10px] text-slate-400 shrink-0 hidden sm:inline">{paidOrders.length} orders</span>
                         </div>
                     </button>
 
                     <button
                         type="button"
                         onClick={() => onNavigateTab('events')}
-                        className="text-left bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 hover:border-violet-300 transition shadow-xs group"
+                        className="text-left bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-5 border border-slate-200 dark:border-slate-800 hover:border-violet-300 transition shadow-xs group"
                     >
-                        <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Event Galleries</span>
-                            <span className="w-9 h-9 rounded-xl bg-violet-50 dark:bg-violet-950/60 text-violet-600 flex items-center justify-center">
-                                <Camera className="w-4 h-4" />
+                        <div className="flex items-center justify-between gap-1">
+                            <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider text-slate-400 truncate">Event Galleries</span>
+                            <span className="w-7 h-7 sm:w-9 sm:h-9 rounded-xl bg-violet-50 dark:bg-violet-950/60 text-violet-600 flex items-center justify-center shrink-0">
+                                <Camera className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                             </span>
                         </div>
-                        <p className="text-2xl font-black text-slate-900 dark:text-white mt-2">{events.length}</p>
-                        <p className="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
-                            <span>{publishedCount} live · {totalPhotosHosted.toLocaleString()} photos</span>
-                            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-violet-600" />
+                        <p className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white mt-1.5 sm:mt-2">{events.length}</p>
+                        <p className="text-[10px] sm:text-[11px] text-slate-500 mt-1 flex items-center justify-between gap-1">
+                            <span className="truncate">{publishedCount} live · {totalPhotosHosted.toLocaleString()}</span>
+                            <ArrowUpRight className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-400 group-hover:text-violet-600 shrink-0" />
                         </p>
                     </button>
 
                     <button
                         type="button"
                         onClick={() => onNavigateTab('vault')}
-                        className="text-left bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 hover:border-sky-300 transition shadow-xs group"
+                        className="text-left bg-white dark:bg-slate-900 rounded-2xl p-3.5 sm:p-5 border border-slate-200 dark:border-slate-800 hover:border-sky-300 transition shadow-xs group"
                     >
-                        <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Cloud Vault &amp; SMS</span>
-                            <span className="w-9 h-9 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 flex items-center justify-center">
-                                <Cloud className="w-4 h-4" />
+                        <div className="flex items-center justify-between gap-1">
+                            <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-wider text-slate-400 truncate">Cloud Vault &amp; SMS</span>
+                            <span className="w-7 h-7 sm:w-9 sm:h-9 rounded-xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 flex items-center justify-center shrink-0">
+                                <Cloud className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                             </span>
                         </div>
-                        <p className="text-2xl font-black text-slate-900 dark:text-white mt-2">
+                        <p className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white mt-1.5 sm:mt-2 truncate">
                             {vault?.subscription ? `${vault.quotaGb} GB` : 'Inactive'}
                         </p>
-                        <p className="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
-                            <span>{fmtBytes(vaultUsedBytes)} used · <b>{sms?.credits ?? 0} SMS</b></span>
-                            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-sky-600" />
+                        <p className="text-[10px] sm:text-[11px] text-slate-500 mt-1 flex items-center justify-between gap-1">
+                            <span className="truncate">{fmtBytes(vaultUsedBytes)} · <b>{sms?.credits ?? 0} SMS</b></span>
+                            <ArrowUpRight className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-400 group-hover:text-sky-600 shrink-0" />
                         </p>
                     </button>
                 </div>
             ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
                     <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-xs">
                         <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Accessible Events</span>
                         <p className="text-2xl font-black text-slate-900 dark:text-white mt-2">{events.length}</p>

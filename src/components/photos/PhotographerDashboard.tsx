@@ -908,7 +908,7 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
     };
 
     return (
-        <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-24 sm:pb-0 lg:flex">
+        <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-28 sm:pb-0 lg:flex">
             {/* Desktop Fixed Vertical Sidebar */}
             <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 z-30">
                 {renderSidebarInner()}
@@ -918,7 +918,13 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
             {mobileSidebarOpen && (
                 <div className="fixed inset-0 z-50 lg:hidden flex">
                     <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs" onClick={() => setMobileSidebarOpen(false)} />
-                    <aside className="relative w-72 max-w-[85vw] bg-white dark:bg-slate-900 h-full shadow-2xl z-10">
+                    <aside
+                        className="relative w-72 max-w-[85vw] bg-white dark:bg-slate-900 h-full shadow-2xl z-10"
+                        style={{
+                            paddingTop: isStandaloneApp ? 'max(env(safe-area-inset-top, 0px), 28px)' : 'env(safe-area-inset-top, 0px)',
+                            paddingBottom: isStandaloneApp ? 'max(env(safe-area-inset-bottom, 0px), 20px)' : 'env(safe-area-inset-bottom, 0px)',
+                        }}
+                    >
                         {renderSidebarInner()}
                     </aside>
                 </div>
@@ -927,7 +933,12 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
             {/* Main Workspace Column */}
             <div className="flex-1 min-w-0 flex flex-col">
                 {/* Minimal Clean Top Action Bar */}
-                <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800">
+                <header
+                    className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800"
+                    style={{
+                        paddingTop: isStandaloneApp ? 'max(env(safe-area-inset-top, 0px), 28px)' : 'env(safe-area-inset-top, 0px)',
+                    }}
+                >
                     <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
                         <div className="flex items-center gap-3 min-w-0">
                             <button
@@ -1903,17 +1914,22 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                 const studioSubTabs: StudioTabKey[] = ['vault', 'sms', 'team', 'branding', 'prints', 'packages'];
                 const firstStudioTab = studioSubTabs.find(t => !staffContext || staffContext.allowedTabs.includes(t));
                 const navItems = ([
-                    { key: 'events' as StudioTabKey, target: 'events' as StudioTabKey, label: 'Events', icon: Camera, show: !staffContext || staffContext.allowedTabs.includes('events') },
-                    { key: 'bookings' as StudioTabKey, target: 'bookings' as StudioTabKey, label: 'Bookings', icon: Calendar, show: !staffContext || staffContext.allowedTabs.includes('bookings') },
-                    { key: 'clients' as StudioTabKey, target: 'clients' as StudioTabKey, label: 'Clients', icon: Users, show: !staffContext || staffContext.allowedTabs.includes('clients') },
-                    { key: 'branding' as StudioTabKey, target: firstStudioTab || 'branding', label: 'Studio', icon: Palette, show: Boolean(firstStudioTab) },
-                    { key: 'sales' as StudioTabKey, target: 'sales' as StudioTabKey, label: 'Wallet', icon: Wallet, show: staffContext?.canViewSales ?? true },
+                    { key: 'dashboard' as StudioTabKey | 'dashboard', target: 'dashboard' as StudioTabKey | 'dashboard', label: 'Dashboard', icon: LayoutDashboard, show: true },
+                    { key: 'events' as StudioTabKey | 'dashboard', target: 'events' as StudioTabKey | 'dashboard', label: 'Events', icon: Camera, show: !staffContext || staffContext.allowedTabs.includes('events') },
+                    { key: 'vault' as StudioTabKey | 'dashboard', target: (firstStudioTab || 'vault') as StudioTabKey | 'dashboard', label: 'Vault', icon: Cloud, show: Boolean(firstStudioTab) },
+                    { key: 'bookings' as StudioTabKey | 'dashboard', target: 'bookings' as StudioTabKey | 'dashboard', label: 'Bookings', icon: Calendar, show: !staffContext || staffContext.allowedTabs.includes('bookings') },
+                    { key: 'sales' as StudioTabKey | 'dashboard', target: 'sales' as StudioTabKey | 'dashboard', label: 'Wallet', icon: Wallet, show: staffContext?.canViewSales ?? true },
                 ]).filter(i => i.show);
                 return (
-                    <nav className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 flex gap-1 shadow-2xl">
+                    <nav
+                        className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 px-2 pt-1.5 flex gap-1 shadow-2xl"
+                        style={{
+                            paddingBottom: isStandaloneApp ? 'max(env(safe-area-inset-bottom, 0px), 24px)' : 'max(env(safe-area-inset-bottom, 0px), 8px)',
+                        }}
+                    >
                         {navItems.map(item => {
                             const Icon = item.icon;
-                            const active = tab === item.key || (item.key === 'branding' && studioSubTabs.includes(tab)) || (item.key === 'sales' && tab === 'withdrawals');
+                            const active = tab === item.key || (item.key === 'vault' && studioSubTabs.includes(tab as StudioTabKey)) || (item.key === 'sales' && tab === 'withdrawals');
                             return (
                                 <button
                                     key={item.key}
