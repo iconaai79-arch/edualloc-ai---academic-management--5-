@@ -1,9 +1,17 @@
 package com.eduai.academic;
 
+import android.app.DownloadManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.content.Context;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.webkit.CookieManager;
+import android.webkit.URLUtil;
+import android.webkit.WebView;
+import android.widget.Toast;
 import androidx.core.view.WindowCompat;
 import com.getcapacitor.BridgeActivity;
 
@@ -19,6 +27,46 @@ public class MainActivity extends BridgeActivity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         
         createNotificationChannels();
+        setupWebViewDownloadListener();
+    }
+
+    private void setupWebViewDownloadListener() {
+        try {
+            if (getBridge() == null) return;
+            WebView webView = getBridge().getWebView();
+            if (webView == null) return;
+            webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
+                if (url == null || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+                    return;
+                }
+                try {
+                    DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
+                    String fileName = URLUtil.guessFileName(url, contentDisposition, mimeType);
+                    request.setMimeType(mimeType);
+                    String cookies = CookieManager.getInstance().getCookie(url);
+                    if (cookies != null && !cookies.isEmpty()) {
+                        request.addRequestHeader("Cookie", cookies);
+                    }
+                    if (userAgent != null && !userAgent.isEmpty()) {
+                        request.addRequestHeader("User-Agent", userAgent);
+                    }
+                    request.setTitle(fileName);
+                    request.setDescription("Downloading photo...");
+                    request.allowScanningByMediaScanner();
+                    request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                    request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName);
+
+                    DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+                    if (dm != null) {
+                        dm.enqueue(request);
+                        Toast.makeText(getApplicationContext(), "Saving " + fileName + " to Downloads...", Toast.LENGTH_SHORT).show();
+                    }
+                } catch (Exception e) {
+                    Toast.makeText(getApplicationContext(), "Download failed: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                }
+            });
+        } catch (Exception ignored) {
+        }
     }
 
     private void createNotificationChannels() {

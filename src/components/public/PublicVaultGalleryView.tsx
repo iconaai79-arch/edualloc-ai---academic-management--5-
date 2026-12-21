@@ -117,9 +117,47 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
         }
     };
 
-    const triggerDownload = (url: string, fileName: string) => {
+    const triggerDownload = async (url: string, fileName: string) => {
+        const absUrl = url.startsWith('http') ? url : `${window.location.origin}${url.startsWith('/') ? '' : '/'}${url}`;
+        const isNative = typeof window !== 'undefined' && Boolean((window as any).Capacitor?.isNativePlatform?.());
+        const isMobile = isNative || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+
+        if (isMobile) {
+            try {
+                const resp = await fetch(absUrl);
+                if (resp.ok) {
+                    const blob = await resp.blob();
+                    if (typeof File !== 'undefined' && typeof (navigator as any).share === 'function') {
+                        const file = new File([blob], fileName, { type: blob.type || 'application/octet-stream' });
+                        if (!(navigator as any).canShare || (navigator as any).canShare({ files: [file] })) {
+                            await (navigator as any).share({ files: [file], title: fileName });
+                            return;
+                        }
+                    }
+                    if (!isNative) {
+                        const objUrl = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = objUrl;
+                        a.download = fileName;
+                        a.style.display = 'none';
+                        document.body.appendChild(a);
+                        a.click();
+                        a.remove();
+                        setTimeout(() => URL.revokeObjectURL(objUrl), 60_000);
+                        return;
+                    }
+                }
+            } catch (err: any) {
+                if (err?.name === 'AbortError') return;
+            }
+            if (isNative) {
+                window.open(absUrl, '_system');
+                return;
+            }
+        }
+
         const a = document.createElement('a');
-        a.href = url;
+        a.href = absUrl;
         a.download = fileName;
         a.rel = 'noopener noreferrer';
         a.style.display = 'none';

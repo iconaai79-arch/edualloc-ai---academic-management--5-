@@ -201,6 +201,62 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
     const [recoverPhone, setRecoverPhone] = useState('');
     const [recovering, setRecovering] = useState(false);
     const [recoveredOrders, setRecoveredOrders] = useState<any[] | null>(null);
+    const [downloadingToken, setDownloadingToken] = useState<string | null>(null);
+
+    const handleDownloadPaidPhoto = async (url: string, fallbackName: string, tokenKey: string) => {
+        if (!url || downloadingToken) return;
+        setDownloadingToken(tokenKey);
+        try {
+            const absUrl = url.startsWith('http') ? url : `${window.location.origin}${url.startsWith('/') ? '' : '/'}${url}`;
+            const isNative = Boolean((window as any).Capacitor?.isNativePlatform?.());
+            const isMobile = isNative || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+
+            const resp = await fetch(absUrl, { credentials: 'include' });
+            if (!resp.ok) {
+                window.open(absUrl, isNative ? '_system' : '_blank', 'noopener,noreferrer');
+                return;
+            }
+            const blob = await resp.blob();
+            const disp = resp.headers.get('content-disposition') || '';
+            const matchName = disp.match(/filename\*?=(?:UTF-8'')?"?([^";\n]+)"?/i)?.[1];
+            const cleanName = decodeURIComponent(matchName || fallbackName || 'eduai-photo.jpg').replace(/[\\/]/g, '_');
+
+            // On Android / iOS, try native Share / Save to Photos sheet first so the photo actually saves instead of enlarging
+            if (isMobile && typeof File !== 'undefined' && typeof navigator !== 'undefined' && typeof (navigator as any).share === 'function') {
+                try {
+                    const file = new File([blob], cleanName, { type: blob.type || 'image/jpeg' });
+                    if (!(navigator as any).canShare || (navigator as any).canShare({ files: [file] })) {
+                        await (navigator as any).share({ files: [file], title: cleanName });
+                        return;
+                    }
+                } catch (shareErr: any) {
+                    if (shareErr?.name === 'AbortError') return;
+                }
+            }
+
+            // On Capacitor Android WebView where Web Share is unavailable, hand off to Android system browser/DownloadManager
+            if (isNative) {
+                window.open(absUrl, '_system');
+                return;
+            }
+
+            // Desktop & standard mobile browsers: force file download via Blob URL
+            const objUrl = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = objUrl;
+            a.download = cleanName;
+            a.style.display = 'none';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(objUrl), 60_000);
+        } catch {
+            const absUrl = url.startsWith('http') ? url : `${window.location.origin}${url.startsWith('/') ? '' : '/'}${url}`;
+            window.open(absUrl, '_system');
+        } finally {
+            setDownloadingToken(null);
+        }
+    };
 
     // Book This Photographer modal
     const [showBookModal, setShowBookModal] = useState(false);
@@ -1145,11 +1201,19 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                                 </div>
                                 <div className="space-y-2">
                                     {downloads.map((d, idx) => (
-                                        <a key={d.token} href={d.url} target="_blank" rel="noreferrer"
-                                            className="flex items-center justify-between p-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-black">
+                                        <button
+                                            key={d.token}
+                                            type="button"
+                                            disabled={downloadingToken === d.token}
+                                            onClick={() => handleDownloadPaidPhoto(d.url, `event-photo-${idx + 1}.jpg`, d.token)}
+                                            className="w-full flex items-center justify-between p-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-black disabled:opacity-60"
+                                        >
                                             <span>Clean Original Photo #{idx + 1}</span>
-                                            <span className="inline-flex items-center gap-1"><Download className="w-4 h-4" /> Download</span>
-                                        </a>
+                                            <span className="inline-flex items-center gap-1">
+                                                <Download className="w-4 h-4" />
+                                                {downloadingToken === d.token ? 'Saving...' : 'Save / Download'}
+                                            </span>
+                                        </button>
                                     ))}
                                 </div>
                                 <p className="text-[11px] text-slate-500">Lost your links later? Tap "My Downloads" and enter your M-Pesa phone number.</p>
@@ -1383,11 +1447,16 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                                         <div key={o.orderRef} className="p-3 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2">
                                             <p className="text-xs font-black">{o.eventTitle} <span className="font-mono text-slate-400">({o.orderRef})</span></p>
                                             {(o.downloads || []).map((d: any, idx: number) => (
-                                                <a key={d.token} href={d.url} target="_blank" rel="noreferrer"
-                                                    className="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800 text-xs font-bold text-indigo-600">
-                                                    <span>Photo #{idx + 1}</span>
+                                                <button
+                                                    key={d.token}
+                                                    type="button"
+                                                    disabled={downloadingToken === d.token}
+                                                    onClick={() => handleDownloadPaidPhoto(d.url, `${(o.eventTitle || 'event').replace(/[^a-z0-9_-]+/gi, '_')}_${idx + 1}.jpg`, d.token)}
+                                                    className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800 text-xs font-bold text-indigo-600 disabled:opacity-60"
+                                                >
+                                                    <span>{downloadingToken === d.token ? `Saving Photo #${idx + 1}...` : `Photo #${idx + 1}`}</span>
                                                     <Download className="w-3.5 h-3.5" />
-                                                </a>
+                                                </button>
                                             ))}
                                         </div>
                                     ))}
