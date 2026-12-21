@@ -144,7 +144,13 @@ export const PhotoStudioLoginPage: React.FC<Props> = ({
     };
 
     return (
-        <div className="min-h-screen bg-slate-950 text-white relative overflow-hidden flex flex-col">
+        <div
+            className="min-h-screen bg-slate-950 text-white relative overflow-hidden flex flex-col"
+            style={{
+                paddingTop: isNativeApp ? 'max(env(safe-area-inset-top, 0px), 28px)' : 'env(safe-area-inset-top, 0px)',
+                paddingBottom: isNativeApp ? 'max(env(safe-area-inset-bottom, 0px), 28px)' : 'env(safe-area-inset-bottom, 0px)',
+            }}
+        >
             {/* Subtle studio lighting accents */}
             <div className="absolute -top-32 -right-32 w-96 h-96 rounded-full bg-indigo-600/20 blur-3xl pointer-events-none" />
             <div className="absolute -bottom-32 -left-32 w-96 h-96 rounded-full bg-rose-600/15 blur-3xl pointer-events-none" />

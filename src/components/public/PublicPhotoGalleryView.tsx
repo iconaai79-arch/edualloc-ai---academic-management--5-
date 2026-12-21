@@ -776,61 +776,83 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
         );
     }
 
+    const isInstalledMobileApp = typeof window !== 'undefined' && (
+        Boolean((window as any).Capacitor?.isNativePlatform?.()) ||
+        window.matchMedia?.('(display-mode: standalone)')?.matches ||
+        (window.navigator as any)?.standalone === true ||
+        /\bwv\b/i.test(navigator.userAgent || '') ||
+        document.referrer.startsWith('android-app://')
+    );
+
+    const fmtEventDate = (raw?: string | null) => {
+        if (!raw) return '';
+        const d = new Date(raw);
+        if (isNaN(d.getTime())) return String(raw).slice(0, 10);
+        return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+    };
+
     return (
-        <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+        <div
+            className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+            style={{
+                paddingBottom: isInstalledMobileApp ? 'max(env(safe-area-inset-bottom, 0px), 32px)' : 'env(safe-area-inset-bottom, 0px)',
+            }}
+        >
             {/* Top Bar */}
-            <header className="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200 dark:border-slate-800">
-                <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
+            <header
+                className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800"
+                style={{
+                    paddingTop: isInstalledMobileApp ? 'max(env(safe-area-inset-top, 0px), 28px)' : 'env(safe-area-inset-top, 0px)',
+                }}
+            >
+                <div className="max-w-6xl mx-auto px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
                         <img
                             src="/photo_studio_icon_192.png"
                             alt="EduAI Photo Studio"
-                            className="w-10 h-10 rounded-xl shadow object-cover"
+                            className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl shadow object-cover shrink-0"
                         />
-                        <div>
-                            <h1 className="text-sm sm:text-base font-black tracking-tight">EduAI Event Photos</h1>
-                            <p className="text-[11px] text-slate-500">Find &amp; download your clean event photos via M-Pesa</p>
+                        <div className="min-w-0">
+                            <h1 className="text-sm sm:text-base font-black tracking-tight truncate">EduAI Event Photos</h1>
+                            <p className="text-[11px] text-slate-500 hidden sm:block">Find &amp; download your clean event photos via M-Pesa</p>
                         </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                        {!(typeof window !== 'undefined' && (
-                            Boolean((window as any).Capacitor?.isNativePlatform?.()) ||
-                            window.matchMedia?.('(display-mode: standalone)')?.matches ||
-                            (window.navigator as any)?.standalone === true ||
-                            /\bwv\b/i.test(navigator.userAgent || '') ||
-                            document.referrer.startsWith('android-app://')
-                        )) && (
+                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                        {!isInstalledMobileApp && (
                             <a
                                 href="/downloads/EduAI-Photo-Studio.apk"
                                 download="EduAI-Photo-Studio.apk"
-                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-wider shadow-sm"
+                                className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] sm:text-xs font-black uppercase tracking-wider shadow-sm"
                                 title="Download EduAI Photo Studio Android App (.APK)"
                             >
                                 <Download className="w-3.5 h-3.5" />
-                                <span>Android App</span>
+                                <span className="hidden sm:inline">Android App</span>
+                                <span className="sm:hidden">APK</span>
                             </a>
                         )}
                         <button onClick={() => setShowRecover(true)}
-                            className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold hover:bg-slate-200">
-                            My Downloads
+                            className="px-2.5 sm:px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] sm:text-xs font-bold hover:bg-slate-200 whitespace-nowrap">
+                            <span className="hidden sm:inline">My Downloads</span>
+                            <span className="sm:hidden">Downloads</span>
                         </button>
                         {currentUser ? (
                             <button onClick={() => setMode('studio')}
-                                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider">
-                                Photographer Studio
+                                className="px-3 sm:px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] sm:text-xs font-black uppercase tracking-wider whitespace-nowrap">
+                                <span className="hidden sm:inline">Photographer Studio</span>
+                                <span className="sm:hidden">My Studio</span>
                             </button>
                         ) : (
                             <>
                                 <button
                                     onClick={() => onOpenLogin ? onOpenLogin() : (window.location.href = `${window.location.origin}/?view=photo-login`)}
-                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 text-white text-xs font-black uppercase tracking-wider"
+                                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 text-white text-[11px] sm:text-xs font-black uppercase tracking-wider"
                                 >
                                     <LogIn className="w-3.5 h-3.5" />
                                     Login
                                 </button>
                                 <button
-                                    onClick={() => onOpenRegister ? onOpenRegister() : (window.location.href = `${window.location.origin}/?view=register&module=event_photos`)}
-                                    className="inline-flex px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider"
+                                    onClick={() => onOpenRegister ? onOpenRegister() : (window.location.href = `${window.location.origin}/?view=photo-login&mode=register`)}
+                                    className="hidden sm:inline-flex px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider"
                                 >
                                     Register Studio
                                 </button>
@@ -885,7 +907,7 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                                         </div>
                                         <div className="p-4 space-y-1">
                                             <h3 className="font-black text-slate-900 dark:text-white">{ev.title}</h3>
-                                            <p className="text-xs text-slate-500">{photographerLabel(ev)} {ev.event_date ? `· ${ev.event_date}` : ''}</p>
+                                            <p className="text-xs text-slate-500">{photographerLabel(ev)}{ev.event_date ? ` · ${fmtEventDate(ev.event_date)}` : ''}</p>
                                             <p className="text-xs font-black text-indigo-600 pt-1">
                                                 From {fmt(ev.price_per_photo)} / photo
                                             </p>

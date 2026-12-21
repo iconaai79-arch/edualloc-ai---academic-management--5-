@@ -299,10 +299,28 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
     const favoriteCount = files.filter(f => f.is_client_favorite).length;
     const visibleFiles = showFavoritesOnly ? files.filter(f => f.is_client_favorite) : files;
 
+    const isInstalledApp = typeof window !== 'undefined' && (
+        Boolean((window as any).Capacitor?.isNativePlatform?.()) ||
+        window.matchMedia?.('(display-mode: standalone)')?.matches ||
+        (window.navigator as any)?.standalone === true ||
+        /\bwv\b/i.test(navigator.userAgent || '') ||
+        document.referrer.startsWith('android-app://')
+    );
+
     return (
-        <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-16">
+        <div
+            className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-16"
+            style={{
+                paddingBottom: isInstalledApp ? 'max(env(safe-area-inset-bottom, 0px), 48px)' : undefined,
+            }}
+        >
             {/* Branded Studio Header */}
-            <header className="bg-slate-900 text-white border-b border-slate-800">
+            <header
+                className="bg-slate-900 text-white border-b border-slate-800"
+                style={{
+                    paddingTop: isInstalledApp ? 'max(env(safe-area-inset-top, 0px), 28px)' : 'env(safe-area-inset-top, 0px)',
+                }}
+            >
                 <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 flex flex-wrap items-center justify-between gap-4">
                     <div className="flex items-center gap-4">
                         {folder?.logo_url ? (
