@@ -93,14 +93,22 @@ export const CloudVaultLandingPage: React.FC<Props> = ({ onRegister, onLogin }) 
                         <button onClick={register} className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-sm font-black uppercase tracking-wider shadow-lg shadow-emerald-500/20">
                             Start Your Vault <ArrowRight className="w-4 h-4" />
                         </button>
-                        <a
-                            href="/downloads/EduAI-Photo-Studio.apk"
-                            download="EduAI-Photo-Studio.apk"
-                            className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl bg-white/10 hover:bg-white/20 border border-white/15 text-white text-sm font-black uppercase tracking-wider"
-                        >
-                            <img src="/photo_studio_icon_192.png" alt="EduAI Photos" className="w-5 h-5 rounded-md" />
-                            Download Android App (.APK)
-                        </a>
+                        {!(typeof window !== 'undefined' && (
+                            Boolean((window as any).Capacitor?.isNativePlatform?.()) ||
+                            window.matchMedia?.('(display-mode: standalone)')?.matches ||
+                            (window.navigator as any)?.standalone === true ||
+                            /\bwv\b/i.test(navigator.userAgent || '') ||
+                            document.referrer.startsWith('android-app://')
+                        )) && (
+                            <a
+                                href="/downloads/EduAI-Photo-Studio.apk"
+                                download="EduAI-Photo-Studio.apk"
+                                className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl bg-white/10 hover:bg-white/20 border border-white/15 text-white text-sm font-black uppercase tracking-wider"
+                            >
+                                <img src="/photo_studio_icon_192.png" alt="EduAI Photos" className="w-5 h-5 rounded-md" />
+                                Download Android App (.APK)
+                            </a>
+                        )}
                         <a href="#pricing" className="inline-flex items-center gap-2 px-6 py-3.5 rounded-2xl bg-white/10 hover:bg-white/15 text-sm font-black uppercase tracking-wider">
                             See Pricing
                         </a>

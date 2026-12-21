@@ -35,7 +35,13 @@ export const PhotoStudioLoginPage: React.FC<Props> = ({
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    const isNativeApp = typeof window !== 'undefined' && Boolean((window as any).Capacitor?.isNativePlatform?.());
+    const isNativeApp = typeof window !== 'undefined' && (
+        Boolean((window as any).Capacitor?.isNativePlatform?.()) ||
+        window.matchMedia?.('(display-mode: standalone)')?.matches ||
+        (window.navigator as any)?.standalone === true ||
+        /\bwv\b/i.test(navigator.userAgent || '') ||
+        document.referrer.startsWith('android-app://')
+    );
 
     useEffect(() => {
         document.title = mode === 'register'

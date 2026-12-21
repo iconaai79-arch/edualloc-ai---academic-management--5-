@@ -793,15 +793,23 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                         </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                        <a
-                            href="/downloads/EduAI-Photo-Studio.apk"
-                            download="EduAI-Photo-Studio.apk"
-                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-wider shadow-sm"
-                            title="Download EduAI Photo Studio Android App (.APK)"
-                        >
-                            <Download className="w-3.5 h-3.5" />
-                            <span>Android App</span>
-                        </a>
+                        {!(typeof window !== 'undefined' && (
+                            Boolean((window as any).Capacitor?.isNativePlatform?.()) ||
+                            window.matchMedia?.('(display-mode: standalone)')?.matches ||
+                            (window.navigator as any)?.standalone === true ||
+                            /\bwv\b/i.test(navigator.userAgent || '') ||
+                            document.referrer.startsWith('android-app://')
+                        )) && (
+                            <a
+                                href="/downloads/EduAI-Photo-Studio.apk"
+                                download="EduAI-Photo-Studio.apk"
+                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase tracking-wider shadow-sm"
+                                title="Download EduAI Photo Studio Android App (.APK)"
+                            >
+                                <Download className="w-3.5 h-3.5" />
+                                <span>Android App</span>
+                            </a>
+                        )}
                         <button onClick={() => setShowRecover(true)}
                             className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold hover:bg-slate-200">
                             My Downloads

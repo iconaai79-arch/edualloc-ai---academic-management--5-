@@ -100,7 +100,13 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
     // Android / PWA Install Prompt state
     const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<any>(null);
     const [isStandaloneApp, setIsStandaloneApp] = useState<boolean>(() =>
-        typeof window !== 'undefined' && (window.matchMedia?.('(display-mode: standalone)').matches || (window.navigator as any)?.standalone === true)
+        typeof window !== 'undefined' && (
+            Boolean((window as any).Capacitor?.isNativePlatform?.()) ||
+            window.matchMedia?.('(display-mode: standalone)').matches ||
+            (window.navigator as any)?.standalone === true ||
+            /\bwv\b/i.test(navigator.userAgent || '') ||
+            document.referrer.startsWith('android-app://')
+        )
     );
     const [showInstallHelp, setShowInstallHelp] = useState(false);
 
