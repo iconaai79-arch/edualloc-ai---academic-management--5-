@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Camera, Cloud, Download, FileCode, FileImage, Heart, Lock, Phone, ShieldCheck, Smartphone, Unlock } from 'lucide-react';
 import { photoVaultService, payWithMpesaStk } from '../../services/photoVaultService';
+import { buildZipBlob, type ZipInputEntry } from '../../utils/clientZipBuilder';
 
 interface Props {
     slug: string;
@@ -169,9 +170,73 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
     const handleDownloadAll = async (list: any[]) => {
         const downloadable = list.filter(f => f.download_url);
         if (!downloadable.length) return;
+        const zipEntries: ZipInputEntry[] = [];
+        let fetchedCount = 0;
+        try {
+            for (let i = 0; i < downloadable.length; i++) {
+                const item = downloadable[i];
+                setDownloadingAll(`Packing ${i + 1} of ${downloadable.length} into ZIP...`);
+                const absUrl = item.download_url.startsWith('http')
+                    ? item.download_url
+                    : `${window.location.origin}${item.download_url.startsWith('/') ? '' : '/'}${item.download_url}`;
+                try {
+                    const resp = await fetch(absUrl);
+                    if (resp.ok) {
+                        const buf = await resp.arrayBuffer();
+                        zipEntries.push({
+                            name: item.file_name || `photo_${i + 1}.jpg`,
+                            data: new Uint8Array(buf),
+                        });
+                        fetchedCount++;
+                    }
+                } catch {
+                    // Skip unreachable file; fallback below if none could be fetched
+                }
+            }
+
+            if (zipEntries.length > 0) {
+                setDownloadingAll(`Finalizing ZIP (${fetchedCount} files)...`);
+                const zipBlob = buildZipBlob(zipEntries);
+                const safeFolder = String(folder?.name || 'Studio-Gallery').replace(/[^a-z0-9_-]+/gi, '_').slice(0, 48) || 'Studio-Gallery';
+                const zipName = `${safeFolder}${showFavoritesOnly ? '_Favourites' : ''}.zip`;
+
+                const isMobile = Boolean((window as any).Capacitor?.isNativePlatform?.()) || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+                if (isMobile && typeof File !== 'undefined' && typeof (navigator as any).share === 'function') {
+                    try {
+                        const zipFile = new File([zipBlob], zipName, { type: 'application/zip' });
+                        if (!(navigator as any).canShare || (navigator as any).canShare({ files: [zipFile] })) {
+                            await (navigator as any).share({ files: [zipFile], title: zipName });
+                            setDownloadingAll(null);
+                            return;
+                        }
+                    } catch (shareErr: any) {
+                        if (shareErr?.name === 'AbortError') {
+                            setDownloadingAll(null);
+                            return;
+                        }
+                    }
+                }
+
+                const objUrl = URL.createObjectURL(zipBlob);
+                const a = document.createElement('a');
+                a.href = objUrl;
+                a.download = zipName;
+                a.style.display = 'none';
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(objUrl), 60_000);
+                setNotice(`Downloaded ${zipName} (${fetchedCount} file${fetchedCount === 1 ? '' : 's'}).`);
+                setDownloadingAll(null);
+                return;
+            }
+        } catch {
+            // Fall back to sequential download if ZIP assembly fails (e.g. CORS)
+        }
+
         for (let i = 0; i < downloadable.length; i++) {
             setDownloadingAll(`Downloading ${i + 1} of ${downloadable.length}...`);
-            triggerDownload(downloadable[i].download_url, downloadable[i].file_name);
+            await triggerDownload(downloadable[i].download_url, downloadable[i].file_name);
             await new Promise(r => setTimeout(r, 900));
         }
         setDownloadingAll(null);
@@ -341,7 +406,7 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
                             {!lockedForPayment && (
                                 <button type="button" disabled={Boolean(downloadingAll)} onClick={() => handleDownloadAll(visibleFiles)}
                                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black uppercase disabled:opacity-50">
-                                    <Download className="w-3.5 h-3.5" /> Download {showFavoritesOnly ? 'Favourites' : 'All'}
+                                    <Download className="w-3.5 h-3.5" /> {downloadingAll ? 'Packing ZIP...' : `Download ${showFavoritesOnly ? 'Favourites' : 'All'} (.ZIP)`}
                                 </button>
                             )}
                         </div>

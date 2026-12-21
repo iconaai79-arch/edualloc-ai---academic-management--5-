@@ -4,7 +4,7 @@ import {
     Trash2, ExternalLink, ArrowLeft, ShieldCheck, Clock, RefreshCw,
     Calendar, Users, Palette, Download, LogOut, Smartphone, X, ScanFace,
     HardDrive, TrendingUp, Cloud, MessageSquare, Printer, Package, Receipt,
-    Menu, Building2, Image as ImageIcon, LayoutDashboard
+    Menu, Building2, Image as ImageIcon, LayoutDashboard, Bell, BellRing
 } from 'lucide-react';
 import { faceSearchService } from '../../services/faceSearchService';
 import { photoVaultService } from '../../services/photoVaultService';
@@ -96,6 +96,92 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
     const [failedUploadFiles, setFailedUploadFiles] = useState<File[]>([]);
     const [incomingSharedFiles, setIncomingSharedFiles] = useState<File[]>([]);
     const [sharedTargetEventId, setSharedTargetEventId] = useState<string>('');
+    const [alertsEnabled, setAlertsEnabled] = useState<boolean>(() =>
+        typeof Notification !== 'undefined' && Notification.permission === 'granted'
+    );
+    const lastKnownOrderCountRef = React.useRef<number | null>(null);
+    const lastKnownJobCountRef = React.useRef<number | null>(null);
+
+    const handleEnableAlerts = async () => {
+        if (typeof Notification === 'undefined') {
+            flash('err', 'Push alerts are not supported on this browser.');
+            return;
+        }
+        try {
+            const perm = await Notification.requestPermission();
+            if (perm === 'granted') {
+                setAlertsEnabled(true);
+                flash('ok', 'Live M-Pesa sale & job alerts enabled!');
+                try {
+                    new Notification('EduAI Photo Studio Alerts Active', {
+                        body: 'You will be notified immediately when clients pay via M-Pesa or when new jobs arrive.',
+                        icon: '/photo_studio_icon_192.png',
+                    });
+                } catch (_) {}
+            } else {
+                flash('err', 'Notification permission was blocked. Enable it in browser/app settings.');
+            }
+        } catch {
+            flash('err', 'Could not enable alerts.');
+        }
+    };
+
+    // Real-time studio sale & job alert polling (every 45s while studio is open)
+    useEffect(() => {
+        if (!photographer) return;
+        lastKnownOrderCountRef.current = orders.filter(o => o.status === 'paid' || o.status === 'settled').length;
+        lastKnownJobCountRef.current = myAssignments.length + myProductionJobs.length;
+    }, [photographer?.id]);
+
+    useEffect(() => {
+        if (!photographer) return;
+        const timer = setInterval(async () => {
+            if (typeof document !== 'undefined' && document.hidden) return;
+            try {
+                if (!staffContext || staffContext.canViewSales) {
+                    const latestOrders = await photoMarketplaceService.listMyOrders(photographer.id).catch(() => null);
+                    if (latestOrders) {
+                        const paidNow = latestOrders.filter(o => o.status === 'paid' || o.status === 'settled');
+                        const prevCount = lastKnownOrderCountRef.current;
+                        if (prevCount !== null && paidNow.length > prevCount) {
+                            const newest = paidNow[0];
+                            const msg = `New M-Pesa sale: KES ${Number(newest?.photographerNet || newest?.grossAmount || 0).toLocaleString()} received!`;
+                            flash('ok', msg);
+                            if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate([120, 60, 120]);
+                            if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+                                try {
+                                    new Notification('New M-Pesa Photo Sale!', { body: msg, icon: '/photo_studio_icon_192.png' });
+                                } catch (_) {}
+                            }
+                            setOrders(latestOrders);
+                        }
+                        lastKnownOrderCountRef.current = paidNow.length;
+                    }
+                }
+                if (staffContext && !staffContext.isOwner) {
+                    const [asgn, jobs] = await Promise.all([
+                        photoTeamService.listMyAssignments(currentUser.id).catch(() => myAssignments),
+                        photoTeamService.listMyProductionJobs(currentUser.id).catch(() => myProductionJobs),
+                    ]);
+                    const totalNow = asgn.length + jobs.length;
+                    if (lastKnownJobCountRef.current !== null && totalNow > lastKnownJobCountRef.current) {
+                        const msg = 'You have a new studio shoot assignment or production handoff!';
+                        flash('ok', msg);
+                        if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate([120, 60, 120]);
+                        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+                            try {
+                                new Notification('New Studio Job Dispatch', { body: msg, icon: '/photo_studio_icon_192.png' });
+                            } catch (_) {}
+                        }
+                        setMyAssignments(asgn);
+                        setMyProductionJobs(jobs);
+                    }
+                    lastKnownJobCountRef.current = totalNow;
+                }
+            } catch (_) {}
+        }, 45_000);
+        return () => clearInterval(timer);
+    }, [photographer?.id, staffContext, currentUser.id]);
 
     // Android / PWA Install Prompt state
     const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<any>(null);
@@ -362,43 +448,71 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
         }
     };
 
+    const waitForOnline = () =>
+        new Promise<void>((resolve) => {
+            if (typeof navigator === 'undefined' || navigator.onLine) return resolve();
+            const done = () => {
+                window.removeEventListener('online', done);
+                clearTimeout(timeoutId);
+                resolve();
+            };
+            const timeoutId = setTimeout(done, 60_000);
+            window.addEventListener('online', done);
+        });
+
     const uploadBatchWithRetry = async (files: File[], targetEvent: PhotoEvent) => {
         if (!files.length || !photographer) return;
         const watermark = settings.watermarkText || DEFAULT_PHOTO_SETTINGS.watermarkText;
         let uploaded = 0;
         const stillFailed: File[] = [];
 
-        for (let i = 0; i < files.length; i++) {
-            const file = files[i];
-            let ok = false;
-            for (let attempt = 1; attempt <= 3; attempt++) {
-                setUploadProgress(
-                    attempt === 1
-                        ? `Watermarking & uploading ${i + 1} of ${files.length}...`
-                        : `Retrying ${i + 1} of ${files.length} (attempt ${attempt}/3)...`
-                );
-                try {
-                    const item = await photoMarketplaceService.uploadEventPhoto(
-                        targetEvent,
-                        photographer.id,
-                        file,
-                        watermark,
-                        { album: albumInput }
-                    );
-                    if (selectedEvent?.id === targetEvent.id) {
-                        setEventPhotos(prev => [...prev, item]);
+        // Acquire screen wake-lock on mobile phones so the screen does not sleep mid-upload
+        let wakeLock: any = null;
+        try {
+            if (typeof navigator !== 'undefined' && (navigator as any).wakeLock?.request) {
+                wakeLock = await (navigator as any).wakeLock.request('screen');
+            }
+        } catch (_) {}
+
+        try {
+            for (let i = 0; i < files.length; i++) {
+                const file = files[i];
+                let ok = false;
+                for (let attempt = 1; attempt <= 3; attempt++) {
+                    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+                        setUploadProgress(`Offline — waiting for network to auto-resume (${i + 1}/${files.length})...`);
+                        await waitForOnline();
                     }
-                    uploaded++;
-                    ok = true;
-                    break;
-                } catch (err) {
-                    console.warn(`Upload attempt ${attempt} failed for ${file.name}:`, err);
-                    if (attempt < 3) {
-                        await new Promise(r => setTimeout(r, attempt * 1500));
+                    setUploadProgress(
+                        attempt === 1
+                            ? `Watermarking & uploading ${i + 1} of ${files.length}...`
+                            : `Retrying ${i + 1} of ${files.length} (attempt ${attempt}/3)...`
+                    );
+                    try {
+                        const item = await photoMarketplaceService.uploadEventPhoto(
+                            targetEvent,
+                            photographer.id,
+                            file,
+                            watermark,
+                            { album: albumInput }
+                        );
+                        if (selectedEvent?.id === targetEvent.id) {
+                            setEventPhotos(prev => [...prev, item]);
+                        }
+                        uploaded++;
+                        ok = true;
+                        break;
+                    } catch (err) {
+                        console.warn(`Upload attempt ${attempt} failed for ${file.name}:`, err);
+                        if (attempt < 3) {
+                            await new Promise(r => setTimeout(r, attempt * 1500));
+                        }
                     }
                 }
+                if (!ok) stillFailed.push(file);
             }
-            if (!ok) stillFailed.push(file);
+        } finally {
+            try { await wakeLock?.release?.(); } catch (_) {}
         }
 
         setUploadProgress(null);
@@ -865,6 +979,18 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                                     <Plus className="w-4 h-4" /> <span className="hidden sm:inline">New Event</span>
                                 </button>
                             )}
+                            <button
+                                type="button"
+                                onClick={handleEnableAlerts}
+                                title={alertsEnabled ? 'Live Sale & Job Alerts Active' : 'Enable Live M-Pesa Sale & Job Alerts'}
+                                className={`p-2 rounded-xl border transition ${
+                                    alertsEnabled
+                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-600 dark:border-emerald-900 dark:bg-emerald-950/40'
+                                        : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-500'
+                                }`}
+                            >
+                                {alertsEnabled ? <BellRing className="w-4 h-4" /> : <Bell className="w-4 h-4" />}
+                            </button>
                             <button
                                 type="button"
                                 onClick={() => loadAll()}

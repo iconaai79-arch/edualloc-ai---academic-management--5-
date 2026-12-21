@@ -219,16 +219,49 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
         if (!files.length || !selectedFolder) return;
         let ok = 0;
         let fail = 0;
-        for (let i = 0; i < files.length; i++) {
-            setUploadStatus(`Uploading ${i + 1} of ${files.length}: ${files[i].name}...`);
-            try {
-                const uploaded = await photoVaultService.uploadVaultFile(photographer.id, selectedFolder.id, files[i]);
-                setFolderFiles(prev => [uploaded, ...prev]);
-                ok++;
-            } catch (err: any) {
-                fail++;
-                onFlash('err', `${files[i].name}: ${err?.message || 'Upload failed'}`);
+        let wakeLock: any = null;
+        try {
+            if (typeof navigator !== 'undefined' && (navigator as any).wakeLock?.request) {
+                wakeLock = await (navigator as any).wakeLock.request('screen');
             }
+        } catch (_) {}
+
+        try {
+            for (let i = 0; i < files.length; i++) {
+                let uploadedFile: PhotoVaultFile | null = null;
+                let lastErr: any = null;
+                for (let attempt = 1; attempt <= 3; attempt++) {
+                    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+                        setUploadStatus(`Offline — waiting for network (${i + 1}/${files.length})...`);
+                        await new Promise<void>(resolve => {
+                            const done = () => { window.removeEventListener('online', done); clearTimeout(t); resolve(); };
+                            const t = setTimeout(done, 60_000);
+                            window.addEventListener('online', done);
+                        });
+                    }
+                    setUploadStatus(
+                        attempt === 1
+                            ? `Uploading ${i + 1} of ${files.length}: ${files[i].name}...`
+                            : `Retrying ${i + 1} of ${files.length} (attempt ${attempt}/3)...`
+                    );
+                    try {
+                        uploadedFile = await photoVaultService.uploadVaultFile(photographer.id, selectedFolder.id, files[i]);
+                        break;
+                    } catch (err: any) {
+                        lastErr = err;
+                        if (attempt < 3) await new Promise(r => setTimeout(r, attempt * 1500));
+                    }
+                }
+                if (uploadedFile) {
+                    setFolderFiles(prev => [uploadedFile!, ...prev]);
+                    ok++;
+                } else {
+                    fail++;
+                    onFlash('err', `${files[i].name}: ${lastErr?.message || 'Upload failed'}`);
+                }
+            }
+        } finally {
+            try { await wakeLock?.release?.(); } catch (_) {}
         }
         setUploadStatus(null);
         if (ok > 0) {
