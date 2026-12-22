@@ -66,23 +66,51 @@ export function renderSmsTemplate(tpl: string, vars: Record<string, string>): st
     return out.replace(/\s{2,}/g, ' ').trim();
 }
 
-export async function getSmsConfig(pool: any) {
-    const isPh = (v: any) => {
-        const s = String(v || '').trim();
-        return !s || s.toUpperCase().startsWith('YOUR_') || s.toUpperCase().includes('PLACEHOLDER') || s === '••••••••' || s === '********';
-    };
+const isPlaceholder = (v: any) => {
+    const s = String(v || '').trim();
+    return !s || s.toUpperCase().startsWith('YOUR_') || s.toUpperCase().includes('PLACEHOLDER') || s === '••••••••' || s === '********';
+};
 
-    const extractValid = (raw: any) => {
-        if (!raw) return null;
+const hasValidProviderCreds = (cfg: any): boolean => {
+    if (!cfg || typeof cfg !== 'object') return false;
+    const prov = String(cfg.provider || '').toLowerCase();
+    if (prov === 'sematime') {
+        const accId = cfg.accountId || cfg.account_id || cfg.apiKey || cfg.userId;
+        const token = cfg.authToken || cfg.auth_token || cfg.apiSecret || cfg.password || cfg.token;
+        return !isPlaceholder(accId) && !isPlaceholder(token);
+    }
+    if (prov === 'africastalking' || prov === "africa's talking") {
+        const key = cfg.apiKey || cfg.api_key || cfg.apiSecret || cfg.authToken;
+        return !isPlaceholder(key);
+    }
+    if (prov === 'advanta' || prov === 'textsms') {
+        const partner = cfg.partnerID || cfg.partnerId || cfg.apiKey || cfg.userId;
+        const key = cfg.apikey || cfg.apiSecret || cfg.apiKey || cfg.password;
+        return !isPlaceholder(partner) && !isPlaceholder(key);
+    }
+    const userid = cfg.apiKey || cfg.api_key || cfg.username || cfg.userId || cfg.user_id || cfg.apikey;
+    const password = cfg.apiSecret || cfg.api_secret || cfg.password || cfg.apisecret;
+    return !isPlaceholder(userid) && !isPlaceholder(password);
+};
+
+export async function getSmsCandidates(pool: any): Promise<any[]> {
+    const list: any[] = [];
+    const seen = new Set<string>();
+
+    const pushCandidate = (raw: any, label: string, forcedProvider?: string) => {
+        if (!raw) return;
         let cfg = raw;
         if (typeof cfg === 'string') {
-            try { cfg = JSON.parse(cfg); } catch { return null; }
+            try { cfg = JSON.parse(cfg); } catch { return; }
         }
-        if (!cfg || typeof cfg !== 'object') return null;
-        const userid = String(cfg.apiKey || cfg.api_key || cfg.username || cfg.userId || '').trim();
-        const password = String(cfg.apiSecret || cfg.api_secret || cfg.password || '').trim();
-        if (isPh(userid) || isPh(password)) return null;
-        return { ...cfg, apiKey: userid, apiSecret: password };
+        if (!cfg || typeof cfg !== 'object') return;
+        const prov = forcedProvider || cfg.provider || 'Zettatel';
+        const merged = { ...cfg, provider: prov, _source: label };
+        if (!hasValidProviderCreds(merged)) return;
+        const hash = `${prov}:${merged.accountId || merged.apiKey || merged.userId || merged.partnerID || ''}:${merged.fromNumber || ''}`;
+        if (seen.has(hash)) return;
+        seen.add(hash);
+        list.push(merged);
     };
 
     try {
@@ -94,82 +122,297 @@ export async function getSmsConfig(pool: any) {
             const data = typeof row?.data === 'string'
                 ? (() => { try { return JSON.parse(row.data); } catch { return {}; } })()
                 : (row?.data || {});
-            const found =
-                extractValid(data?.smsConfig) ||
-                extractValid(data?.sms_config) ||
-                extractValid(row?.sms_config) ||
-                extractValid(row?.smsConfig);
-            if (found) return found;
+            const primary = data?.smsConfig || data?.sms_config || row?.sms_config || row?.smsConfig;
+            if (primary) {
+                pushCandidate(primary, 'System SMS Config');
+                if (primary.sematimeConfig) pushCandidate(primary.sematimeConfig, 'System Sematime', 'Sematime');
+                if (primary.zettatelConfig) pushCandidate(primary.zettatelConfig, 'System Zettatel', 'Zettatel');
+                if (primary.advantaConfig) pushCandidate(primary.advantaConfig, 'System Advanta', 'Advanta');
+            }
+            if (data?.sematimeConfig) pushCandidate(data.sematimeConfig, 'System Data Sematime', 'Sematime');
+            if (data?.zettatelConfig) pushCandidate(data.zettatelConfig, 'System Data Zettatel', 'Zettatel');
+            if (data?.advantaConfig) pushCandidate(data.advantaConfig, 'System Data Advanta', 'Advanta');
         }
     } catch (err) {
-        console.warn('[api/_photoSmsHelper] getSmsConfig DB lookup failed:', err);
+        console.warn('[api/_photoSmsHelper] getSmsCandidates DB lookup failed:', err);
     }
 
-    // Fallback to environment variables if configured
-    const envUser = String(process.env.SMS_API_KEY || process.env.ZETTATEL_USER_ID || '').trim();
-    const envPass = String(process.env.SMS_API_SECRET || process.env.ZETTATEL_PASSWORD || '').trim();
-    if (!isPh(envUser) && !isPh(envPass)) {
-        return {
+    // Environment variable fallbacks (matching api/integrations.ts)
+    const envZettaUser = String(process.env.ZETTATEL_USERID || process.env.ZETTATEL_USER_ID || '').trim();
+    const envZettaPass = String(process.env.ZETTATEL_PASSWORD || '').trim();
+    if (!isPlaceholder(envZettaUser) && !isPlaceholder(envZettaPass)) {
+        pushCandidate({
+            provider: 'Zettatel',
+            apiKey: envZettaUser,
+            apiSecret: envZettaPass,
+            fromNumber: process.env.ZETTATEL_SENDER_ID || process.env.SMS_SENDER_ID || 'EDUAI',
+        }, 'Env Zettatel', 'Zettatel');
+    }
+
+    const envSemaAcc = String(process.env.SEMATIME_ACCOUNT_ID || '').trim();
+    const envSemaTok = String(process.env.SEMATIME_AUTH_TOKEN || process.env.SEMATIME_API_KEY || '').trim();
+    if (!isPlaceholder(envSemaAcc) && !isPlaceholder(envSemaTok)) {
+        pushCandidate({
+            provider: 'Sematime',
+            accountId: envSemaAcc,
+            authToken: envSemaTok,
+            fromNumber: process.env.SEMATIME_SENDER_ID || process.env.SMS_SENDER_ID || '',
+        }, 'Env Sematime', 'Sematime');
+    }
+
+    if (!isPlaceholder(process.env.AFRICASTALKING_API_KEY)) {
+        pushCandidate({
+            provider: 'AfricasTalking',
+            username: process.env.AFRICASTALKING_USERNAME || 'sandbox',
+            apiKey: process.env.AFRICASTALKING_API_KEY,
+            fromNumber: process.env.AFRICASTALKING_SENDER_ID || '',
+        }, 'Env AfricasTalking', 'AfricasTalking');
+    }
+
+    const envUser = String(process.env.SMS_API_KEY || '').trim();
+    const envPass = String(process.env.SMS_API_SECRET || '').trim();
+    if (!isPlaceholder(envUser) && !isPlaceholder(envPass)) {
+        pushCandidate({
             provider: process.env.SMS_PROVIDER || 'Zettatel',
             baseUrl: process.env.SMS_BASE_URL || '',
             apiKey: envUser,
             apiSecret: envPass,
-            fromNumber: process.env.SMS_SENDER_ID || process.env.ZETTATEL_SENDER_ID || 'EduAI',
-        };
+            fromNumber: process.env.SMS_SENDER_ID || 'EduAI',
+        }, 'Env Generic SMS');
     }
 
-    return null;
+    return list;
 }
 
-export async function sendViaSmsGateway(
-    pool: any,
+export async function getSmsConfig(pool: any) {
+    const candidates = await getSmsCandidates(pool);
+    return candidates[0] || null;
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = 15000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        return await fetch(url, { ...init, signal: controller.signal });
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function dispatchSingleCandidate(
+    candidate: any,
     mobile: string,
     message: string
-): Promise<{ ok: boolean; gatewayRef?: string | null; error?: string | null }> {
+): Promise<{ ok: boolean; provider: string; gatewayRef?: string | null; error?: string | null }> {
+    const prov = String(candidate.provider || 'Zettatel');
+    const provLower = prov.toLowerCase();
+
     try {
-        const smsConfig = await getSmsConfig(pool);
-        if (!smsConfig) {
-            return { ok: false, error: 'Platform SMS gateway is not configured yet. Ask Super Admin to configure SMS settings.' };
+        if (provLower === 'sematime') {
+            const accId = String(candidate.accountId || candidate.account_id || candidate.apiKey || candidate.userId || '').trim();
+            const authToken = String(candidate.authToken || candidate.auth_token || candidate.apiSecret || candidate.password || candidate.token || '').trim();
+            let semaUrl = String(candidate.baseUrl || candidate.api_url || '').trim();
+            if (!semaUrl || !semaUrl.includes('/messages/single')) {
+                const domain = (semaUrl.includes('api.sematime.com') || semaUrl.includes('apis.sematime.com'))
+                    ? semaUrl.replace(/\/+$/, '')
+                    : 'https://apis.sematime.com/v1';
+                const cleanDomain = domain.includes('/v1') ? domain : `${domain}/v1`;
+                semaUrl = `${cleanDomain}/${accId}/messages/single`;
+            }
+
+            const payload: any = { text: message, recipients: mobile };
+            const customSender = String(candidate.fromNumber || candidate.senderId || candidate.senderid || '').trim();
+            if (customSender && !['EDUAI', 'SEMATIME', 'DEFAULT'].includes(customSender.toUpperCase())) {
+                payload.senderId = customSender;
+            }
+            const headers: Record<string, string> = {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'AuthToken': authToken,
+            };
+
+            let resp = await fetchWithTimeout(semaUrl, { method: 'POST', headers, body: JSON.stringify(payload) });
+            let raw = await resp.text().catch(() => '');
+            let parsed: any = null;
+            try { parsed = raw ? JSON.parse(raw) : null; } catch { /* non-JSON */ }
+
+            const isSemaErr = () => !resp.ok || Boolean(parsed && (parsed.response === 'error' || parsed.status === 'error' || parsed.error || parsed.errorMessage));
+
+            if (isSemaErr() && payload.senderId) {
+                delete payload.senderId;
+                resp = await fetchWithTimeout(semaUrl, { method: 'POST', headers, body: JSON.stringify(payload) });
+                raw = await resp.text().catch(() => '');
+                try { parsed = raw ? JSON.parse(raw) : null; } catch { parsed = null; }
+            }
+
+            if (!resp.ok && (resp.status >= 500 || resp.status === 404)) {
+                const altUrl = semaUrl.includes('apis.sematime.com')
+                    ? semaUrl.replace('apis.sematime.com', 'api.sematime.com')
+                    : semaUrl.replace('api.sematime.com', 'apis.sematime.com');
+                if (altUrl !== semaUrl) {
+                    resp = await fetchWithTimeout(altUrl, { method: 'POST', headers, body: JSON.stringify(payload) });
+                    raw = await resp.text().catch(() => '');
+                    try { parsed = raw ? JSON.parse(raw) : null; } catch { parsed = null; }
+                }
+            }
+
+            if (isSemaErr()) {
+                return {
+                    ok: false,
+                    provider: 'Sematime',
+                    error: parsed?.errorMessage || parsed?.message || parsed?.error || raw.slice(0, 180) || `Sematime HTTP ${resp.status}`,
+                };
+            }
+            const ref = parsed?.id || parsed?.messageId || parsed?.batchId || null;
+            return { ok: true, provider: 'Sematime', gatewayRef: ref ? `Sematime:${String(ref).slice(0, 120)}` : 'Sematime' };
         }
 
-        const provider = smsConfig.provider || 'Zettatel';
-        const baseUrl =
-            smsConfig.baseUrl ||
-            smsConfig.api_url ||
-            (provider === 'Zettatel' ? 'https://sms.zettatel.com/smsapi/send' : 'https://sms.abmis.co.ke/SMSApi/send');
+        if (provLower === 'africastalking' || provLower === "africa's talking") {
+            const username = String(candidate.username || candidate.userId || 'sandbox').trim();
+            const apiKey = String(candidate.apiKey || candidate.api_key || candidate.apiSecret || candidate.authToken || '').trim();
+            const atUrl = username === 'sandbox'
+                ? 'https://api.sandbox.africastalking.com/version1/messaging'
+                : 'https://api.africastalking.com/version1/messaging';
+            const e164 = mobile.startsWith('+') ? mobile : `+${mobile}`;
+            const bodyParams = new URLSearchParams({ username, to: e164, message });
+            if (candidate.fromNumber) bodyParams.append('from', String(candidate.fromNumber));
+
+            const resp = await fetchWithTimeout(atUrl, {
+                method: 'POST',
+                headers: {
+                    'apiKey': apiKey,
+                    'Accept': 'application/json',
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                },
+                body: bodyParams.toString(),
+            });
+            const raw = await resp.text().catch(() => '');
+            let parsed: any = null;
+            try { parsed = raw ? JSON.parse(raw) : null; } catch { /* non-JSON */ }
+            const firstRecipient = parsed?.SMSMessageData?.Recipients?.[0];
+            const recStatus = String(firstRecipient?.status || '').toLowerCase();
+            if (!resp.ok || recStatus.includes('failed') || recStatus.includes('rejected') || recStatus.includes('invalid')) {
+                return {
+                    ok: false,
+                    provider: 'AfricasTalking',
+                    error: firstRecipient?.status || parsed?.SMSMessageData?.Message || raw.slice(0, 180) || `AT HTTP ${resp.status}`,
+                };
+            }
+            const ref = firstRecipient?.messageId || null;
+            return { ok: true, provider: 'AfricasTalking', gatewayRef: ref ? `AT:${String(ref).slice(0, 120)}` : 'AfricasTalking' };
+        }
+
+        if (provLower === 'advanta' || provLower === 'textsms') {
+            const partnerID = String(candidate.partnerID || candidate.partnerId || candidate.apiKey || candidate.userId || '').trim();
+            const apikey = String(candidate.apikey || candidate.apiSecret || candidate.apiKey || candidate.password || '').trim();
+            const shortcode = String(candidate.fromNumber || candidate.senderId || candidate.senderid || 'TextSMS').trim();
+            const advUrl = String(candidate.baseUrl || candidate.api_url || 'https://quicksms.advantasms.com/api/services/sendsms/').trim();
+
+            const resp = await fetchWithTimeout(advUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ partnerID, apikey, mobile, message, shortcode }),
+            });
+            const raw = await resp.text().catch(() => '');
+            let parsed: any = null;
+            try { parsed = raw ? JSON.parse(raw) : null; } catch { /* non-JSON */ }
+            const respItem = Array.isArray(parsed?.responses) ? parsed.responses[0] : parsed;
+            const code = Number(respItem?.['response-code'] ?? respItem?.responseCode ?? 200);
+            const failed = !resp.ok || code >= 400 || (code !== 200 && code !== 0 && !Number.isNaN(code)) || raw.toLowerCase().includes('invalid');
+            if (failed) {
+                return {
+                    ok: false,
+                    provider: 'Advanta',
+                    error: respItem?.['response-description'] || respItem?.message || raw.slice(0, 180) || `Advanta HTTP ${resp.status}`,
+                };
+            }
+            const ref = respItem?.messageid || respItem?.messageId || null;
+            return { ok: true, provider: 'Advanta', gatewayRef: ref ? `Advanta:${String(ref).slice(0, 120)}` : 'Advanta' };
+        }
+
+        // Default: Zettatel / ABMIS
+        let baseUrl = String(
+            candidate.baseUrl ||
+            candidate.api_url ||
+            (provLower === 'zettatel' ? 'https://sms.zettatel.com/smsapi/send' : 'https://sms.abmis.co.ke/SMSApi/send')
+        ).trim();
+        if (provLower === 'zettatel' && (!baseUrl || baseUrl.includes('abmis.co.ke') || !baseUrl.startsWith('http'))) {
+            baseUrl = 'https://sms.zettatel.com/smsapi/send';
+        }
 
         const params = new URLSearchParams({
-            userid: smsConfig.apiKey || smsConfig.api_key || smsConfig.username || smsConfig.userId || '',
-            password: smsConfig.apiSecret || smsConfig.api_secret || smsConfig.password || '',
+            userid: String(candidate.apiKey || candidate.api_key || candidate.username || candidate.userId || candidate.apikey || '').trim(),
+            password: String(candidate.apiSecret || candidate.api_secret || candidate.password || candidate.apisecret || '').trim(),
             mobile,
             msg: message,
-            senderid: smsConfig.fromNumber || provider,
+            senderid: String(candidate.fromNumber || candidate.senderId || prov).trim(),
             msgType: 'text',
             output: 'json',
             sendMethod: 'quick',
             duplicatecheck: 'true',
         });
 
-        const resp = await fetch(`${baseUrl}?${params.toString()}`);
+        const method = String(candidate.method || 'GET').toUpperCase();
+        const resp = method === 'POST'
+            ? await fetchWithTimeout(baseUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: params.toString(),
+            })
+            : await fetchWithTimeout(`${baseUrl}?${params.toString()}`, { method: 'GET' });
+
         const text = await resp.text().catch(() => '');
         let parsed: any = null;
-        try { parsed = text ? JSON.parse(text) : null; } catch { /* non-JSON body */ }
+        try { parsed = text ? JSON.parse(text) : null; } catch { /* non-JSON */ }
 
-        const gatewayStatus = String(parsed?.status || '').toLowerCase();
-        const failedBody = gatewayStatus === 'error' || gatewayStatus === 'failed' || (parsed?.statusCode && Number(parsed.statusCode) >= 400);
+        const gatewayStatus = String(parsed?.status || parsed?.response?.status || '').toLowerCase();
+        const textLower = text.toLowerCase();
+        const failedBody =
+            gatewayStatus === 'error' ||
+            gatewayStatus === 'failed' ||
+            gatewayStatus === 'invalid' ||
+            (parsed?.statusCode && Number(parsed.statusCode) >= 400) ||
+            (!parsed && (textLower.includes('error') || textLower.includes('invalid') || textLower.includes('failed')));
 
         if (!resp.ok || failedBody) {
             return {
                 ok: false,
-                error: parsed?.reason || parsed?.message || parsed?.description || text.slice(0, 180) || `Gateway HTTP ${resp.status}`,
+                provider: prov,
+                error: parsed?.reason || parsed?.message || parsed?.description || text.slice(0, 180) || `${prov} HTTP ${resp.status}`,
             };
         }
 
         const ref = parsed?.transactionId || parsed?.messageId || parsed?.id || null;
-        return { ok: true, gatewayRef: ref ? String(ref).slice(0, 150) : null };
+        return { ok: true, provider: prov, gatewayRef: ref ? `${prov}:${String(ref).slice(0, 120)}` : prov };
     } catch (err: any) {
-        return { ok: false, error: err?.message || 'SMS gateway network error' };
+        return { ok: false, provider: prov, error: err?.message || `${prov} network error` };
     }
+}
+
+export async function sendViaSmsGateway(
+    pool: any,
+    mobile: string,
+    message: string
+): Promise<{ ok: boolean; provider?: string | null; gatewayRef?: string | null; error?: string | null }> {
+    const candidates = await getSmsCandidates(pool);
+    if (!candidates.length) {
+        return {
+            ok: false,
+            error: 'Platform SMS gateway is not configured yet. Ask Super Admin to configure SMS settings (Sematime, Zettatel, Advanta, or Africa\'s Talking).',
+        };
+    }
+
+    const errors: string[] = [];
+    for (const candidate of candidates) {
+        const res = await dispatchSingleCandidate(candidate, mobile, message);
+        if (res.ok) return res;
+        errors.push(`${res.provider}: ${res.error || 'failed'}`);
+    }
+
+    return {
+        ok: false,
+        error: errors.join(' | ').slice(0, 300) || 'All configured SMS gateways failed.',
+    };
 }
 
 export async function debitAndSendStudioSms(params: {

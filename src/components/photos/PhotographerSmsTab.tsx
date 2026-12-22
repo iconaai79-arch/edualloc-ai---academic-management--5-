@@ -54,6 +54,13 @@ export const PhotographerSmsTab: React.FC<Props> = ({ photographer, onFlash, onW
     const [recipientName, setRecipientName] = useState('');
     const [message, setMessage] = useState('');
     const [sending, setSending] = useState(false);
+    const [lastSendStatus, setLastSendStatus] = useState<{
+        ok: boolean;
+        phone: string;
+        detail: string;
+        gatewayRef?: string | null;
+        at: string;
+    } | null>(null);
 
     // Settings / templates state
     const [draftSettings, setDraftSettings] = useState<PhotoSmsSettings | null>(null);
@@ -94,21 +101,38 @@ export const PhotographerSmsTab: React.FC<Props> = ({ photographer, onFlash, onW
     const handleSend = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!recipientPhone.trim() || !message.trim()) return;
+        const targetPhone = recipientPhone.trim();
         setSending(true);
+        setLastSendStatus(null);
         try {
             const res = await photoSmsService.sendSms({
                 photographerId: photographer.id,
-                recipientPhone: recipientPhone.trim(),
+                recipientPhone: targetPhone,
                 recipientName: recipientName.trim() || undefined,
                 message: message.trim(),
                 triggerKind: 'manual',
             });
-            onFlash('ok', `SMS sent (${res.creditsUsed} credit${res.creditsUsed === 1 ? '' : 's'} used). ${res.credits} left.`);
+            const detail = `Delivered to ${targetPhone} (${res.creditsUsed} credit${res.creditsUsed === 1 ? '' : 's'} used · ${res.credits} left).`;
+            setLastSendStatus({
+                ok: true,
+                phone: targetPhone,
+                detail,
+                gatewayRef: res.log?.gatewayRef || null,
+                at: new Date().toLocaleTimeString(),
+            });
+            onFlash('ok', detail);
             setMessage('');
             setSelectedClientId('');
             await loadOverview();
         } catch (err: any) {
-            onFlash('err', err?.message || 'Failed to send SMS.');
+            const errMsg = err?.message || 'Failed to send SMS.';
+            setLastSendStatus({
+                ok: false,
+                phone: targetPhone,
+                detail: errMsg,
+                at: new Date().toLocaleTimeString(),
+            });
+            onFlash('err', errMsg);
             await loadOverview();
         } finally {
             setSending(false);
@@ -407,6 +431,36 @@ export const PhotographerSmsTab: React.FC<Props> = ({ photographer, onFlash, onW
                             <Send className="w-4 h-4" /> {sending ? 'Sending...' : 'Send SMS'}
                         </button>
                     </div>
+
+                    {lastSendStatus && (
+                        <div className={`p-3.5 rounded-2xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                            lastSendStatus.ok
+                                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-200'
+                                : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900 text-rose-800 dark:text-rose-200'
+                        }`}>
+                            <div className="flex items-start gap-2 min-w-0">
+                                {lastSendStatus.ok
+                                    ? <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                                    : <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />}
+                                <div className="min-w-0">
+                                    <p className="font-black">
+                                        {lastSendStatus.ok ? 'SMS Sent Successfully' : 'SMS Delivery Failed'} · {lastSendStatus.at}
+                                    </p>
+                                    <p className="font-semibold break-words">{lastSendStatus.detail}</p>
+                                    {lastSendStatus.gatewayRef && (
+                                        <p className="text-[10px] opacity-75 font-mono mt-0.5">Ref: {lastSendStatus.gatewayRef}</p>
+                                    )}
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setSection('logs')}
+                                className="px-3 py-1.5 rounded-xl bg-white/80 dark:bg-slate-900 text-[10px] font-black uppercase shrink-0"
+                            >
+                                View Delivery Log →
+                            </button>
+                        </div>
+                    )}
                 </form>
             )}
 
