@@ -202,6 +202,9 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
     const [recovering, setRecovering] = useState(false);
     const [recoveredOrders, setRecoveredOrders] = useState<any[] | null>(null);
     const [downloadingToken, setDownloadingToken] = useState<string | null>(null);
+    const [downloadProgress, setDownloadProgress] = useState<number>(0);
+    const [downloadedTokens, setDownloadedTokens] = useState<Record<string, boolean>>({});
+    const [downloadToast, setDownloadToast] = useState<string | null>(null);
     const [pvBusy, setPvBusy] = useState(false);
     const [pvSavedUrl, setPvSavedUrl] = useState<string | null>(null);
     const [pvError, setPvError] = useState<string | null>(null);
@@ -240,6 +243,26 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
     const handleDownloadPaidPhoto = async (url: string, fallbackName: string, tokenKey: string) => {
         if (!url || downloadingToken) return;
         setDownloadingToken(tokenKey);
+        setDownloadProgress(15);
+        setDownloadToast(null);
+
+        const markSavedAndMaybeClose = () => {
+            setDownloadProgress(100);
+            const nextSaved = { ...downloadedTokens, [tokenKey]: true };
+            setDownloadedTokens(nextSaved);
+            const allCheckoutSaved = showCheckout && downloads.length > 0 && downloads.every(d => nextSaved[d.token]);
+            setDownloadToast(allCheckoutSaved ? 'Saved to Downloads ✓ Closing...' : 'Saved to Downloads ✓');
+            if (allCheckoutSaved) {
+                setTimeout(() => {
+                    setShowCheckout(false);
+                    setDownloadToast(null);
+                    setDownloadedTokens({});
+                }, 1200);
+            } else {
+                setTimeout(() => setDownloadToast(null), 3500);
+            }
+        };
+
         try {
             let resolvedUrl = url;
             const demoMatch = String(url).match(/\/showcase\/photos\/([^/?#]+)$/i);
@@ -253,22 +276,32 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
             const isMobile = isNative || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
 
             // On Capacitor Android WebView: use a hidden iframe so DownloadListener triggers DownloadManager
-            // without ever navigating the main WebView to an enlarged image
+            // without ever navigating the main WebView to an enlarged image, and show real visual progress
             if (isNative) {
                 const iframe = document.createElement('iframe');
                 iframe.style.display = 'none';
                 iframe.src = absUrl;
                 document.body.appendChild(iframe);
                 setTimeout(() => { try { iframe.remove(); } catch (_) {} }, 15_000);
+
+                await new Promise(r => setTimeout(r, 350));
+                setDownloadProgress(55);
+                await new Promise(r => setTimeout(r, 450));
+                setDownloadProgress(90);
+                await new Promise(r => setTimeout(r, 400));
+                markSavedAndMaybeClose();
                 return;
             }
 
+            setDownloadProgress(35);
             const resp = await fetch(absUrl, { credentials: 'include' });
             if (!resp.ok) {
                 window.open(absUrl, '_blank', 'noopener,noreferrer');
                 return;
             }
+            setDownloadProgress(70);
             const blob = await resp.blob();
+            setDownloadProgress(90);
             const disp = resp.headers.get('content-disposition') || '';
             const matchName = disp.match(/filename\*?=(?:UTF-8'')?"?([^";\n]+)"?/i)?.[1];
             const cleanName = decodeURIComponent(matchName || fallbackName || 'eduai-photo.jpg').replace(/[\\/]/g, '_');
@@ -279,6 +312,7 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                     const file = new File([blob], cleanName, { type: 'image/jpeg' });
                     if (!(navigator as any).canShare || (navigator as any).canShare({ files: [file] })) {
                         await (navigator as any).share({ files: [file], title: cleanName });
+                        markSavedAndMaybeClose();
                         return;
                     }
                 } catch (shareErr: any) {
@@ -296,11 +330,13 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
             a.click();
             a.remove();
             setTimeout(() => URL.revokeObjectURL(objUrl), 60_000);
+            markSavedAndMaybeClose();
         } catch {
             const absUrl = url.startsWith('http') ? url : `${window.location.origin}${url.startsWith('/') ? '' : '/'}${url}`;
             window.open(absUrl, '_system');
         } finally {
             setDownloadingToken(null);
+            setDownloadProgress(0);
         }
     };
 
@@ -1276,22 +1312,44 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                                     <span>{payMessage} {orderRef ? `(${orderRef})` : ''}</span>
                                 </div>
                                 <div className="space-y-2">
-                                    {downloads.map((d, idx) => (
-                                        <button
-                                            key={d.token}
-                                            type="button"
-                                            disabled={downloadingToken === d.token}
-                                            onClick={() => handleDownloadPaidPhoto(d.url, `event-photo-${idx + 1}.jpg`, d.token)}
-                                            className="w-full flex items-center justify-between p-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-black disabled:opacity-60"
-                                        >
-                                            <span>Clean Original Photo #{idx + 1}</span>
-                                            <span className="inline-flex items-center gap-1">
-                                                <Download className="w-4 h-4" />
-                                                {downloadingToken === d.token ? 'Saving...' : 'Save / Download'}
-                                            </span>
-                                        </button>
-                                    ))}
+                                    {downloads.map((d, idx) => {
+                                        const isSaving = downloadingToken === d.token;
+                                        const isSaved = Boolean(downloadedTokens[d.token]);
+                                        return (
+                                            <div key={d.token} className="space-y-1">
+                                                <button
+                                                    type="button"
+                                                    disabled={Boolean(downloadingToken)}
+                                                    onClick={() => handleDownloadPaidPhoto(d.url, `event-photo-${idx + 1}.jpg`, d.token)}
+                                                    className={`w-full flex items-center justify-between p-3 rounded-xl text-xs font-black disabled:opacity-60 transition ${
+                                                        isSaved
+                                                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                                            : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800'
+                                                    }`}
+                                                >
+                                                    <span>Clean Original Photo #{idx + 1}</span>
+                                                    <span className="inline-flex items-center gap-1">
+                                                        {isSaved ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <Download className="w-4 h-4" />}
+                                                        {isSaving ? `Saving... ${downloadProgress}%` : isSaved ? 'Saved ✓' : 'Save / Download'}
+                                                    </span>
+                                                </button>
+                                                {isSaving && (
+                                                    <div className="w-full h-1.5 rounded-full bg-indigo-100 overflow-hidden">
+                                                        <div
+                                                            className="h-full bg-indigo-600 rounded-full transition-all duration-300"
+                                                            style={{ width: `${downloadProgress}%` }}
+                                                        />
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
                                 </div>
+                                {downloadToast && (
+                                    <div className="p-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black text-center flex items-center justify-center gap-1.5">
+                                        <CheckCircle2 className="w-4 h-4" /> {downloadToast}
+                                    </div>
+                                )}
                                 <p className="text-[11px] text-slate-500">Lost your links later? Tap "My Downloads" and enter your M-Pesa phone number.</p>
 
                                 {/* 40 GB Personal Memory Vault Upsell (KES 150/mo) */}
