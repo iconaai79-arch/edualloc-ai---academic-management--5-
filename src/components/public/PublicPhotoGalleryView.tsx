@@ -211,9 +211,21 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
             const isNative = Boolean((window as any).Capacitor?.isNativePlatform?.());
             const isMobile = isNative || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
 
+            // On Capacitor Android WebView: trigger native DownloadListener cleanly without navigating away
+            if (isNative) {
+                const a = document.createElement('a');
+                a.href = absUrl;
+                a.download = fallbackName || 'event-photo.jpg';
+                a.style.display = 'none';
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                return;
+            }
+
             const resp = await fetch(absUrl, { credentials: 'include' });
             if (!resp.ok) {
-                window.open(absUrl, isNative ? '_system' : '_blank', 'noopener,noreferrer');
+                window.open(absUrl, '_blank', 'noopener,noreferrer');
                 return;
             }
             const blob = await resp.blob();
@@ -221,10 +233,10 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
             const matchName = disp.match(/filename\*?=(?:UTF-8'')?"?([^";\n]+)"?/i)?.[1];
             const cleanName = decodeURIComponent(matchName || fallbackName || 'eduai-photo.jpg').replace(/[\\/]/g, '_');
 
-            // On Android / iOS, try native Share / Save to Photos sheet first so the photo actually saves instead of enlarging
+            // On mobile browsers (Chrome/Safari), try native Share / Save to Photos sheet first
             if (isMobile && typeof File !== 'undefined' && typeof navigator !== 'undefined' && typeof (navigator as any).share === 'function') {
                 try {
-                    const file = new File([blob], cleanName, { type: blob.type || 'image/jpeg' });
+                    const file = new File([blob], cleanName, { type: 'image/jpeg' });
                     if (!(navigator as any).canShare || (navigator as any).canShare({ files: [file] })) {
                         await (navigator as any).share({ files: [file], title: cleanName });
                         return;
@@ -232,12 +244,6 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                 } catch (shareErr: any) {
                     if (shareErr?.name === 'AbortError') return;
                 }
-            }
-
-            // On Capacitor Android WebView where Web Share is unavailable, hand off to Android system browser/DownloadManager
-            if (isNative) {
-                window.open(absUrl, '_system');
-                return;
             }
 
             // Desktop & standard mobile browsers: force file download via Blob URL

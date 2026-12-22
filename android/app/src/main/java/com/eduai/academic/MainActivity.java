@@ -48,7 +48,18 @@ public class MainActivity extends BridgeActivity {
                 try {
                     DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
                     String fileName = URLUtil.guessFileName(url, contentDisposition, mimeType);
-                    request.setMimeType(mimeType);
+                    String lowerName = fileName.toLowerCase();
+                    String effectiveMime = mimeType;
+                    if (lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg")) {
+                        effectiveMime = "image/jpeg";
+                    } else if (lowerName.endsWith(".png")) {
+                        effectiveMime = "image/png";
+                    } else if (lowerName.endsWith(".webp")) {
+                        effectiveMime = "image/webp";
+                    } else if (lowerName.endsWith(".zip")) {
+                        effectiveMime = "application/zip";
+                    }
+                    request.setMimeType(effectiveMime);
                     String cookies = CookieManager.getInstance().getCookie(url);
                     if (cookies != null && !cookies.isEmpty()) {
                         request.addRequestHeader("Cookie", cookies);

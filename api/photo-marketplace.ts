@@ -942,8 +942,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
             await pool.query(`UPDATE public.photo_order_items SET download_count = download_count + 1 WHERE id = $1`, [item.id]);
             const fileName = path.basename(item.original_path) || 'event-photo.jpg';
-            res.setHeader('Content-Type', file.contentType);
+            // Force application/octet-stream + nosniff so Android WebView always triggers DownloadListener instead of rendering inline
+            res.setHeader('Content-Type', 'application/octet-stream');
             res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+            res.setHeader('X-Content-Type-Options', 'nosniff');
             res.setHeader('Cache-Control', 'private, no-store');
             return res.status(200).send(file.buffer);
         }
