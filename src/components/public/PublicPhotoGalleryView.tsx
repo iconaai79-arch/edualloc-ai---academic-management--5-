@@ -1609,18 +1609,32 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                                     {recoveredOrders.map((o: any) => (
                                         <div key={o.orderRef} className="p-3 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2">
                                             <p className="text-xs font-black">{o.eventTitle} <span className="font-mono text-slate-400">({o.orderRef})</span></p>
-                                            {(o.downloads || []).map((d: any, idx: number) => (
-                                                <button
-                                                    key={d.token}
-                                                    type="button"
-                                                    disabled={downloadingToken === d.token}
-                                                    onClick={() => handleDownloadPaidPhoto(d.url, `${(o.eventTitle || 'event').replace(/[^a-z0-9_-]+/gi, '_')}_${idx + 1}.jpg`, d.token)}
-                                                    className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800 text-xs font-bold text-indigo-600 disabled:opacity-60"
-                                                >
-                                                    <span>{downloadingToken === d.token ? `Saving Photo #${idx + 1}...` : `Photo #${idx + 1}`}</span>
-                                                    <Download className="w-3.5 h-3.5" />
-                                                </button>
-                                            ))}
+                                            {(o.downloads || []).map((d: any, idx: number) => {
+                                                const isSaving = downloadingToken === d.token;
+                                                const isSaved = Boolean(downloadedTokens[d.token]);
+                                                return (
+                                                    <div key={d.token} className="space-y-1">
+                                                        <button
+                                                            type="button"
+                                                            disabled={Boolean(downloadingToken)}
+                                                            onClick={() => handleDownloadPaidPhoto(d.url, `${(o.eventTitle || 'event').replace(/[^a-z0-9_-]+/gi, '_')}_${idx + 1}.jpg`, d.token)}
+                                                            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-bold disabled:opacity-60 ${
+                                                                isSaved
+                                                                    ? 'bg-emerald-50 text-emerald-700'
+                                                                    : 'bg-slate-50 dark:bg-slate-800 text-indigo-600'
+                                                            }`}
+                                                        >
+                                                            <span>{isSaving ? `Saving Photo #${idx + 1}... ${downloadProgress}%` : isSaved ? `Photo #${idx + 1} Saved ✓` : `Photo #${idx + 1}`}</span>
+                                                            {isSaved ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> : <Download className="w-3.5 h-3.5" />}
+                                                        </button>
+                                                        {isSaving && (
+                                                            <div className="w-full h-1.5 rounded-full bg-indigo-100 overflow-hidden">
+                                                                <div className="h-full bg-indigo-600 rounded-full transition-all duration-300" style={{ width: `${downloadProgress}%` }} />
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
                                         </div>
                                     ))}
                                 </div>

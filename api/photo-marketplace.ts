@@ -942,8 +942,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
             await pool.query(`UPDATE public.photo_order_items SET download_count = download_count + 1 WHERE id = $1`, [item.id]);
             const fileName = path.basename(item.original_path) || 'event-photo.jpg';
-            // Force application/octet-stream + nosniff so Android WebView always triggers DownloadListener instead of rendering inline
-            res.setHeader('Content-Type', 'application/octet-stream');
+            const lowerFn = fileName.toLowerCase();
+            const imageMime = lowerFn.endsWith('.png')
+                ? 'image/png'
+                : lowerFn.endsWith('.webp')
+                    ? 'image/webp'
+                    : (file.contentType && file.contentType.startsWith('image/') ? file.contentType : 'image/jpeg');
+            // Send real image MIME type + Content-Disposition: attachment so Android DownloadManager saves as .jpg (never .bin)
+            res.setHeader('Content-Type', imageMime);
             res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
             res.setHeader('X-Content-Type-Options', 'nosniff');
             res.setHeader('Cache-Control', 'private, no-store');
@@ -962,7 +968,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const up = await fetch(staticUrl);
             if (!up.ok) return res.status(404).json({ error: 'Demo photo not found.' });
             const buf = Buffer.from(await up.arrayBuffer());
-            res.setHeader('Content-Type', 'application/octet-stream');
+            const lowerSafe = safeFile.toLowerCase();
+            const demoMime = lowerSafe.endsWith('.png') ? 'image/png' : lowerSafe.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+            res.setHeader('Content-Type', demoMime);
             res.setHeader('Content-Disposition', `attachment; filename="${safeFile}"`);
             res.setHeader('X-Content-Type-Options', 'nosniff');
             res.setHeader('Cache-Control', 'public, max-age=3600');
