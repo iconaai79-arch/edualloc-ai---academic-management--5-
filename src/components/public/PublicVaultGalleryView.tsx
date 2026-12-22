@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Camera, Cloud, Download, FileCode, FileImage, Heart, Lock, Phone, ShieldCheck, Smartphone, Unlock } from 'lucide-react';
+import { Camera, CheckCircle2, Cloud, Download, FileCode, FileImage, Heart, Lock, Phone, Send, ShieldCheck, Smartphone, Unlock } from 'lucide-react';
 import { photoVaultService, payWithMpesaStk } from '../../services/photoVaultService';
 import { buildZipBlob, type ZipInputEntry } from '../../utils/clientZipBuilder';
 
@@ -30,6 +30,10 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
     const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
     const [downloadingAll, setDownloadingAll] = useState<string | null>(null);
     const [showManualCode, setShowManualCode] = useState(false);
+    const [submittingSelection, setSubmittingSelection] = useState(false);
+    const [selectionPhone, setSelectionPhone] = useState('');
+    const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+    const [noteDraft, setNoteDraft] = useState('');
 
     const loadGallery = useCallback(async (pin = '') => {
         setLoading(true);
@@ -109,12 +113,73 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
     };
 
     const handleToggleFavorite = async (file: any) => {
+        if (folder?.selection_submitted_at) {
+            setError('Your final print selection has already been submitted and locked. Contact your photographer to make changes.');
+            return;
+        }
         const next = !file.is_client_favorite;
         setFiles(prev => prev.map(f => (f.id === file.id ? { ...f, is_client_favorite: next } : f)));
         try {
             await photoVaultService.toggleFavorite(slug, file.id, next);
-        } catch {
+        } catch (err: any) {
             setFiles(prev => prev.map(f => (f.id === file.id ? { ...f, is_client_favorite: !next } : f)));
+            if (err?.message) setError(err.message);
+        }
+    };
+
+    const handleSavePhotoNote = async (fileId: string) => {
+        if (folder?.selection_submitted_at) return;
+        const clean = noteDraft.trim().slice(0, 200);
+        setFiles(prev => prev.map(f => (f.id === fileId ? { ...f, client_note: clean } : f)));
+        setEditingNoteId(null);
+        try {
+            await photoVaultService.toggleFavorite(slug, fileId, undefined, clean);
+        } catch (err: any) {
+            if (err?.message) setError(err.message);
+        }
+    };
+
+    const handleSubmitPrintSelection = async () => {
+        if (submittingSelection || folder?.selection_submitted_at) return;
+        const selCount = files.filter(f => f.is_client_favorite).length;
+        if (selCount === 0) {
+            setError('Tap the heart on at least 1 photo to select it for printing before submitting.');
+            return;
+        }
+        const limit = Number(folder?.selection_limit || 0);
+        const extraPrice = Number(folder?.extra_photo_price_kes || 0);
+        const extraCount = limit > 0 ? Math.max(0, selCount - limit) : 0;
+        const extraFee = Math.round(extraCount * extraPrice * 100) / 100;
+
+        if (extraFee > 0 && !selectionPhone.trim()) {
+            setError(`Enter your M-Pesa phone number to pay ${fmt(extraFee)} for the ${extraCount} extra photo(s).`);
+            return;
+        }
+        if (extraFee === 0 && !window.confirm(`Submit your final selection of ${selCount} photo(s) to ${folder?.studio_name}? This will lock your selection for printing.`)) {
+            return;
+        }
+
+        setSubmittingSelection(true);
+        setError(null);
+        try {
+            let receipt: string | undefined;
+            if (extraFee > 0) {
+                receipt = await payWithMpesaStk({
+                    phoneNumber: selectionPhone.trim(),
+                    amount: extraFee,
+                    reference: `SEL${String(folder?.id || '').replace(/-/g, '').slice(0, 8)}`,
+                    description: `Extra print selection (${extraCount} photos): ${folder?.name || 'Album'}`,
+                    onStatus: setNotice,
+                });
+            }
+            const res = await photoVaultService.submitSelection(slug, receipt, selectionPhone.trim() || undefined);
+            setNotice(`Final print selection (${res.selectedCount} photos) submitted! ${folder?.studio_name} has been notified.`);
+            await loadGallery(pinInput.trim());
+        } catch (err: any) {
+            setNotice(null);
+            setError(err?.message || 'Could not submit selection.');
+        } finally {
+            setSubmittingSelection(false);
         }
     };
 
@@ -359,6 +424,101 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
                     </div>
                 )}
 
+                {/* Print & Album Selection Mode Banner */}
+                {folder?.selection_mode && (() => {
+                    const selLimit = Number(folder.selection_limit || 0);
+                    const extraPrice = Number(folder.extra_photo_price_kes || 0);
+                    const extraCount = selLimit > 0 ? Math.max(0, favoriteCount - selLimit) : 0;
+                    const extraFee = Math.round(extraCount * extraPrice * 100) / 100;
+                    const progressPct = selLimit > 0 ? Math.min(100, Math.round((favoriteCount / selLimit) * 100)) : (favoriteCount > 0 ? 100 : 0);
+                    const isSubmitted = Boolean(folder.selection_submitted_at);
+
+                    return (
+                        <div className={`p-5 rounded-3xl border shadow-sm space-y-4 ${
+                            isSubmitted
+                                ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900'
+                                : 'bg-white dark:bg-slate-900 border-indigo-200 dark:border-indigo-900/60'
+                        }`}>
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div className="space-y-1">
+                                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                                        isSubmitted ? 'bg-emerald-600 text-white' : 'bg-indigo-100 text-indigo-700'
+                                    }`}>
+                                        {isSubmitted ? <><CheckCircle2 className="w-3 h-3" /> Final Print Selection Submitted</> : <><Heart className="w-3 h-3" /> Print &amp; Album Selection Mode</>}
+                                    </span>
+                                    <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
+                                        {isSubmitted
+                                            ? `${favoriteCount} photo${favoriteCount === 1 ? '' : 's'} sent to ${folder.studio_name} for printing`
+                                            : selLimit > 0
+                                                ? `Selected ${favoriteCount} of ${selLimit} included photos`
+                                                : `Selected ${favoriteCount} photo${favoriteCount === 1 ? '' : 's'} for print`}
+                                    </h2>
+                                    <p className="text-xs text-slate-500">
+                                        {isSubmitted
+                                            ? `Locked on ${new Date(folder.selection_submitted_at).toLocaleString()}${folder.selection_extra_paid_kes > 0 ? ` · Extra paid: ${fmt(folder.selection_extra_paid_kes)}` : ''}`
+                                            : 'Tap the heart on every photo you want printed or included in your album. You can also add print notes (e.g. "A3 Frame").'}
+                                    </p>
+                                </div>
+                                {folder.selection_deadline && !isSubmitted && (
+                                    <span className="px-2.5 py-1 rounded-xl bg-amber-50 text-amber-700 text-[10px] font-black uppercase">
+                                        Due {new Date(folder.selection_deadline).toLocaleDateString()}
+                                    </span>
+                                )}
+                            </div>
+
+                            {selLimit > 0 && !isSubmitted && (
+                                <div className="space-y-1">
+                                    <div className="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                        <div
+                                            className={`h-full rounded-full transition-all ${extraCount > 0 ? 'bg-amber-500' : 'bg-indigo-600'}`}
+                                            style={{ width: `${progressPct}%` }}
+                                        />
+                                    </div>
+                                    <div className="flex items-center justify-between text-[11px] font-bold">
+                                        <span className="text-slate-500">
+                                            {extraCount > 0
+                                                ? `${extraCount} extra photo${extraCount === 1 ? '' : 's'} above your ${selLimit}-photo package`
+                                                : `${Math.max(0, selLimit - favoriteCount)} remaining in your package`}
+                                        </span>
+                                        {extraPrice > 0 && <span className="text-indigo-600">Extra photo: {fmt(extraPrice)} each</span>}
+                                    </div>
+                                </div>
+                            )}
+
+                            {!isSubmitted && (
+                                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                                    {extraFee > 0 && (
+                                        <input
+                                            type="tel"
+                                            placeholder="M-Pesa Phone (07XX XXX XXX)"
+                                            value={selectionPhone}
+                                            onChange={e => setSelectionPhone(e.target.value)}
+                                            className="flex-1 min-w-[200px] px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs outline-none focus:border-emerald-500"
+                                        />
+                                    )}
+                                    <button
+                                        type="button"
+                                        disabled={submittingSelection || favoriteCount === 0}
+                                        onClick={handleSubmitPrintSelection}
+                                        className={`inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider shadow-sm disabled:opacity-50 ${
+                                            extraFee > 0
+                                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                                : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                                        }`}
+                                    >
+                                        <Send className="w-3.5 h-3.5" />
+                                        {submittingSelection
+                                            ? 'Submitting...'
+                                            : extraFee > 0
+                                                ? `Pay ${fmt(extraFee)} (+${extraCount} Extra) & Submit`
+                                                : `Submit Final Print Selection (${favoriteCount})`}
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+                    );
+                })()}
+
                 {/* Payment-Gated Delivery Banner */}
                 {lockedForPayment && (
                     <form onSubmit={handleUnlockPayment} className="p-6 rounded-3xl bg-gradient-to-br from-indigo-900 to-slate-900 text-white shadow-xl space-y-4">
@@ -471,23 +631,56 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
                                             <Heart className={`w-4 h-4 ${file.is_client_favorite ? 'fill-current' : ''}`} />
                                         </button>
                                     </div>
-                                    <div className="p-4 flex items-center justify-between gap-3">
-                                        <div className="min-w-0">
-                                            <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{file.file_name}</p>
-                                            <p className="text-[10px] text-slate-400">{fmtBytes(Number(file.size_bytes || 0))}</p>
+                                    <div className="p-4 space-y-2.5">
+                                        <div className="flex items-center justify-between gap-3">
+                                            <div className="min-w-0">
+                                                <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{file.file_name}</p>
+                                                <p className="text-[10px] text-slate-400">{fmtBytes(Number(file.size_bytes || 0))}</p>
+                                            </div>
+                                            {file.download_url ? (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => triggerDownload(file.download_url, file.file_name)}
+                                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black uppercase shrink-0"
+                                                >
+                                                    <Download className="w-3.5 h-3.5" /> Download
+                                                </button>
+                                            ) : (
+                                                <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 text-[10px] font-black uppercase shrink-0">
+                                                    <Lock className="w-3 h-3" /> {folder?.selection_mode ? 'Proof Only' : 'Locked'}
+                                                </span>
+                                            )}
                                         </div>
-                                        {file.download_url ? (
-                                            <button
-                                                type="button"
-                                                onClick={() => triggerDownload(file.download_url, file.file_name)}
-                                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black uppercase shrink-0"
-                                            >
-                                                <Download className="w-3.5 h-3.5" /> Download
-                                            </button>
-                                        ) : (
-                                            <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 text-[10px] font-black uppercase shrink-0">
-                                                <Lock className="w-3 h-3" /> Locked
-                                            </span>
+
+                                        {folder?.selection_mode && file.is_client_favorite && (
+                                            editingNoteId === file.id && !folder.selection_submitted_at ? (
+                                                <div className="flex gap-1.5">
+                                                    <input
+                                                        autoFocus
+                                                        placeholder="Note e.g. Make A3 Frame / Retouch"
+                                                        value={noteDraft}
+                                                        onChange={e => setNoteDraft(e.target.value)}
+                                                        onKeyDown={e => { if (e.key === 'Enter') handleSavePhotoNote(file.id); }}
+                                                        className="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-indigo-300 text-[11px] outline-none"
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleSavePhotoNote(file.id)}
+                                                        className="px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white text-[10px] font-black uppercase"
+                                                    >
+                                                        Save
+                                                    </button>
+                                                </div>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    disabled={Boolean(folder.selection_submitted_at)}
+                                                    onClick={() => { setEditingNoteId(file.id); setNoteDraft(file.client_note || ''); }}
+                                                    className="w-full text-left px-2.5 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/30 text-[11px] text-rose-700 dark:text-rose-300 font-semibold truncate disabled:cursor-default"
+                                                >
+                                                    {file.client_note ? `Note: ${file.client_note}` : '+ Add print note (e.g. A3 Frame, Retouch)'}
+                                                </button>
+                                            )
                                         )}
                                     </div>
                                 </div>

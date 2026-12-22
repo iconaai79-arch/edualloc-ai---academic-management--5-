@@ -115,7 +115,14 @@ const ensureVaultTables = async (pool: any) => {
             ADD COLUMN IF NOT EXISTS unlock_fee_kes NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
             ADD COLUMN IF NOT EXISTS is_payment_unlocked BOOLEAN NOT NULL DEFAULT TRUE,
             ADD COLUMN IF NOT EXISTS payment_ref VARCHAR(120),
-            ADD COLUMN IF NOT EXISTS unlocked_at TIMESTAMPTZ;
+            ADD COLUMN IF NOT EXISTS unlocked_at TIMESTAMPTZ,
+            ADD COLUMN IF NOT EXISTS selection_mode BOOLEAN NOT NULL DEFAULT FALSE,
+            ADD COLUMN IF NOT EXISTS selection_limit INTEGER NOT NULL DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS extra_photo_price_kes NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+            ADD COLUMN IF NOT EXISTS selection_deadline TIMESTAMPTZ,
+            ADD COLUMN IF NOT EXISTS selection_submitted_at TIMESTAMPTZ,
+            ADD COLUMN IF NOT EXISTS selection_payment_ref VARCHAR(120),
+            ADD COLUMN IF NOT EXISTS selection_extra_paid_kes NUMERIC(12, 2) NOT NULL DEFAULT 0.00;
         ALTER TABLE public.photo_vault_files
             ADD COLUMN IF NOT EXISTS is_client_favorite BOOLEAN NOT NULL DEFAULT FALSE,
             ADD COLUMN IF NOT EXISTS client_note TEXT;
@@ -637,13 +644,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     unlock_fee_kes: unlockFeeKes,
                     is_payment_unlocked: isPaymentUnlocked,
                     payment_ref: folder.payment_ref || null,
+                    selection_mode: Boolean(folder.selection_mode),
+                    selection_limit: Number(folder.selection_limit || 0),
+                    extra_photo_price_kes: Number(folder.extra_photo_price_kes || 0),
+                    selection_deadline: folder.selection_deadline || null,
+                    selection_submitted_at: folder.selection_submitted_at || null,
+                    selection_payment_ref: folder.selection_payment_ref || null,
+                    selection_extra_paid_kes: Number(folder.selection_extra_paid_kes || 0),
                 },
                 files: files.map((f: any) => {
                     const cfgForFile = f.storage_provider === 's3' ? getVaultS3Config('b2_archive') : getVaultS3Config('r2_standard');
                     const localUrl = `/api/photo-vault?action=file_download&fileId=${encodeURIComponent(f.id)}&slug=${encodeURIComponent(slug)}`;
+                    // In Print/Album Selection Mode, always let the client view previews so they can pick photos for print,
+                    // while keeping full-res download_url locked until payment is unlocked.
+                    const canPreview = isPaymentUnlocked || Boolean(folder.selection_mode);
                     return {
                         ...f,
-                        preview_url: isPaymentUnlocked
+                        preview_url: canPreview
                             ? (f.storage_provider !== 'local_db' && cfgForFile
                                 ? buildVaultFileUrl(cfgForFile, f.storage_key, f.file_name, 3600, 'inline')
                                 : `${localUrl}&disp=inline`)
@@ -659,11 +676,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
 
         // -------------------------------------------------------------------
-        // POST: Client Proofing — Toggle Favorite / Heart on a Gallery File
+        // POST: Client Proofing — Toggle Favorite / Print Selection & Note
         // -------------------------------------------------------------------
         if (req.method === 'POST' && action === 'toggle_favorite') {
             const { slug, fileId, isFavorite, clientNote } = req.body || {};
             if (!slug || !fileId) return res.status(400).json({ error: 'slug and fileId are required' });
+
+            const lockCheck = await pool.query(
+                `SELECT selection_submitted_at FROM public.photo_vault_folders WHERE share_slug = $1 AND is_shared = TRUE LIMIT 1`,
+                [slug]
+            );
+            if (lockCheck.rows[0]?.selection_submitted_at) {
+                return res.status(409).json({ error: 'Your final print selection has already been submitted and locked. Contact your photographer to make changes.' });
+            }
 
             const { rows } = await pool.query(
                 `UPDATE public.photo_vault_files fi
@@ -676,6 +701,114 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             );
             if (!rows[0]) return res.status(404).json({ error: 'File not found in shared gallery' });
             return res.status(200).json({ file: rows[0] });
+        }
+
+        // -------------------------------------------------------------------
+        // POST: Client Submits Final Print / Album Selection (with auto extra-photo M-Pesa upsell)
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'submit_selection') {
+            const { slug, paymentRef, clientPhone } = req.body || {};
+            if (!slug) return res.status(400).json({ error: 'Gallery slug is required.' });
+
+            const fRes = await pool.query(
+                `SELECT f.*, ph.phone_number AS studio_phone, ph.business_name, ph.display_name
+                 FROM public.photo_vault_folders f
+                 JOIN public.photo_photographers ph ON ph.id = f.photographer_id
+                 WHERE f.share_slug = $1 AND f.is_shared = TRUE LIMIT 1`,
+                [slug]
+            );
+            const folder = fRes.rows[0];
+            if (!folder) return res.status(404).json({ error: 'Gallery not found.' });
+            if (folder.selection_submitted_at) {
+                return res.status(200).json({ ok: true, alreadySubmitted: true, submittedAt: folder.selection_submitted_at });
+            }
+
+            const countRes = await pool.query(
+                `SELECT COUNT(*)::int AS cnt FROM public.photo_vault_files WHERE folder_id = $1 AND is_client_favorite = TRUE`,
+                [folder.id]
+            );
+            const selectedCount = Number(countRes.rows[0]?.cnt || 0);
+            if (selectedCount === 0) {
+                return res.status(400).json({ error: 'Please select at least 1 photo before submitting your print selection.' });
+            }
+
+            const limit = Math.max(0, Number(folder.selection_limit || 0));
+            const extraPrice = Math.max(0, Number(folder.extra_photo_price_kes || 0));
+            const extraCount = limit > 0 ? Math.max(0, selectedCount - limit) : 0;
+            const extraFeeKes = Math.round(extraCount * extraPrice * 100) / 100;
+            const cleanRef = paymentRef ? String(paymentRef).trim().toUpperCase().slice(0, 60) : null;
+
+            if (extraFeeKes > 0 && !cleanRef) {
+                return res.status(402).json({
+                    error: `You selected ${extraCount} extra photo(s) above the ${limit}-photo package limit. Please pay KES ${extraFeeKes.toLocaleString()} via M-Pesa to submit.`,
+                    extraCount,
+                    extraFeeKes,
+                });
+            }
+
+            const client = await pool.connect();
+            try {
+                await client.query('BEGIN');
+                await client.query(
+                    `UPDATE public.photo_vault_folders
+                     SET selection_submitted_at = NOW(),
+                         selection_payment_ref = COALESCE($1, selection_payment_ref),
+                         selection_extra_paid_kes = $2,
+                         updated_at = NOW()
+                     WHERE id = $3`,
+                    [cleanRef, extraFeeKes, folder.id]
+                );
+                if (extraFeeKes > 0) {
+                    const photographerCredit = Math.round(extraFeeKes * 0.95 * 100) / 100;
+                    await client.query(
+                        `UPDATE public.photo_photographers
+                         SET available_balance = available_balance + $1,
+                             total_earned = total_earned + $1,
+                             updated_at = NOW()
+                         WHERE id = $2`,
+                        [photographerCredit, folder.photographer_id]
+                    );
+                }
+                const notifMsg = `${folder.client_name || 'Client'} submitted ${selectedCount} print selection(s) for "${folder.name}"${extraFeeKes > 0 ? ` (+${extraCount} extra photos · KES ${extraFeeKes.toLocaleString()} paid, ref ${cleanRef})` : ''}.`;
+                await client.query(
+                    `INSERT INTO public.photo_vault_notifications (photographer_id, kind, message) VALUES ($1, 'selection_submitted', $2)`,
+                    [folder.photographer_id, notifMsg]
+                );
+                await client.query('COMMIT');
+
+                if (folder.studio_phone) {
+                    sendPlatformSms(pool, folder.studio_phone, `EduAI Photo Studio: ${notifMsg}${clientPhone ? ` Client phone: ${clientPhone}` : ''}`).catch(() => {});
+                }
+                return res.status(200).json({
+                    ok: true,
+                    selectedCount,
+                    extraCount,
+                    extraFeeKes,
+                    submittedAt: new Date().toISOString(),
+                });
+            } catch (err) {
+                await client.query('ROLLBACK');
+                throw err;
+            } finally {
+                client.release();
+            }
+        }
+
+        // -------------------------------------------------------------------
+        // POST: Photographer Reopens a Submitted Print Selection
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'reopen_selection') {
+            const { folderId, photographerId } = req.body || {};
+            if (!folderId || !photographerId) return res.status(400).json({ error: 'folderId and photographerId are required' });
+            const { rows } = await pool.query(
+                `UPDATE public.photo_vault_folders
+                 SET selection_submitted_at = NULL, updated_at = NOW()
+                 WHERE id = $1 AND photographer_id = $2
+                 RETURNING *`,
+                [folderId, photographerId]
+            );
+            if (!rows[0]) return res.status(404).json({ error: 'Folder not found' });
+            return res.status(200).json({ folder: rows[0] });
         }
 
         // -------------------------------------------------------------------
@@ -1310,7 +1443,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         // POST: Create / Update / Delete Vault Folder
         // -------------------------------------------------------------------
         if (req.method === 'POST' && action === 'folder_create') {
-            const { photographerId, name, clientName, clientPhone, folderType = 'client_delivery', accessPin, isShared = false, unlockFeeKes = 0 } = req.body || {};
+            const {
+                photographerId, name, clientName, clientPhone, folderType = 'client_delivery',
+                accessPin, isShared = false, unlockFeeKes = 0,
+                selectionMode = false, selectionLimit = 0, extraPhotoPriceKes = 0, selectionDeadline = null,
+            } = req.body || {};
             if (!photographerId || !String(name || '').trim()) {
                 return res.status(400).json({ error: 'photographerId and folder name are required' });
             }
@@ -1320,10 +1457,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             }
             const slug = makeSlug(String(name));
             const fee = Math.max(0, Number(unlockFeeKes || 0));
+            const selMode = Boolean(selectionMode) || folderType === 'print_selection';
+            const selLimit = Math.max(0, Math.round(Number(selectionLimit || 0)));
+            const selExtra = Math.max(0, Number(extraPhotoPriceKes || 0));
+            const selDeadline = selectionDeadline ? new Date(selectionDeadline).toISOString() : null;
             const { rows } = await pool.query(
                 `INSERT INTO public.photo_vault_folders
-                    (photographer_id, name, client_name, client_phone, folder_type, share_slug, access_pin, is_shared, unlock_fee_kes, is_payment_unlocked)
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+                    (photographer_id, name, client_name, client_phone, folder_type, share_slug, access_pin, is_shared, unlock_fee_kes, is_payment_unlocked, selection_mode, selection_limit, extra_photo_price_kes, selection_deadline)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
                  RETURNING *`,
                 [
                     photographerId,
@@ -1336,13 +1477,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     Boolean(isShared),
                     fee,
                     fee <= 0,
+                    selMode,
+                    selLimit,
+                    selExtra,
+                    selDeadline,
                 ]
             );
             return res.status(200).json({ folder: rows[0] });
         }
 
         if (req.method === 'POST' && action === 'folder_update') {
-            const { folderId, photographerId, name, clientName, accessPin, isShared } = req.body || {};
+            const {
+                folderId, photographerId, name, clientName, accessPin, isShared,
+                selectionMode, selectionLimit, extraPhotoPriceKes, selectionDeadline,
+            } = req.body || {};
             if (!folderId || !photographerId) return res.status(400).json({ error: 'folderId and photographerId are required' });
             const { rows } = await pool.query(
                 `UPDATE public.photo_vault_folders
@@ -1350,14 +1498,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                      client_name = COALESCE($2, client_name),
                      access_pin = $3,
                      is_shared = COALESCE($4, is_shared),
+                     selection_mode = COALESCE($5, selection_mode),
+                     selection_limit = COALESCE($6, selection_limit),
+                     extra_photo_price_kes = COALESCE($7, extra_photo_price_kes),
+                     selection_deadline = COALESCE($8, selection_deadline),
                      updated_at = NOW()
-                 WHERE id = $5 AND photographer_id = $6
+                 WHERE id = $9 AND photographer_id = $10
                  RETURNING *`,
                 [
                     name !== undefined ? String(name).trim() : null,
                     clientName !== undefined ? String(clientName).trim() : null,
                     accessPin === '' ? null : (accessPin ?? null),
                     isShared !== undefined ? Boolean(isShared) : null,
+                    selectionMode !== undefined ? Boolean(selectionMode) : null,
+                    selectionLimit !== undefined ? Math.max(0, Math.round(Number(selectionLimit))) : null,
+                    extraPhotoPriceKes !== undefined ? Math.max(0, Number(extraPhotoPriceKes)) : null,
+                    selectionDeadline !== undefined ? (selectionDeadline ? new Date(selectionDeadline).toISOString() : null) : null,
                     folderId,
                     photographerId,
                 ]

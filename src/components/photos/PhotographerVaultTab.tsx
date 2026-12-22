@@ -89,10 +89,14 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
         name: '',
         clientName: '',
         clientPhone: '',
-        folderType: 'client_delivery' as 'client_delivery' | 'raw_backup',
+        folderType: 'client_delivery' as 'client_delivery' | 'print_selection' | 'raw_backup',
         accessPin: '',
         unlockFeeKes: '',
         isShared: true,
+        selectionMode: false,
+        selectionLimit: '100',
+        extraPhotoPriceKes: '100',
+        selectionDeadline: '',
     });
     const [creatingFolder, setCreatingFolder] = useState(false);
 
@@ -191,6 +195,7 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
         if (!newFolder.name.trim()) return;
         setCreatingFolder(true);
         try {
+            const selEnabled = newFolder.selectionMode || newFolder.folderType === 'print_selection';
             const created = await photoVaultService.createFolder({
                 photographerId: photographer.id,
                 name: newFolder.name,
@@ -200,9 +205,17 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                 accessPin: newFolder.accessPin || undefined,
                 unlockFeeKes: newFolder.unlockFeeKes ? Number(newFolder.unlockFeeKes) : 0,
                 isShared: newFolder.isShared,
+                selectionMode: selEnabled,
+                selectionLimit: selEnabled && newFolder.selectionLimit ? Number(newFolder.selectionLimit) : 0,
+                extraPhotoPriceKes: selEnabled && newFolder.extraPhotoPriceKes ? Number(newFolder.extraPhotoPriceKes) : 0,
+                selectionDeadline: selEnabled && newFolder.selectionDeadline ? newFolder.selectionDeadline : null,
             });
             setShowNewFolder(false);
-            setNewFolder({ name: '', clientName: '', clientPhone: '', folderType: 'client_delivery', accessPin: '', unlockFeeKes: '', isShared: true });
+            setNewFolder({
+                name: '', clientName: '', clientPhone: '', folderType: 'client_delivery',
+                accessPin: '', unlockFeeKes: '', isShared: true,
+                selectionMode: false, selectionLimit: '100', extraPhotoPriceKes: '100', selectionDeadline: '',
+            });
             onFlash('ok', `Folder "${created.name}" created in your Cloud Vault.`);
             await loadVault();
             setSelectedFolder(created);
@@ -520,8 +533,12 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                         <label className="block">
                             <span className="text-[10px] font-black uppercase text-slate-500">Folder Purpose</span>
                             <select className="form-select w-full rounded-xl mt-1 text-xs" value={newFolder.folderType}
-                                onChange={e => setNewFolder({ ...newFolder, folderType: e.target.value as any })}>
+                                onChange={e => {
+                                    const ft = e.target.value as 'client_delivery' | 'print_selection' | 'raw_backup';
+                                    setNewFolder({ ...newFolder, folderType: ft, selectionMode: ft === 'print_selection' ? true : newFolder.selectionMode });
+                                }}>
                                 <option value="client_delivery">Client Delivery Gallery</option>
+                                <option value="print_selection">Wedding / Album Print Selection</option>
                                 <option value="raw_backup">Private RAW Backup</option>
                             </select>
                         </label>
@@ -535,12 +552,38 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                             <input type="number" min={0} className="form-input w-full rounded-xl mt-1 text-xs" placeholder="0 = Free download"
                                 value={newFolder.unlockFeeKes} onChange={e => setNewFolder({ ...newFolder, unlockFeeKes: e.target.value })} />
                         </label>
+                        {(newFolder.selectionMode || newFolder.folderType === 'print_selection') && (
+                            <>
+                                <label className="block">
+                                    <span className="text-[10px] font-black uppercase text-indigo-600">Included Print Limit</span>
+                                    <input type="number" min={0} className="form-input w-full rounded-xl mt-1 text-xs" placeholder="e.g. 100 (0 = unlimited)"
+                                        value={newFolder.selectionLimit} onChange={e => setNewFolder({ ...newFolder, selectionLimit: e.target.value })} />
+                                </label>
+                                <label className="block">
+                                    <span className="text-[10px] font-black uppercase text-emerald-600">Extra Photo Price (KES)</span>
+                                    <input type="number" min={0} className="form-input w-full rounded-xl mt-1 text-xs" placeholder="e.g. 100 per extra photo"
+                                        value={newFolder.extraPhotoPriceKes} onChange={e => setNewFolder({ ...newFolder, extraPhotoPriceKes: e.target.value })} />
+                                </label>
+                                <label className="block">
+                                    <span className="text-[10px] font-black uppercase text-slate-500">Selection Deadline (Optional)</span>
+                                    <input type="date" className="form-input w-full rounded-xl mt-1 text-xs"
+                                        value={newFolder.selectionDeadline} onChange={e => setNewFolder({ ...newFolder, selectionDeadline: e.target.value })} />
+                                </label>
+                            </>
+                        )}
                     </div>
-                    <div className="flex items-center justify-between">
-                        <label className="flex items-center gap-2 text-xs">
-                            <input type="checkbox" checked={newFolder.isShared} onChange={e => setNewFolder({ ...newFolder, isShared: e.target.checked })} />
-                            Enable client delivery share link
-                        </label>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-4">
+                            <label className="flex items-center gap-2 text-xs">
+                                <input type="checkbox" checked={newFolder.isShared} onChange={e => setNewFolder({ ...newFolder, isShared: e.target.checked })} />
+                                Enable client share link
+                            </label>
+                            <label className="flex items-center gap-2 text-xs font-bold text-indigo-700 dark:text-indigo-400">
+                                <input type="checkbox" checked={newFolder.selectionMode || newFolder.folderType === 'print_selection'}
+                                    onChange={e => setNewFolder({ ...newFolder, selectionMode: e.target.checked })} />
+                                Enable Client Print / Album Selection
+                            </label>
+                        </div>
                         <button type="submit" disabled={creatingFolder}
                             className="px-5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black uppercase disabled:opacity-50">
                             {creatingFolder ? 'Creating...' : 'Create Folder'}
@@ -574,11 +617,12 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                                         </div>
                                     </div>
                                     <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase shrink-0 ${
-                                        f.folderType === 'event_archive' ? 'bg-amber-100 text-amber-800'
+                                        f.selectionMode ? 'bg-rose-100 text-rose-700'
+                                        : f.folderType === 'event_archive' ? 'bg-amber-100 text-amber-800'
                                         : f.folderType === 'raw_backup' ? 'bg-slate-100 text-slate-700'
                                         : 'bg-indigo-100 text-indigo-700'
                                     }`}>
-                                        {f.folderType === 'event_archive' ? 'Event Archive' : f.folderType === 'raw_backup' ? 'RAW Backup' : 'Client'}
+                                        {f.selectionMode ? (f.selectionSubmittedAt ? 'Print Picks Ready' : 'Print Selection') : f.folderType === 'event_archive' ? 'Event Archive' : f.folderType === 'raw_backup' ? 'RAW Backup' : 'Client'}
                                     </span>
                                 </div>
                                 {f.clientName && <p className="text-xs text-slate-500">Client: <b>{f.clientName}</b></p>}
@@ -650,9 +694,42 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                             {folderFiles.some(f => f.isClientFavorite) && (
-                                <button onClick={() => setShowFavoritesOnly(v => !v)}
-                                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold ${showFavoritesOnly ? 'bg-rose-600 text-white' : 'bg-rose-50 text-rose-700'}`}>
-                                    <Heart className="w-4 h-4" /> Client Picks ({folderFiles.filter(f => f.isClientFavorite).length})
+                                <>
+                                    <button onClick={() => setShowFavoritesOnly(v => !v)}
+                                        className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold ${showFavoritesOnly ? 'bg-rose-600 text-white' : 'bg-rose-50 text-rose-700'}`}>
+                                        <Heart className="w-4 h-4" /> Client Picks ({folderFiles.filter(f => f.isClientFavorite).length}{selectedFolder.selectionLimit ? `/${selectedFolder.selectionLimit}` : ''})
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            const names = folderFiles.filter(f => f.isClientFavorite).map(f => f.fileName).join(', ');
+                                            navigator.clipboard?.writeText(names);
+                                            onFlash('ok', `Copied ${folderFiles.filter(f => f.isClientFavorite).length} selected filename(s) for Lightroom / printing!`);
+                                        }}
+                                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold"
+                                        title="Copy comma-separated filenames to filter directly in Lightroom / Capture One"
+                                    >
+                                        <Copy className="w-3.5 h-3.5" /> Copy Lightroom List
+                                    </button>
+                                </>
+                            )}
+                            {selectedFolder.selectionSubmittedAt && (
+                                <button
+                                    type="button"
+                                    onClick={async () => {
+                                        if (!window.confirm('Reopen this print selection so the client can change their picks?')) return;
+                                        try {
+                                            const updated = await photoVaultService.reopenSelection(selectedFolder.id, photographer.id);
+                                            setSelectedFolder(updated);
+                                            onFlash('ok', 'Print selection reopened — client can now update their picks.');
+                                            await loadVault();
+                                        } catch (err: any) {
+                                            onFlash('err', err?.message || 'Could not reopen selection.');
+                                        }
+                                    }}
+                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-xs font-bold"
+                                >
+                                    Reopen Selection
                                 </button>
                             )}
                             {selectedFolder.isShared && (
@@ -700,8 +777,13 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                                         <div className="min-w-0">
                                             <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{file.fileName}</p>
                                             <p className="text-[10px] text-slate-400">
-                                                {fmtBytes(file.sizeBytes)} {file.isRaw ? '· RAW' : ''} {file.isClientFavorite ? '· ♥ Client pick' : ''}
+                                                {fmtBytes(file.sizeBytes)} {file.isRaw ? '· RAW' : ''} {file.isClientFavorite ? '· ♥ Selected for Print' : ''}
                                             </p>
+                                            {file.clientNote && (
+                                                <p className="text-[10px] font-bold text-rose-600 dark:text-rose-400 truncate mt-0.5">
+                                                    Note: {file.clientNote}
+                                                </p>
+                                            )}
                                         </div>
                                     </div>
                                     <div className="flex items-center gap-1.5 shrink-0">

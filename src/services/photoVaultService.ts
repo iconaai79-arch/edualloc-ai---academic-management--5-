@@ -113,6 +113,13 @@ export interface PhotoVaultFolder {
     unlockFeeKes?: number;
     isPaymentUnlocked?: boolean;
     paymentRef?: string | null;
+    selectionMode?: boolean;
+    selectionLimit?: number;
+    extraPhotoPriceKes?: number;
+    selectionDeadline?: string | null;
+    selectionSubmittedAt?: string | null;
+    selectionPaymentRef?: string | null;
+    selectionExtraPaidKes?: number;
     favoriteCount?: number;
     fileCount: number;
     totalBytes: number;
@@ -232,6 +239,13 @@ const mapFolder = (r: any): PhotoVaultFolder => ({
     unlockFeeKes: Number(r.unlock_fee_kes || 0),
     isPaymentUnlocked: r.is_payment_unlocked !== false,
     paymentRef: r.payment_ref || null,
+    selectionMode: Boolean(r.selection_mode),
+    selectionLimit: Number(r.selection_limit || 0),
+    extraPhotoPriceKes: Number(r.extra_photo_price_kes || 0),
+    selectionDeadline: r.selection_deadline || null,
+    selectionSubmittedAt: r.selection_submitted_at || null,
+    selectionPaymentRef: r.selection_payment_ref || null,
+    selectionExtraPaidKes: Number(r.selection_extra_paid_kes || 0),
     favoriteCount: Number(r.favorite_count || 0),
     fileCount: Number(r.file_count || 0),
     totalBytes: Number(r.total_bytes || 0),
@@ -340,10 +354,14 @@ export const photoVaultService = {
         name: string;
         clientName?: string;
         clientPhone?: string;
-        folderType?: 'client_delivery' | 'raw_backup' | 'event_archive';
+        folderType?: 'client_delivery' | 'print_selection' | 'raw_backup' | 'event_archive';
         accessPin?: string;
         isShared?: boolean;
         unlockFeeKes?: number;
+        selectionMode?: boolean;
+        selectionLimit?: number;
+        extraPhotoPriceKes?: number;
+        selectionDeadline?: string | null;
     }): Promise<PhotoVaultFolder> {
         const data = await vaultPost<any>('folder_create', params);
         return mapFolder(data.folder);
@@ -356,6 +374,10 @@ export const photoVaultService = {
         clientName?: string;
         accessPin?: string | null;
         isShared?: boolean;
+        selectionMode?: boolean;
+        selectionLimit?: number;
+        extraPhotoPriceKes?: number;
+        selectionDeadline?: string | null;
     }): Promise<PhotoVaultFolder> {
         const data = await vaultPost<any>('folder_update', params);
         return mapFolder(data.folder);
@@ -449,9 +471,18 @@ export const photoVaultService = {
         return vaultPost<any>('unlock_gallery', { slug, paymentRef, clientPhone });
     },
 
-    async toggleFavorite(slug: string, fileId: string, isFavorite: boolean): Promise<{ id: string; is_client_favorite: boolean }> {
-        const data = await vaultPost<any>('toggle_favorite', { slug, fileId, isFavorite });
+    async toggleFavorite(slug: string, fileId: string, isFavorite?: boolean, clientNote?: string): Promise<{ id: string; is_client_favorite: boolean; client_note?: string | null }> {
+        const data = await vaultPost<any>('toggle_favorite', { slug, fileId, isFavorite, clientNote });
         return data.file;
+    },
+
+    async submitSelection(slug: string, paymentRef?: string, clientPhone?: string): Promise<{ ok: boolean; selectedCount: number; extraCount: number; extraFeeKes: number; submittedAt: string }> {
+        return vaultPost<any>('submit_selection', { slug, paymentRef, clientPhone });
+    },
+
+    async reopenSelection(folderId: string, photographerId: string): Promise<PhotoVaultFolder> {
+        const data = await vaultPost<any>('reopen_selection', { folderId, photographerId });
+        return mapFolder(data.folder);
     },
 
     async testStorage(): Promise<{
