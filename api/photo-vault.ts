@@ -140,6 +140,7 @@ const ensureVaultTables = async (pool: any) => {
         INSERT INTO public.photo_vault_plans
             (code, name, description, quota_gb, monthly_price_kes, annual_price_kes, storage_class, wholesale_cost_per_gb_kes, max_file_size_mb, allow_raw_files, allow_client_galleries, is_popular, is_active, sort_order)
         VALUES
+            ('personal_40gb', 'Personal Memory Vault (40 GB)', '40 GB personal cloud vault for wedding, graduation & family memories — paid via M-Pesa.', 40, 150, 1500, 'b2_archive', 0.78, 200, FALSE, TRUE, FALSE, FALSE, 0),
             ('starter_100gb', 'Starter Vault (100 GB)', '100 GB studio storage at Google One pricing — paid via M-Pesa/Wallet with client galleries & 1-click Event Archive.', 100, 300, 3000, 'b2_archive', 0.78, 200, TRUE, TRUE, FALSE, TRUE, 1),
             ('pro_250gb', 'Studio Pro (250 GB)', '250 GB high-speed Cloudflare R2 vault with branded client galleries, PIN lock & RAW backup.', 250, 750, 7500, 'r2_standard', 1.95, 350, TRUE, TRUE, TRUE, TRUE, 2),
             ('agency_1tb', 'Agency / Wedding Pro (1 TB)', '1 TB studio drive for wedding photographers & agencies delivering full-resolution albums.', 1000, 2200, 22000, 'r2_standard', 1.95, 500, TRUE, TRUE, FALSE, TRUE, 3),
@@ -644,6 +645,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     unlock_fee_kes: unlockFeeKes,
                     is_payment_unlocked: isPaymentUnlocked,
                     payment_ref: folder.payment_ref || null,
+                    folder_type: folder.folder_type || 'client_delivery',
                     selection_mode: Boolean(folder.selection_mode),
                     selection_limit: Number(folder.selection_limit || 0),
                     extra_photo_price_kes: Number(folder.extra_photo_price_kes || 0),
@@ -785,6 +787,207 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     extraCount,
                     extraFeeKes,
                     submittedAt: new Date().toISOString(),
+                });
+            } catch (err) {
+                await client.query('ROLLBACK');
+                throw err;
+            } finally {
+                client.release();
+            }
+        }
+
+        // -------------------------------------------------------------------
+        // POST: Client Activates 40 GB / 100 GB Personal Memory Vault (KES 150/mo)
+        // Instant zero-bandwidth album copy + KES 25 photographer referral bonus
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'activate_personal_vault') {
+            const {
+                clientPhone,
+                clientName,
+                accessPin,
+                billingCycle = 'monthly',
+                planCode = 'personal_40gb',
+                paymentRef,
+                sourceSlug,
+                orderRef,
+                originUrl,
+            } = req.body || {};
+
+            const digits = String(clientPhone || '').replace(/\D/g, '');
+            const phone9 = digits.length >= 9 ? digits.slice(-9) : digits;
+            if (phone9.length < 9) {
+                return res.status(400).json({ error: 'Enter a valid M-Pesa phone number (e.g. 0712 345 678).' });
+            }
+            const cleanRef = String(paymentRef || '').trim().toUpperCase().slice(0, 60);
+            if (!cleanRef) {
+                return res.status(400).json({ error: 'M-Pesa payment reference is required.' });
+            }
+            const formattedPhone = `254${phone9}`;
+            const personalUserId = `personal_${phone9}`;
+            const cycle = billingCycle === 'annual' ? 'annual' : 'monthly';
+            const targetCode = planCode === 'starter_100gb' ? 'starter_100gb' : 'personal_40gb';
+
+            const planRes = await pool.query(`SELECT * FROM public.photo_vault_plans WHERE code = $1 LIMIT 1`, [targetCode]);
+            const plan = planRes.rows[0] || {
+                id: null,
+                code: targetCode,
+                name: targetCode === 'starter_100gb' ? 'Family Vault (100 GB)' : 'Personal Memory Vault (40 GB)',
+                quota_gb: targetCode === 'starter_100gb' ? 100 : 40,
+                monthly_price_kes: targetCode === 'starter_100gb' ? 300 : 150,
+                annual_price_kes: targetCode === 'starter_100gb' ? 3000 : 1500,
+            };
+            const quotaGb = Number(plan.quota_gb || 40);
+            const amountKes = Number(cycle === 'annual' ? plan.annual_price_kes : plan.monthly_price_kes);
+            const durationDays = cycle === 'annual' ? 365 : 30;
+            const referralBonusKes = cycle === 'annual' ? 250 : 25;
+
+            const client = await pool.connect();
+            try {
+                await client.query('BEGIN');
+
+                // 1. Find or create personal vault owner row in photo_photographers
+                let ownerRes = await client.query(
+                    `SELECT * FROM public.photo_photographers WHERE user_id = $1 LIMIT 1`,
+                    [personalUserId]
+                );
+                let owner = ownerRes.rows[0];
+                const displayName = String(clientName || '').trim() || `Personal Vault (${formattedPhone})`;
+                if (!owner) {
+                    const insOwner = await client.query(
+                        `INSERT INTO public.photo_photographers (user_id, display_name, business_name, phone_number, mpesa_phone_number, verification_status)
+                         VALUES ($1, $2, $3, $4, $4, 'verified')
+                         RETURNING *`,
+                        [personalUserId, displayName, `${displayName} — Personal Vault`, formattedPhone]
+                    );
+                    owner = insOwner.rows[0];
+                }
+
+                // 2. Activate or renew personal 40 GB / 100 GB subscription
+                const startsAt = new Date();
+                const expiresAt = new Date(startsAt.getTime() + durationDays * 86400000);
+                const graceUntil = new Date(expiresAt.getTime() + 14 * 86400000);
+                await client.query(
+                    `UPDATE public.photo_vault_subscriptions
+                     SET status = 'cancelled', updated_at = NOW()
+                     WHERE photographer_id = $1 AND status IN ('active', 'grace')`,
+                    [owner.id]
+                );
+                if (plan.id) {
+                    await client.query(
+                        `INSERT INTO public.photo_vault_subscriptions
+                            (photographer_id, plan_id, billing_cycle, amount_kes, quota_gb, status, auto_renew_from_wallet, payment_method, payment_ref, starts_at, expires_at, grace_until)
+                         VALUES ($1,$2,$3,$4,$5,'active',FALSE,'mpesa',$6,$7,$8,$9)`,
+                        [owner.id, plan.id, cycle, amountKes, quotaGb, cleanRef, startsAt.toISOString(), expiresAt.toISOString(), graceUntil.toISOString()]
+                    );
+                }
+
+                // 3. Zero-bandwidth instant copy of source album into client's Personal Vault
+                let referringPhotographerId: string | null = null;
+                let folderName = 'My Saved Memories';
+                let copiedCount = 0;
+                const cleanPin = accessPin ? String(accessPin).trim().slice(0, 12) : null;
+                const personalSlug = makeSlug(`${displayName.slice(0, 20)}-vault`);
+
+                let sourceFiles: any[] = [];
+                if (sourceSlug) {
+                    const srcFRes = await client.query(
+                        `SELECT * FROM public.photo_vault_folders WHERE share_slug = $1 AND is_shared = TRUE LIMIT 1`,
+                        [String(sourceSlug).trim()]
+                    );
+                    const srcFolder = srcFRes.rows[0];
+                    if (srcFolder) {
+                        referringPhotographerId = srcFolder.photographer_id;
+                        folderName = srcFolder.name || folderName;
+                        const sf = await client.query(
+                            `SELECT file_name, content_type, size_bytes, storage_provider, storage_key, public_url, is_raw
+                             FROM public.photo_vault_files WHERE folder_id = $1`,
+                            [srcFolder.id]
+                        );
+                        sourceFiles = sf.rows || [];
+                    }
+                } else if (orderRef) {
+                    const ordRes = await client.query(
+                        `SELECT o.id, o.photographer_id, e.title AS event_title
+                         FROM public.photo_orders o
+                         LEFT JOIN public.photo_events e ON e.id = o.event_id
+                         WHERE o.order_ref = $1 LIMIT 1`,
+                        [String(orderRef).trim()]
+                    ).catch(() => ({ rows: [] }));
+                    const ord = ordRes.rows?.[0];
+                    if (ord) {
+                        referringPhotographerId = ord.photographer_id;
+                        folderName = ord.event_title ? `${ord.event_title} (Saved)` : folderName;
+                    }
+                }
+
+                const newFolderRes = await client.query(
+                    `INSERT INTO public.photo_vault_folders
+                        (photographer_id, name, client_name, client_phone, folder_type, share_slug, access_pin, is_shared, unlock_fee_kes, is_payment_unlocked)
+                     VALUES ($1,$2,$3,$4,'personal_vault',$5,$6,TRUE,0,TRUE)
+                     RETURNING *`,
+                    [owner.id, folderName, displayName, formattedPhone, personalSlug, cleanPin]
+                );
+                const newFolder = newFolderRes.rows[0];
+
+                for (const sf of sourceFiles) {
+                    await client.query(
+                        `INSERT INTO public.photo_vault_files
+                            (folder_id, photographer_id, file_name, content_type, size_bytes, storage_provider, storage_key, public_url, is_raw)
+                         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+                        [
+                            newFolder.id,
+                            owner.id,
+                            sf.file_name,
+                            sf.content_type || 'image/jpeg',
+                            Number(sf.size_bytes || 0),
+                            sf.storage_provider || 'r2',
+                            sf.storage_key,
+                            sf.public_url || null,
+                            Boolean(sf.is_raw),
+                        ]
+                    );
+                    copiedCount++;
+                }
+
+                // 4. Credit referring photographer KES 25 (or KES 250 annual) referral bonus
+                if (referringPhotographerId && referringPhotographerId !== owner.id) {
+                    await client.query(
+                        `UPDATE public.photo_photographers
+                         SET available_balance = available_balance + $1,
+                             total_earned = total_earned + $1,
+                             updated_at = NOW()
+                         WHERE id = $2`,
+                        [referralBonusKes, referringPhotographerId]
+                    );
+                    await client.query(
+                        `INSERT INTO public.photo_vault_notifications (photographer_id, kind, message)
+                         VALUES ($1, 'referral_bonus', $2)`,
+                        [
+                            referringPhotographerId,
+                            `Referral Bonus! ${displayName} activated a ${quotaGb} GB Personal Memory Vault — KES ${referralBonusKes} credited to your Studio Wallet!`,
+                        ]
+                    );
+                }
+
+                await client.query('COMMIT');
+
+                const baseOrigin = String(originUrl || 'https://portal.eduai.co.ke').replace(/\/$/, '');
+                const personalUrl = `${baseOrigin}/?view=vault&slug=${encodeURIComponent(personalSlug)}`;
+                const pinText = cleanPin ? ` PIN: ${cleanPin}.` : '';
+                sendPlatformSms(
+                    pool,
+                    formattedPhone,
+                    `Your ${quotaGb} GB Personal Memory Vault is active! ${copiedCount > 0 ? `${copiedCount} photo(s) saved safely. ` : ''}Open anytime: ${personalUrl}${pinText}`
+                ).catch(() => {});
+
+                return res.status(200).json({
+                    ok: true,
+                    personalSlug,
+                    personalUrl,
+                    quotaGb,
+                    amountKes,
+                    copiedCount,
+                    expiresAt: expiresAt.toISOString(),
                 });
             } catch (err) {
                 await client.query('ROLLBACK');

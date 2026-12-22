@@ -202,6 +202,40 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
     const [recovering, setRecovering] = useState(false);
     const [recoveredOrders, setRecoveredOrders] = useState<any[] | null>(null);
     const [downloadingToken, setDownloadingToken] = useState<string | null>(null);
+    const [pvBusy, setPvBusy] = useState(false);
+    const [pvSavedUrl, setPvSavedUrl] = useState<string | null>(null);
+    const [pvError, setPvError] = useState<string | null>(null);
+
+    const handleQuickPersonalVault = async () => {
+        const phone = buyerPhone.trim() || window.prompt('Enter your M-Pesa phone number to activate your 40 GB Personal Memory Vault (KES 150/mo):', '') || '';
+        if (!phone.trim()) return;
+        setPvBusy(true);
+        setPvError(null);
+        try {
+            const { payWithMpesaStk, photoVaultService } = await import('../../services/photoVaultService');
+            const receipt = await payWithMpesaStk({
+                phoneNumber: phone.trim(),
+                amount: 150,
+                reference: 'PV40GB',
+                description: 'EduAI 40 GB Personal Memory Vault (Monthly)',
+                payerName: buyerName.trim() || undefined,
+            });
+            const res = await photoVaultService.activatePersonalVault({
+                clientPhone: phone.trim(),
+                clientName: buyerName.trim() || undefined,
+                billingCycle: 'monthly',
+                planCode: 'personal_40gb',
+                paymentRef: receipt,
+                orderRef: orderRef || undefined,
+                originUrl: window.location.origin,
+            });
+            setPvSavedUrl(res.personalUrl);
+        } catch (err: any) {
+            setPvError(err?.message || 'Could not activate Personal Vault.');
+        } finally {
+            setPvBusy(false);
+        }
+    };
 
     const handleDownloadPaidPhoto = async (url: string, fallbackName: string, tokenKey: string) => {
         if (!url || downloadingToken) return;
@@ -1253,6 +1287,35 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                                     ))}
                                 </div>
                                 <p className="text-[11px] text-slate-500">Lost your links later? Tap "My Downloads" and enter your M-Pesa phone number.</p>
+
+                                {/* 40 GB Personal Memory Vault Upsell (KES 150/mo) */}
+                                <div className="p-4 rounded-2xl bg-slate-900 text-white space-y-2.5 border border-indigo-500/30">
+                                    {pvSavedUrl ? (
+                                        <div className="space-y-2">
+                                            <p className="text-xs font-black text-emerald-400">Your 40 GB Personal Memory Vault is Active!</p>
+                                            <a
+                                                href={pvSavedUrl}
+                                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500 text-slate-950 text-[11px] font-black uppercase"
+                                            >
+                                                Open My 40 GB Vault →
+                                            </a>
+                                        </div>
+                                    ) : (
+                                        <>
+                                            <p className="text-[10px] font-black uppercase tracking-widest text-emerald-400">Keep Your Photos Safe Forever</p>
+                                            <p className="text-xs font-bold">Need cloud space for your event &amp; family photos? Get a <b>40 GB Personal Cloud Vault</b> for just <b>KES 150/mo</b> via M-Pesa.</p>
+                                            {pvError && <p className="text-[11px] text-rose-300 font-bold">{pvError}</p>}
+                                            <button
+                                                type="button"
+                                                disabled={pvBusy}
+                                                onClick={handleQuickPersonalVault}
+                                                className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black uppercase tracking-wider disabled:opacity-50"
+                                            >
+                                                {pvBusy ? 'Confirming M-Pesa...' : 'Activate 40 GB Personal Vault · KES 150/mo'}
+                                            </button>
+                                        </>
+                                    )}
+                                </div>
                             </div>
                         ) : (
                             <form onSubmit={handleStartCheckout} className="space-y-4">

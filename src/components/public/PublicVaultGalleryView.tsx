@@ -35,6 +35,55 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
     const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
     const [noteDraft, setNoteDraft] = useState('');
 
+    // Personal Memory Vault (40 GB @ KES 150/mo) upsell state
+    const [pvOpen, setPvOpen] = useState(false);
+    const [pvPlan, setPvPlan] = useState<'personal_40gb' | 'starter_100gb'>('personal_40gb');
+    const [pvCycle, setPvCycle] = useState<'monthly' | 'annual'>('monthly');
+    const [pvPhone, setPvPhone] = useState('');
+    const [pvPin, setPvPin] = useState('');
+    const [pvActivating, setPvActivating] = useState(false);
+    const [pvResult, setPvResult] = useState<{ personalUrl: string; quotaGb: number; copiedCount: number } | null>(null);
+
+    const handleActivatePersonalVault = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!pvPhone.trim()) {
+            setError('Enter your M-Pesa phone number to activate your Personal Memory Vault.');
+            return;
+        }
+        const price = pvPlan === 'starter_100gb'
+            ? (pvCycle === 'annual' ? 3000 : 300)
+            : (pvCycle === 'annual' ? 1500 : 150);
+        setPvActivating(true);
+        setError(null);
+        try {
+            const receipt = await payWithMpesaStk({
+                phoneNumber: pvPhone.trim(),
+                amount: price,
+                reference: pvPlan === 'starter_100gb' ? 'PV100GB' : 'PV40GB',
+                description: `EduAI Personal Memory Vault (${pvPlan === 'starter_100gb' ? '100 GB' : '40 GB'} ${pvCycle})`,
+                payerName: folder?.client_name || undefined,
+                onStatus: setNotice,
+            });
+            const res = await photoVaultService.activatePersonalVault({
+                clientPhone: pvPhone.trim(),
+                clientName: folder?.client_name || undefined,
+                accessPin: pvPin.trim() || undefined,
+                billingCycle: pvCycle,
+                planCode: pvPlan,
+                paymentRef: receipt,
+                sourceSlug: slug,
+                originUrl: window.location.origin,
+            });
+            setPvResult({ personalUrl: res.personalUrl, quotaGb: res.quotaGb, copiedCount: res.copiedCount });
+            setNotice(`Your ${res.quotaGb} GB Personal Memory Vault is active! ${res.copiedCount} photo(s) copied safely & link sent via SMS.`);
+        } catch (err: any) {
+            setNotice(null);
+            setError(err?.message || 'Could not activate Personal Vault.');
+        } finally {
+            setPvActivating(false);
+        }
+    };
+
     const loadGallery = useCallback(async (pin = '') => {
         setLoading(true);
         setError(null);
@@ -564,6 +613,109 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
                             </div>
                         )}
                     </form>
+                )}
+
+                {/* Personal Memory Vault Upsell (40 GB @ KES 150/mo) — shown on studio client galleries once unlocked */}
+                {!lockedForPayment && folder?.folder_type !== 'personal_vault' && files.length > 0 && (
+                    <div className="rounded-3xl bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white p-5 sm:p-6 border border-indigo-500/30 shadow-xl space-y-4">
+                        {pvResult ? (
+                            <div className="space-y-3">
+                                <div className="flex items-center gap-2 text-emerald-400 text-xs font-black uppercase tracking-wider">
+                                    <CheckCircle2 className="w-4 h-4" /> Your {pvResult.quotaGb} GB Personal Memory Vault is Ready!
+                                </div>
+                                <p className="text-xs text-slate-300">
+                                    All <b>{pvResult.copiedCount}</b> full-resolution file(s) have been copied safely into your personal cloud vault, and your private link was sent to your phone via SMS.
+                                </p>
+                                <div className="flex flex-wrap gap-2">
+                                    <a
+                                        href={pvResult.personalUrl}
+                                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase"
+                                    >
+                                        <Cloud className="w-4 h-4" /> Open My Personal Vault →
+                                    </a>
+                                    <button
+                                        type="button"
+                                        onClick={() => { navigator.clipboard?.writeText(pvResult.personalUrl); setNotice('Personal Vault link copied!'); }}
+                                        className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold"
+                                    >
+                                        Copy My Link
+                                    </button>
+                                </div>
+                            </div>
+                        ) : (
+                            <>
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                    <div className="space-y-1">
+                                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-black uppercase tracking-wider">
+                                            <Cloud className="w-3 h-3" /> Keep Your Memories Safe Forever
+                                        </span>
+                                        <h3 className="text-base sm:text-lg font-black">
+                                            Save this entire album to your own 40 GB Personal Cloud Vault — KES 150/mo
+                                        </h3>
+                                        <p className="text-xs text-slate-300 max-w-2xl">
+                                            Don&apos;t fill up your phone or risk losing your photos. Copy all <b>{files.length} full-resolution files</b> into your private M-Pesa cloud vault in 1 tap (zero re-uploading!).
+                                        </p>
+                                    </div>
+                                    {!pvOpen && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setPvOpen(true)}
+                                            className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase tracking-wider shrink-0 shadow-lg"
+                                        >
+                                            Get 40 GB · KES 150/mo
+                                        </button>
+                                    )}
+                                </div>
+
+                                {pvOpen && (
+                                    <form onSubmit={handleActivatePersonalVault} className="pt-3 border-t border-white/10 space-y-3">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <button type="button" onClick={() => setPvPlan('personal_40gb')}
+                                                className={`px-3 py-1.5 rounded-xl text-[11px] font-black uppercase ${pvPlan === 'personal_40gb' ? 'bg-emerald-500 text-slate-950' : 'bg-white/10 text-slate-200'}`}>
+                                                40 GB · {pvCycle === 'annual' ? 'KES 1,500/yr' : 'KES 150/mo'}
+                                            </button>
+                                            <button type="button" onClick={() => setPvPlan('starter_100gb')}
+                                                className={`px-3 py-1.5 rounded-xl text-[11px] font-black uppercase ${pvPlan === 'starter_100gb' ? 'bg-emerald-500 text-slate-950' : 'bg-white/10 text-slate-200'}`}>
+                                                100 GB Family · {pvCycle === 'annual' ? 'KES 3,000/yr' : 'KES 300/mo'}
+                                            </button>
+                                            <div className="ml-auto flex items-center gap-1 bg-white/10 p-0.5 rounded-lg text-[10px] font-black uppercase">
+                                                <button type="button" onClick={() => setPvCycle('monthly')} className={`px-2.5 py-1 rounded-md ${pvCycle === 'monthly' ? 'bg-white text-slate-950' : 'text-slate-300'}`}>Monthly</button>
+                                                <button type="button" onClick={() => setPvCycle('annual')} className={`px-2.5 py-1 rounded-md ${pvCycle === 'annual' ? 'bg-white text-slate-950' : 'text-slate-300'}`}>Annual (2 mo free)</button>
+                                            </div>
+                                        </div>
+                                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                            <input
+                                                type="tel"
+                                                required
+                                                placeholder="Your M-Pesa Phone (07XX...)"
+                                                value={pvPhone}
+                                                onChange={e => setPvPhone(e.target.value)}
+                                                className="px-3.5 py-2.5 rounded-xl bg-white/10 border border-white/20 text-xs text-white placeholder:text-slate-400 outline-none focus:border-emerald-400"
+                                            />
+                                            <input
+                                                type="text"
+                                                maxLength={8}
+                                                placeholder="Optional 4-digit PIN"
+                                                value={pvPin}
+                                                onChange={e => setPvPin(e.target.value)}
+                                                className="px-3.5 py-2.5 rounded-xl bg-white/10 border border-white/20 text-xs text-white placeholder:text-slate-400 outline-none focus:border-emerald-400"
+                                            />
+                                            <button
+                                                type="submit"
+                                                disabled={pvActivating}
+                                                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase tracking-wider disabled:opacity-50"
+                                            >
+                                                <Smartphone className="w-4 h-4" />
+                                                {pvActivating
+                                                    ? 'Confirming M-Pesa...'
+                                                    : `Pay KES ${(pvPlan === 'starter_100gb' ? (pvCycle === 'annual' ? 3000 : 300) : (pvCycle === 'annual' ? 1500 : 150)).toLocaleString()} & Save`}
+                                            </button>
+                                        </div>
+                                    </form>
+                                )}
+                            </>
+                        )}
+                    </div>
                 )}
 
                 {/* Proofing & Bulk Download Toolbar */}

@@ -485,6 +485,28 @@ export const photoVaultService = {
         return mapFolder(data.folder);
     },
 
+    async activatePersonalVault(params: {
+        clientPhone: string;
+        clientName?: string;
+        accessPin?: string;
+        billingCycle?: 'monthly' | 'annual';
+        planCode?: 'personal_40gb' | 'starter_100gb';
+        paymentRef: string;
+        sourceSlug?: string;
+        orderRef?: string;
+        originUrl?: string;
+    }): Promise<{
+        ok: boolean;
+        personalSlug: string;
+        personalUrl: string;
+        quotaGb: number;
+        amountKes: number;
+        copiedCount: number;
+        expiresAt: string;
+    }> {
+        return vaultPost<any>('activate_personal_vault', params);
+    },
+
     async testStorage(): Promise<{
         ok: boolean;
         hint?: string;
