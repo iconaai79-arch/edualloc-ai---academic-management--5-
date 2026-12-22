@@ -507,6 +507,65 @@ export const photoVaultService = {
         return vaultPost<any>('activate_personal_vault', params);
     },
 
+    async uploadPersonalVaultFile(slug: string, pin: string, file: File): Promise<{ duplicate?: boolean; file?: any }> {
+        const presign = await vaultPost<any>('personal_upload_presign', {
+            slug,
+            pin,
+            fileName: file.name,
+            contentType: file.type || 'image/jpeg',
+            sizeBytes: file.size,
+        });
+        if (presign.duplicate) return { duplicate: true };
+
+        if (presign.mode === 'presigned_put' && presign.uploadUrl) {
+            const putResp = await fetch(presign.uploadUrl, {
+                method: 'PUT',
+                body: file,
+            });
+            if (!putResp.ok) {
+                throw new Error(`Cloud upload failed (${putResp.status}). Please retry.`);
+            }
+            const committed = await vaultPost<any>('personal_upload_commit', {
+                slug,
+                pin,
+                fileName: file.name,
+                contentType: file.type || 'image/jpeg',
+                sizeBytes: file.size,
+                storageProvider: presign.storageProvider,
+                storageKey: presign.storageKey,
+                publicUrl: presign.publicUrl || null,
+            });
+            return { file: committed.file };
+        }
+
+        const dataBase64 = await fileToBase64(file);
+        const committed = await vaultPost<any>('personal_upload_commit', {
+            slug,
+            pin,
+            fileName: file.name,
+            contentType: file.type || 'image/jpeg',
+            sizeBytes: file.size,
+            storageProvider: 'local_db',
+            storageKey: presign.storageKey,
+            dataBase64,
+        });
+        return { file: committed.file };
+    },
+
+    async deletePersonalVaultFile(slug: string, pin: string, fileId: string): Promise<void> {
+        await vaultPost('personal_file_delete', { slug, pin, fileId });
+    },
+
+    async renewPersonalVault(params: {
+        slug: string;
+        pin?: string;
+        planCode: 'personal_40gb' | 'starter_100gb';
+        billingCycle: 'monthly' | 'annual';
+        paymentRef: string;
+    }): Promise<{ ok: boolean; quotaGb: number; expiresAt: string }> {
+        return vaultPost<any>('personal_renew', params);
+    },
+
     async testStorage(): Promise<{
         ok: boolean;
         hint?: string;

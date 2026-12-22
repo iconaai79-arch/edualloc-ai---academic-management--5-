@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Camera, CheckCircle2, Cloud, Download, FileCode, FileImage, Heart, Lock, Phone, Send, ShieldCheck, Smartphone, Unlock } from 'lucide-react';
+import { Camera, CheckCircle2, Cloud, Download, FileCode, FileImage, Heart, Lock, Phone, Send, Share2, ShieldCheck, Smartphone, Trash2, Unlock, Upload } from 'lucide-react';
 import { photoVaultService, payWithMpesaStk } from '../../services/photoVaultService';
 import { buildZipBlob, type ZipInputEntry } from '../../utils/clientZipBuilder';
 
@@ -22,7 +22,19 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
     const [requiresPin, setRequiresPin] = useState(false);
     const [pinInput, setPinInput] = useState('');
     const [folder, setFolder] = useState<any>(null);
+    const [personalVault, setPersonalVault] = useState<{
+        quotaGb: number;
+        quotaBytes: number;
+        usedBytes: number;
+        fileCount: number;
+        status: string;
+        expiresAt: string | null;
+        planName: string;
+    } | null>(null);
     const [files, setFiles] = useState<any[]>([]);
+    const [timelineMode, setTimelineMode] = useState(false);
+    const [personalUploadStatus, setPersonalUploadStatus] = useState<string | null>(null);
+    const [renewingPersonal, setRenewingPersonal] = useState(false);
     const [paymentRef, setPaymentRef] = useState('');
     const [clientPhone, setClientPhone] = useState('');
     const [unlocking, setUnlocking] = useState(false);
@@ -84,6 +96,113 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
         }
     };
 
+    // Personal Memory Vault: Back up photos/videos from phone with Wake-Lock, offline resume & duplicate skip
+    const handlePersonalPhoneBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const picked = Array.from(e.target.files || []);
+        e.target.value = '';
+        if (!picked.length) return;
+        let uploaded = 0;
+        let skipped = 0;
+        let failed = 0;
+        let wakeLock: any = null;
+        try {
+            if (typeof navigator !== 'undefined' && (navigator as any).wakeLock?.request) {
+                wakeLock = await (navigator as any).wakeLock.request('screen');
+            }
+        } catch (_) {}
+
+        setError(null);
+        try {
+            for (let i = 0; i < picked.length; i++) {
+                const file = picked[i];
+                let ok = false;
+                for (let attempt = 1; attempt <= 3; attempt++) {
+                    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+                        setPersonalUploadStatus(`Offline — waiting for network (${i + 1}/${picked.length})...`);
+                        await new Promise<void>(resolve => {
+                            const done = () => { window.removeEventListener('online', done); clearTimeout(t); resolve(); };
+                            const t = setTimeout(done, 60_000);
+                            window.addEventListener('online', done);
+                        });
+                    }
+                    setPersonalUploadStatus(`Backing up ${i + 1} of ${picked.length}: ${file.name}...`);
+                    try {
+                        const res = await photoVaultService.uploadPersonalVaultFile(slug, pinInput.trim(), file);
+                        if (res.duplicate) {
+                            skipped++;
+                        } else if (res.file) {
+                            setFiles(prev => [res.file, ...prev]);
+                            uploaded++;
+                        }
+                        ok = true;
+                        break;
+                    } catch (err: any) {
+                        if (attempt === 3) {
+                            failed++;
+                            setError(err?.message || `Failed to back up ${file.name}`);
+                        } else {
+                            await new Promise(r => setTimeout(r, attempt * 1500));
+                        }
+                    }
+                }
+                if (!ok) continue;
+            }
+        } finally {
+            try { await wakeLock?.release?.(); } catch (_) {}
+            setPersonalUploadStatus(null);
+        }
+        if (uploaded > 0 || skipped > 0) {
+            setNotice(`Backed up ${uploaded} new photo(s)${skipped ? ` · ${skipped} duplicate(s) skipped` : ''}${failed ? ` · ${failed} failed` : ''}.`);
+            await loadGallery(pinInput.trim());
+        }
+    };
+
+    const handlePersonalDeleteFile = async (file: any) => {
+        if (!window.confirm(`Delete "${file.file_name}" from your Personal Memory Vault?`)) return;
+        try {
+            await photoVaultService.deletePersonalVaultFile(slug, pinInput.trim(), file.id);
+            setFiles(prev => prev.filter(f => f.id !== file.id));
+            setNotice('Photo removed and cloud space freed.');
+            await loadGallery(pinInput.trim());
+        } catch (err: any) {
+            setError(err?.message || 'Could not delete photo.');
+        }
+    };
+
+    const handlePersonalRenew = async (targetPlan: 'personal_40gb' | 'starter_100gb', cycle: 'monthly' | 'annual') => {
+        const price = targetPlan === 'starter_100gb' ? (cycle === 'annual' ? 3000 : 300) : (cycle === 'annual' ? 1500 : 150);
+        const phone = window.prompt(
+            `Pay ${fmt(price)} via M-Pesa to ${targetPlan === 'starter_100gb' ? 'upgrade to 100 GB Family Vault' : 'renew 40 GB Personal Vault'} (${cycle}):`,
+            folder?.phone_number || ''
+        );
+        if (!phone || !phone.trim()) return;
+        setRenewingPersonal(true);
+        setError(null);
+        try {
+            const receipt = await payWithMpesaStk({
+                phoneNumber: phone.trim(),
+                amount: price,
+                reference: targetPlan === 'starter_100gb' ? 'PV100GB' : 'PV40GB',
+                description: `Personal Vault ${targetPlan === 'starter_100gb' ? '100 GB' : '40 GB'} (${cycle})`,
+                onStatus: setNotice,
+            });
+            await photoVaultService.renewPersonalVault({
+                slug,
+                pin: pinInput.trim(),
+                planCode: targetPlan,
+                billingCycle: cycle,
+                paymentRef: receipt,
+            });
+            setNotice(`Personal Cloud Vault renewed (${targetPlan === 'starter_100gb' ? '100 GB' : '40 GB'})!`);
+            await loadGallery(pinInput.trim());
+        } catch (err: any) {
+            setNotice(null);
+            setError(err?.message || 'Renewal failed.');
+        } finally {
+            setRenewingPersonal(false);
+        }
+    };
+
     const loadGallery = useCallback(async (pin = '') => {
         setLoading(true);
         setError(null);
@@ -91,6 +210,7 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
             const data = await photoVaultService.getPublicGallery(slug, pin);
             setRequiresPin(Boolean(data.requiresPin));
             setFolder(data.folder);
+            setPersonalVault(data.personalVault || null);
             setFiles(data.files || []);
         } catch (err: any) {
             setError(err?.message || 'Gallery not found or unavailable.');
@@ -473,6 +593,86 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
                     </div>
                 )}
 
+                {/* Personal Memory Vault Workspace (Phone Backup + 40 GB Storage Meter + Family Share) */}
+                {folder?.folder_type === 'personal_vault' && personalVault && (() => {
+                    const pctUsed = personalVault.quotaBytes > 0
+                        ? Math.min(100, (personalVault.usedBytes / personalVault.quotaBytes) * 100)
+                        : 0;
+                    return (
+                        <div className="rounded-3xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-900/60 p-5 shadow-sm space-y-4">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div className="space-y-1">
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-black uppercase">
+                                        <Cloud className="w-3 h-3" /> {personalVault.planName} · {personalVault.status}
+                                    </span>
+                                    <p className="text-xs text-slate-500">
+                                        <b>{fmtBytes(personalVault.usedBytes)}</b> of <b>{personalVault.quotaGb} GB</b> used ({pctUsed.toFixed(1)}%) · {personalVault.fileCount} backed-up files
+                                        {personalVault.expiresAt ? ` · Renews ${new Date(personalVault.expiresAt).toLocaleDateString()}` : ''}
+                                    </p>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider cursor-pointer shadow-sm">
+                                        <Upload className="w-4 h-4" /> Back Up Photos from Phone
+                                        <input type="file" multiple accept="image/*,video/*" className="hidden" onChange={handlePersonalPhoneBackup} />
+                                    </label>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            const url = window.location.href;
+                                            if ((navigator as any).share) {
+                                                (navigator as any).share({ title: folder.name, url }).catch(() => {});
+                                            } else {
+                                                navigator.clipboard?.writeText(url);
+                                                setNotice('Family Vault link copied!');
+                                            }
+                                        }}
+                                        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-xs font-bold"
+                                    >
+                                        <Share2 className="w-4 h-4 text-indigo-600" /> Share with Family
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div className="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                <div
+                                    className={`h-full rounded-full transition-all ${pctUsed >= 90 ? 'bg-rose-500' : 'bg-gradient-to-r from-indigo-500 to-emerald-500'}`}
+                                    style={{ width: `${Math.max(personalVault.usedBytes > 0 ? 2 : 0, pctUsed)}%` }}
+                                />
+                            </div>
+
+                            {personalUploadStatus && (
+                                <div className="p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 text-xs font-bold animate-pulse">
+                                    {personalUploadStatus}
+                                </div>
+                            )}
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
+                                <span className="text-slate-400">Duplicates are skipped automatically · Safe even if you lose your phone</span>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                        type="button"
+                                        disabled={renewingPersonal}
+                                        onClick={() => handlePersonalRenew('personal_40gb', 'monthly')}
+                                        className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-black uppercase text-[10px] disabled:opacity-50"
+                                    >
+                                        Renew 40 GB · KES 150
+                                    </button>
+                                    {personalVault.quotaGb < 100 && (
+                                        <button
+                                            type="button"
+                                            disabled={renewingPersonal}
+                                            onClick={() => handlePersonalRenew('starter_100gb', 'monthly')}
+                                            className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 font-black uppercase text-[10px] disabled:opacity-50"
+                                        >
+                                            Upgrade 100 GB · KES 300/mo
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    );
+                })()}
+
                 {/* Print & Album Selection Mode Banner */}
                 {folder?.selection_mode && (() => {
                     const selLimit = Number(folder.selection_limit || 0);
@@ -730,6 +930,12 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
                                 className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-black uppercase ${showFavoritesOnly ? 'bg-rose-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600'}`}>
                                 <Heart className="w-3.5 h-3.5" /> Favourites ({favoriteCount})
                             </button>
+                            {folder?.folder_type === 'personal_vault' && (
+                                <button type="button" onClick={() => setTimelineMode(v => !v)}
+                                    className={`px-3 py-1.5 rounded-xl text-[11px] font-black uppercase ${timelineMode ? 'bg-emerald-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600'}`}>
+                                    {timelineMode ? 'Timeline ✓' : 'Timeline'}
+                                </button>
+                            )}
                         </div>
                         <div className="flex items-center gap-2">
                             {downloadingAll && <span className="text-[11px] font-bold text-indigo-600">{downloadingAll}</span>}
@@ -743,10 +949,59 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
                     </div>
                 )}
 
-                {/* Files Grid */}
+                {/* Files Grid (or Month/Year Timeline View for Personal Vault) */}
                 {visibleFiles.length === 0 ? (
                     <div className="p-12 text-center rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm text-slate-400">
                         {showFavoritesOnly ? 'No favourites yet — tap the heart on any photo to shortlist it for your album.' : 'No files have been uploaded to this gallery yet.'}
+                    </div>
+                ) : timelineMode ? (
+                    <div className="space-y-6">
+                        {Object.entries(
+                            visibleFiles.reduce<Record<string, any[]>>((acc, file) => {
+                                const dt = new Date(file.created_at || Date.now());
+                                const label = isNaN(dt.getTime())
+                                    ? 'Saved Photos'
+                                    : dt.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+                                (acc[label] = acc[label] || []).push(file);
+                                return acc;
+                            }, {})
+                        ).map(([monthLabel, monthFiles]) => (
+                            <div key={monthLabel} className="space-y-3">
+                                <div className="flex items-center justify-between px-1">
+                                    <h3 className="text-xs font-black uppercase tracking-widest text-slate-500">{monthLabel}</h3>
+                                    <span className="text-[11px] font-bold text-slate-400">{monthFiles.length} item{monthFiles.length === 1 ? '' : 's'}</span>
+                                </div>
+                                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                                    {monthFiles.map(file => {
+                                        const isImg = !file.is_raw && String(file.content_type || '').startsWith('image/');
+                                        return (
+                                            <div key={file.id} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs relative group">
+                                                <div className="aspect-square bg-slate-100 dark:bg-slate-800 flex items-center justify-center overflow-hidden">
+                                                    {isImg && (file.preview_url || file.download_url) ? (
+                                                        <img src={file.preview_url || file.download_url} alt={file.file_name} className="w-full h-full object-cover" loading="lazy" decoding="async" />
+                                                    ) : (
+                                                        <FileImage className="w-8 h-8 text-slate-400" />
+                                                    )}
+                                                </div>
+                                                <div className="p-2 flex items-center justify-between gap-1">
+                                                    <span className="text-[10px] font-bold truncate text-slate-700 dark:text-slate-200">{file.file_name}</span>
+                                                    {file.download_url && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => triggerDownload(file.download_url, file.file_name)}
+                                                            className="p-1.5 rounded-lg bg-indigo-50 text-indigo-600 hover:bg-indigo-100 shrink-0"
+                                                            title="Download"
+                                                        >
+                                                            <Download className="w-3 h-3" />
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        ))}
                     </div>
                 ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -790,13 +1045,25 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
                                                 <p className="text-[10px] text-slate-400">{fmtBytes(Number(file.size_bytes || 0))}</p>
                                             </div>
                                             {file.download_url ? (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => triggerDownload(file.download_url, file.file_name)}
-                                                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black uppercase shrink-0"
-                                                >
-                                                    <Download className="w-3.5 h-3.5" /> Download
-                                                </button>
+                                                <div className="flex items-center gap-1.5 shrink-0">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => triggerDownload(file.download_url, file.file_name)}
+                                                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-black uppercase"
+                                                    >
+                                                        <Download className="w-3.5 h-3.5" /> Download
+                                                    </button>
+                                                    {folder?.folder_type === 'personal_vault' && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handlePersonalDeleteFile(file)}
+                                                            title="Delete from Personal Vault"
+                                                            className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600"
+                                                        >
+                                                            <Trash2 className="w-3.5 h-3.5" />
+                                                        </button>
+                                                    )}
+                                                </div>
                                             ) : (
                                                 <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 text-[10px] font-black uppercase shrink-0">
                                                     <Lock className="w-3 h-3" /> {folder?.selection_mode ? 'Proof Only' : 'Locked'}
