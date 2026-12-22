@@ -1485,9 +1485,9 @@ export const MODULE_LANDING_CATALOG: Record<ModuleSlug, ModuleLandingData> = {
             {
                 role: 'Clients, Couples & Event Guests',
                 points: [
-                    'Private Selfie Face Search & QR galleries — find and download clean HD photos in seconds via M-Pesa',
-                    'Heart favourite shots for album proofing and unlock full-resolution Vault galleries on mobile',
-                    'Receive instant SMS confirmations, shoot reminders, and print pickup alerts',
+                    'Own a 40 GB Personal Memory Vault (KES 150/mo) or 100 GB Family Vault (KES 300/mo) via M-Pesa — no USD card needed',
+                    'Back up phone photos & videos with Month/Year timeline, multi-albums, full-screen swipe viewer, PIN lock & lost-phone recovery',
+                    'Save studio galleries in 1 tap, heart favourites for album printing, and find event photos via private Selfie Face Search',
                 ],
             },
         ],
@@ -1496,6 +1496,7 @@ export const MODULE_LANDING_CATALOG: Record<ModuleSlug, ModuleLandingData> = {
             { q: 'Can my editors and second shooters use the system without seeing my money?', a: 'Yes! Invite them under Field Photographer, Editor, Print Desk, or Front Desk roles. You can restrict shooters/editors to specific assigned events, and M-Pesa withdrawals and studio revenue stay locked to the Studio Owner.' },
             { q: 'How does the Studio SMS engine work?', a: 'New studios receive welcome SMS credits and can top up bundles via M-Pesa or wallet. Enable automatic SMS for booking confirmations, shoot reminders, Vault gallery links, print-ready alerts, or send bulk promo broadcasts to past clients.' },
             { q: 'How are staff payments and commissions tracked?', a: 'Set each team member as Per Shoot, Per Photo, Sales Commission %, or Monthly Retainer. When a paid job is marked completed, it auto-accrues in the Payroll & Payouts ledger where the Owner marks it Paid with an M-Pesa reference and automatic SMS receipt.' },
+            { q: 'How can any client enroll for the Personal Memory Vault Client Portal?', a: 'Clients can enroll in under 60 seconds: open any studio delivery gallery link and tap "Get 40 GB · KES 150/mo" (or 100 GB Family at KES 300/mo), enter an M-Pesa phone number + optional 4-digit PIN, and confirm the STK Push. All studio photos copy instantly with zero re-uploading, and the private portal link is texted via SMS. If you ever switch phones or lose the link, recover your vault anytime by phone number + PIN.' },
         ],
         heroFeedTitle: 'Live Photo Studio OS Stream',
         heroFeedBadge: 'Vault • SMS • Team • Sales',

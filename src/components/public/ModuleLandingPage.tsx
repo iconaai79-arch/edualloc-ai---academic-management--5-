@@ -5,7 +5,8 @@ import {
     Fingerprint, Bus, Check, Zap, Building2, HelpCircle, ExternalLink,
     Users, Award, Car, Stethoscope, Home, ShoppingBag, Sprout,
     Fuel, Wrench, Scale, HardHat, Truck, Compass, Globe, Megaphone, Briefcase,
-    Camera, QrCode, Lock, Unlock, Download, Phone, Mail, MessageCircle, X
+    Camera, QrCode, Lock, Unlock, Download, Phone, Mail, MessageCircle, X,
+    Cloud, Heart, Smartphone, Upload
 } from 'lucide-react';
 import {
     EDUCATION_MODULES_ORDER,
@@ -789,6 +790,177 @@ export const ModuleLandingPage: React.FC<ModuleLandingPageProps> = ({
                     </div>
                 </div>
             </section>
+
+            {/* Photo Studio Exclusive: Client Personal Memory Vault Portal & How Anyone Can Enroll */}
+            {slug === 'event_photos' && (() => {
+                const portalOrigin = typeof window !== 'undefined' && ['www.eduai.co.ke', 'eduai.co.ke', 'www.edual.co.ke', 'edual.co.ke'].includes(window.location.hostname.toLowerCase())
+                    ? 'https://portal.eduai.co.ke'
+                    : '';
+                return (
+                    <section id="client-portal" className="py-16 sm:py-20 bg-gradient-to-b from-slate-950 via-indigo-950 to-slate-950 text-white border-b border-slate-800">
+                        <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-12">
+                            {/* Client Portal Header */}
+                            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+                                <div className="max-w-2xl space-y-3">
+                                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-[10px] font-black uppercase tracking-widest">
+                                        <Cloud className="w-3.5 h-3.5" /> Client Portal · Personal Memory Vault
+                                    </span>
+                                    <h2 className="text-2xl sm:text-4xl font-black tracking-tight">
+                                        A Google-Photos-Style Client Portal — Paid with M-Pesa
+                                    </h2>
+                                    <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
+                                        Give every couple, graduate, and family their own private cloud gallery and phone backup portal starting at <b className="text-emerald-300">KES 150/month for 40 GB</b> (or <b className="text-emerald-300">KES 300/month for 100 GB Family Vault</b>) — no USD card required.
+                                    </p>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2.5">
+                                    <a
+                                        href={`${portalOrigin}/cloud-vault#find-vault`}
+                                        className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase tracking-wider shadow-lg"
+                                    >
+                                        <Cloud className="w-4 h-4" /> Open / Recover My Vault
+                                    </a>
+                                    <a
+                                        href={`${portalOrigin}/?view=photos`}
+                                        className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs font-black uppercase tracking-wider"
+                                    >
+                                        <Camera className="w-4 h-4 text-rose-400" /> Browse Live Galleries
+                                    </a>
+                                </div>
+                            </div>
+
+                            {/* Client Portal Capabilities Grid */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                                {[
+                                    {
+                                        icon: Upload,
+                                        title: '1-Tap Phone Photo & Video Backup',
+                                        desc: 'Back up full-resolution phone photos and videos directly from Android or iPhone with automatic duplicate skipping and offline resume.',
+                                    },
+                                    {
+                                        icon: Cloud,
+                                        title: 'Month/Year Timeline & Multi-Albums',
+                                        desc: 'Organize memories into separate albums (Wedding, Graduation, Family), filter by Photos/Videos/Favourites, and search files instantly.',
+                                    },
+                                    {
+                                        icon: Heart,
+                                        title: 'Swipe Lightbox, Video Player & Print Picks',
+                                        desc: 'Tap any photo or video for full-screen swipe viewing, heart favourites for studio album printing, and download selected files as a .ZIP.',
+                                    },
+                                    {
+                                        icon: Lock,
+                                        title: 'PIN Lock & Lost-Phone Recovery',
+                                        desc: 'Protect private galleries with a 4-digit PIN, rename albums anytime, and recover your entire vault on a new phone using your M-Pesa number + PIN.',
+                                    },
+                                    {
+                                        icon: Smartphone,
+                                        title: 'Zero-Upload Studio Album Copy',
+                                        desc: 'Save an entire studio delivery gallery into your Personal Vault in 1 tap (zero re-uploading) — and the referring photographer earns a KES 25/mo bonus.',
+                                    },
+                                    {
+                                        icon: CheckCircle2,
+                                        title: 'M-Pesa Renew & Upgrade Anytime',
+                                        desc: 'Renew 40 GB (KES 150/mo or KES 1,500/yr) or upgrade to 100 GB Family (KES 300/mo or KES 3,000/yr) via M-Pesa STK Push — even if a plan lapses, photos stay safe.',
+                                    },
+                                ].map((item) => {
+                                    const Icon = item.icon;
+                                    return (
+                                        <div key={item.title} className="p-5 rounded-3xl bg-white/5 border border-white/10 space-y-2.5">
+                                            <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center">
+                                                <Icon className="w-5 h-5" />
+                                            </div>
+                                            <h3 className="text-sm font-black text-white">{item.title}</h3>
+                                            <p className="text-xs text-slate-300 leading-relaxed">{item.desc}</p>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+
+                            {/* How Anyone Can Enroll */}
+                            <div className="rounded-3xl bg-white/5 border border-indigo-400/25 p-6 sm:p-8 space-y-6">
+                                <div className="space-y-1.5">
+                                    <span className="inline-block px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-200 text-[10px] font-black uppercase tracking-widest">
+                                        How Anyone Can Enroll
+                                    </span>
+                                    <h3 className="text-xl sm:text-2xl font-black text-white">
+                                        3 Simple Ways to Join EduAI Photo Studio &amp; Client Portal
+                                    </h3>
+                                    <p className="text-xs sm:text-sm text-slate-300">
+                                        Whether you are a client saving personal memories, a photographer launching a studio, or a crew member joining a team — enrollment takes under 2 minutes.
+                                    </p>
+                                </div>
+
+                                <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                                    {/* Path 1: Clients & Families */}
+                                    <div className="p-5 rounded-2xl bg-slate-900/90 border border-emerald-500/30 flex flex-col justify-between gap-4">
+                                        <div className="space-y-3">
+                                            <span className="inline-block px-2.5 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-300 text-[10px] font-black uppercase">
+                                                For Clients &amp; Families
+                                            </span>
+                                            <h4 className="text-base font-black text-white">Personal Memory Vault (KES 150/mo)</h4>
+                                            <ol className="space-y-2 text-xs text-slate-300 list-decimal list-inside">
+                                                <li>Open your photographer&apos;s delivery gallery link (or browse a live event gallery).</li>
+                                                <li>Tap <b className="text-white">&quot;Get 40 GB · KES 150/mo&quot;</b> (or 100 GB Family at KES 300/mo).</li>
+                                                <li>Enter your M-Pesa number + optional 4-digit PIN and confirm the STK Push.</li>
+                                                <li>Your private portal link arrives instantly via SMS — pin it to your phone home screen!</li>
+                                            </ol>
+                                        </div>
+                                        <a
+                                            href={`${portalOrigin}/cloud-vault#find-vault`}
+                                            className="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase tracking-wider text-center"
+                                        >
+                                            Open / Find My Personal Vault →
+                                        </a>
+                                    </div>
+
+                                    {/* Path 2: Photographers & Studios */}
+                                    <div className="p-5 rounded-2xl bg-slate-900/90 border border-rose-500/30 flex flex-col justify-between gap-4">
+                                        <div className="space-y-3">
+                                            <span className="inline-block px-2.5 py-0.5 rounded-lg bg-rose-500/20 text-rose-300 text-[10px] font-black uppercase">
+                                                For Photographers &amp; Studios
+                                            </span>
+                                            <h4 className="text-base font-black text-white">Free Studio OS Account + 10 Free SMS</h4>
+                                            <ol className="space-y-2 text-xs text-slate-300 list-decimal list-inside">
+                                                <li>Click <b className="text-white">&quot;Create Studio Account&quot;</b> and enter your studio name, phone &amp; M-Pesa payout number.</li>
+                                                <li>Sign in on web or install the <b className="text-white">EduAI Photo Studio Android App (.APK)</b>.</li>
+                                                <li>Upload your first event gallery or activate a 100 GB–2 TB Cloud Vault (KES 300/mo).</li>
+                                                <li>Share branded QR / Vault links via Studio SMS and receive instant M-Pesa payouts.</li>
+                                            </ol>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => onRegister(data.registerModuleId)}
+                                            className="w-full py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black uppercase tracking-wider"
+                                        >
+                                            Enroll Studio Free →
+                                        </button>
+                                    </div>
+
+                                    {/* Path 3: Staff, Editors & Print Labs */}
+                                    <div className="p-5 rounded-2xl bg-slate-900/90 border border-indigo-400/30 flex flex-col justify-between gap-4">
+                                        <div className="space-y-3">
+                                            <span className="inline-block px-2.5 py-0.5 rounded-lg bg-indigo-500/20 text-indigo-300 text-[10px] font-black uppercase">
+                                                For Crew &amp; Partner Print Labs
+                                            </span>
+                                            <h4 className="text-base font-black text-white">Join a Studio Team or Print Network</h4>
+                                            <ol className="space-y-2 text-xs text-slate-300 list-decimal list-inside">
+                                                <li><b className="text-white">Shooters, Editors &amp; Front Desk:</b> Ask your Studio Owner to add your phone under <b>Team</b> — you&apos;ll receive an SMS invite link with your role permissions.</li>
+                                                <li><b className="text-white">Partner Print Labs:</b> Register a Print Studio account to receive uncompressed print batches and M-Pesa settlements directly from local photographers.</li>
+                                            </ol>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => onBookDemo(slug)}
+                                            className="w-full py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-black uppercase tracking-wider"
+                                        >
+                                            Partner / Book Onboarding →
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+                );
+            })()}
 
             {/* 4-Step Workflow */}
             <section className="py-16 sm:py-20 bg-slate-50/70 border-b border-slate-100">
