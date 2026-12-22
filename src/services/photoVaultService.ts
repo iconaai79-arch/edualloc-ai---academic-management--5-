@@ -581,6 +581,25 @@ export const photoVaultService = {
         return vaultPost<any>('personal_vault_lookup', { phone, pin: pin || '' });
     },
 
+    async updatePersonalVaultSettings(params: {
+        slug: string;
+        pin?: string;
+        albumName?: string;
+        newPin?: string;
+    }): Promise<{ ok: boolean; albumName: string; hasPin: boolean }> {
+        return vaultPost<any>('personal_update_settings', params);
+    },
+
+    async bulkPersonalVaultAction(params: {
+        slug: string;
+        pin?: string;
+        fileIds: string[];
+        operation: 'delete' | 'move';
+        targetFolderId?: string;
+    }): Promise<{ ok: boolean; affectedCount: number }> {
+        return vaultPost<any>('personal_bulk_action', params);
+    },
+
     async testStorage(): Promise<{
         ok: boolean;
         hint?: string;

@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Camera, CheckCircle2, ChevronLeft, ChevronRight, Cloud, Download, FileCode, FileImage, FolderPlus, Heart, Lock, Phone, Play, Send, Share2, ShieldCheck, Smartphone, Trash2, Unlock, Upload, X } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Camera, CheckCircle2, CheckSquare, ChevronLeft, ChevronRight, Cloud, Download, FileCode, FileImage, FolderInput, FolderPlus, Heart, Lock, Phone, Play, Search, Send, Settings, Share2, ShieldCheck, Smartphone, Square, Trash2, Unlock, Upload, X } from 'lucide-react';
 import { photoVaultService, payWithMpesaStk } from '../../services/photoVaultService';
 import { buildZipBlob, type ZipInputEntry } from '../../utils/clientZipBuilder';
 
@@ -52,6 +52,21 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
     const [newAlbumName, setNewAlbumName] = useState('');
     const [creatingAlbum, setCreatingAlbum] = useState(false);
     const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+    const touchStartXRef = useRef<number | null>(null);
+
+    // Media filter, search, multi-select, vault settings & PWA install prompt
+    const [mediaFilter, setMediaFilter] = useState<'all' | 'photos' | 'videos'>('all');
+    const [searchQuery, setSearchQuery] = useState('');
+    const [selectMode, setSelectMode] = useState(false);
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [bulkWorking, setBulkWorking] = useState(false);
+    const [moveTargetId, setMoveTargetId] = useState('');
+    const [settingsOpen, setSettingsOpen] = useState(false);
+    const [settingsAlbumName, setSettingsAlbumName] = useState('');
+    const [settingsNewPin, setSettingsNewPin] = useState('');
+    const [settingsChangePin, setSettingsChangePin] = useState(false);
+    const [savingSettings, setSavingSettings] = useState(false);
+    const [installPromptEvent, setInstallPromptEvent] = useState<any>(null);
     const [paymentRef, setPaymentRef] = useState('');
     const [clientPhone, setClientPhone] = useState('');
     const [unlocking, setUnlocking] = useState(false);
@@ -236,6 +251,8 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
         setActiveSlug(targetSlug);
         setLightboxIndex(null);
         setShowFavoritesOnly(false);
+        setSelectMode(false);
+        setSelectedIds([]);
         try {
             const nextUrl = window.location.pathname.startsWith('/vault/')
                 ? `/vault/${encodeURIComponent(targetSlug)}`
@@ -243,6 +260,98 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
             window.history.replaceState(null, '', nextUrl);
         } catch (_) {}
         loadGallery(pinInput.trim(), targetSlug);
+    };
+
+    const openSettingsModal = () => {
+        setSettingsAlbumName(folder?.name || '');
+        setSettingsNewPin('');
+        setSettingsChangePin(false);
+        setSettingsOpen(true);
+    };
+
+    const handleSavePersonalSettings = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setSavingSettings(true);
+        setError(null);
+        try {
+            const payload: { slug: string; pin?: string; albumName?: string; newPin?: string } = {
+                slug: activeSlug,
+                pin: pinInput.trim(),
+                albumName: settingsAlbumName.trim() || undefined,
+            };
+            if (settingsChangePin) {
+                payload.newPin = settingsNewPin.trim();
+            }
+            const res = await photoVaultService.updatePersonalVaultSettings(payload);
+            if (settingsChangePin) {
+                setPinInput(settingsNewPin.trim());
+            }
+            setSettingsOpen(false);
+            setNotice(
+                settingsChangePin
+                    ? (res.hasPin ? 'Album settings & new Vault PIN saved!' : 'Album settings saved and PIN lock removed.')
+                    : 'Album name updated!'
+            );
+            await loadGallery(settingsChangePin ? settingsNewPin.trim() : pinInput.trim(), activeSlug);
+        } catch (err: any) {
+            setError(err?.message || 'Could not update vault settings.');
+        } finally {
+            setSavingSettings(false);
+        }
+    };
+
+    const toggleSelectFile = (fileId: string) => {
+        setSelectedIds(prev => (prev.includes(fileId) ? prev.filter(id => id !== fileId) : [...prev, fileId]));
+    };
+
+    const handleBulkDelete = async () => {
+        if (!selectedIds.length || bulkWorking) return;
+        if (!window.confirm(`Delete ${selectedIds.length} selected file(s) from your Personal Memory Vault?`)) return;
+        setBulkWorking(true);
+        setError(null);
+        try {
+            const res = await photoVaultService.bulkPersonalVaultAction({
+                slug: activeSlug,
+                pin: pinInput.trim(),
+                fileIds: selectedIds,
+                operation: 'delete',
+            });
+            setFiles(prev => prev.filter(f => !selectedIds.includes(f.id)));
+            setSelectedIds([]);
+            setSelectMode(false);
+            setNotice(`Deleted ${res.affectedCount} file(s) and freed cloud space.`);
+            await loadGallery(pinInput.trim(), activeSlug);
+        } catch (err: any) {
+            setError(err?.message || 'Bulk delete failed.');
+        } finally {
+            setBulkWorking(false);
+        }
+    };
+
+    const handleBulkMove = async (targetId: string) => {
+        if (!selectedIds.length || !targetId || bulkWorking) return;
+        setBulkWorking(true);
+        setError(null);
+        try {
+            const res = await photoVaultService.bulkPersonalVaultAction({
+                slug: activeSlug,
+                pin: pinInput.trim(),
+                fileIds: selectedIds,
+                operation: 'move',
+                targetFolderId: targetId,
+            });
+            const targetAlbum = personalAlbums.find(a => a.id === targetId);
+            setFiles(prev => prev.filter(f => !selectedIds.includes(f.id)));
+            setSelectedIds([]);
+            setMoveTargetId('');
+            setSelectMode(false);
+            setNotice(`Moved ${res.affectedCount} file(s) to "${targetAlbum?.name || 'album'}".`);
+            await loadGallery(pinInput.trim(), activeSlug);
+        } catch (err: any) {
+            setError(err?.message || 'Could not move files.');
+        } finally {
+            setBulkWorking(false);
+        }
     };
 
     const handleCreatePersonalAlbum = async (e: React.FormEvent) => {
@@ -541,7 +650,24 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
         setDownloadingAll(null);
     };
 
-    const visibleFiles = showFavoritesOnly ? files.filter(f => f.is_client_favorite) : files;
+    const visibleFiles = files.filter(f => {
+        if (showFavoritesOnly && !f.is_client_favorite) return false;
+        const ct = String(f.content_type || '').toLowerCase();
+        if (mediaFilter === 'photos' && !(ct.startsWith('image/') || f.is_raw)) return false;
+        if (mediaFilter === 'videos' && !ct.startsWith('video/')) return false;
+        const q = searchQuery.trim().toLowerCase();
+        if (q && !String(f.file_name || '').toLowerCase().includes(q)) return false;
+        return true;
+    });
+
+    useEffect(() => {
+        const onBeforeInstall = (e: Event) => {
+            e.preventDefault();
+            setInstallPromptEvent(e);
+        };
+        window.addEventListener('beforeinstallprompt', onBeforeInstall);
+        return () => window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+    }, []);
 
     useEffect(() => {
         if (lightboxIndex === null) return;
@@ -748,6 +874,29 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
                                     >
                                         <Share2 className="w-4 h-4 text-indigo-600" /> Share with Family
                                     </button>
+                                    <button
+                                        type="button"
+                                        onClick={openSettingsModal}
+                                        className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-xs font-bold"
+                                        title="Rename Album or Change PIN"
+                                    >
+                                        <Settings className="w-4 h-4 text-slate-600 dark:text-slate-300" /> Settings
+                                    </button>
+                                    {installPromptEvent && !isInstalledApp && (
+                                        <button
+                                            type="button"
+                                            onClick={async () => {
+                                                try {
+                                                    installPromptEvent.prompt();
+                                                    await installPromptEvent.userChoice;
+                                                    setInstallPromptEvent(null);
+                                                } catch (_) {}
+                                            }}
+                                            className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-black uppercase"
+                                        >
+                                            <Smartphone className="w-4 h-4" /> Add to Home Screen
+                                        </button>
+                                    )}
                                 </div>
                             </div>
 
@@ -1091,34 +1240,126 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
                     </div>
                 )}
 
-                {/* Proofing & Bulk Download Toolbar */}
+                {/* Proofing, Media Filter, Search & Multi-Select Toolbar */}
                 {files.length > 0 && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                        <div className="flex items-center gap-2">
-                            <button type="button" onClick={() => setShowFavoritesOnly(false)}
-                                className={`px-3 py-1.5 rounded-xl text-[11px] font-black uppercase ${!showFavoritesOnly ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600'}`}>
-                                All ({files.length})
-                            </button>
-                            <button type="button" onClick={() => setShowFavoritesOnly(true)}
-                                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-black uppercase ${showFavoritesOnly ? 'bg-rose-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600'}`}>
-                                <Heart className="w-3.5 h-3.5" /> Favourites ({favoriteCount})
-                            </button>
-                            {folder?.folder_type === 'personal_vault' && (
-                                <button type="button" onClick={() => setTimelineMode(v => !v)}
-                                    className={`px-3 py-1.5 rounded-xl text-[11px] font-black uppercase ${timelineMode ? 'bg-emerald-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600'}`}>
-                                    {timelineMode ? 'Timeline ✓' : 'Timeline'}
+                    <div className="space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <button type="button" onClick={() => { setShowFavoritesOnly(false); setMediaFilter('all'); }}
+                                    className={`px-3 py-1.5 rounded-xl text-[11px] font-black uppercase ${!showFavoritesOnly && mediaFilter === 'all' ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}>
+                                    All ({files.length})
                                 </button>
-                            )}
-                        </div>
-                        <div className="flex items-center gap-2">
-                            {downloadingAll && <span className="text-[11px] font-bold text-indigo-600">{downloadingAll}</span>}
-                            {!lockedForPayment && (
-                                <button type="button" disabled={Boolean(downloadingAll)} onClick={() => handleDownloadAll(visibleFiles)}
-                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black uppercase disabled:opacity-50">
-                                    <Download className="w-3.5 h-3.5" /> {downloadingAll ? 'Packing ZIP...' : `Download ${showFavoritesOnly ? 'Favourites' : 'All'} (.ZIP)`}
+                                <button type="button" onClick={() => { setShowFavoritesOnly(false); setMediaFilter('photos'); }}
+                                    className={`px-3 py-1.5 rounded-xl text-[11px] font-black uppercase ${!showFavoritesOnly && mediaFilter === 'photos' ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}>
+                                    Photos
                                 </button>
-                            )}
+                                {files.some(f => String(f.content_type || '').startsWith('video/')) && (
+                                    <button type="button" onClick={() => { setShowFavoritesOnly(false); setMediaFilter('videos'); }}
+                                        className={`px-3 py-1.5 rounded-xl text-[11px] font-black uppercase ${!showFavoritesOnly && mediaFilter === 'videos' ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}>
+                                        Videos
+                                    </button>
+                                )}
+                                <button type="button" onClick={() => setShowFavoritesOnly(v => !v)}
+                                    className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-black uppercase ${showFavoritesOnly ? 'bg-rose-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}>
+                                    <Heart className="w-3.5 h-3.5" /> Favourites ({favoriteCount})
+                                </button>
+                                {isPersonalVault && (
+                                    <button type="button" onClick={() => setTimelineMode(v => !v)}
+                                        className={`px-3 py-1.5 rounded-xl text-[11px] font-black uppercase ${timelineMode ? 'bg-emerald-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}>
+                                        {timelineMode ? 'Timeline ✓' : 'Timeline'}
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setSelectMode(v => !v);
+                                        setSelectedIds([]);
+                                    }}
+                                    className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-black uppercase ${selectMode ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}
+                                >
+                                    <CheckSquare className="w-3.5 h-3.5" /> {selectMode ? 'Done' : 'Select'}
+                                </button>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <div className="relative">
+                                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                                    <input
+                                        type="text"
+                                        placeholder="Search files..."
+                                        value={searchQuery}
+                                        onChange={e => setSearchQuery(e.target.value)}
+                                        className="pl-8 pr-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs outline-none w-36 sm:w-44 focus:ring-2 focus:ring-indigo-500/40"
+                                    />
+                                </div>
+                                {downloadingAll && <span className="text-[11px] font-bold text-indigo-600">{downloadingAll}</span>}
+                                {!lockedForPayment && !selectMode && (
+                                    <button type="button" disabled={Boolean(downloadingAll)} onClick={() => handleDownloadAll(visibleFiles)}
+                                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black uppercase disabled:opacity-50">
+                                        <Download className="w-3.5 h-3.5" /> {downloadingAll ? 'Packing ZIP...' : `Download ${showFavoritesOnly ? 'Favourites' : 'All'} (.ZIP)`}
+                                    </button>
+                                )}
+                            </div>
                         </div>
+
+                        {/* Multi-Select Bulk Action Bar */}
+                        {selectMode && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-2xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-900">
+                                <div className="flex items-center gap-2 text-xs font-black text-indigo-900 dark:text-indigo-200">
+                                    <span>{selectedIds.length} selected</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => setSelectedIds(selectedIds.length === visibleFiles.length ? [] : visibleFiles.map(f => f.id))}
+                                        className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 text-indigo-600 text-[10px] font-black uppercase"
+                                    >
+                                        {selectedIds.length === visibleFiles.length ? 'Clear All' : `Select All (${visibleFiles.length})`}
+                                    </button>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {!lockedForPayment && (
+                                        <button
+                                            type="button"
+                                            disabled={!selectedIds.length || Boolean(downloadingAll)}
+                                            onClick={() => handleDownloadAll(visibleFiles.filter(f => selectedIds.includes(f.id)))}
+                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-black uppercase disabled:opacity-50"
+                                        >
+                                            <Download className="w-3.5 h-3.5" /> Download Selected (.ZIP)
+                                        </button>
+                                    )}
+                                    {isPersonalVault && personalAlbums.length > 1 && (
+                                        <div className="inline-flex items-center gap-1.5">
+                                            <FolderInput className="w-3.5 h-3.5 text-indigo-600" />
+                                            <select
+                                                disabled={!selectedIds.length || bulkWorking}
+                                                value={moveTargetId}
+                                                onChange={e => {
+                                                    const val = e.target.value;
+                                                    setMoveTargetId(val);
+                                                    if (val) handleBulkMove(val);
+                                                }}
+                                                className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 text-[11px] font-bold outline-none disabled:opacity-50"
+                                            >
+                                                <option value="">Move to album...</option>
+                                                {personalAlbums
+                                                    .filter(a => a.share_slug !== activeSlug)
+                                                    .map(a => (
+                                                        <option key={a.id} value={a.id}>{a.name}</option>
+                                                    ))}
+                                            </select>
+                                        </div>
+                                    )}
+                                    {isPersonalVault && (
+                                        <button
+                                            type="button"
+                                            disabled={!selectedIds.length || bulkWorking}
+                                            onClick={handleBulkDelete}
+                                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-black uppercase disabled:opacity-50"
+                                        >
+                                            <Trash2 className="w-3.5 h-3.5" /> Delete ({selectedIds.length})
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        )}
                     </div>
                 )}
 
@@ -1150,12 +1391,21 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
                                         const isVideo = !file.is_raw && String(file.content_type || '').startsWith('video/');
                                         const mediaUrl = file.preview_url || file.download_url;
                                         const fileIdx = visibleFiles.findIndex(v => v.id === file.id);
+                                        const isSelected = selectedIds.includes(file.id);
                                         return (
-                                            <div key={file.id} className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs relative group">
+                                            <div key={file.id} className={`bg-white dark:bg-slate-900 rounded-2xl border overflow-hidden shadow-xs relative group ${isSelected ? 'border-indigo-500 ring-2 ring-indigo-500/40' : 'border-slate-200 dark:border-slate-800'}`}>
                                                 <div
-                                                    onClick={() => { if (mediaUrl && fileIdx >= 0) setLightboxIndex(fileIdx); }}
-                                                    className={`aspect-square bg-slate-100 dark:bg-slate-800 flex items-center justify-center overflow-hidden relative ${mediaUrl ? 'cursor-pointer' : ''}`}
+                                                    onClick={() => {
+                                                        if (selectMode) toggleSelectFile(file.id);
+                                                        else if (mediaUrl && fileIdx >= 0) setLightboxIndex(fileIdx);
+                                                    }}
+                                                    className={`aspect-square bg-slate-100 dark:bg-slate-800 flex items-center justify-center overflow-hidden relative ${selectMode || mediaUrl ? 'cursor-pointer' : ''}`}
                                                 >
+                                                    {selectMode && (
+                                                        <span className={`absolute top-2 left-2 z-10 w-6 h-6 rounded-lg flex items-center justify-center shadow ${isSelected ? 'bg-indigo-600 text-white' : 'bg-white/90 text-slate-600'}`}>
+                                                            {isSelected ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
+                                                        </span>
+                                                    )}
                                                     {isImg && mediaUrl ? (
                                                         <img src={mediaUrl} alt={file.file_name} className="w-full h-full object-cover" loading="lazy" decoding="async" />
                                                     ) : isVideo && mediaUrl ? (
@@ -1219,12 +1469,21 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
                             const isImg = !file.is_raw && String(file.content_type || '').startsWith('image/');
                             const isVideo = !file.is_raw && String(file.content_type || '').startsWith('video/');
                             const mediaUrl = file.preview_url || file.download_url;
+                            const isSelected = selectedIds.includes(file.id);
                             return (
-                                <div key={file.id} className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm flex flex-col">
+                                <div key={file.id} className={`bg-white dark:bg-slate-900 rounded-3xl border overflow-hidden shadow-sm flex flex-col ${isSelected ? 'border-indigo-500 ring-2 ring-indigo-500/40' : 'border-slate-200 dark:border-slate-800'}`}>
                                     <div
-                                        onClick={() => { if ((isImg || isVideo) && mediaUrl) setLightboxIndex(idx); }}
-                                        className={`h-48 bg-slate-100 dark:bg-slate-800 flex items-center justify-center relative overflow-hidden ${(isImg || isVideo) && mediaUrl ? 'cursor-pointer' : ''}`}
+                                        onClick={() => {
+                                            if (selectMode) toggleSelectFile(file.id);
+                                            else if ((isImg || isVideo) && mediaUrl) setLightboxIndex(idx);
+                                        }}
+                                        className={`h-48 bg-slate-100 dark:bg-slate-800 flex items-center justify-center relative overflow-hidden ${selectMode || ((isImg || isVideo) && mediaUrl) ? 'cursor-pointer' : ''}`}
                                     >
+                                        {selectMode && (
+                                            <span className={`absolute top-3 left-3 z-10 w-7 h-7 rounded-xl flex items-center justify-center shadow ${isSelected ? 'bg-indigo-600 text-white' : 'bg-white/90 text-slate-600'}`}>
+                                                {isSelected ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
+                                            </span>
+                                        )}
                                         {isImg && mediaUrl ? (
                                             <img src={mediaUrl} alt={file.file_name} className="w-full h-full object-cover" loading="lazy" decoding="async" />
                                         ) : isVideo && mediaUrl ? (
@@ -1389,7 +1648,23 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
                             </div>
                         </div>
 
-                        <div className="flex-1 flex items-center justify-center relative my-4 min-h-0" onClick={e => e.stopPropagation()}>
+                        <div
+                            className="flex-1 flex items-center justify-center relative my-4 min-h-0"
+                            onClick={e => e.stopPropagation()}
+                            onTouchStart={e => { touchStartXRef.current = e.touches?.[0]?.clientX ?? null; }}
+                            onTouchEnd={e => {
+                                const startX = touchStartXRef.current;
+                                const endX = e.changedTouches?.[0]?.clientX ?? null;
+                                touchStartXRef.current = null;
+                                if (startX === null || endX === null) return;
+                                const delta = endX - startX;
+                                if (delta <= -45 && lightboxIndex < visibleFiles.length - 1) {
+                                    setLightboxIndex(lightboxIndex + 1);
+                                } else if (delta >= 45 && lightboxIndex > 0) {
+                                    setLightboxIndex(lightboxIndex - 1);
+                                }
+                            }}
+                        >
                             {lightboxIndex > 0 && (
                                 <button
                                     type="button"
@@ -1502,6 +1777,72 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
                             {renewingPersonal
                                 ? 'Waiting for M-Pesa confirmation...'
                                 : `Pay ${fmt(renewPlan === 'starter_100gb' ? (renewCycle === 'annual' ? 3000 : 300) : (renewCycle === 'annual' ? 1500 : 150))} with M-Pesa`}
+                        </button>
+                    </form>
+                </div>
+            )}
+
+            {/* Personal Vault Settings Modal (Rename Album + Set / Change / Remove PIN) */}
+            {settingsOpen && (
+                <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => !savingSettings && setSettingsOpen(false)}>
+                    <form
+                        onSubmit={handleSavePersonalSettings}
+                        onClick={e => e.stopPropagation()}
+                        className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 space-y-4 shadow-2xl"
+                    >
+                        <div className="flex items-center justify-between">
+                            <div>
+                                <p className="text-[10px] font-black uppercase tracking-widest text-indigo-600">Personal Vault Settings</p>
+                                <h3 className="text-lg font-black text-slate-900 dark:text-white">Album Name &amp; Privacy PIN</h3>
+                            </div>
+                            <button type="button" onClick={() => !savingSettings && setSettingsOpen(false)} className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500">
+                                <X className="w-4 h-4" />
+                            </button>
+                        </div>
+
+                        <div className="space-y-1">
+                            <label className="text-[11px] font-bold text-slate-500">Album Name</label>
+                            <input
+                                type="text"
+                                required
+                                maxLength={80}
+                                value={settingsAlbumName}
+                                onChange={e => setSettingsAlbumName(e.target.value)}
+                                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm outline-none focus:border-indigo-500"
+                            />
+                        </div>
+
+                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+                            <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={settingsChangePin}
+                                    onChange={e => setSettingsChangePin(e.target.checked)}
+                                    className="rounded"
+                                />
+                                Set, change, or remove Vault PIN
+                            </label>
+                            {settingsChangePin && (
+                                <div className="space-y-1">
+                                    <input
+                                        type="text"
+                                        maxLength={12}
+                                        placeholder="New 4-digit PIN (leave blank to remove PIN)"
+                                        value={settingsNewPin}
+                                        onChange={e => setSettingsNewPin(e.target.value)}
+                                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-mono tracking-widest outline-none focus:border-indigo-500"
+                                    />
+                                    <p className="text-[11px] text-slate-400">Applies to all albums in your Personal Memory Vault.</p>
+                                </div>
+                            )}
+                        </div>
+
+                        <button
+                            type="submit"
+                            disabled={savingSettings}
+                            className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider disabled:opacity-50"
+                        >
+                            {savingSettings ? 'Saving...' : 'Save Vault Settings'}
                         </button>
                     </form>
                 </div>

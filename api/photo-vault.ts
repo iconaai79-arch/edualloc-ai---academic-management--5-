@@ -1283,6 +1283,106 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
 
         // -------------------------------------------------------------------
+        // POST: Personal Memory Vault — Update Album Name & Vault PIN
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'personal_update_settings') {
+            const { slug, pin = '', albumName, newPin } = req.body || {};
+            if (!slug) return res.status(400).json({ error: 'slug is required' });
+            const fRes = await pool.query(
+                `SELECT * FROM public.photo_vault_folders WHERE share_slug = $1 AND folder_type = 'personal_vault' LIMIT 1`,
+                [String(slug).trim()]
+            );
+            const folder = fRes.rows[0];
+            if (!folder) return res.status(404).json({ error: 'Personal vault not found.' });
+            if (folder.access_pin && folder.access_pin !== String(pin || '').trim()) {
+                return res.status(403).json({ error: 'Invalid vault PIN.' });
+            }
+
+            let updatedName = folder.name;
+            if (typeof albumName === 'string' && albumName.trim()) {
+                updatedName = albumName.trim().slice(0, 80);
+                await pool.query(
+                    `UPDATE public.photo_vault_folders SET name = $1, updated_at = NOW() WHERE id = $2`,
+                    [updatedName, folder.id]
+                );
+            }
+
+            let hasPin = Boolean(folder.access_pin);
+            if (typeof newPin === 'string') {
+                const cleanNewPin = newPin.trim().slice(0, 12) || null;
+                await pool.query(
+                    `UPDATE public.photo_vault_folders SET access_pin = $1, updated_at = NOW()
+                     WHERE photographer_id = $2 AND folder_type = 'personal_vault'`,
+                    [cleanNewPin, folder.photographer_id]
+                );
+                hasPin = Boolean(cleanNewPin);
+            }
+
+            return res.status(200).json({ ok: true, albumName: updatedName, hasPin });
+        }
+
+        // -------------------------------------------------------------------
+        // POST: Personal Memory Vault — Bulk Move or Delete Selected Files
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'personal_bulk_action') {
+            const { slug, pin = '', fileIds, operation, targetFolderId } = req.body || {};
+            const ids = Array.isArray(fileIds) ? fileIds.map((x: any) => String(x || '').trim()).filter(Boolean) : [];
+            if (!slug || !ids.length || !['delete', 'move'].includes(String(operation))) {
+                return res.status(400).json({ error: 'slug, fileIds, and valid operation (delete|move) are required' });
+            }
+            const fRes = await pool.query(
+                `SELECT * FROM public.photo_vault_folders WHERE share_slug = $1 AND folder_type = 'personal_vault' LIMIT 1`,
+                [String(slug).trim()]
+            );
+            const folder = fRes.rows[0];
+            if (!folder) return res.status(404).json({ error: 'Personal vault not found.' });
+            if (folder.access_pin && folder.access_pin !== String(pin || '').trim()) {
+                return res.status(403).json({ error: 'Invalid vault PIN.' });
+            }
+
+            if (operation === 'move') {
+                if (!targetFolderId) return res.status(400).json({ error: 'targetFolderId is required for move' });
+                const targetRes = await pool.query(
+                    `SELECT id FROM public.photo_vault_folders
+                     WHERE id = $1 AND photographer_id = $2 AND folder_type = 'personal_vault' LIMIT 1`,
+                    [String(targetFolderId).trim(), folder.photographer_id]
+                );
+                if (!targetRes.rows[0]) return res.status(404).json({ error: 'Target album not found.' });
+                const mv = await pool.query(
+                    `UPDATE public.photo_vault_files SET folder_id = $1
+                     WHERE folder_id = $2 AND id = ANY($3::uuid[])`,
+                    [targetRes.rows[0].id, folder.id, ids]
+                );
+                return res.status(200).json({ ok: true, affectedCount: mv.rowCount || 0 });
+            }
+
+            // Bulk delete + clean up unreferenced personal/ objects in R2/B2
+            const delRes = await pool.query(
+                `DELETE FROM public.photo_vault_files
+                 WHERE folder_id = $1 AND id = ANY($2::uuid[])
+                 RETURNING storage_provider, storage_key`,
+                [folder.id, ids]
+            );
+            const deletedRows = delRes.rows || [];
+            for (const row of deletedRows) {
+                if (row.storage_provider !== 'local_db' && String(row.storage_key || '').startsWith('personal/')) {
+                    const refCheck = await pool.query(
+                        `SELECT 1 FROM public.photo_vault_files WHERE storage_key = $1 LIMIT 1`,
+                        [row.storage_key]
+                    ).catch(() => ({ rows: [{ exists: 1 }] }));
+                    if (!refCheck.rows.length) {
+                        const cfgForFile = row.storage_provider === 's3' ? getVaultS3Config('b2_archive') : getVaultS3Config('r2_standard');
+                        if (cfgForFile) {
+                            const delUrl = signS3PresignedUrl(cfgForFile, 'DELETE', row.storage_key, 120);
+                            await fetch(delUrl, { method: 'DELETE' }).catch(() => null);
+                        }
+                    }
+                }
+            }
+            return res.status(200).json({ ok: true, affectedCount: deletedRows.length });
+        }
+
+        // -------------------------------------------------------------------
         // POST: Personal Memory Vault — Renew or Upgrade Plan via M-Pesa
         // -------------------------------------------------------------------
         if (req.method === 'POST' && action === 'personal_renew') {
