@@ -950,6 +950,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             return res.status(200).send(file.buffer);
         }
 
+        if (action === 'demo_download' && req.method === 'GET') {
+            const rawFile = String(req.query.file || '').trim();
+            const safeFile = path.basename(rawFile);
+            if (!safeFile || !/^[a-zA-Z0-9._-]+\.(jpg|jpeg|png|webp)$/i.test(safeFile)) {
+                return res.status(400).json({ error: 'Invalid demo photo filename.' });
+            }
+            const proto = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim();
+            const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'portal.eduai.co.ke').split(',')[0].trim();
+            const staticUrl = `${proto}://${host}/showcase/photos/${encodeURIComponent(safeFile)}`;
+            const up = await fetch(staticUrl);
+            if (!up.ok) return res.status(404).json({ error: 'Demo photo not found.' });
+            const buf = Buffer.from(await up.arrayBuffer());
+            res.setHeader('Content-Type', 'application/octet-stream');
+            res.setHeader('Content-Disposition', `attachment; filename="${safeFile}"`);
+            res.setHeader('X-Content-Type-Options', 'nosniff');
+            res.setHeader('Cache-Control', 'public, max-age=3600');
+            return res.status(200).send(buf);
+        }
+
         if (action === 'recover_links' && req.method === 'POST') {
             const cleanPhone = normalizePhone(req.body?.buyerPhone);
             if (!cleanPhone || cleanPhone.length < 10) return res.status(400).json({ error: 'Enter a valid phone number.' });

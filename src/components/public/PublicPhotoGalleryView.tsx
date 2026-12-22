@@ -241,19 +241,25 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
         if (!url || downloadingToken) return;
         setDownloadingToken(tokenKey);
         try {
-            const absUrl = url.startsWith('http') ? url : `${window.location.origin}${url.startsWith('/') ? '' : '/'}${url}`;
-            const isNative = Boolean((window as any).Capacitor?.isNativePlatform?.());
+            let resolvedUrl = url;
+            const demoMatch = String(url).match(/\/showcase\/photos\/([^/?#]+)$/i);
+            if (demoMatch?.[1]) {
+                resolvedUrl = `/api/photo-marketplace?action=demo_download&file=${encodeURIComponent(decodeURIComponent(demoMatch[1]))}`;
+            }
+            const absUrl = resolvedUrl.startsWith('http')
+                ? resolvedUrl
+                : `${window.location.origin}${resolvedUrl.startsWith('/') ? '' : '/'}${resolvedUrl}`;
+            const isNative = Boolean((window as any).Capacitor?.isNativePlatform?.()) || /\bwv\b/i.test(navigator.userAgent || '');
             const isMobile = isNative || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
 
-            // On Capacitor Android WebView: trigger native DownloadListener cleanly without navigating away
+            // On Capacitor Android WebView: use a hidden iframe so DownloadListener triggers DownloadManager
+            // without ever navigating the main WebView to an enlarged image
             if (isNative) {
-                const a = document.createElement('a');
-                a.href = absUrl;
-                a.download = fallbackName || 'event-photo.jpg';
-                a.style.display = 'none';
-                document.body.appendChild(a);
-                a.click();
-                a.remove();
+                const iframe = document.createElement('iframe');
+                iframe.style.display = 'none';
+                iframe.src = absUrl;
+                document.body.appendChild(iframe);
+                setTimeout(() => { try { iframe.remove(); } catch (_) {} }, 15_000);
                 return;
             }
 
