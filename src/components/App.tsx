@@ -210,6 +210,7 @@ const PublicPhotoGalleryView = safeLazy(() => import('./public/PublicPhotoGaller
 const PublicVaultGalleryView = safeLazy(() => import('./public/PublicVaultGalleryView').then((m: any) => ({ default: m?.PublicVaultGalleryView || m?.default || m })));
 const CloudVaultLandingPage = safeLazy(() => import('./public/CloudVaultLandingPage').then((m: any) => ({ default: m?.CloudVaultLandingPage || m?.default || m })));
 const PhotoStudioLoginPage = safeLazy(() => import('./public/PhotoStudioLoginPage').then((m: any) => ({ default: m?.PhotoStudioLoginPage || m?.default || m })));
+const MarketplaceLoginPage = safeLazy(() => import('./public/MarketplaceLoginPage').then((m: any) => ({ default: m?.MarketplaceLoginPage || m?.default || m })));
 const PhotographerDashboard = safeLazy(() => import('./photos/PhotographerDashboard').then((m: any) => ({ default: m?.PhotographerDashboard || m?.default || m })));
 const PublicEventRegistration = safeLazy(() => import('./events/PublicEventRegistration').then((m: any) => ({ default: m?.PublicEventRegistration || m?.default || m })));
 const PublicEventConfirmation = safeLazy(() => import('./events/PublicEventConfirmation').then((m: any) => ({ default: m?.PublicEventConfirmation || m?.default || m })));
@@ -9376,6 +9377,21 @@ NOTIFY pgrst, 'reload schema';
         );
     }
 
+    // ── EARLY ESCAPE: Dedicated Marketplace Direct Login Portal (?view=marketplace-login, /marketplace-login) ──
+    const isDirectMarketplaceLogin =
+        new URLSearchParams(window.location.search).get('view') === 'marketplace-login' ||
+        /^\/marketplace[-_]login\/?$/i.test(window.location.pathname);
+    if (isDirectMarketplaceLogin && !currentUser) {
+        return (
+            <Suspense fallback={<div className="min-h-screen bg-slate-950" />}>
+                <MarketplaceLoginPage
+                    onLoginSuccess={handleLoginSuccess}
+                    onBackToMarketplace={() => { window.location.href = `${window.location.origin}/?view=marketplace`; }}
+                />
+            </Suspense>
+        );
+    }
+
     // ── EARLY ESCAPE: Listfy Marketplace (bypass EduAI boot spinner and go straight to marketplace) ──
     const isDirectMarketplaceUrl =
         showMarketplace ||
@@ -9386,6 +9402,7 @@ NOTIFY pgrst, 'reload schema';
             <Suspense fallback={<div className="min-h-screen bg-[#F5F5F7]" />}>
                 <PropertyMarketplaceView
                     carListings={carListings}
+                    onBackToPortal={() => { window.location.href = `${window.location.origin}/?view=marketplace-login`; }}
                     onClientOnboarded={(newInst: any) => {
                         setInstitutions(prev => [newInst, ...(prev || [])]);
                     }}

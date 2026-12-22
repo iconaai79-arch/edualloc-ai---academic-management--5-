@@ -29,6 +29,12 @@ android {
             versionCode 3
             versionName "1.0.2"
         }
+        marketplace {
+            dimension "app"
+            applicationId "com.eduai.marketplace"
+            versionCode 1
+            versionName "1.0.0"
+        }
     }
 
     signingConfigs {

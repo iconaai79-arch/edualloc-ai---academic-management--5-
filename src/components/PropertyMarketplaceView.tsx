@@ -712,15 +712,22 @@ export const PropertyMarketplaceView: React.FC<PropertyMarketplaceViewProps> = (
                             <span>Register Account</span>
                         </button>
 
-                        {/* 1-Tap Mobile App Install Button in Top Bar */}
-                        <button
-                            onClick={handleInstallApp}
-                            className="bg-gradient-to-r from-[#FF6000] to-[#FF7A00] text-white px-3 py-1 rounded-full font-black text-[10px] uppercase tracking-wider flex items-center gap-1.5 shadow-sm hover:scale-105 active:scale-95 transition-all"
-                            title="Install EduAI Marketplace Android App"
-                        >
-                            <span>📱</span>
-                            <span>{isAppInstalled ? 'App Installed' : 'Install Android App'}</span>
-                        </button>
+                        {/* 1-Tap Android APK Download Button in Top Bar */}
+                        {!(typeof window !== 'undefined' && (
+                            Boolean((window as any).Capacitor?.isNativePlatform?.()) ||
+                            /\bwv\b/i.test(navigator.userAgent || '') ||
+                            document.referrer.startsWith('android-app://')
+                        )) && (
+                            <a
+                                href="/downloads/EduAI-Marketplace.apk"
+                                download="EduAI-Marketplace.apk"
+                                className="bg-gradient-to-r from-[#FF6000] to-[#FF7A00] text-white px-3 py-1 rounded-full font-black text-[10px] uppercase tracking-wider flex items-center gap-1.5 shadow-sm hover:scale-105 active:scale-95 transition-all"
+                                title="Download Listfy Marketplace Android App (.APK)"
+                            >
+                                <span>📱</span>
+                                <span>Download Android App (.APK)</span>
+                            </a>
+                        )}
 
                         <button 
                             onClick={() => setShowRfqModal(true)}
@@ -777,6 +784,14 @@ export const PropertyMarketplaceView: React.FC<PropertyMarketplaceViewProps> = (
 
                             {/* Mobile Actions */}
                             <div className="md:hidden flex items-center gap-1.5">
+                                {onBackToPortal && (
+                                    <button
+                                        onClick={onBackToPortal}
+                                        className="bg-slate-950/90 hover:bg-slate-900 text-amber-300 text-[10px] font-black uppercase px-2.5 py-1.5 rounded-lg shadow-sm"
+                                    >
+                                        Sign In
+                                    </button>
+                                )}
                                 <button
                                     onClick={() => setShowOnboardClientModal(true)}
                                     className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] font-black uppercase px-2.5 py-1.5 rounded-lg shadow-sm flex items-center gap-1"

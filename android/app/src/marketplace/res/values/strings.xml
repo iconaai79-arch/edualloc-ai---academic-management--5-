@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Listfy Marketplace</string>
+    <string name="title_activity_main">Listfy Marketplace</string>
+    <string name="package_name">com.eduai.marketplace</string>
+    <string name="custom_url_scheme">com.eduai.marketplace</string>
+</resources>
