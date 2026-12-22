@@ -1,5 +1,6 @@
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { NgoManagementSuite } from './ngo/NgoManagementSuite';
 import { 
     Users, 
     Home, 
@@ -821,71 +822,11 @@ export const CommunityManager: React.FC<CommunityManagerProps> = ({ currentInsti
     );
 
     const renderSocial = () => (
-        <div className="animate-fade-in space-y-8">
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6 mb-2">
-                <div>
-                    <h3 className="text-2xl font-black text-slate-800 dark:text-white uppercase tracking-tight flex items-center gap-3">
-                        <Heart className="w-8 h-8 text-red-500" />
-                        Foundation & Social Impact
-                    </h3>
-                    <p className="text-slate-500 font-medium text-sm mt-1">Beneficiary mapping, relief distribution, and project tracking.</p>
-                </div>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                {/* Active Projects */}
-                <div className="lg:col-span-2 space-y-6">
-                    <div className="bg-white dark:bg-slate-800 p-8 rounded-[3rem] border border-slate-100 dark:border-slate-700 shadow-sm">
-                        <h4 className="text-lg font-black mb-6 text-slate-800 dark:text-white uppercase tracking-tight">Active Relief Projects</h4>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                            {[
-                                { name: 'School Lunch Program', progress: 85, color: 'bg-indigo-600', beneficiaries: 1200 },
-                                { name: 'Health Awareness Camp', progress: 40, color: 'bg-green-600', beneficiaries: 350 },
-                                { name: 'Clean Water Initiative', progress: 65, color: 'bg-blue-600', beneficiaries: 890 },
-                            ].map((project, i) => (
-                                <div key={i} className="p-6 bg-slate-50 dark:bg-slate-900/50 rounded-[2rem] border border-slate-100 dark:border-slate-800">
-                                    <h5 className="font-black text-slate-800 dark:text-white uppercase tracking-tight mb-1">{project.name}</h5>
-                                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-4">{project.beneficiaries} Beneficiaries</p>
-                                    <div className="w-full h-3 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                                        <div className={`h-full ${project.color}`} style={{ width: `${project.progress}%` }}></div>
-                                    </div>
-                                    <div className="mt-3 flex justify-between items-center text-[10px] font-black uppercase text-slate-500">
-                                        <span>Progress</span>
-                                        <span>{project.progress}%</span>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                </div>
-
-                {/* Beneficiary Search */}
-                <div className="bg-white dark:bg-slate-800 p-8 rounded-[3rem] border border-slate-100 dark:border-slate-700 shadow-sm">
-                    <h4 className="text-lg font-black mb-6 text-slate-800 dark:text-white uppercase tracking-tight">Beneficiary Lookup</h4>
-                    <div className="relative mb-6">
-                        <Plus className="absolute right-4 top-1/2 -translate-y-1/2 w-5 h-5 text-indigo-500 cursor-pointer" />
-                        <input 
-                            placeholder="Enter Name or ID" 
-                            className="w-full p-4 bg-slate-50 dark:bg-slate-900 border-none rounded-2xl font-bold placeholder:text-slate-300"
-                        />
-                    </div>
-                    <div className="space-y-3">
-                        <p className="text-[9px] font-black uppercase text-slate-400 tracking-[0.2em] mb-4">Verified Beneficiaries</p>
-                        {users.slice(0, 4).map((user, i) => (
-                            <div key={i} className="flex items-center gap-3 p-3 hover:bg-slate-50 dark:hover:bg-slate-900 transition-all rounded-2xl border-b border-transparent">
-                                <div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center font-black text-xs">
-                                    {user.name.charAt(0)}
-                                </div>
-                                <div className="flex-1 overflow-hidden">
-                                    <p className="font-bold text-slate-800 dark:text-slate-200 text-sm truncate uppercase tracking-tight">{user.name}</p>
-                                    <p className="text-[9px] text-slate-400 font-black uppercase">Verified ID: {user.id.slice(0, 6)}</p>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            </div>
-        </div>
+        <NgoManagementSuite
+            institutionId={currentInstitution.id}
+            institutionName={currentInstitution.name}
+            currentUserName={currentUser?.name || 'Director'}
+        />
     );
 
     const render3DTotemElement = (isRootNode: boolean = true) => {
