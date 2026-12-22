@@ -145,7 +145,7 @@ export async function getSmsCandidates(pool: any): Promise<any[]> {
             provider: 'Zettatel',
             apiKey: envZettaUser,
             apiSecret: envZettaPass,
-            fromNumber: process.env.ZETTATEL_SENDER_ID || process.env.SMS_SENDER_ID || 'EDUAI',
+            fromNumber: process.env.ZETTATEL_SENDER_ID || process.env.SMS_SENDER_ID || 'ABMIS_SMS',
         }, 'Env Zettatel', 'Zettatel');
     }
 
@@ -177,7 +177,7 @@ export async function getSmsCandidates(pool: any): Promise<any[]> {
             baseUrl: process.env.SMS_BASE_URL || '',
             apiKey: envUser,
             apiSecret: envPass,
-            fromNumber: process.env.SMS_SENDER_ID || 'EduAI',
+            fromNumber: process.env.SMS_SENDER_ID || 'ABMIS_SMS',
         }, 'Env Generic SMS');
     }
 
@@ -340,41 +340,53 @@ async function dispatchSingleCandidate(
             baseUrl = 'https://sms.zettatel.com/smsapi/send';
         }
 
-        const params = new URLSearchParams({
-            userid: String(candidate.apiKey || candidate.api_key || candidate.username || candidate.userId || candidate.apikey || '').trim(),
-            password: String(candidate.apiSecret || candidate.api_secret || candidate.password || candidate.apisecret || '').trim(),
-            mobile,
-            msg: message,
-            senderid: String(candidate.fromNumber || candidate.senderId || prov).trim(),
-            msgType: 'text',
-            output: 'json',
-            sendMethod: 'quick',
-            duplicatecheck: 'true',
-        });
+        const rawSender = String(candidate.fromNumber || candidate.senderId || candidate.senderid || '').trim();
+        const initialSenderId = (!rawSender || ['EDUAI', 'ZETTATEL', 'ABMIS', 'DEFAULT'].includes(rawSender.toUpperCase()))
+            ? 'ABMIS_SMS'
+            : rawSender;
 
-        const method = String(candidate.method || 'GET').toUpperCase();
-        const resp = method === 'POST'
-            ? await fetchWithTimeout(baseUrl, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                body: params.toString(),
-            })
-            : await fetchWithTimeout(`${baseUrl}?${params.toString()}`, { method: 'GET' });
+        const sendZettaRequest = async (senderIdToUse: string) => {
+            const params = new URLSearchParams({
+                userid: String(candidate.apiKey || candidate.api_key || candidate.username || candidate.userId || candidate.apikey || '').trim(),
+                password: String(candidate.apiSecret || candidate.api_secret || candidate.password || candidate.apisecret || '').trim(),
+                mobile,
+                msg: message,
+                senderid: senderIdToUse,
+                msgType: 'text',
+                output: 'json',
+                sendMethod: 'quick',
+                duplicatecheck: 'true',
+            });
+            const method = String(candidate.method || 'GET').toUpperCase();
+            const r = method === 'POST'
+                ? await fetchWithTimeout(baseUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: params.toString(),
+                })
+                : await fetchWithTimeout(`${baseUrl}?${params.toString()}`, { method: 'GET' });
+            const t = await r.text().catch(() => '');
+            let p: any = null;
+            try { p = t ? JSON.parse(t) : null; } catch { /* non-JSON */ }
+            const gs = String(p?.status || p?.response?.status || '').toLowerCase();
+            const tl = t.toLowerCase();
+            const fb =
+                gs === 'error' ||
+                gs === 'failed' ||
+                gs === 'invalid' ||
+                (p?.statusCode && Number(p.statusCode) >= 400) ||
+                (!p && (tl.includes('error') || tl.includes('invalid') || tl.includes('failed')));
+            return { resp: r, text: t, parsed: p, failed: !r.ok || fb };
+        };
 
-        const text = await resp.text().catch(() => '');
-        let parsed: any = null;
-        try { parsed = text ? JSON.parse(text) : null; } catch { /* non-JSON */ }
+        let attempt = await sendZettaRequest(initialSenderId);
+        // Auto-retry with ABMIS_SMS if configured senderid was rejected by Zettatel
+        if (attempt.failed && initialSenderId !== 'ABMIS_SMS' && `${attempt.parsed?.reason || ''} ${attempt.text}`.toLowerCase().includes('senderid')) {
+            attempt = await sendZettaRequest('ABMIS_SMS');
+        }
 
-        const gatewayStatus = String(parsed?.status || parsed?.response?.status || '').toLowerCase();
-        const textLower = text.toLowerCase();
-        const failedBody =
-            gatewayStatus === 'error' ||
-            gatewayStatus === 'failed' ||
-            gatewayStatus === 'invalid' ||
-            (parsed?.statusCode && Number(parsed.statusCode) >= 400) ||
-            (!parsed && (textLower.includes('error') || textLower.includes('invalid') || textLower.includes('failed')));
-
-        if (!resp.ok || failedBody) {
+        const { resp, text, parsed, failed } = attempt;
+        if (failed) {
             return {
                 ok: false,
                 provider: prov,
