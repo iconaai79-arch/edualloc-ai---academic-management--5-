@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
-    Cloud, ShieldCheck, Smartphone, Heart, Lock, Archive, Zap, Check, ArrowRight, Camera, HardDrive, Wallet,
+    Cloud, ShieldCheck, Smartphone, Heart, Lock, Archive, Zap, Check, ArrowRight, Camera, HardDrive, Wallet, Search,
 } from 'lucide-react';
+import { photoVaultService } from '../../services/photoVaultService';
 
 interface PlanRow {
     id: string;
@@ -32,6 +33,39 @@ interface Props {
 export const CloudVaultLandingPage: React.FC<Props> = ({ onRegister, onLogin }) => {
     const [plans, setPlans] = useState<PlanRow[]>(FALLBACK_PLANS);
     const [cycle, setCycle] = useState<'monthly' | 'annual'>('monthly');
+    const [lookupPhone, setLookupPhone] = useState('');
+    const [lookupPin, setLookupPin] = useState('');
+    const [lookupNeedsPin, setLookupNeedsPin] = useState(false);
+    const [lookupLoading, setLookupLoading] = useState(false);
+    const [lookupError, setLookupError] = useState<string | null>(null);
+    const [lookupAlbums, setLookupAlbums] = useState<Array<{ id: string; name: string; share_slug: string; file_count: number; created_at: string }>>([]);
+    const [lookupOwner, setLookupOwner] = useState<string | null>(null);
+
+    const handleFindPersonalVault = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!lookupPhone.trim()) return;
+        setLookupLoading(true);
+        setLookupError(null);
+        try {
+            const res = await photoVaultService.lookupPersonalVault(lookupPhone.trim(), lookupPin.trim());
+            if (res.requiresPin) {
+                setLookupNeedsPin(true);
+                setLookupOwner(res.ownerName || null);
+                setLookupAlbums([]);
+                return;
+            }
+            setLookupNeedsPin(false);
+            setLookupOwner(res.ownerName || null);
+            setLookupAlbums(res.albums || []);
+            if (res.albums?.length === 1) {
+                window.location.href = `${window.location.origin}/vault/${encodeURIComponent(res.albums[0].share_slug)}`;
+            }
+        } catch (err: any) {
+            setLookupError(err?.message || 'Could not find a Personal Memory Vault for that phone number.');
+        } finally {
+            setLookupLoading(false);
+        }
+    };
 
     useEffect(() => {
         document.title = 'Studio Cloud Vault — 100 GB for KES 300/mo | EduAI Photos';
@@ -72,6 +106,7 @@ export const CloudVaultLandingPage: React.FC<Props> = ({ onRegister, onLogin }) 
                     <span className="font-black tracking-tight">Studio Cloud Vault</span>
                 </div>
                 <div className="flex items-center gap-2">
+                    <a href="#find-vault" className="hidden sm:inline-block px-3 py-2 rounded-xl text-xs font-black uppercase text-emerald-300 hover:text-emerald-200">My Personal Vault</a>
                     <button onClick={login} className="px-4 py-2 rounded-xl text-xs font-black uppercase text-slate-300 hover:text-white">Login</button>
                     <button onClick={register} className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-xs font-black uppercase">Get Started</button>
                 </div>
@@ -205,6 +240,78 @@ export const CloudVaultLandingPage: React.FC<Props> = ({ onRegister, onLogin }) 
                             </div>
                         );
                     })}
+                </div>
+            </section>
+
+            {/* Find / Recover Personal Memory Vault (for clients who lost their phone or SMS link) */}
+            <section id="find-vault" className="max-w-6xl mx-auto px-4 sm:px-6 pb-16">
+                <div className="rounded-3xl bg-gradient-to-br from-emerald-950/60 via-slate-900 to-slate-900 border border-emerald-500/30 p-6 sm:p-8 space-y-5">
+                    <div className="space-y-1.5">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-black uppercase tracking-widest">
+                            <Cloud className="w-3 h-3" /> Personal Memory Vault · KES 150/mo
+                        </span>
+                        <h2 className="text-xl sm:text-2xl font-black">Lost your link or switched phones? Open your Personal Vault</h2>
+                        <p className="text-xs sm:text-sm text-slate-300 max-w-2xl">
+                            Enter the M-Pesa phone number you used to activate your 40 GB or 100 GB Personal Memory Vault to access all your backed-up photos and albums.
+                        </p>
+                    </div>
+                    <form onSubmit={handleFindPersonalVault} className="flex flex-wrap items-center gap-2.5">
+                        <input
+                            type="tel"
+                            required
+                            placeholder="M-Pesa Phone (e.g. 0712 345 678)"
+                            value={lookupPhone}
+                            onChange={e => { setLookupPhone(e.target.value); setLookupNeedsPin(false); setLookupError(null); }}
+                            className="flex-1 min-w-[220px] px-4 py-3 rounded-xl bg-slate-950 border border-white/15 text-sm text-white placeholder:text-slate-500 outline-none focus:border-emerald-400"
+                        />
+                        {lookupNeedsPin && (
+                            <input
+                                type="password"
+                                required
+                                autoFocus
+                                placeholder="Enter Vault PIN"
+                                value={lookupPin}
+                                onChange={e => setLookupPin(e.target.value)}
+                                className="w-44 px-4 py-3 rounded-xl bg-slate-950 border border-emerald-400/60 text-sm font-mono tracking-widest text-white placeholder:text-slate-500 outline-none"
+                            />
+                        )}
+                        <button
+                            type="submit"
+                            disabled={lookupLoading}
+                            className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase tracking-wider disabled:opacity-50"
+                        >
+                            <Search className="w-4 h-4" />
+                            {lookupLoading ? 'Searching...' : lookupNeedsPin ? 'Unlock My Vault' : 'Find My Vault'}
+                        </button>
+                    </form>
+                    {lookupError && (
+                        <p className="text-xs font-bold text-rose-400">{lookupError}</p>
+                    )}
+                    {lookupNeedsPin && !lookupError && (
+                        <p className="text-xs font-bold text-emerald-300">
+                            Vault found{lookupOwner ? ` for ${lookupOwner}` : ''}! Enter your PIN above to open it.
+                        </p>
+                    )}
+                    {lookupAlbums.length > 1 && (
+                        <div className="pt-2 space-y-2">
+                            <p className="text-xs font-bold text-emerald-300">Found {lookupAlbums.length} albums{lookupOwner ? ` for ${lookupOwner}` : ''}:</p>
+                            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                                {lookupAlbums.map(alb => (
+                                    <a
+                                        key={alb.id}
+                                        href={`/vault/${encodeURIComponent(alb.share_slug)}`}
+                                        className="p-3.5 rounded-2xl bg-slate-950/80 border border-white/10 hover:border-emerald-400/50 flex items-center justify-between gap-2 transition"
+                                    >
+                                        <div className="min-w-0">
+                                            <p className="text-xs font-black text-white truncate">{alb.name}</p>
+                                            <p className="text-[11px] text-slate-400">{alb.file_count} file{alb.file_count === 1 ? '' : 's'}</p>
+                                        </div>
+                                        <ArrowRight className="w-4 h-4 text-emerald-400 shrink-0" />
+                                    </a>
+                                ))}
+                            </div>
+                        </div>
+                    )}
                 </div>
             </section>
 

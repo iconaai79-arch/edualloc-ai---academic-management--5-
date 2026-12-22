@@ -609,7 +609,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     ),
             ]);
 
-            if (!sub || sub.status === 'suspended') {
+            const isPersonalVault = folder.folder_type === 'personal_vault';
+            const isSubSuspended = !sub || sub.status === 'suspended';
+            if (isSubSuspended && !isPersonalVault) {
                 return res.status(403).json({ error: 'This studio gallery is currently paused. Please contact your photographer.' });
             }
 
@@ -630,25 +632,39 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
             const files = filesRes.rows || [];
             const unlockFeeKes = Number(folder.unlock_fee_kes || 0);
-            const isPaymentUnlocked = unlockFeeKes <= 0 || Boolean(folder.is_payment_unlocked);
+            const isPaymentUnlocked = (unlockFeeKes <= 0 || Boolean(folder.is_payment_unlocked)) && !(isPersonalVault && isSubSuspended);
 
             let personalVaultStats: any = null;
-            if (folder.folder_type === 'personal_vault') {
-                const usageQ = await pool.query(
-                    `SELECT COALESCE(SUM(size_bytes), 0)::bigint AS used_bytes, COUNT(*)::int AS file_count
-                     FROM public.photo_vault_files WHERE photographer_id = $1`,
-                    [folder.photographer_id]
-                ).catch(() => ({ rows: [{ used_bytes: 0, file_count: 0 }] }));
+            let personalAlbums: any[] = [];
+            if (isPersonalVault) {
+                const [usageQ, albumsQ] = await Promise.all([
+                    pool.query(
+                        `SELECT COALESCE(SUM(size_bytes), 0)::bigint AS used_bytes, COUNT(*)::int AS file_count
+                         FROM public.photo_vault_files WHERE photographer_id = $1`,
+                        [folder.photographer_id]
+                    ).catch(() => ({ rows: [{ used_bytes: 0, file_count: 0 }] })),
+                    pool.query(
+                        `SELECT f.id, f.name, f.share_slug, f.created_at, COUNT(vf.id)::int AS file_count
+                         FROM public.photo_vault_folders f
+                         LEFT JOIN public.photo_vault_files vf ON vf.folder_id = f.id
+                         WHERE f.photographer_id = $1 AND f.folder_type = 'personal_vault'
+                         GROUP BY f.id
+                         ORDER BY f.created_at DESC`,
+                        [folder.photographer_id]
+                    ).catch(() => ({ rows: [] })),
+                ]);
                 const quotaGb = Number(sub?.quota_gb || 40);
                 personalVaultStats = {
                     quotaGb,
                     quotaBytes: Math.round(quotaGb * 1024 * 1024 * 1024),
                     usedBytes: Number(usageQ.rows?.[0]?.used_bytes || 0),
                     fileCount: Number(usageQ.rows?.[0]?.file_count || 0),
-                    status: sub?.status || 'active',
+                    status: isSubSuspended ? 'expired' : (sub?.status || 'active'),
+                    isExpired: isSubSuspended,
                     expiresAt: sub?.expires_at || null,
                     planName: sub?.plan_name || `${quotaGb} GB Personal Memory Vault`,
                 };
+                personalAlbums = albumsQ.rows || [];
             }
 
             res.setHeader('Cache-Control', 'private, max-age=15, stale-while-revalidate=60');
@@ -674,12 +690,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     selection_extra_paid_kes: Number(folder.selection_extra_paid_kes || 0),
                 },
                 personalVault: personalVaultStats,
+                personalAlbums,
                 files: files.map((f: any) => {
                     const cfgForFile = f.storage_provider === 's3' ? getVaultS3Config('b2_archive') : getVaultS3Config('r2_standard');
                     const localUrl = `/api/photo-vault?action=file_download&fileId=${encodeURIComponent(f.id)}&slug=${encodeURIComponent(slug)}`;
-                    // In Print/Album Selection Mode, always let the client view previews so they can pick photos for print,
-                    // while keeping full-res download_url locked until payment is unlocked.
-                    const canPreview = isPaymentUnlocked || Boolean(folder.selection_mode);
+                    // In Print/Album Selection Mode (or an expired Personal Vault awaiting renewal), let the client view previews
+                    // while keeping full-res download_url locked until payment/renewal is completed.
+                    const canPreview = isPaymentUnlocked || Boolean(folder.selection_mode) || isPersonalVault;
                     return {
                         ...f,
                         preview_url: canPreview
@@ -1152,8 +1169,117 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             if (folder.access_pin && folder.access_pin !== String(pin || '').trim()) {
                 return res.status(403).json({ error: 'Invalid vault PIN.' });
             }
-            await pool.query(`DELETE FROM public.photo_vault_files WHERE id = $1 AND folder_id = $2`, [fileId, folder.id]);
+            const fileRowRes = await pool.query(
+                `DELETE FROM public.photo_vault_files WHERE id = $1 AND folder_id = $2 RETURNING storage_provider, storage_key`,
+                [fileId, folder.id]
+            );
+            const deletedFile = fileRowRes.rows[0];
+            if (deletedFile && deletedFile.storage_provider !== 'local_db' && String(deletedFile.storage_key || '').startsWith('personal/')) {
+                const refCheck = await pool.query(
+                    `SELECT 1 FROM public.photo_vault_files WHERE storage_key = $1 LIMIT 1`,
+                    [deletedFile.storage_key]
+                ).catch(() => ({ rows: [{ exists: 1 }] }));
+                if (!refCheck.rows.length) {
+                    const cfgForFile = deletedFile.storage_provider === 's3' ? getVaultS3Config('b2_archive') : getVaultS3Config('r2_standard');
+                    if (cfgForFile) {
+                        const delUrl = signS3PresignedUrl(cfgForFile, 'DELETE', deletedFile.storage_key, 120);
+                        await fetch(delUrl, { method: 'DELETE' }).catch(() => null);
+                    }
+                }
+            }
             return res.status(200).json({ ok: true });
+        }
+
+        // -------------------------------------------------------------------
+        // POST: Personal Memory Vault — Create New Album inside Client Portal
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'personal_create_album') {
+            const { slug, pin = '', albumName } = req.body || {};
+            const cleanName = String(albumName || '').trim().slice(0, 80);
+            if (!slug || !cleanName) return res.status(400).json({ error: 'slug and albumName are required' });
+            const fRes = await pool.query(
+                `SELECT * FROM public.photo_vault_folders WHERE share_slug = $1 AND folder_type = 'personal_vault' LIMIT 1`,
+                [String(slug).trim()]
+            );
+            const folder = fRes.rows[0];
+            if (!folder) return res.status(404).json({ error: 'Personal vault not found.' });
+            if (folder.access_pin && folder.access_pin !== String(pin || '').trim()) {
+                return res.status(403).json({ error: 'Invalid vault PIN.' });
+            }
+            const sub = await getActiveVaultSubscription(pool, folder.photographer_id);
+            if (!sub || sub.status === 'suspended') {
+                return res.status(402).json({ error: 'Your Personal Memory Vault subscription has expired. Renew via M-Pesa first.' });
+            }
+            const newSlug = makeSlug(`${cleanName.slice(0, 20)}-vault`);
+            const ins = await pool.query(
+                `INSERT INTO public.photo_vault_folders
+                    (photographer_id, name, client_name, client_phone, folder_type, share_slug, access_pin, is_shared, unlock_fee_kes, is_payment_unlocked)
+                 VALUES ($1,$2,$3,$4,'personal_vault',$5,$6,TRUE,0,TRUE)
+                 RETURNING id, name, share_slug, created_at`,
+                [folder.photographer_id, cleanName, folder.client_name, folder.client_phone, newSlug, folder.access_pin || null]
+            );
+            return res.status(200).json({
+                album: { ...ins.rows[0], file_count: 0 },
+            });
+        }
+
+        // -------------------------------------------------------------------
+        // POST: Personal Memory Vault — Find / Recover My Vault by Phone + PIN
+        // -------------------------------------------------------------------
+        if (req.method === 'POST' && action === 'personal_vault_lookup') {
+            const { phone, pin = '' } = req.body || {};
+            const digits = String(phone || '').replace(/\D/g, '');
+            const phone9 = digits.length >= 9 ? digits.slice(-9) : digits;
+            if (phone9.length < 9) {
+                return res.status(400).json({ error: 'Enter the M-Pesa phone number you used to activate your Personal Vault.' });
+            }
+            const personalUserId = `personal_${phone9}`;
+            const ownerRes = await pool.query(
+                `SELECT id, display_name FROM public.photo_photographers WHERE user_id = $1 LIMIT 1`,
+                [personalUserId]
+            );
+            const owner = ownerRes.rows[0];
+            if (!owner) {
+                return res.status(404).json({ error: 'No Personal Memory Vault was found for this phone number.' });
+            }
+            const foldersRes = await pool.query(
+                `SELECT f.id, f.name, f.share_slug, f.access_pin, f.created_at, COUNT(vf.id)::int AS file_count
+                 FROM public.photo_vault_folders f
+                 LEFT JOIN public.photo_vault_files vf ON vf.folder_id = f.id
+                 WHERE f.photographer_id = $1 AND f.folder_type = 'personal_vault' AND f.is_shared = TRUE
+                 GROUP BY f.id
+                 ORDER BY f.created_at DESC`,
+                [owner.id]
+            );
+            const folders = foldersRes.rows || [];
+            if (!folders.length) {
+                return res.status(404).json({ error: 'No Personal Memory Vault albums were found for this phone number.' });
+            }
+            const expectedPin = folders.find((f: any) => f.access_pin)?.access_pin || null;
+            if (expectedPin) {
+                if (!String(pin || '').trim()) {
+                    return res.status(200).json({
+                        requiresPin: true,
+                        ownerName: owner.display_name,
+                        albumCount: folders.length,
+                        albums: [],
+                    });
+                }
+                if (expectedPin !== String(pin).trim()) {
+                    return res.status(403).json({ error: 'Incorrect vault PIN. Please try again.' });
+                }
+            }
+            return res.status(200).json({
+                requiresPin: false,
+                ownerName: owner.display_name,
+                albums: folders.map((f: any) => ({
+                    id: f.id,
+                    name: f.name,
+                    share_slug: f.share_slug,
+                    file_count: Number(f.file_count || 0),
+                    created_at: f.created_at,
+                })),
+            });
         }
 
         // -------------------------------------------------------------------

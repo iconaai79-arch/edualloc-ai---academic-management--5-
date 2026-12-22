@@ -566,6 +566,21 @@ export const photoVaultService = {
         return vaultPost<any>('personal_renew', params);
     },
 
+    async createPersonalAlbum(slug: string, pin: string, albumName: string): Promise<{
+        album: { id: string; name: string; share_slug: string; file_count: number; created_at: string };
+    }> {
+        return vaultPost<any>('personal_create_album', { slug, pin, albumName });
+    },
+
+    async lookupPersonalVault(phone: string, pin?: string): Promise<{
+        requiresPin: boolean;
+        ownerName?: string;
+        albumCount?: number;
+        albums: Array<{ id: string; name: string; share_slug: string; file_count: number; created_at: string }>;
+    }> {
+        return vaultPost<any>('personal_vault_lookup', { phone, pin: pin || '' });
+    },
+
     async testStorage(): Promise<{
         ok: boolean;
         hint?: string;
