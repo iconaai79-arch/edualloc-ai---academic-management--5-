@@ -96,21 +96,58 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
     const [failedUploadFiles, setFailedUploadFiles] = useState<File[]>([]);
     const [incomingSharedFiles, setIncomingSharedFiles] = useState<File[]>([]);
     const [sharedTargetEventId, setSharedTargetEventId] = useState<string>('');
-    const [alertsEnabled, setAlertsEnabled] = useState<boolean>(() =>
-        typeof Notification !== 'undefined' && Notification.permission === 'granted'
-    );
+    const [alertsEnabled, setAlertsEnabled] = useState<boolean>(() => {
+        if (typeof window === 'undefined') return false;
+        try {
+            if (localStorage.getItem('eduai_photo_alerts_enabled') === '1') return true;
+        } catch (_) {}
+        return typeof Notification !== 'undefined' && Notification.permission === 'granted';
+    });
     const lastKnownOrderCountRef = React.useRef<number | null>(null);
     const lastKnownJobCountRef = React.useRef<number | null>(null);
 
+    const playAlertChime = () => {
+        try {
+            const AudioCtx = (window as any).AudioContext || (window as any).webkitAudioContext;
+            if (!AudioCtx) return;
+            const ctx = new AudioCtx();
+            const now = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(880, now);
+            osc.frequency.setValueAtTime(1174.66, now + 0.11);
+            gain.gain.setValueAtTime(0.08, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.36);
+        } catch (_) {}
+    };
+
     const handleEnableAlerts = async () => {
+        if (alertsEnabled) {
+            setAlertsEnabled(false);
+            try { localStorage.setItem('eduai_photo_alerts_enabled', '0'); } catch (_) {}
+            flash('ok', 'Live studio alerts paused. Tap the bell anytime to re-enable.');
+            return;
+        }
+        // Android WebView / iOS without desktop Notification API: enable live in-app chime + vibration + banner alerts
         if (typeof Notification === 'undefined') {
-            flash('err', 'Push alerts are not supported on this browser.');
+            setAlertsEnabled(true);
+            try { localStorage.setItem('eduai_photo_alerts_enabled', '1'); } catch (_) {}
+            playAlertChime();
+            if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate([80, 40, 80]);
+            flash('ok', 'Live M-Pesa sale & job alerts enabled (sound + vibration).');
             return;
         }
         try {
             const perm = await Notification.requestPermission();
             if (perm === 'granted') {
                 setAlertsEnabled(true);
+                try { localStorage.setItem('eduai_photo_alerts_enabled', '1'); } catch (_) {}
+                playAlertChime();
                 flash('ok', 'Live M-Pesa sale & job alerts enabled!');
                 try {
                     new Notification('EduAI Photo Studio Alerts Active', {
@@ -119,10 +156,16 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                     });
                 } catch (_) {}
             } else {
-                flash('err', 'Notification permission was blocked. Enable it in browser/app settings.');
+                // Fall back gracefully to in-app live alerts even if browser notifications are denied
+                setAlertsEnabled(true);
+                try { localStorage.setItem('eduai_photo_alerts_enabled', '1'); } catch (_) {}
+                playAlertChime();
+                flash('ok', 'In-app M-Pesa sale & job alerts enabled (sound + banner).');
             }
         } catch {
-            flash('err', 'Could not enable alerts.');
+            setAlertsEnabled(true);
+            try { localStorage.setItem('eduai_photo_alerts_enabled', '1'); } catch (_) {}
+            flash('ok', 'In-app M-Pesa sale & job alerts enabled.');
         }
     };
 
@@ -147,6 +190,7 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                             const newest = paidNow[0];
                             const msg = `New M-Pesa sale: KES ${Number(newest?.photographerNet || newest?.grossAmount || 0).toLocaleString()} received!`;
                             flash('ok', msg);
+                            if (alertsEnabled) playAlertChime();
                             if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate([120, 60, 120]);
                             if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
                                 try {
@@ -167,6 +211,7 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                     if (lastKnownJobCountRef.current !== null && totalNow > lastKnownJobCountRef.current) {
                         const msg = 'You have a new studio shoot assignment or production handoff!';
                         flash('ok', msg);
+                        if (alertsEnabled) playAlertChime();
                         if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate([120, 60, 120]);
                         if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
                             try {
