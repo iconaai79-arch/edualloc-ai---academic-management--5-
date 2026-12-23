@@ -128,7 +128,7 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
         }
     };
 
-    // Personal Memory Vault: Back up photos/videos from phone with Wake-Lock, offline resume & duplicate skip
+    // Personal Memory Vault: Back up photos/videos from phone with parallel uploads, Wake-Lock, offline resume & duplicate skip
     const handlePersonalPhoneBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const picked = Array.from(e.target.files || []);
         e.target.value = '';
@@ -136,6 +136,11 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
         let uploaded = 0;
         let skipped = 0;
         let failed = 0;
+        let completed = 0;
+        let nextIdx = 0;
+        const isMobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+        const concurrency = Math.min(picked.length, isMobile ? 2 : 3);
+
         let wakeLock: any = null;
         try {
             if (typeof navigator !== 'undefined' && (navigator as any).wakeLock?.request) {
@@ -145,40 +150,49 @@ export const PublicVaultGalleryView: React.FC<Props> = ({ slug }) => {
 
         setError(null);
         try {
-            for (let i = 0; i < picked.length; i++) {
-                const file = picked[i];
-                let ok = false;
-                for (let attempt = 1; attempt <= 3; attempt++) {
-                    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-                        setPersonalUploadStatus(`Offline — waiting for network (${i + 1}/${picked.length})...`);
-                        await new Promise<void>(resolve => {
-                            const done = () => { window.removeEventListener('online', done); clearTimeout(t); resolve(); };
-                            const t = setTimeout(done, 60_000);
-                            window.addEventListener('online', done);
-                        });
+            setPersonalUploadStatus(`Backing up ${picked.length} item(s) (${concurrency} parallel)...`);
+            const worker = async () => {
+                while (true) {
+                    const i = nextIdx++;
+                    if (i >= picked.length) break;
+                    const file = picked[i];
+                    for (let attempt = 1; attempt <= 3; attempt++) {
+                        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+                            setPersonalUploadStatus(`Offline — waiting for network (${uploaded}/${picked.length} backed up)...`);
+                            await new Promise<void>(resolve => {
+                                const done = () => { window.removeEventListener('online', done); clearTimeout(t); resolve(); };
+                                const t = setTimeout(done, 60_000);
+                                window.addEventListener('online', done);
+                            });
+                        }
+                        if (attempt > 1) {
+                            setPersonalUploadStatus(`Retrying ${file.name} (attempt ${attempt}/3)...`);
+                        }
+                        try {
+                            const res = await photoVaultService.uploadPersonalVaultFile(activeSlug, pinInput.trim(), file);
+                            if (res.duplicate) {
+                                skipped++;
+                            } else if (res.file) {
+                                setFiles(prev => [res.file, ...prev]);
+                                uploaded++;
+                            }
+                            break;
+                        } catch (err: any) {
+                            if (attempt === 3) {
+                                failed++;
+                                setError(err?.message || `Failed to back up ${file.name}`);
+                            } else {
+                                await new Promise(r => setTimeout(r, attempt * 1500));
+                            }
+                        }
                     }
-                    setPersonalUploadStatus(`Backing up ${i + 1} of ${picked.length}: ${file.name}...`);
-                    try {
-                        const res = await photoVaultService.uploadPersonalVaultFile(activeSlug, pinInput.trim(), file);
-                        if (res.duplicate) {
-                            skipped++;
-                        } else if (res.file) {
-                            setFiles(prev => [res.file, ...prev]);
-                            uploaded++;
-                        }
-                        ok = true;
-                        break;
-                    } catch (err: any) {
-                        if (attempt === 3) {
-                            failed++;
-                            setError(err?.message || `Failed to back up ${file.name}`);
-                        } else {
-                            await new Promise(r => setTimeout(r, attempt * 1500));
-                        }
+                    completed++;
+                    if (completed < picked.length) {
+                        setPersonalUploadStatus(`Backing up: ${completed}/${picked.length} done (${uploaded} new${skipped ? `, ${skipped} skipped` : ''})...`);
                     }
                 }
-                if (!ok) continue;
-            }
+            };
+            await Promise.all(Array.from({ length: concurrency }, () => worker()));
         } finally {
             try { await wakeLock?.release?.(); } catch (_) {}
             setPersonalUploadStatus(null);

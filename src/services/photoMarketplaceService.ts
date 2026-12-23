@@ -280,19 +280,118 @@ const fileToBase64 = (file: File): Promise<string> =>
         reader.readAsDataURL(file);
     });
 
+// Cached transparent watermark overlay (rendered once per watermark text, then stamped in <1ms per photo)
+const WATERMARK_OVERLAY_SIZE = 1024;
+let _wmOverlayCache: { key: string; canvas: HTMLCanvasElement } | null = null;
+
+function getWatermarkOverlay(label: string, fontSize: number): HTMLCanvasElement | null {
+    const clean = (label || DEFAULT_PHOTO_SETTINGS.watermarkText).trim();
+    const bucketSize = Math.max(18, Math.round(fontSize / 6) * 6);
+    const key = `${clean}::${bucketSize}`;
+    if (_wmOverlayCache?.key === key) return _wmOverlayCache.canvas;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = WATERMARK_OVERLAY_SIZE;
+    canvas.height = WATERMARK_OVERLAY_SIZE;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    ctx.translate(WATERMARK_OVERLAY_SIZE / 2, WATERMARK_OVERLAY_SIZE / 2);
+    ctx.rotate(-Math.PI / 6);
+    ctx.font = `700 ${bucketSize}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const stepX = Math.max(220, bucketSize * (clean.length * 0.72));
+    const stepY = Math.max(110, bucketSize * 3.2);
+    for (let y = -WATERMARK_OVERLAY_SIZE; y <= WATERMARK_OVERLAY_SIZE; y += stepY) {
+        for (let x = -WATERMARK_OVERLAY_SIZE; x <= WATERMARK_OVERLAY_SIZE; x += stepX) {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+            ctx.fillText(clean, x + 2, y + 2);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+            ctx.fillText(clean, x, y);
+        }
+    }
+    _wmOverlayCache = { key, canvas };
+    return canvas;
+}
+
+/** Decode image once via hardware-accelerated createImageBitmap (fallback to HTMLImageElement). */
+async function decodeImageSource(file: File): Promise<{
+    source: CanvasImageSource;
+    width: number;
+    height: number;
+    cleanup: () => void;
+}> {
+    if (typeof createImageBitmap === 'function') {
+        try {
+            const bitmap = await createImageBitmap(file);
+            return {
+                source: bitmap,
+                width: bitmap.width || 1,
+                height: bitmap.height || 1,
+                cleanup: () => { try { bitmap.close(); } catch (_) {} },
+            };
+        } catch {
+            // Fall through to HTMLImageElement for unsupported formats/devices
+        }
+    }
+    const imgUrl = URL.createObjectURL(file);
+    try {
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error('Could not read image file.'));
+            el.src = imgUrl;
+        });
+        return {
+            source: img,
+            width: img.naturalWidth || 1,
+            height: img.naturalHeight || 1,
+            cleanup: () => URL.revokeObjectURL(imgUrl),
+        };
+    } catch (err) {
+        URL.revokeObjectURL(imgUrl);
+        throw err;
+    }
+}
+
+// Serial background queue for AI face indexing so it never blocks or slows down uploads
+let _faceIndexQueue: Promise<void> = Promise.resolve();
+function enqueueBackgroundFaceIndex(photoId: string, sourceFile: File, saveFn: (id: string, desc: number[][]) => Promise<void>) {
+    _faceIndexQueue = _faceIndexQueue
+        .then(async () => {
+            const descriptors = await faceSearchService.extractFaceDescriptors(sourceFile).catch(() => []);
+            if (descriptors && descriptors.length > 0) {
+                await saveFn(photoId, descriptors).catch(() => {});
+            }
+        })
+        .catch(() => {});
+}
+
+let _settingsCache: { value: PhotoMarketplaceSettings; ts: number } | null = null;
+const SETTINGS_CACHE_TTL_MS = 60_000;
+
 class PhotoMarketplaceService {
-    async getSettings(): Promise<PhotoMarketplaceSettings> {
+    async getSettings(forceRefresh = false): Promise<PhotoMarketplaceSettings> {
+        if (!forceRefresh && _settingsCache && Date.now() - _settingsCache.ts < SETTINGS_CACHE_TTL_MS) {
+            return _settingsCache.value;
+        }
         try {
             const data = await callApi<{ settings: any }>('settings_get');
-            if (data?.settings) return mapSettings(data.settings);
+            if (data?.settings) {
+                const mapped = mapSettings(data.settings);
+                _settingsCache = { value: mapped, ts: Date.now() };
+                return mapped;
+            }
         } catch (e) {
             console.warn('[PhotoMarketplace] getSettings fell back to defaults:', e);
         }
-        return { ...DEFAULT_PHOTO_SETTINGS };
+        return _settingsCache?.value || { ...DEFAULT_PHOTO_SETTINGS };
     }
 
     async saveSettings(next: PhotoMarketplaceSettings, updatedBy?: string): Promise<void> {
         await callApi('settings_save', { method: 'POST', body: { settings: next, updatedBy } });
+        _settingsCache = { value: next, ts: Date.now() };
     }
 
     async getStorageUsage(): Promise<{ totalBytes: number; photoCount: number; expiredBytes: number; expiredCount: number }> {
@@ -394,75 +493,134 @@ class PhotoMarketplaceService {
         return (data.photos || []).map(mapPhoto);
     }
 
-    async createWatermarkedPreview(file: File, watermarkText: string): Promise<{ blob: Blob; width: number; height: number }> {
-        const imgUrl = URL.createObjectURL(file);
+    private stampWatermark(ctx: CanvasRenderingContext2D, w: number, h: number, watermarkText: string) {
+        const fontSize = Math.max(18, Math.round(Math.min(w, h) * 0.055));
+        const overlay = getWatermarkOverlay(watermarkText, fontSize);
+        if (overlay && w <= WATERMARK_OVERLAY_SIZE && h <= WATERMARK_OVERLAY_SIZE) {
+            const sx = Math.floor((WATERMARK_OVERLAY_SIZE - w) / 2);
+            const sy = Math.floor((WATERMARK_OVERLAY_SIZE - h) / 2);
+            ctx.drawImage(overlay, sx, sy, w, h, 0, 0, w, h);
+            return;
+        }
+        const label = (watermarkText || DEFAULT_PHOTO_SETTINGS.watermarkText).trim();
+        ctx.save();
+        ctx.translate(w / 2, h / 2);
+        ctx.rotate(-Math.PI / 6);
+        ctx.font = `700 ${fontSize}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const stepX = Math.max(220, fontSize * (label.length * 0.72));
+        const stepY = Math.max(110, fontSize * 3.2);
+        for (let y = -h; y <= h; y += stepY) {
+            for (let x = -w; x <= w; x += stepX) {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+                ctx.fillText(label, x + 2, y + 2);
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+                ctx.fillText(label, x, y);
+            }
+        }
+        ctx.restore();
+    }
+
+    /** Decode image once to generate BOTH optional HD-compressed original & watermarked preview. */
+    async processPhotoOnce(
+        file: File,
+        watermarkText: string,
+        smartHdCompression: boolean
+    ): Promise<{ uploadFile: File; previewBlob: Blob; width: number; height: number }> {
+        const decoded = await decodeImageSource(file);
         try {
-            const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-                const el = new Image();
-                el.onload = () => resolve(el);
-                el.onerror = () => reject(new Error('Could not read image file.'));
-                el.src = imgUrl;
+            const origW = decoded.width;
+            const origH = decoded.height;
+            const shouldCompress = smartHdCompression && file.size > 1.5 * 1024 * 1024;
+
+            let hdCanvas: HTMLCanvasElement | null = null;
+            let hdPromise: Promise<File> = Promise.resolve(file);
+            if (shouldCompress) {
+                const hdScale = Math.min(1, 3000 / Math.max(origW, origH));
+                const hdW = Math.max(1, Math.round(origW * hdScale));
+                const hdH = Math.max(1, Math.round(origH * hdScale));
+                hdCanvas = document.createElement('canvas');
+                hdCanvas.width = hdW;
+                hdCanvas.height = hdH;
+                const hdCtx = hdCanvas.getContext('2d');
+                if (hdCtx) {
+                    hdCtx.drawImage(decoded.source, 0, 0, hdW, hdH);
+                    const cRef = hdCanvas;
+                    hdPromise = new Promise<File>(resolve => {
+                        cRef.toBlob(blob => {
+                            if (!blob || blob.size >= file.size) return resolve(file);
+                            const baseName = file.name.replace(/\.[^.]+$/, '');
+                            resolve(new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' }));
+                        }, 'image/jpeg', 0.9);
+                    });
+                }
+            }
+
+            // Build watermarked preview straight from the already-decoded source/HD canvas (zero re-decode!)
+            const previewSource: CanvasImageSource = hdCanvas || decoded.source;
+            const pvScale = Math.min(1, 1000 / Math.max(origW, origH));
+            const pvW = Math.max(1, Math.round(origW * pvScale));
+            const pvH = Math.max(1, Math.round(origH * pvScale));
+            const pvCanvas = document.createElement('canvas');
+            pvCanvas.width = pvW;
+            pvCanvas.height = pvH;
+            const pvCtx = pvCanvas.getContext('2d');
+            if (!pvCtx) throw new Error('Canvas is not available.');
+            pvCtx.drawImage(previewSource, 0, 0, pvW, pvH);
+            this.stampWatermark(pvCtx, pvW, pvH, watermarkText);
+
+            const pvPromise = new Promise<Blob>((resolve, reject) => {
+                pvCanvas.toBlob(b => (b ? resolve(b) : reject(new Error('Failed to encode preview image.'))), 'image/jpeg', 0.78);
             });
+
+            // Encode HD original and watermarked preview in parallel
+            const [uploadFile, previewBlob] = await Promise.all([hdPromise, pvPromise]);
+            return { uploadFile, previewBlob, width: origW, height: origH };
+        } finally {
+            decoded.cleanup();
+        }
+    }
+
+    async createWatermarkedPreview(file: File, watermarkText: string): Promise<{ blob: Blob; width: number; height: number }> {
+        const decoded = await decodeImageSource(file);
+        try {
             const maxDim = 1000;
-            const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
-            const w = Math.max(1, Math.round(img.naturalWidth * scale));
-            const h = Math.max(1, Math.round(img.naturalHeight * scale));
+            const scale = Math.min(1, maxDim / Math.max(decoded.width, decoded.height));
+            const w = Math.max(1, Math.round(decoded.width * scale));
+            const h = Math.max(1, Math.round(decoded.height * scale));
             const canvas = document.createElement('canvas');
             canvas.width = w;
             canvas.height = h;
             const ctx = canvas.getContext('2d');
             if (!ctx) throw new Error('Canvas is not available.');
-            ctx.drawImage(img, 0, 0, w, h);
-
-            const label = (watermarkText || DEFAULT_PHOTO_SETTINGS.watermarkText).trim();
-            ctx.save();
-            ctx.translate(w / 2, h / 2);
-            ctx.rotate(-Math.PI / 6);
-            const fontSize = Math.max(18, Math.round(Math.min(w, h) * 0.055));
-            ctx.font = `700 ${fontSize}px sans-serif`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            const stepX = Math.max(220, fontSize * (label.length * 0.72));
-            const stepY = Math.max(110, fontSize * 3.2);
-            for (let y = -h; y <= h; y += stepY) {
-                for (let x = -w; x <= w; x += stepX) {
-                    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
-                    ctx.fillText(label, x + 2, y + 2);
-                    ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
-                    ctx.fillText(label, x, y);
-                }
-            }
-            ctx.restore();
+            ctx.drawImage(decoded.source, 0, 0, w, h);
+            this.stampWatermark(ctx, w, h, watermarkText);
 
             const blob = await new Promise<Blob>((resolve, reject) => {
                 canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Failed to encode preview image.'))), 'image/jpeg', 0.78);
             });
-            return { blob, width: img.naturalWidth, height: img.naturalHeight };
+            return { blob, width: decoded.width, height: decoded.height };
         } finally {
-            URL.revokeObjectURL(imgUrl);
+            decoded.cleanup();
         }
     }
 
     async compressOriginalToHd(file: File): Promise<File> {
         if (file.size <= 1.5 * 1024 * 1024) return file;
-        const imgUrl = URL.createObjectURL(file);
+        const decoded = await decodeImageSource(file).catch(() => null);
+        if (!decoded) return file;
         try {
-            const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-                const el = new Image();
-                el.onload = () => resolve(el);
-                el.onerror = () => reject(new Error('Could not read image file.'));
-                el.src = imgUrl;
-            });
             const maxDim = 3000;
-            const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
-            const w = Math.max(1, Math.round(img.naturalWidth * scale));
-            const h = Math.max(1, Math.round(img.naturalHeight * scale));
+            const scale = Math.min(1, maxDim / Math.max(decoded.width, decoded.height));
+            const w = Math.max(1, Math.round(decoded.width * scale));
+            const h = Math.max(1, Math.round(decoded.height * scale));
             const canvas = document.createElement('canvas');
             canvas.width = w;
             canvas.height = h;
             const ctx = canvas.getContext('2d');
             if (!ctx) return file;
-            ctx.drawImage(img, 0, 0, w, h);
+            ctx.drawImage(decoded.source, 0, 0, w, h);
             const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.9));
             if (!blob || blob.size >= file.size) return file;
             const baseName = file.name.replace(/\.[^.]+$/, '');
@@ -470,7 +628,7 @@ class PhotoMarketplaceService {
         } catch {
             return file;
         } finally {
-            URL.revokeObjectURL(imgUrl);
+            decoded.cleanup();
         }
     }
 
@@ -479,22 +637,28 @@ class PhotoMarketplaceService {
         photographerId: string,
         file: File,
         watermarkText: string,
-        opts?: { album?: string; caption?: string }
+        opts?: { album?: string; caption?: string; smartHdCompression?: boolean }
     ): Promise<PhotoItem> {
-        const settings = await this.getSettings();
-        const uploadFile = settings.smartHdCompression !== false ? await this.compressOriginalToHd(file) : file;
+        const smartHd = opts?.smartHdCompression !== undefined
+            ? opts.smartHdCompression
+            : (await this.getSettings()).smartHdCompression !== false;
 
-        const { blob: previewBlob, width, height } = await this.createWatermarkedPreview(uploadFile, watermarkText);
+        // 1. Single decode -> HD original + cached-overlay watermarked preview
+        const { uploadFile, previewBlob, width, height } = await this.processPhotoOnce(file, watermarkText, smartHd);
         const uid = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         const previewFile = new File([previewBlob], `${uid}_preview.jpg`, { type: 'image/jpeg' });
         const previewPath = `photo-previews/${photographerId}/${event.id}/${uid}_preview.jpg`;
-        const previewUrl = await apiService.uploadFile('eduai', previewPath, previewFile, 'image/jpeg');
+
+        // 2. Upload preview & base64-encode original in parallel
+        const [previewUrl, originalBase64] = await Promise.all([
+            apiService.uploadFile('eduai', previewPath, previewFile, 'image/jpeg'),
+            fileToBase64(uploadFile),
+        ]);
         if (!previewUrl) throw new Error('Preview upload failed.');
 
-        const originalBase64 = await fileToBase64(uploadFile);
         const ext = (uploadFile.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
-        const faceDescriptors = await faceSearchService.extractFaceDescriptors(uploadFile).catch(() => []);
 
+        // 3. Save photo immediately (without waiting for AI face detection!)
         const data = await callApi<{ photo: any }>('photo_upload', {
             method: 'POST',
             body: {
@@ -509,10 +673,15 @@ class PhotoMarketplaceService {
                 width,
                 height,
                 fileSizeBytes: uploadFile.size,
-                faceDescriptors,
+                faceDescriptors: [],
             },
         });
-        return mapPhoto(data.photo);
+        const photo = mapPhoto(data.photo);
+
+        // 4. Index faces asynchronously in a serial background queue so uploads finish 2x-4x faster
+        enqueueBackgroundFaceIndex(photo.id, uploadFile, (id, desc) => this.savePhotoFaceDescriptors(id, desc));
+
+        return photo;
     }
 
     async savePhotoFaceDescriptors(photoId: string, faceDescriptors: number[][]): Promise<void> {

@@ -508,8 +508,21 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
     const uploadBatchWithRetry = async (files: File[], targetEvent: PhotoEvent) => {
         if (!files.length || !photographer) return;
         const watermark = settings.watermarkText || DEFAULT_PHOTO_SETTINGS.watermarkText;
+        const smartHd = settings.smartHdCompression !== false;
         let uploaded = 0;
+        let completed = 0;
         const stillFailed: File[] = [];
+
+        // Concurrent worker pool: 3 parallel on desktop, 2 on mobile/WebView for smooth CPU/memory
+        const isMobile = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+        const concurrency = Math.min(files.length, isMobile ? 2 : 3);
+        let nextIdx = 0;
+
+        const updateBanner = (extra?: string) => {
+            setUploadProgress(
+                extra || `Fast-uploading ${Math.min(completed + 1, files.length)}–${Math.min(completed + concurrency, files.length)} of ${files.length} (${uploaded} done)...`
+            );
+        };
 
         // Acquire screen wake-lock on mobile phones so the screen does not sleep mid-upload
         let wakeLock: any = null;
@@ -520,42 +533,48 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
         } catch (_) {}
 
         try {
-            for (let i = 0; i < files.length; i++) {
-                const file = files[i];
-                let ok = false;
-                for (let attempt = 1; attempt <= 3; attempt++) {
-                    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-                        setUploadProgress(`Offline — waiting for network to auto-resume (${i + 1}/${files.length})...`);
-                        await waitForOnline();
-                    }
-                    setUploadProgress(
-                        attempt === 1
-                            ? `Watermarking & uploading ${i + 1} of ${files.length}...`
-                            : `Retrying ${i + 1} of ${files.length} (attempt ${attempt}/3)...`
-                    );
-                    try {
-                        const item = await photoMarketplaceService.uploadEventPhoto(
-                            targetEvent,
-                            photographer.id,
-                            file,
-                            watermark,
-                            { album: albumInput }
-                        );
-                        if (selectedEvent?.id === targetEvent.id) {
-                            setEventPhotos(prev => [...prev, item]);
+            updateBanner();
+            const worker = async () => {
+                while (true) {
+                    const i = nextIdx++;
+                    if (i >= files.length) break;
+                    const file = files[i];
+                    let ok = false;
+                    for (let attempt = 1; attempt <= 3; attempt++) {
+                        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+                            updateBanner(`Offline — waiting for network to auto-resume (${uploaded}/${files.length} done)...`);
+                            await waitForOnline();
                         }
-                        uploaded++;
-                        ok = true;
-                        break;
-                    } catch (err) {
-                        console.warn(`Upload attempt ${attempt} failed for ${file.name}:`, err);
-                        if (attempt < 3) {
-                            await new Promise(r => setTimeout(r, attempt * 1500));
+                        if (attempt > 1) {
+                            updateBanner(`Retrying photo ${i + 1} of ${files.length} (attempt ${attempt}/3)...`);
+                        }
+                        try {
+                            const item = await photoMarketplaceService.uploadEventPhoto(
+                                targetEvent,
+                                photographer.id,
+                                file,
+                                watermark,
+                                { album: albumInput, smartHdCompression: smartHd }
+                            );
+                            if (selectedEvent?.id === targetEvent.id) {
+                                setEventPhotos(prev => [...prev, item]);
+                            }
+                            uploaded++;
+                            ok = true;
+                            break;
+                        } catch (err) {
+                            console.warn(`Upload attempt ${attempt} failed for ${file.name}:`, err);
+                            if (attempt < 3) {
+                                await new Promise(r => setTimeout(r, attempt * 1500));
+                            }
                         }
                     }
+                    completed++;
+                    if (!ok) stillFailed.push(file);
+                    if (completed < files.length) updateBanner();
                 }
-                if (!ok) stillFailed.push(file);
-            }
+            };
+            await Promise.all(Array.from({ length: concurrency }, () => worker()));
         } finally {
             try { await wakeLock?.release?.(); } catch (_) {}
         }
@@ -565,7 +584,7 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
         photoMarketplaceService.getMyStorage(photographer.id).then(setMyStorage).catch(() => {});
         flash(
             stillFailed.length ? 'err' : 'ok',
-            `Uploaded ${uploaded} photo(s)${stillFailed.length ? `, ${stillFailed.length} failed (tap Retry Failed to resume)` : ''}.`
+            `Uploaded ${uploaded} photo(s)${stillFailed.length ? `, ${stillFailed.length} failed (tap Retry Failed to resume)` : ''}. Face search indexing runs silently in the background.`
         );
     };
 
