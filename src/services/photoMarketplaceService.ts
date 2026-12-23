@@ -648,37 +648,75 @@ class PhotoMarketplaceService {
         const uid = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         const previewFile = new File([previewBlob], `${uid}_preview.jpg`, { type: 'image/jpeg' });
         const previewPath = `photo-previews/${photographerId}/${event.id}/${uid}_preview.jpg`;
+        const ext = (uploadFile.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
 
-        // 2. Upload preview & base64-encode original in parallel
-        const [previewUrl, originalBase64] = await Promise.all([
+        // 2. Request presigned R2/B2 upload URL & upload tiny watermarked preview in parallel
+        const [presign, previewUrl] = await Promise.all([
+            callApi<{ mode: 'presigned_put' | 'base64'; uploadUrl?: string; originalPath?: string }>('photo_presign', {
+                method: 'POST',
+                body: {
+                    eventId: event.id,
+                    photographerId,
+                    originalExt: ext,
+                    fileSizeBytes: uploadFile.size,
+                },
+            }),
             apiService.uploadFile('eduai', previewPath, previewFile, 'image/jpeg'),
-            fileToBase64(uploadFile),
         ]);
         if (!previewUrl) throw new Error('Preview upload failed.');
 
-        const ext = (uploadFile.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+        let data: { photo: any };
+        if (presign.mode === 'presigned_put' && presign.uploadUrl && presign.originalPath) {
+            // 3a. Direct binary PUT to Cloudflare R2 / Backblaze B2 (zero Base64 bloat, zero serverless body cap!)
+            const putResp = await fetch(presign.uploadUrl, {
+                method: 'PUT',
+                body: uploadFile,
+            });
+            if (!putResp.ok) {
+                throw new Error(`Direct cloud upload failed (${putResp.status}). Please retry.`);
+            }
+            data = await callApi<{ photo: any }>('photo_upload', {
+                method: 'POST',
+                body: {
+                    eventId: event.id,
+                    photographerId,
+                    album: opts?.album,
+                    caption: opts?.caption,
+                    previewUrl,
+                    originalPath: presign.originalPath,
+                    originalContentType: uploadFile.type || 'image/jpeg',
+                    originalExt: ext,
+                    width,
+                    height,
+                    fileSizeBytes: uploadFile.size,
+                    faceDescriptors: [],
+                },
+            });
+        } else {
+            // 3b. Automatic fallback when R2/B2 env vars aren't configured
+            const originalBase64 = await fileToBase64(uploadFile);
+            data = await callApi<{ photo: any }>('photo_upload', {
+                method: 'POST',
+                body: {
+                    eventId: event.id,
+                    photographerId,
+                    album: opts?.album,
+                    caption: opts?.caption,
+                    previewUrl,
+                    originalBase64,
+                    originalContentType: uploadFile.type || 'image/jpeg',
+                    originalExt: ext,
+                    width,
+                    height,
+                    fileSizeBytes: uploadFile.size,
+                    faceDescriptors: [],
+                },
+            });
+        }
 
-        // 3. Save photo immediately (without waiting for AI face detection!)
-        const data = await callApi<{ photo: any }>('photo_upload', {
-            method: 'POST',
-            body: {
-                eventId: event.id,
-                photographerId,
-                album: opts?.album,
-                caption: opts?.caption,
-                previewUrl,
-                originalBase64,
-                originalContentType: uploadFile.type || 'image/jpeg',
-                originalExt: ext,
-                width,
-                height,
-                fileSizeBytes: uploadFile.size,
-                faceDescriptors: [],
-            },
-        });
         const photo = mapPhoto(data.photo);
 
-        // 4. Index faces asynchronously in a serial background queue so uploads finish 2x-4x faster
+        // 4. Index faces asynchronously in a serial background queue so uploads finish immediately
         enqueueBackgroundFaceIndex(photo.id, uploadFile, (id, desc) => this.savePhotoFaceDescriptors(id, desc));
 
         return photo;

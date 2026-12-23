@@ -486,6 +486,115 @@ const computePayoutFee = async (pool: any, amount: number): Promise<number> => {
 
 const getDiskOriginalsRoot = () => path.join(process.cwd(), 'storage', 'photo-originals');
 
+interface EventS3Config {
+    provider: 'r2' | 's3';
+    endpoint: string;
+    bucket: string;
+    region: string;
+    accessKeyId: string;
+    secretAccessKey: string;
+}
+
+const cleanEnvVal = (v?: string) => (v || '').trim().replace(/^['"]|['"]$/g, '');
+
+const getEventOriginalS3Config = (providerHint?: 'r2' | 's3'): EventS3Config | null => {
+    const r2Account = cleanEnvVal(process.env.R2_ACCOUNT_ID);
+    const r2Key = cleanEnvVal(process.env.R2_ACCESS_KEY_ID);
+    const r2Secret = cleanEnvVal(process.env.R2_SECRET_ACCESS_KEY);
+    const r2Bucket = cleanEnvVal(process.env.R2_VAULT_BUCKET || process.env.R2_BUCKET_NAME);
+    const r2Cfg: EventS3Config | null = (r2Account && r2Key && r2Secret && r2Bucket)
+        ? {
+            provider: 'r2',
+            endpoint: `https://${r2Account}.r2.cloudflarestorage.com`,
+            bucket: r2Bucket,
+            region: 'auto',
+            accessKeyId: r2Key,
+            secretAccessKey: r2Secret,
+        }
+        : null;
+
+    const s3Endpoint = cleanEnvVal(process.env.VAULT_S3_ENDPOINT).replace(/\/$/, '');
+    const s3Key = cleanEnvVal(process.env.VAULT_S3_ACCESS_KEY);
+    const s3Secret = cleanEnvVal(process.env.VAULT_S3_SECRET_KEY);
+    const s3Bucket = cleanEnvVal(process.env.VAULT_S3_BUCKET);
+    const b2Cfg: EventS3Config | null = (s3Endpoint && s3Key && s3Secret && s3Bucket)
+        ? {
+            provider: 's3',
+            endpoint: s3Endpoint,
+            bucket: s3Bucket,
+            region: cleanEnvVal(process.env.VAULT_S3_REGION) || 'us-east-1',
+            accessKeyId: s3Key,
+            secretAccessKey: s3Secret,
+        }
+        : null;
+
+    if (providerHint === 's3') return b2Cfg || r2Cfg;
+    // Prefer zero-egress Cloudflare R2 for public event originals (high read/download traffic)
+    return r2Cfg || b2Cfg;
+};
+
+const hmacSha256 = (key: Buffer | string, data: string) =>
+    crypto.createHmac('sha256', key).update(data, 'utf8').digest();
+
+const sha256HexStr = (data: string) =>
+    crypto.createHash('sha256').update(data, 'utf8').digest('hex');
+
+const encodeRfc3986 = (str: string) =>
+    encodeURIComponent(str).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+
+const signEventS3Url = (
+    cfg: EventS3Config,
+    method: 'PUT' | 'GET' | 'DELETE',
+    objectKey: string,
+    expiresSeconds = 900
+): string => {
+    const now = new Date();
+    const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
+    const dateStamp = amzDate.slice(0, 8);
+    const host = new URL(cfg.endpoint).host;
+    const encodedKey = objectKey.split('/').map(encodeRfc3986).join('/');
+    const canonicalUri = `/${encodeRfc3986(cfg.bucket)}/${encodedKey}`;
+    const credentialScope = `${dateStamp}/${cfg.region}/s3/aws4_request`;
+
+    const queryParams: [string, string][] = [
+        ['X-Amz-Algorithm', 'AWS4-HMAC-SHA256'],
+        ['X-Amz-Credential', `${cfg.accessKeyId}/${credentialScope}`],
+        ['X-Amz-Date', amzDate],
+        ['X-Amz-Expires', String(expiresSeconds)],
+        ['X-Amz-SignedHeaders', 'host'],
+    ];
+    const canonicalQuery = queryParams
+        .map(([k, v]): [string, string] => [encodeRfc3986(k), encodeRfc3986(v)])
+        .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0))
+        .map(([k, v]) => `${k}=${v}`)
+        .join('&');
+
+    const canonicalRequest = [
+        method,
+        canonicalUri,
+        canonicalQuery,
+        `host:${host}\n`,
+        'host',
+        'UNSIGNED-PAYLOAD',
+    ].join('\n');
+
+    const stringToSign = ['AWS4-HMAC-SHA256', amzDate, credentialScope, sha256HexStr(canonicalRequest)].join('\n');
+    const kDate = hmacSha256(`AWS4${cfg.secretAccessKey}`, dateStamp);
+    const kRegion = hmacSha256(kDate, cfg.region);
+    const kService = hmacSha256(kRegion, 's3');
+    const kSigning = hmacSha256(kService, 'aws4_request');
+    const signature = crypto.createHmac('sha256', kSigning).update(stringToSign, 'utf8').digest('hex');
+
+    return `${cfg.endpoint}${canonicalUri}?${canonicalQuery}&X-Amz-Signature=${signature}`;
+};
+
+const parseS3OriginalPath = (relPath: string): { provider: 'r2' | 's3'; key: string } | null => {
+    const raw = String(relPath || '').trim();
+    if (raw.startsWith('r2:')) return { provider: 'r2', key: raw.slice(3) };
+    if (raw.startsWith('s3:')) return { provider: 's3', key: raw.slice(3) };
+    return null;
+};
+
 const saveOriginalFile = async (pool: any, relPath: string, contentType: string, dataBase64: string, sizeBytes: number) => {
     const cleanRel = relPath.replace(/^[\\/]+/, '').replace(/\.\./g, '');
     try {
@@ -505,6 +614,24 @@ const saveOriginalFile = async (pool: any, relPath: string, contentType: string,
 };
 
 const readOriginalFile = async (pool: any, relPath: string): Promise<{ buffer: Buffer; contentType: string } | null> => {
+    // Support direct R2 / Backblaze B2 object keys prefixed with r2: or s3:
+    const s3Ref = parseS3OriginalPath(relPath);
+    if (s3Ref) {
+        const cfg = getEventOriginalS3Config(s3Ref.provider);
+        if (!cfg) return null;
+        try {
+            const getUrl = signEventS3Url(cfg, 'GET', s3Ref.key, 300);
+            const resp = await fetch(getUrl);
+            if (!resp.ok) return null;
+            const buf = Buffer.from(await resp.arrayBuffer());
+            const lowerKey = s3Ref.key.toLowerCase();
+            const contentType = lowerKey.endsWith('.png') ? 'image/png' : lowerKey.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+            return { buffer: buf, contentType };
+        } catch {
+            return null;
+        }
+    }
+
     const cleanRel = relPath.replace(/^[\\/]+/, '').replace(/\.\./g, '');
     try {
         const fullPath = path.join(getDiskOriginalsRoot(), cleanRel);
@@ -527,6 +654,17 @@ const readOriginalFile = async (pool: any, relPath: string): Promise<{ buffer: B
 };
 
 const deleteOriginalFile = async (pool: any, relPath: string) => {
+    const s3Ref = parseS3OriginalPath(relPath);
+    if (s3Ref) {
+        const cfg = getEventOriginalS3Config(s3Ref.provider);
+        if (cfg) {
+            try {
+                const delUrl = signEventS3Url(cfg, 'DELETE', s3Ref.key, 120);
+                await fetch(delUrl, { method: 'DELETE' }).catch(() => null);
+            } catch { /* ignore */ }
+        }
+        return;
+    }
     const cleanRel = relPath.replace(/^[\\/]+/, '').replace(/\.\./g, '');
     try {
         const fullPath = path.join(getDiskOriginalsRoot(), cleanRel);
@@ -1541,9 +1679,75 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             return res.status(200).json({ photos: r.rows });
         }
 
+        // Fast direct-to-R2/B2 presign for event photo originals (eliminates 33% Base64 bloat & serverless payload caps)
+        if (action === 'photo_presign' && req.method === 'POST') {
+            const { eventId, photographerId, originalExt = 'jpg', fileSizeBytes = 0 } = req.body || {};
+            if (!eventId || !photographerId) return res.status(400).json({ error: 'eventId and photographerId are required.' });
+
+            const gate = await requireStudioAccess(pool, getCaller(req).userId, photographerId, sc => {
+                if (!sc.allowedTabs.includes('events')) return 'Your staff role cannot upload event photos.';
+                if (sc.restrictToAssignedEvents && !sc.assignedEventIds.includes(eventId)) {
+                    return 'You are only permitted to upload photos to your assigned events.';
+                }
+                return null;
+            });
+            if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
+            const evOwnerRes = await pool.query(`SELECT photographer_id FROM public.photo_events WHERE id = $1 LIMIT 1`, [eventId]);
+            if (!evOwnerRes.rows[0] || String(evOwnerRes.rows[0].photographer_id) !== String(photographerId)) {
+                return res.status(403).json({ error: 'This event does not belong to your studio.' });
+            }
+
+            const s3Cfg = getEventOriginalS3Config();
+            if (!s3Cfg) {
+                return res.status(200).json({ mode: 'base64' });
+            }
+
+            const settingsRow = await getSettingsRow(pool);
+            const incomingBytes = Math.max(0, Number(fileSizeBytes || 0));
+
+            const pRes = await pool.query(`SELECT * FROM public.photo_photographers WHERE id = $1 LIMIT 1`, [photographerId]);
+            if (pRes.rows[0]) {
+                const pStorage = await computePhotographerStorageState(pool, pRes.rows[0], settingsRow);
+                if (pStorage.usedBytes + incomingBytes > pStorage.quotaBytes) {
+                    const usedGb = (pStorage.usedBytes / (1024 ** 3)).toFixed(2);
+                    return res.status(413).json({
+                        error: `Your ${pStorage.tier} storage limit (${pStorage.quotaGb} GB) is reached (${usedGb} GB used). Delete old events, wait for auto-cleanup, or increase sales / contact Super Admin for more space.`
+                    });
+                }
+            }
+
+            const quotaBytes = Math.max(1, Number(settingsRow.storage_quota_gb ?? 50)) * 1024 * 1024 * 1024;
+            const uRes = await pool.query(`SELECT COALESCE(SUM(COALESCE(file_size_bytes, 0)), 0)::BIGINT AS total FROM public.photo_items`);
+            if (Number(uRes.rows[0]?.total || 0) + incomingBytes > quotaBytes) {
+                return res.status(403).json({ error: `Photo Marketplace platform storage quota (${settingsRow.storage_quota_gb ?? 50} GB) reached.` });
+            }
+
+            const ext = String(originalExt || 'jpg').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'jpg';
+            const uid = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+            const objectKey = `event-originals/${photographerId}/${eventId}/${uid}.${ext}`;
+            const uploadUrl = signEventS3Url(s3Cfg, 'PUT', objectKey, 900);
+
+            return res.status(200).json({
+                mode: 'presigned_put',
+                uploadUrl,
+                originalPath: `${s3Cfg.provider}:${objectKey}`,
+                storageProvider: s3Cfg.provider,
+            });
+        }
+
         if (action === 'photo_upload' && req.method === 'POST') {
-            const { eventId, photographerId, album, caption, previewUrl, originalBase64, originalContentType, originalExt, width, height, fileSizeBytes, faceDescriptors } = req.body || {};
-            if (!eventId || !photographerId || !previewUrl || !originalBase64) return res.status(400).json({ error: 'Missing required photo upload fields.' });
+            const {
+                eventId, photographerId, album, caption, previewUrl,
+                originalPath: preUploadedPath, originalBase64, originalContentType,
+                originalExt, width, height, fileSizeBytes, faceDescriptors,
+            } = req.body || {};
+            const s3Ref = preUploadedPath ? parseS3OriginalPath(String(preUploadedPath)) : null;
+            if (!eventId || !photographerId || !previewUrl || (!s3Ref && !originalBase64)) {
+                return res.status(400).json({ error: 'Missing required photo upload fields.' });
+            }
+            if (s3Ref && !s3Ref.key.startsWith(`event-originals/${photographerId}/${eventId}/`)) {
+                return res.status(403).json({ error: 'Invalid pre-uploaded original path.' });
+            }
 
             const gate = await requireStudioAccess(pool, getCaller(req).userId, photographerId, sc => {
                 if (!sc.allowedTabs.includes('events')) return 'Your staff role cannot upload event photos.';
@@ -1559,39 +1763,44 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             }
 
             const settingsRow = await getSettingsRow(pool);
-            const incomingBytes = Number(fileSizeBytes || Math.ceil((originalBase64.length * 3) / 4));
+            const incomingBytes = Number(fileSizeBytes || (originalBase64 ? Math.ceil((originalBase64.length * 3) / 4) : 0));
 
-            // 1. Per-photographer dynamic / 3GB quota enforcement
-            const pRes = await pool.query(`SELECT * FROM public.photo_photographers WHERE id = $1 LIMIT 1`, [photographerId]);
-            if (pRes.rows[0]) {
-                const pStorage = await computePhotographerStorageState(pool, pRes.rows[0], settingsRow);
-                if (pStorage.usedBytes + incomingBytes > pStorage.quotaBytes) {
-                    const usedGb = (pStorage.usedBytes / (1024 ** 3)).toFixed(2);
-                    return res.status(413).json({
-                        error: `Your ${pStorage.tier} storage limit (${pStorage.quotaGb} GB) is reached (${usedGb} GB used). Delete old events, wait for auto-cleanup, or increase sales / contact Super Admin for more space.`
-                    });
+            let finalOriginalPath: string;
+            if (s3Ref) {
+                finalOriginalPath = `${s3Ref.provider}:${s3Ref.key}`;
+            } else {
+                // 1. Per-photographer dynamic / 3GB quota enforcement (for legacy Base64 uploads; presigned checked in photo_presign)
+                const pRes = await pool.query(`SELECT * FROM public.photo_photographers WHERE id = $1 LIMIT 1`, [photographerId]);
+                if (pRes.rows[0]) {
+                    const pStorage = await computePhotographerStorageState(pool, pRes.rows[0], settingsRow);
+                    if (pStorage.usedBytes + incomingBytes > pStorage.quotaBytes) {
+                        const usedGb = (pStorage.usedBytes / (1024 ** 3)).toFixed(2);
+                        return res.status(413).json({
+                            error: `Your ${pStorage.tier} storage limit (${pStorage.quotaGb} GB) is reached (${usedGb} GB used). Delete old events, wait for auto-cleanup, or increase sales / contact Super Admin for more space.`
+                        });
+                    }
                 }
-            }
 
-            // 2. Global platform storage quota enforcement
-            const quotaBytes = Math.max(1, Number(settingsRow.storage_quota_gb ?? 50)) * 1024 * 1024 * 1024;
-            const uRes = await pool.query(`SELECT COALESCE(SUM(COALESCE(file_size_bytes, 0)), 0)::BIGINT AS total FROM public.photo_items`);
-            const usedBytes = Number(uRes.rows[0]?.total || 0);
-            if (usedBytes + incomingBytes > quotaBytes) {
-                return res.status(403).json({ error: `Photo Marketplace platform storage quota (${settingsRow.storage_quota_gb ?? 50} GB) reached.` });
-            }
+                // 2. Global platform storage quota enforcement
+                const quotaBytes = Math.max(1, Number(settingsRow.storage_quota_gb ?? 50)) * 1024 * 1024 * 1024;
+                const uRes = await pool.query(`SELECT COALESCE(SUM(COALESCE(file_size_bytes, 0)), 0)::BIGINT AS total FROM public.photo_items`);
+                const usedBytes = Number(uRes.rows[0]?.total || 0);
+                if (usedBytes + incomingBytes > quotaBytes) {
+                    return res.status(403).json({ error: `Photo Marketplace platform storage quota (${settingsRow.storage_quota_gb ?? 50} GB) reached.` });
+                }
 
-            const ext = String(originalExt || 'jpg').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'jpg';
-            const uid = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-            const originalPath = `${photographerId}/${eventId}/${uid}.${ext}`;
-            await saveOriginalFile(pool, originalPath, originalContentType || 'image/jpeg', originalBase64, incomingBytes);
+                const ext = String(originalExt || 'jpg').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'jpg';
+                const uid = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+                finalOriginalPath = `${photographerId}/${eventId}/${uid}.${ext}`;
+                await saveOriginalFile(pool, finalOriginalPath, originalContentType || 'image/jpeg', originalBase64, incomingBytes);
+            }
 
             const descriptorsJson = JSON.stringify(Array.isArray(faceDescriptors) ? faceDescriptors.slice(0, 30) : []);
             const r = await pool.query(`
                 INSERT INTO public.photo_items (event_id, photographer_id, album, caption, preview_url, thumb_url, original_path, width, height, file_size_bytes, face_descriptors)
                 VALUES ($1,$2,$3,$4,$5,$5,$6,$7,$8,$9,$10::jsonb)
                 RETURNING *
-            `, [eventId, photographerId, album?.trim() || null, caption?.trim() || null, previewUrl, originalPath, width || null, height || null, incomingBytes, descriptorsJson]);
+            `, [eventId, photographerId, album?.trim() || null, caption?.trim() || null, previewUrl, finalOriginalPath, width || null, height || null, incomingBytes, descriptorsJson]);
 
             await pool.query(`UPDATE public.photo_events SET cover_photo_url = COALESCE(cover_photo_url, $2) WHERE id = $1`, [eventId, previewUrl]);
             return res.status(200).json({ photo: r.rows[0] });
