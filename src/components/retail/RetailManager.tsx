@@ -1000,7 +1000,7 @@ export function RetailManager(props: RetailManagerProps) {
                 {/* ──────────────────────────────────────────────────────────────
                     MAIN CONTENT VIEWPORT & SUBMODULE DISPLAY
                 ────────────────────────────────────────────────────────────── */}
-                <main className="flex-1 w-full min-w-0 animate-fade-in-up">
+                <main className="flex-1 w-full min-w-0">
                     
                     {/* View Header Bar (Breadcrumb & Quick Actions) */}
                     <div className="hidden lg:flex items-center justify-between pb-6 mb-6 border-b border-slate-200/80 dark:border-slate-800/80">

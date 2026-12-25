@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { apiService } from '../../services/apiService';
 import { generateLayawayPlanNumber, parseLayawayNum } from '../../utils/retailLayawayUtils';
 import { resolveRetailStoreKcbConfig } from '../../utils/retailKcbUtils';
@@ -1517,10 +1518,10 @@ export function DualModePOS({ institutionId, currentUser, isEducation, lockedSto
         );
     }
 
-    return (
+    const posContent = (
         <div className={
             isKioskMaximized
-                ? 'fixed inset-0 z-[200] bg-slate-100 dark:bg-slate-950 p-3 sm:p-5 flex flex-col gap-3 overflow-hidden'
+                ? 'fixed inset-0 z-[9990] w-screen h-screen bg-slate-100 dark:bg-slate-950 p-3 sm:p-5 flex flex-col gap-3 overflow-hidden'
                 : 'flex flex-col gap-4 w-full lg:h-[calc(100vh-11rem)] lg:min-h-[600px] xl:min-h-[650px] lg:overflow-hidden animate-in fade-in slide-in-from-bottom-8 duration-700'
         }>
 
@@ -1627,7 +1628,7 @@ export function DualModePOS({ institutionId, currentUser, isEducation, lockedSto
                 </button>
             </div>
 
-            <div className="flex flex-col lg:flex-row gap-6 lg:gap-8 w-full lg:h-full lg:overflow-hidden">
+            <div className="flex flex-col lg:flex-row gap-6 lg:gap-8 w-full flex-1 min-h-0 lg:overflow-hidden">
 
                 {/* Product Arena - Left Section */}
                 <div className={`flex-grow flex flex-col bg-white/60 dark:bg-slate-900/60 backdrop-blur-xl rounded-[3rem] shadow-sm border border-white dark:border-slate-800 overflow-hidden transition-all ${
@@ -3560,5 +3561,9 @@ export function DualModePOS({ institutionId, currentUser, isEducation, lockedSto
             )}
         </div>
     );
+
+    return isKioskMaximized && typeof document !== 'undefined'
+        ? createPortal(posContent, document.body)
+        : posContent;
 }
 
