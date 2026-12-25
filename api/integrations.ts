@@ -1165,6 +1165,178 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             console.log(`[Auth Bridge] Checking unauthenticated bypass for ${action}`);
 
             // For callbacks, payment initiation, WhatsApp operations, and system setup, allow bypass directly
+            const pickRecoveryUser = (rows: any[], instOverride?: string): any | null => {
+                if (!Array.isArray(rows) || rows.length === 0) return null;
+                const adminRoles = [
+                    'admin', 'super_admin', 'institution_admin', 'agency_admin', 'retail_admin', 'retail_agent',
+                    'owner', 'director', 'managing_director', 'manager', 'head_teacher', 'his_admin',
+                    'property_admin', 'cooperative_manager', 'carwash_admin', 'agrovet_admin', 'church_admin',
+                    'community_admin', 'campaign_admin', 'restaurant_admin', 'miller_admin', 'reseller', 'county_admin'
+                ];
+                const scored = [...rows].sort((a, b) => {
+                    const score = (u: any) => {
+                        let s = 0;
+                        const uInst = String(u?.institution_id || u?.institutionId || '');
+                        if (instOverride && instOverride !== 'SYSTEM' && instOverride !== 'GLOBAL' && uInst === instOverride) s += 50;
+                        const role = String(u?.role || '').toLowerCase();
+                        if (adminRoles.includes(role)) s += 20;
+                        if (u?.status !== 'suspended' && u?.status !== 'inactive') s += 5;
+                        return s;
+                    };
+                    return score(b) - score(a);
+                });
+                return scored[0] || null;
+            };
+
+            const findUserForRecovery = async (rawRecipient: string, method: string, instOverride?: string): Promise<any | null> => {
+                const cleanRecip = String(rawRecipient || '').trim();
+                if (!cleanRecip) return null;
+                const isPhone = method === 'phone';
+                const digits = cleanRecip.replace(/\D/g, '');
+                const last9 = digits.length >= 9 ? digits.slice(-9) : '';
+                const hasInst = Boolean(instOverride && instOverride !== 'SYSTEM' && instOverride !== 'GLOBAL');
+
+                // 1. Direct PostgreSQL lookup (handles camelCase columns, whitespace, duplicate phones, and institution email/phone fallback)
+                try {
+                    const pool = await getPgPool();
+                    if (pool) {
+                        const colRes = await pool.query(
+                            `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'users'`
+                        ).catch(() => null);
+                        const cols = new Set<string>((colRes?.rows || []).map((r: any) => String(r.column_name)));
+                        const conds: string[] = [];
+                        const vals: any[] = [];
+
+                        if (isPhone) {
+                            const phoneCols = ['phone_number', 'phoneNumber', 'phone'].filter(c => cols.size === 0 ? c === 'phone_number' : cols.has(c));
+                            if (last9 && phoneCols.length > 0) {
+                                phoneCols.forEach(c => {
+                                    vals.push(`%${last9}`);
+                                    conds.push(`regexp_replace(COALESCE("${c}"::text, ''), '[^0-9]', '', 'g') LIKE $${vals.length}`);
+                                });
+                            } else if (phoneCols.length > 0) {
+                                phoneCols.forEach(c => {
+                                    vals.push(cleanRecip);
+                                    conds.push(`TRIM(COALESCE("${c}"::text, '')) = $${vals.length}`);
+                                });
+                            }
+                        } else {
+                            vals.push(cleanRecip.toLowerCase());
+                            conds.push(`LOWER(TRIM(COALESCE(email, ''))) = $${vals.length}`);
+                        }
+
+                        if (conds.length > 0) {
+                            let sql = `SELECT * FROM public.users WHERE (${conds.join(' OR ')})`;
+                            if (hasInst) {
+                                const instConds: string[] = [];
+                                if (cols.size === 0 || cols.has('institution_id')) { vals.push(instOverride); instConds.push(`institution_id = $${vals.length}`); }
+                                if (cols.has('institutionId')) { vals.push(instOverride); instConds.push(`"institutionId" = $${vals.length}`); }
+                                if (instConds.length > 0) sql += ` AND (${instConds.join(' OR ')})`;
+                            }
+                            sql += ' LIMIT 10';
+                            const uRes = await pool.query(sql, vals).catch(() => null);
+                            if (uRes?.rows?.length) {
+                                return pickRecoveryUser(uRes.rows, instOverride);
+                            }
+                        }
+
+                        // Fallback: match via institution's official email or phone (matches api/records.ts login behavior)
+                        if (!hasInst && (cleanRecip.includes('@') || (isPhone && last9))) {
+                            const instColRes = await pool.query(
+                                `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'institutions'`
+                            ).catch(() => null);
+                            const instCols = new Set<string>((instColRes?.rows || []).map((r: any) => String(r.column_name)));
+                            let matchedInstIds: string[] = [];
+                            if (cleanRecip.includes('@') && (instCols.size === 0 || instCols.has('email'))) {
+                                const iRes = await pool.query(
+                                    `SELECT id FROM public.institutions WHERE LOWER(TRIM(COALESCE(email, ''))) = $1 LIMIT 5`,
+                                    [cleanRecip.toLowerCase()]
+                                ).catch(() => null);
+                                matchedInstIds = (iRes?.rows || []).map((r: any) => String(r.id)).filter(Boolean);
+                            } else if (isPhone && last9) {
+                                const iPhoneCols = ['phone_number', 'phoneNumber', 'phone'].filter(c => instCols.size === 0 ? c === 'phone_number' : instCols.has(c));
+                                if (iPhoneCols.length > 0) {
+                                    const iVals: any[] = [];
+                                    const iExprs = iPhoneCols.map(c => {
+                                        iVals.push(`%${last9}`);
+                                        return `regexp_replace(COALESCE("${c}"::text, ''), '[^0-9]', '', 'g') LIKE $${iVals.length}`;
+                                    });
+                                    const iRes = await pool.query(
+                                        `SELECT id FROM public.institutions WHERE ${iExprs.join(' OR ')} LIMIT 5`,
+                                        iVals
+                                    ).catch(() => null);
+                                    matchedInstIds = (iRes?.rows || []).map((r: any) => String(r.id)).filter(Boolean);
+                                }
+                            }
+                            if (matchedInstIds.length > 0) {
+                                const variants = Array.from(new Set(matchedInstIds.flatMap(id => {
+                                    const raw = id.replace(/^inst_/, '');
+                                    return [id, raw, `inst_${raw}`];
+                                })));
+                                const phs = variants.map((_, i) => `$${i + 1}`).join(', ');
+                                const instUserConds: string[] = [];
+                                if (cols.size === 0 || cols.has('institution_id')) instUserConds.push(`institution_id IN (${phs})`);
+                                if (cols.has('institutionId')) instUserConds.push(`"institutionId" IN (${phs})`);
+                                if (instUserConds.length > 0) {
+                                    const iuRes = await pool.query(
+                                        `SELECT * FROM public.users WHERE ${instUserConds.join(' OR ')} LIMIT 10`,
+                                        variants
+                                    ).catch(() => null);
+                                    if (iuRes?.rows?.length) {
+                                        return pickRecoveryUser(iuRes.rows, matchedInstIds[0]);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch (pgErr: any) {
+                    console.warn(`[Recovery Lookup] Direct PG lookup error (${cleanRecip}):`, pgErr?.message || pgErr);
+                }
+
+                // 2. Supabase PostgREST fallback (use .limit(10) instead of .maybeSingle() so duplicate phone numbers don't return null)
+                if (supabase) {
+                    try {
+                        let query = supabase.from('users').select('*');
+                        if (hasInst) {
+                            query = query.or(`institution_id.eq.${instOverride},institutionId.eq.${instOverride}`);
+                        }
+                        if (isPhone) {
+                            if (last9) {
+                                const pattern = '%' + last9.split('').join('%') + '%';
+                                query = query.ilike('phone_number', pattern);
+                            } else {
+                                query = query.eq('phone_number', cleanRecip);
+                            }
+                        } else {
+                            query = query.ilike('email', cleanRecip);
+                        }
+                        const { data } = await query.limit(10);
+                        if (Array.isArray(data) && data.length > 0) {
+                            return pickRecoveryUser(data, instOverride);
+                        }
+
+                        // Fallback: check institutions table by official email/phone
+                        if (!hasInst && (cleanRecip.includes('@') || (isPhone && last9))) {
+                            const iQuery = cleanRecip.includes('@')
+                                ? supabase.from('institutions').select('id').ilike('email', cleanRecip).limit(5)
+                                : supabase.from('institutions').select('id').ilike('phone_number', '%' + last9.split('').join('%') + '%').limit(5);
+                            const { data: instRows } = await iQuery;
+                            const instIds = (instRows || []).map((r: any) => String(r.id)).filter(Boolean);
+                            if (instIds.length > 0) {
+                                const { data: instUsers } = await supabase.from('users').select('*').in('institution_id', instIds).limit(10);
+                                if (Array.isArray(instUsers) && instUsers.length > 0) {
+                                    return pickRecoveryUser(instUsers, instIds[0]);
+                                }
+                            }
+                        }
+                    } catch (sbErr: any) {
+                        console.warn(`[Recovery Lookup] Supabase lookup error (${cleanRecip}):`, sbErr?.message || sbErr);
+                    }
+                }
+
+                return null;
+            };
+
             if (
                 action === 'uploadStorage' || action === 'uploadLetterhead' || action === 'uploadFile' ||
                 action === 'sendEmail' || action === 'sendSms' ||
@@ -1182,37 +1354,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 let targetUser: any = null;
 
                 if (recipient) {
-                    try {
-                        let query = supabase.from('users').select('*');
-                        if (institutionIdOverride && institutionIdOverride !== 'SYSTEM' && institutionIdOverride !== 'GLOBAL') {
-                            query = query.or(`institution_id.eq.${institutionIdOverride},institutionId.eq.${institutionIdOverride}`);
-                        }
-                        if ((action === 'sendSms' || (action === 'forgotPassword' && method === 'phone'))) {
-                            const digits = recipient.replace(/\D/g, '');
-                            if (digits.length >= 9) {
-                                const last9 = digits.substring(digits.length - 9);
-                                const pattern = '%' + last9.split('').join('%') + '%';
-                                query = query.ilike('phone_number', pattern);
-                            } else {
-                                query = query.eq('phone_number', recipient);
-                            }
-                        } else {
-                            query = query.ilike('email', recipient.trim());
-                        }
-                        const { data } = await query.limit(1).maybeSingle();
-                        targetUser = data;
-                    } catch (lookupErr: any) {
-                        console.warn(`[Auth Bridge] User lookup error for ${action} (${recipient}):`, lookupErr?.message);
-                    }
+                    const effectiveMethod = (action === 'sendSms' || (action === 'forgotPassword' && method === 'phone')) ? 'phone' : 'email';
+                    targetUser = await findUserForRecovery(recipient, effectiveMethod, institutionIdOverride);
                 }
 
                 if (targetUser) {
                     console.log(`[Auth Bridge] Bypass granted for ${action} to ${recipient} (Match: ${targetUser.id})`);
-                    // Create a system context but preserve the original role and institution ID for configuration and deduction
+                    // Create a system context while preserving the original user ID, role, and institution ID
                     user = {
                         ...targetUser,
                         id: 'system',
+                        targetUserId: targetUser.id,
                         originalRole: targetUser.role,
+                        phone_number: targetUser.phone_number || targetUser.phoneNumber || targetUser.phone || null,
                         institutionId: targetUser.institution_id || targetUser.institutionId || institutionIdOverride,
                         institution_id: targetUser.institution_id || targetUser.institutionId || institutionIdOverride
                     };
@@ -3420,19 +3574,65 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
         if (action === 'forgotPassword') {
             const method = getParam('method') || 'email';
-            
-            if (method === 'phone') {
-                let query = supabase.from('users').select('*');
-                const digits = recipient.replace(/\D/g, '');
-                if (digits.length >= 9) {
-                    const last9 = digits.substring(digits.length - 9);
-                    const pattern = '%' + last9.split('').join('%') + '%';
-                    query = query.ilike('phone_number', pattern);
-                } else {
-                    query = query.eq('phone_number', recipient);
+
+            const updateUserRecoveryFields = async (userId: string, fields: Record<string, any>): Promise<any> => {
+                if (supabase) {
+                    const { error } = await supabase.from('users').update(fields).eq('id', userId);
+                    if (!error) return null;
                 }
-                
-                const { data: targetUser } = await query.maybeSingle();
+                const pool = await getPgPool().catch(() => null);
+                if (pool) {
+                    const keys = Object.keys(fields);
+                    const sets = keys.map((k, i) => `"${k}" = $${i + 1}`).join(', ');
+                    const vals = keys.map(k => fields[k]);
+                    vals.push(userId);
+                    try {
+                        await pool.query(`UPDATE public.users SET ${sets} WHERE id = $${vals.length}`, vals);
+                        return null;
+                    } catch (e: any) {
+                        return e;
+                    }
+                }
+                return { message: 'Database unavailable for password reset update.' };
+            };
+
+            if (method === 'phone') {
+                let targetUser: any = null;
+                if (user?.targetUserId) {
+                    targetUser = { ...user, id: user.targetUserId };
+                } else {
+                    const digits = String(recipient || '').replace(/\D/g, '');
+                    const last9 = digits.length >= 9 ? digits.slice(-9) : '';
+                    const pool = await getPgPool().catch(() => null);
+                    if (pool) {
+                        try {
+                            const colRes = await pool.query(`SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'users'`).catch(() => null);
+                            const cols = new Set<string>((colRes?.rows || []).map((r: any) => String(r.column_name)));
+                            const phoneCols = ['phone_number', 'phoneNumber', 'phone'].filter(c => cols.size === 0 ? c === 'phone_number' : cols.has(c));
+                            if (phoneCols.length > 0) {
+                                const vals: any[] = [];
+                                const conds = phoneCols.map(c => {
+                                    if (last9) { vals.push(`%${last9}`); return `regexp_replace(COALESCE("${c}"::text, ''), '[^0-9]', '', 'g') LIKE $${vals.length}`; }
+                                    vals.push(String(recipient || '').trim());
+                                    return `TRIM(COALESCE("${c}"::text, '')) = $${vals.length}`;
+                                });
+                                const pRes = await pool.query(`SELECT * FROM public.users WHERE ${conds.join(' OR ')} LIMIT 10`, vals).catch(() => null);
+                                if (pRes?.rows?.length) targetUser = pRes.rows[0];
+                            }
+                        } catch (_) {}
+                    }
+                    if (!targetUser && supabase) {
+                        let query = supabase.from('users').select('*');
+                        if (last9) {
+                            const pattern = '%' + last9.split('').join('%') + '%';
+                            query = query.ilike('phone_number', pattern);
+                        } else {
+                            query = query.eq('phone_number', recipient);
+                        }
+                        const { data: matchedRows } = await query.limit(10);
+                        if (Array.isArray(matchedRows) && matchedRows.length > 0) targetUser = matchedRows[0];
+                    }
+                }
 
                 if (!targetUser) return res.status(404).json({ success: false, message: 'No registered account found with this phone number.' });
                 const phone = normalizePhone(recipient) || recipient.trim();
@@ -3441,10 +3641,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 const otp = Math.floor(100000 + Math.random() * 900000).toString();
                 const expires = new Date(Date.now() + 600000).toISOString(); // 10 minutes
 
-                const { error: updateError } = await supabase
-                    .from('users')
-                    .update({ reset_otp: otp, reset_otp_expires: expires })
-                    .eq('id', targetUser.id);
+                const updateError = await updateUserRecoveryFields(targetUser.id, { reset_otp: otp, reset_otp_expires: expires });
 
                 if (updateError) return res.status(500).json({ success: false, message: 'Failed to generate recovery code.' });
 
@@ -3649,17 +3846,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 : DEFAULT_PLATFORM_SMTP;
 
             // We use the 'user' object populated during the auth phase
-            if (!user || user.id === 'system' && !user.email) return res.status(404).json({ success: false, message: 'Account not found.' });
+            if (!user || (user.id === 'system' && !user.email && !user.targetUserId)) {
+                return res.status(404).json({ success: false, message: 'Account not found.' });
+            }
 
             // Generate a secure reset token
             const token = randomBytes(32).toString('hex');
             const expires = new Date(Date.now() + 3600000).toISOString(); // 1 hour from now
 
-            // Store the token in the database
-            const { error: updateError } = await supabase
-                .from('users')
-                .update({ reset_token: token, reset_token_expires: expires })
-                .eq('email', user.email);
+            // Store the token in the database by exact user ID when available
+            const targetId = user.targetUserId || (user.id !== 'system' ? user.id : null);
+            let updateError: any = null;
+            if (targetId) {
+                updateError = await updateUserRecoveryFields(targetId, { reset_token: token, reset_token_expires: expires });
+            } else if (supabase) {
+                const { error } = await supabase
+                    .from('users')
+                    .update({ reset_token: token, reset_token_expires: expires })
+                    .ilike('email', String(user.email || recipient).trim());
+                updateError = error;
+            } else {
+                updateError = { message: 'Database unavailable for password reset.' };
+            }
 
             if (updateError) {
                 console.error('[Forgot Password] Failed to store reset token:', updateError);
@@ -3741,21 +3949,55 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const { token: resetToken, newPassword } = paramsMap;
             if (!resetToken || !newPassword) return res.status(400).json({ success: false, message: 'Missing token or new password.' });
 
-            const { data: targetUser, error: fetchError } = await supabase
-                .from('users')
-                .select('*')
-                .eq('reset_token', resetToken)
-                .gt('reset_token_expires', new Date().toISOString())
-                .maybeSingle();
+            let targetUser: any = null;
+            let fetchError: any = null;
+            const nowIso = new Date().toISOString();
 
-            if (fetchError || !targetUser) {
+            if (supabase) {
+                const { data, error } = await supabase
+                    .from('users')
+                    .select('*')
+                    .eq('reset_token', resetToken)
+                    .gt('reset_token_expires', nowIso)
+                    .limit(1);
+                fetchError = error;
+                if (Array.isArray(data) && data.length > 0) targetUser = data[0];
+            }
+            if (!targetUser) {
+                const pool = await getPgPool().catch(() => null);
+                if (pool) {
+                    const pRes = await pool.query(
+                        `SELECT * FROM public.users WHERE reset_token = $1 AND reset_token_expires > $2 LIMIT 1`,
+                        [resetToken, nowIso]
+                    ).catch((e: any) => { fetchError = e; return null; });
+                    if (pRes?.rows?.length) { targetUser = pRes.rows[0]; fetchError = null; }
+                }
+            }
+
+            if (fetchError && !targetUser || !targetUser) {
                 return res.status(400).json({ success: false, message: 'Invalid or expired reset token.' });
             }
 
-            const { error: updateError } = await supabase
-                .from('users')
-                .update({ password: newPassword, reset_token: null, reset_token_expires: null })
-                .eq('id', targetUser.id);
+            let updateError: any = null;
+            if (supabase) {
+                const { error } = await supabase
+                    .from('users')
+                    .update({ password: newPassword, reset_token: null, reset_token_expires: null })
+                    .eq('id', targetUser.id);
+                updateError = error;
+            }
+            if (!supabase || updateError) {
+                const pool = await getPgPool().catch(() => null);
+                if (pool) {
+                    try {
+                        await pool.query(
+                            `UPDATE public.users SET password = $1, reset_token = NULL, reset_token_expires = NULL WHERE id = $2`,
+                            [newPassword, targetUser.id]
+                        );
+                        updateError = null;
+                    } catch (e: any) { updateError = e; }
+                }
+            }
 
             if (updateError) {
                 return res.status(500).json({ success: false, message: 'Failed to update password.' });
@@ -3771,17 +4013,44 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             if (!phone || !otpCode) return res.status(400).json({ success: false, message: 'Missing phone number or verification code.' });
 
             const phoneVariants = getPhoneVariants(phone);
-            const orClauses = phoneVariants.map(v => `phone_number.eq.${v}`).join(',');
+            const digits = String(phone || '').replace(/\D/g, '');
+            const last9 = digits.length >= 9 ? digits.slice(-9) : '';
+            const nowIso = new Date().toISOString();
 
             console.log(`[Verify Reset OTP] Looking for phone variants: ${phoneVariants.join(', ')} with code: ${otpCode}`);
 
-            const { data: targetUser } = await supabase
-                .from('users')
-                .select('*')
-                .or(orClauses)
-                .eq('reset_otp', otpCode)
-                .gt('reset_otp_expires', new Date().toISOString())
-                .maybeSingle();
+            let targetUser: any = null;
+            const pool = await getPgPool().catch(() => null);
+            if (pool) {
+                try {
+                    const colRes = await pool.query(`SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'users'`).catch(() => null);
+                    const cols = new Set<string>((colRes?.rows || []).map((r: any) => String(r.column_name)));
+                    const phoneCols = ['phone_number', 'phoneNumber', 'phone'].filter(c => cols.size === 0 ? c === 'phone_number' : cols.has(c));
+                    if (phoneCols.length > 0 && last9) {
+                        const vals: any[] = [otpCode, nowIso];
+                        const conds = phoneCols.map(c => {
+                            vals.push(`%${last9}`);
+                            return `regexp_replace(COALESCE("${c}"::text, ''), '[^0-9]', '', 'g') LIKE $${vals.length}`;
+                        });
+                        const pRes = await pool.query(
+                            `SELECT * FROM public.users WHERE reset_otp = $1 AND reset_otp_expires > $2 AND (${conds.join(' OR ')}) LIMIT 5`,
+                            vals
+                        ).catch(() => null);
+                        if (pRes?.rows?.length) targetUser = pRes.rows[0];
+                    }
+                } catch (_) {}
+            }
+            if (!targetUser && supabase) {
+                const orClauses = phoneVariants.map(v => `phone_number.eq.${v}`).join(',');
+                const { data: rows } = await supabase
+                    .from('users')
+                    .select('*')
+                    .or(orClauses)
+                    .eq('reset_otp', otpCode)
+                    .gt('reset_otp_expires', nowIso)
+                    .limit(5);
+                if (Array.isArray(rows) && rows.length > 0) targetUser = rows[0];
+            }
 
             if (!targetUser) return res.status(400).json({ success: false, message: 'Invalid or expired verification code.' });
 
@@ -3789,15 +4058,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const resetToken = randomBytes(32).toString('hex');
             const tokenExpires = new Date(Date.now() + 3600000).toISOString(); // 1 hour
 
-            await supabase
-                .from('users')
-                .update({ 
-                    reset_token: resetToken, 
-                    reset_token_expires: tokenExpires,
-                    reset_otp: null, // Consume the OTP
-                    reset_otp_expires: null
-                })
-                .eq('id', targetUser.id);
+            let saved = false;
+            if (supabase) {
+                const { error } = await supabase
+                    .from('users')
+                    .update({ 
+                        reset_token: resetToken, 
+                        reset_token_expires: tokenExpires,
+                        reset_otp: null, // Consume the OTP
+                        reset_otp_expires: null
+                    })
+                    .eq('id', targetUser.id);
+                if (!error) saved = true;
+            }
+            if (!saved && pool) {
+                await pool.query(
+                    `UPDATE public.users SET reset_token = $1, reset_token_expires = $2, reset_otp = NULL, reset_otp_expires = NULL WHERE id = $3`,
+                    [resetToken, tokenExpires, targetUser.id]
+                ).catch(() => {});
+            }
 
             return res.status(200).json({ success: true, resetToken });
         }

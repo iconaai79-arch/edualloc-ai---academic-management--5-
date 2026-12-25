@@ -2199,8 +2199,73 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = (props: SuperAdminV
         if (!institution) return;
         setIsResettingPassword(true);
         try {
-            // 1. Identify the primary admin user for this institution
-            const institutionAdmin = users.find(u => u.institutionId === institution.id && (u.role === 'admin' || u.email === institution.email));
+            // 1. Identify the primary admin user for this institution (supports retail, hospitality, HIS, PM, schools, etc.)
+            const cleanId = (id?: string) => (id || '').trim().replace(/^inst_/, '').toLowerCase();
+            const normTargetId = cleanId(institution.id);
+            const instEmail = (institution.email || '').trim().toLowerCase();
+            const instPhoneDigits = String(institution.phoneNumber || (institution as any).phone_number || '').replace(/\D/g, '');
+            const instLast9 = instPhoneDigits.length >= 9 ? instPhoneDigits.slice(-9) : '';
+
+            const isUserForInst = (u: any) => {
+                if (!u || u.role === 'super_admin') return false;
+                const uInst = u.institutionId || u.institution_id;
+                const uBranch = u.branchId || u.branch_id;
+                return (
+                    uInst === institution.id ||
+                    uBranch === institution.id ||
+                    (Boolean(normTargetId) && (cleanId(uInst) === normTargetId || cleanId(uBranch) === normTargetId))
+                );
+            };
+
+            let candidateUsers = (users || []).filter(isUserForInst);
+
+            // If not found in in-memory list (e.g. newly onboarded or uncached retail account), fetch from backend
+            if (candidateUsers.length === 0) {
+                const fetched = await apiService.fetchModuleRecords<User>('users', institution.id).catch(() => []);
+                candidateUsers = (fetched || []).filter(isUserForInst);
+            }
+
+            const tenantAdminRoles = [
+                'admin', 'institution_admin', 'agency_admin', 'retail_admin', 'retail_agent',
+                'owner', 'director', 'managing_director', 'manager', 'operations_manager',
+                'head_teacher', 'principal', 'his_admin', 'property_admin', 'cooperative_manager',
+                'carwash_admin', 'agrovet_admin', 'church_admin', 'community_admin',
+                'campaign_admin', 'restaurant_admin', 'miller_admin', 'reseller', 'county_admin'
+            ];
+            const excludedPortalRoles = ['student', 'parent', 'customer', 'tenant', 'landlord', 'super_admin'];
+
+            const scoreCandidate = (u: any): number => {
+                const uEmail = (u.email || '').trim().toLowerCase();
+                const uPhoneDigits = String(u.phoneNumber || u.phone_number || '').replace(/\D/g, '');
+                const uLast9 = uPhoneDigits.length >= 9 ? uPhoneDigits.slice(-9) : '';
+                const uRole = String(u.role || '').trim().toLowerCase();
+                const uRoles: string[] = Array.isArray(u.roles) ? u.roles.map((r: any) => String(r || '').trim().toLowerCase()) : [];
+
+                let score = 0;
+                if (instEmail && uEmail === instEmail) score += 100;
+                if (instLast9 && uLast9 === instLast9) score += 60;
+                if (tenantAdminRoles.includes(uRole) || uRoles.some(r => tenantAdminRoles.includes(r))) score += 40;
+                if (uRole === 'admin') score += 10;
+                if (u.status !== 'suspended' && u.status !== 'inactive') score += 5;
+                if (String(u.email || '').toLowerCase().includes('@demo-') || u.phoneNumber === '0711000000') score -= 50;
+                return score;
+            };
+
+            const ranked = candidateUsers
+                .filter(u => {
+                    const uEmail = (u.email || '').trim().toLowerCase();
+                    const uRole = String(u.role || '').trim().toLowerCase();
+                    const uRoles: string[] = Array.isArray((u as any).roles) ? (u as any).roles.map((r: any) => String(r || '').trim().toLowerCase()) : [];
+                    return (
+                        (instEmail && uEmail === instEmail) ||
+                        tenantAdminRoles.includes(uRole) ||
+                        uRoles.some(r => tenantAdminRoles.includes(r)) ||
+                        !excludedPortalRoles.includes(uRole)
+                    );
+                })
+                .sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
+
+            const institutionAdmin = ranked[0];
 
             if (!institutionAdmin) {
                 alert(`No primary administrator found for ${institution.name}. Cannot reset password.`);
@@ -2212,32 +2277,39 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = (props: SuperAdminV
             const newPassword = generateAlphanumericCode(8);
 
             // 3. Update the password in database
-            await apiService.saveUser({ ...institutionAdmin, password: newPassword, passwordLastUpdated: new Date().toISOString() });
+            const adminEmail = (institutionAdmin.email || institution.email || '').trim();
+            const adminPhone = (institutionAdmin.phoneNumber || (institutionAdmin as any).phone_number || institution.phoneNumber || '').trim();
+            await apiService.saveUser(
+                { ...institutionAdmin, password: newPassword, passwordLastUpdated: new Date().toISOString() },
+                { strict: true }
+            );
 
             // 4. Notify via SMS if phone number exists
-            if (onSendSms && institutionAdmin.phoneNumber) {
+            if (onSendSms && adminPhone) {
                 const smsMessage = `CREDENTIAL RESET: Your ${institution.name} admin password has been reset. 
-Login: ${institutionAdmin.email}
+Login: ${adminEmail || adminPhone}
 New Pass: ${newPassword}
 Please change it after login.`;
-                await onSendSms(institutionAdmin.phoneNumber, smsMessage, institution.smsConfig || smsConfig, 1, institution.id);
+                await onSendSms(adminPhone, smsMessage, institution.smsConfig || smsConfig, 1, institution.id);
             }
 
             // 5. Notify via Email
-            try {
-                await apiService.sendEmail(
-                    institutionAdmin.email,
-                    'Administrative Password Reset',
-                    `Hello ${institutionAdmin.name},\n\nYour administrator password for ${institution.name} has been reset by the System Super Admin.\n\nNew Credentials:\nEmail: ${institutionAdmin.email}\nPassword: ${newPassword}\n\nPlease log in and update your password immediately.\n\nRegards,\nEduAi Support Team`,
-                    localEmailConfig
-                );
-            } catch (emailErr) {
-                console.warn("Failed to send reset email:", emailErr);
+            if (adminEmail) {
+                try {
+                    await apiService.sendEmail(
+                        adminEmail,
+                        'Administrative Password Reset',
+                        `Hello ${institutionAdmin.name},\n\nYour administrator password for ${institution.name} has been reset by the System Super Admin.\n\nNew Credentials:\nEmail: ${adminEmail}\nPassword: ${newPassword}\n\nPlease log in and update your password immediately.\n\nRegards,\nEduAi Support Team`,
+                        localEmailConfig
+                    );
+                } catch (emailErr) {
+                    console.warn("Failed to send reset email:", emailErr);
+                }
             }
 
             // 6. Log the action
             if (props.onLogAction) {
-                await props.onLogAction(`Reset administrative password for ${institution.name} (${institutionAdmin.email})`);
+                await props.onLogAction(`Reset administrative password for ${institution.name} (${adminEmail || adminPhone})`);
             }
 
             alert(`Password for ${institutionAdmin.name} has been reset successfully. Notifications dispatched via SMS and Email.`);
