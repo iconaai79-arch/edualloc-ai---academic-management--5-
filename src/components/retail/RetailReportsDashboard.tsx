@@ -24,6 +24,7 @@ import { UserGroupIcon } from '../icons/UserGroupIcon';
 import { DownloadIcon } from '../icons/DownloadIcon';
 import { PrinterIcon } from '../icons/PrinterIcon';
 import { CheckCircleIcon } from '../icons/CheckCircleIcon';
+import { RetailUnifiedSalesSummary } from './RetailUnifiedSalesSummary';
 
 interface RetailReportsDashboardProps {
     institutionId: string;
@@ -386,11 +387,26 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
 
     // --- SALES STATEMENTS MANAGER COMPONENT ---
     const SalesStatementsManager = () => {
+        const [summaryViewMode, setSummaryViewMode] = useState<'unified' | 'pdf'>('unified');
         const [targetType, setTargetType] = useState<'general' | 'store' | 'agent' | 'student' | 'teacher'>('general');
         const [targetId, setTargetId] = useState('');
         const [startDate, setStartDate] = useState(new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0]);
         const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
         const [isProcessing, setIsProcessing] = useState(false);
+
+        const retailAgentOptions = React.useMemo(() => {
+            const seen = new Map<string, string>();
+            validSales.forEach(s => {
+                const aid = String(s.agentId || (s as any).agent_id || s.cashierId || (s as any).cashier_id || '').trim();
+                if (!aid) return;
+                const u = users.find(usr => usr.id === aid);
+                if (!seen.has(aid)) seen.set(aid, u?.name || (s as any).agentName || aid);
+            });
+            Object.entries(agentStats).forEach(([id, stat]) => {
+                if (!seen.has(id) && (stat.salesCount > 0 || stat.totalCommission > 0)) seen.set(id, stat.name);
+            });
+            return Array.from(seen.entries()).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+        }, [validSales, users]);
 
         const getFilteredSales = () => {
             return validSales.filter(s => {
@@ -449,7 +465,37 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
         };
 
         return (
-            <div className="space-y-8 animate-in fade-in duration-500">
+            <div className="space-y-6 animate-in fade-in duration-500">
+                {!isEducation && (
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="inline-flex bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl border border-slate-200 dark:border-slate-700">
+                            <button
+                                type="button"
+                                onClick={() => setSummaryViewMode('unified')}
+                                className={`px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${summaryViewMode === 'unified' ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-sm' : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'}`}
+                            >
+                                Unified Sales Summary (Store • Agent • Mode)
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setSummaryViewMode('pdf')}
+                                className={`px-5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${summaryViewMode === 'pdf' ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-sm' : 'text-slate-500 hover:text-slate-800 dark:hover:text-white'}`}
+                            >
+                                Detailed Statement PDF
+                            </button>
+                        </div>
+                    </div>
+                )}
+
+                {!isEducation && summaryViewMode === 'unified' ? (
+                    <RetailUnifiedSalesSummary
+                        sales={validSales}
+                        stores={stores}
+                        users={users}
+                        institution={institution}
+                        isEducation={isEducation}
+                    />
+                ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
                     {/* Controls */}
                     <div className="lg:col-span-1 bg-white dark:bg-slate-800 p-8 rounded-[2.5rem] border border-slate-100 dark:border-slate-700 shadow-xl flex flex-col gap-6">
@@ -498,10 +544,9 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
                                             </option>
                                         ))
                                     ) : (
-                                        Object.values(agentStats).map(a => {
-                                            const u = users.find(user => user.name === a.name);
-                                            return <option key={u?.id} value={u?.id}>{a.name}</option>
-                                        })
+                                        retailAgentOptions.map(a => (
+                                            <option key={a.id} value={a.id}>{a.name}</option>
+                                        ))
                                     )}
                                 </select>
                             </div>
@@ -596,6 +641,7 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
                         </div>
                     </div>
                 </div>
+                )}
             </div>
         );
     };
@@ -2294,7 +2340,7 @@ export function RetailReportsDashboard({ institutionId, users, isEducation, lock
                     onClick={() => setActiveTab('statements')}
                     className={`flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'statements' ? 'bg-white text-indigo-600 shadow-md border border-indigo-100' : 'text-slate-500 hover:text-indigo-500'}`}
                 >
-                    <FileText className="w-4 h-4" /> {isEducation ? 'Student/Teacher Statements' : 'Sales Statements'}
+                    <FileText className="w-4 h-4" /> {isEducation ? 'Student/Teacher Statements' : 'Sales Summary'}
                 </button>
                 <button
                     onClick={() => setActiveTab('inventory_reports')}
