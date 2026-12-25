@@ -9385,7 +9385,7 @@ NOTIFY pgrst, 'reload schema';
         return (
             <Suspense fallback={<div className="min-h-screen bg-slate-950" />}>
                 <MarketplaceLoginPage
-                    onLoginSuccess={handleLoginSuccess}
+                    onLoginSuccess={(u) => setCurrentUser(u)}
                     onBackToMarketplace={() => { window.location.href = `${window.location.origin}/?view=marketplace`; }}
                 />
             </Suspense>
