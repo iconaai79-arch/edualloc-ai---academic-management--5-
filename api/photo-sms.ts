@@ -438,7 +438,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             if (!message) {
                 const settings = await getOrInitSettings(pool, String(photographerId));
                 const baseOrigin = String(originUrl || process.env.PUBLIC_PORTAL_URL || 'https://portal.eduai.co.ke').replace(/\/$/, '');
-                const link = `${baseOrigin}/?vault=${encodeURIComponent(folder.share_slug)}`;
+                const link = `${baseOrigin}/vault/${encodeURIComponent(folder.share_slug)}`;
                 const pinPart = folder.access_pin ? ` PIN: ${folder.access_pin}` : '';
                 const feeNum = Number(folder.unlock_fee_kes || 0);
                 const feePart = feeNum > 0 && !folder.is_payment_unlocked ? ` Unlock: KES ${feeNum.toLocaleString()}` : '';

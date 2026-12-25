@@ -3,7 +3,7 @@ import {
     Camera, Copy, Check, Plus, Upload, Wallet, QrCode, Eye, EyeOff,
     Trash2, ExternalLink, ArrowLeft, ShieldCheck, Clock, RefreshCw,
     Calendar, Users, Palette, Download, LogOut, Smartphone, X, ScanFace,
-    HardDrive, TrendingUp, Cloud, MessageSquare, Printer, Package, Receipt,
+    HardDrive, TrendingUp, Cloud, MessageSquare, MessageCircle, Printer, Package, Receipt,
     Menu, Building2, Image as ImageIcon, LayoutDashboard, Bell, BellRing
 } from 'lucide-react';
 import { faceSearchService } from '../../services/faceSearchService';
@@ -1611,6 +1611,15 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                                         className="flex-1 py-2 rounded-xl bg-indigo-600 text-white text-[11px] font-black uppercase">
                                         Manage Photos
                                     </button>
+                                    <button onClick={() => {
+                                        const studio = photographer.businessName || photographer.displayName;
+                                        const codePart = ev.visibility === 'code' && ev.accessCode ? ` Access Code: ${ev.accessCode}.` : '';
+                                        const text = encodeURIComponent(`Your photos from "${ev.title}" by ${studio} are live! Snap a private selfie to find your shots & download clean HD copies via M-Pesa: ${getShareUrl(ev.slug)}${codePart}`);
+                                        window.open(`https://wa.me/?text=${text}`, '_blank', 'noopener,noreferrer');
+                                    }} title="Share Event Gallery on WhatsApp"
+                                        className="p-2 rounded-xl bg-green-50 hover:bg-green-100 text-green-700">
+                                        <MessageCircle className="w-4 h-4" />
+                                    </button>
                                     <button onClick={() => copyLink(ev.slug)} title="Copy gallery link"
                                         className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
                                         {copiedSlug === ev.slug ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
@@ -1656,6 +1665,15 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                             </div>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
+                            <button onClick={() => {
+                                const studio = photographer.businessName || photographer.displayName;
+                                const codePart = selectedEvent.visibility === 'code' && selectedEvent.accessCode ? ` Access Code: ${selectedEvent.accessCode}.` : '';
+                                const text = encodeURIComponent(`Your photos from "${selectedEvent.title}" by ${studio} are live! Snap a private selfie to find your shots & download clean HD copies via M-Pesa: ${getShareUrl(selectedEvent.slug)}${codePart}`);
+                                window.open(`https://wa.me/?text=${text}`, '_blank', 'noopener,noreferrer');
+                            }}
+                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs font-bold">
+                                <MessageCircle className="w-4 h-4" /> WhatsApp
+                            </button>
                             <button onClick={() => copyLink(selectedEvent.slug)}
                                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">
                                 {copiedSlug === selectedEvent.slug ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}

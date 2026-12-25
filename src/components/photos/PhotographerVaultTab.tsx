@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
     Cloud, FolderPlus, Folder, Upload, Trash2, Copy, Check, Lock, Globe,
-    Download, ArrowLeft, HardDrive, ShieldCheck, Sparkles, FileImage, FileCode, RefreshCw, Heart, Bell, MessageSquare, Send, X
+    Download, ArrowLeft, HardDrive, ShieldCheck, Sparkles, FileImage, FileCode, RefreshCw, Heart, Bell, MessageSquare, MessageCircle, Send, X
 } from 'lucide-react';
 import {
     photoVaultService,
@@ -49,16 +49,53 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
     const [smsMessage, setSmsMessage] = useState('');
     const [sendingSms, setSendingSms] = useState(false);
 
-    const openSmsModal = (f: PhotoVaultFolder) => {
+    const getVaultLink = (slug: string) => {
         const origin = typeof window !== 'undefined' ? window.location.origin : 'https://portal.eduai.co.ke';
-        const link = `${origin}/?vault=${encodeURIComponent(f.shareSlug)}`;
-        const pinPart = f.accessPin ? ` PIN: ${f.accessPin}` : '';
-        const feePart = Number(f.unlockFeeKes || 0) > 0 && !f.isPaymentUnlocked
-            ? ` Unlock: KES ${Number(f.unlockFeeKes).toLocaleString()}`
-            : '';
+        return `${origin}/vault/${encodeURIComponent(slug)}`;
+    };
+
+    const normalizeWaPhone = (raw?: string | null) => {
+        const digits = String(raw || '').replace(/\D/g, '');
+        if (!digits) return '';
+        if (digits.startsWith('0') && digits.length === 10) return `254${digits.slice(1)}`;
+        if (digits.length === 9 && (digits.startsWith('7') || digits.startsWith('1'))) return `254${digits}`;
+        return digits;
+    };
+
+    const buildVaultMessage = (f: PhotoVaultFolder, isReminder = false) => {
+        const link = getVaultLink(f.shareSlug);
+        const studio = photographer.businessName || photographer.displayName;
+        const client = f.clientName || 'there';
+        const pinPart = f.accessPin ? ` PIN: ${f.accessPin}.` : '';
+        const unpaidFee = Number(f.unlockFeeKes || 0) > 0 && !f.isPaymentUnlocked ? Number(f.unlockFeeKes) : 0;
+        const favCount = Number(f.favoriteCount || 0);
+
+        if (isReminder) {
+            if (unpaidFee > 0 && favCount > 0) {
+                return `Hi ${client}, you picked ${favCount} favourite photo(s) from "${f.name}" (${studio})! Complete your balance of KES ${unpaidFee.toLocaleString()} via M-Pesa to unlock all full-resolution downloads: ${link}${pinPart}`;
+            }
+            if (unpaidFee > 0) {
+                return `Hi ${client}, friendly reminder — your "${f.name}" gallery from ${studio} is waiting! Settle KES ${unpaidFee.toLocaleString()} via M-Pesa to unlock full-resolution downloads instantly: ${link}${pinPart}`;
+            }
+            if (favCount > 0 && !f.selectionSubmittedAt) {
+                return `Hi ${client}, you've shortlisted ${favCount} favourite photo(s) from "${f.name}" (${studio})! Open your gallery to finish & submit your final print picks: ${link}${pinPart}`;
+            }
+        }
+        const feePart = unpaidFee > 0 ? ` Unlock: KES ${unpaidFee.toLocaleString()}.` : '';
+        return `Hi ${client}, your photos from ${studio} are ready! View/download: ${link}${pinPart}${feePart}`;
+    };
+
+    const openSmsModal = (f: PhotoVaultFolder, isReminder = false) => {
         setSmsFolder(f);
         setSmsPhone(f.clientPhone || '');
-        setSmsMessage(`Hi ${f.clientName || 'there'}, your photos from ${photographer.businessName || photographer.displayName} are ready! View/download: ${link}${pinPart}${feePart}`);
+        setSmsMessage(buildVaultMessage(f, isReminder));
+    };
+
+    const openWhatsAppVault = (f: PhotoVaultFolder, isReminder = false) => {
+        const waPhone = normalizeWaPhone(f.clientPhone);
+        const text = encodeURIComponent(buildVaultMessage(f, isReminder));
+        const url = waPhone ? `https://wa.me/${waPhone}?text=${text}` : `https://wa.me/?text=${text}`;
+        window.open(url, '_blank', 'noopener,noreferrer');
     };
 
     const handleSendVaultSms = async (e: React.FormEvent) => {
@@ -341,7 +378,7 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
     };
 
     const copyClientLink = (slug: string) => {
-        const url = `${window.location.origin}/?view=vault&slug=${encodeURIComponent(slug)}`;
+        const url = getVaultLink(slug);
         navigator.clipboard.writeText(url);
         setCopiedSlug(slug);
         window.setTimeout(() => setCopiedSlug(null), 2000);
@@ -673,10 +710,21 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                                 </button>
                                 {f.isShared && (
                                     <>
+                                        <button onClick={() => openWhatsAppVault(f, (Number(f.unlockFeeKes || 0) > 0 && !f.isPaymentUnlocked) || (Number(f.favoriteCount || 0) > 0 && !f.selectionSubmittedAt))}
+                                            title="1-Tap WhatsApp Delivery / Reminder"
+                                            className="p-2 rounded-xl bg-green-50 text-green-700 hover:bg-green-100">
+                                            <MessageCircle className="w-4 h-4" />
+                                        </button>
                                         <button onClick={() => openSmsModal(f)} title="SMS Gallery Link to Client"
                                             className="p-2 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100">
                                             <MessageSquare className="w-4 h-4" />
                                         </button>
+                                        {((Number(f.unlockFeeKes || 0) > 0 && !f.isPaymentUnlocked) || (Number(f.favoriteCount || 0) > 0 && !f.selectionSubmittedAt)) && (
+                                            <button onClick={() => openSmsModal(f, true)} title="Send Smart Balance / Abandoned-Proofing Reminder SMS"
+                                                className="p-2 rounded-xl bg-amber-50 text-amber-700 hover:bg-amber-100">
+                                                <Bell className="w-4 h-4" />
+                                            </button>
+                                        )}
                                         <button onClick={() => copyClientLink(f.shareSlug)} title="Copy Client Gallery Link"
                                             className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600">
                                             {copiedSlug === f.shareSlug ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
@@ -748,10 +796,20 @@ export const PhotographerVaultTab: React.FC<Props> = ({ photographer, onFlash, o
                             )}
                             {selectedFolder.isShared && (
                                 <>
+                                    <button onClick={() => openWhatsAppVault(selectedFolder, (Number(selectedFolder.unlockFeeKes || 0) > 0 && !selectedFolder.isPaymentUnlocked) || (folderFiles.some(f => f.isClientFavorite) && !selectedFolder.selectionSubmittedAt))}
+                                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-green-600 text-white hover:bg-green-700 text-xs font-bold">
+                                        <MessageCircle className="w-4 h-4" /> WhatsApp
+                                    </button>
                                     <button onClick={() => openSmsModal(selectedFolder)}
                                         className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-bold">
                                         <MessageSquare className="w-4 h-4" /> SMS Client
                                     </button>
+                                    {((Number(selectedFolder.unlockFeeKes || 0) > 0 && !selectedFolder.isPaymentUnlocked) || (folderFiles.some(f => f.isClientFavorite) && !selectedFolder.selectionSubmittedAt)) && (
+                                        <button onClick={() => openSmsModal(selectedFolder, true)}
+                                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 text-amber-800 hover:bg-amber-100 text-xs font-bold">
+                                            <Bell className="w-4 h-4" /> Remind Client
+                                        </button>
+                                    )}
                                     <button onClick={() => copyClientLink(selectedFolder.shareSlug)}
                                         className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">
                                         {copiedSlug === selectedFolder.shareSlug ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
