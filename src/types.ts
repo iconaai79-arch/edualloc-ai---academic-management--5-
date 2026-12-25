@@ -4214,8 +4214,14 @@ export interface StockReceiptItem {
     itemId: string;
     itemName: string;
     sku?: string;
+    barcode?: string;
+    category?: string;
     quantity: number;
     unitCost: number;
+    requiresSerialScan?: boolean;
+    serialNumbers?: string[];
+    scannedCount?: number;
+    scanSkipped?: boolean;
 }
 
 export interface StockReceipt {
@@ -4223,13 +4229,16 @@ export interface StockReceipt {
     institutionId: string;
     supplierId: string;
     supplierName?: string;
+    storeId?: string;
+    storeName?: string;
     referenceNumber: string;
     receiptDate: string;
     totalAmount: number;
     items: StockReceiptItem[];
     recordedBy: string;
-    status: 'completed' | 'pending' | 'cancelled';
+    status: 'completed' | 'pending' | 'cancelled' | 'pending_edit_approval' | 'pending_delete_approval';
     notes?: string;
+    metadata?: Record<string, any>;
     createdAt: string;
 }
 
@@ -4283,6 +4292,7 @@ export interface RetailSerializedItem {
     costPrice: number;
     soldPrice?: number;
     saleId?: string;         // Links to an AgrovetSale or generic RetailSale
+    receiptId?: string;      // Links to the StockReceipt where this serial was scanned in
     createdAt: string;
 }
 

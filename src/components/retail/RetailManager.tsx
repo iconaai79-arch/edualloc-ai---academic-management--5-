@@ -1048,7 +1048,8 @@ export function RetailManager(props: RetailManagerProps) {
                         {activeView === 'stock_inwards' && (
                             <RetailStockReceipts 
                                 institutionId={institutionId} 
-                                currentUser={currentUser} 
+                                currentUser={currentUser}
+                                lockedStoreId={lockedStoreId}
                             />
                         )}
 

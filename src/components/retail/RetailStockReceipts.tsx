@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { StockReceipt, StockReceiptItem, Supplier, RetailInventoryItem, User } from '../../types';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { StockReceipt, StockReceiptItem, Supplier, RetailInventoryItem, RetailSerializedItem, RetailStore, User } from '../../types';
 import { apiService } from '../../services/apiService';
 import { PlusIcon } from '../icons/PlusIcon';
 import { ArchiveBoxIcon as Package } from '../icons/ArchiveBoxIcon';
@@ -8,23 +8,36 @@ import { MagnifyingGlassIcon as SearchIcon } from '../icons/MagnifyingGlassIcon'
 import { TruckIcon } from '../icons/TruckIcon';
 import { DocumentTextIcon as ReceiptIcon } from '../icons/DocumentTextIcon';
 import { syncInventoryWithReceipt } from '../../utils/inventorySync';
+import {
+    isElectronicOrSerializedItem,
+    normalizeSerial,
+    parseSerialBatch,
+    validateReceiptScanning
+} from '../../utils/retailSerialUtils';
+import { BarcodeCameraScanner, playScanBeep } from './BarcodeCameraScanner';
+import { Camera, ScanBarcode, CheckCircle2, AlertTriangle, X, Cpu } from 'lucide-react';
 
 interface RetailStockReceiptsProps {
     institutionId: string;
     currentUser: User;
+    lockedStoreId?: string | null;
 }
 
-export function RetailStockReceipts({ institutionId, currentUser }: RetailStockReceiptsProps) {
+export function RetailStockReceipts({ institutionId, currentUser, lockedStoreId }: RetailStockReceiptsProps) {
     const [receipts, setReceipts] = useState<StockReceipt[]>([]);
     const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+    const [stores, setStores] = useState<RetailStore[]>([]);
     const [inventoryItems, setInventoryItems] = useState<RetailInventoryItem[]>([]);
+    const [serializedRecords, setSerializedRecords] = useState<RetailSerializedItem[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [isAddModalOpen, setIsAddModalOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [editingReceiptId, setEditingReceiptId] = useState<string | null>(null);
+    const [expandedReceiptId, setExpandedReceiptId] = useState<string | null>(null);
 
     const [formData, setFormData] = useState<Partial<StockReceipt>>({
         supplierId: '',
+        storeId: lockedStoreId || '',
         referenceNumber: '',
         receiptDate: new Date().toISOString().split('T')[0],
         notes: '',
@@ -33,6 +46,21 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
 
     const [itemSearchQuery, setItemSearchQuery] = useState('');
     const [showItemDropdown, setShowItemDropdown] = useState(false);
+
+    // Scanning state
+    const [globalScanInput, setGlobalScanInput] = useState('');
+    const [activeSerialItemIndex, setActiveSerialItemIndex] = useState<number | null>(null);
+    const [serialDrafts, setSerialDrafts] = useState<Record<number, string>>({});
+    const [expandedSerialRows, setExpandedSerialRows] = useState<Record<number, boolean>>({});
+    const [requireUnitScanForAll, setRequireUnitScanForAll] = useState(true);
+    const [scanFeedback, setScanFeedback] = useState<{ type: 'ok' | 'error' | 'info'; message: string } | null>(null);
+    const [cameraTarget, setCameraTarget] = useState<'global' | number | null>(null);
+    const serialInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
+
+    const flashFeedback = (type: 'ok' | 'error' | 'info', message: string) => {
+        setScanFeedback({ type, message });
+        playScanBeep(type === 'error' ? 'error' : 'ok');
+    };
 
     useEffect(() => {
         // Auto-migration to ensure retail_stock_receipts table exists
@@ -75,6 +103,39 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                 );
 
             GRANT ALL ON TABLE public.retail_stock_receipts TO anon, authenticated, service_role;
+
+            CREATE TABLE IF NOT EXISTS public.retail_serialized_items (
+                id TEXT PRIMARY KEY,
+                institution_id TEXT NOT NULL,
+                item_id TEXT NOT NULL,
+                store_id TEXT,
+                serial_number TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'in_stock',
+                cost_price NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                sold_price NUMERIC(12, 2),
+                sale_id TEXT,
+                receipt_id TEXT,
+                created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+            );
+            ALTER TABLE public.retail_serialized_items ADD COLUMN IF NOT EXISTS receipt_id TEXT;
+            ALTER TABLE public.retail_serialized_items ENABLE ROW LEVEL SECURITY;
+            DROP POLICY IF EXISTS "Users can view serialized items for their institution" ON public.retail_serialized_items;
+            DROP POLICY IF EXISTS "Admins can manage serialized items for their institution" ON public.retail_serialized_items;
+            DROP POLICY IF EXISTS "Users can view retail_serialized_items" ON public.retail_serialized_items;
+            DROP POLICY IF EXISTS "Admins can manage retail_serialized_items" ON public.retail_serialized_items;
+            CREATE POLICY "Users can view retail_serialized_items"
+                ON public.retail_serialized_items FOR SELECT
+                USING (
+                    institution_id::text = public.get_curr_user_inst_id()
+                    OR (public.get_curr_user_inst_id() IS NULL AND (auth.role() = 'anon' OR auth.role() = 'authenticated'))
+                );
+            CREATE POLICY "Admins can manage retail_serialized_items"
+                ON public.retail_serialized_items FOR ALL
+                USING (
+                    institution_id::text = public.get_curr_user_inst_id()
+                    OR (public.get_curr_user_inst_id() IS NULL AND (auth.role() = 'anon' OR auth.role() = 'authenticated'))
+                );
+            GRANT ALL ON TABLE public.retail_serialized_items TO anon, authenticated, service_role;
             NOTIFY pgrst, 'reload schema';
         `;
         apiService.runMigration(migrationSql)
@@ -85,10 +146,12 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
     const fetchData = async () => {
         setIsLoading(true);
         try {
-            const [receiptsData, suppliersData, itemsData] = await Promise.all([
+            const [receiptsData, suppliersData, itemsData, storesData, serialsData] = await Promise.all([
                 apiService.fetchModuleRecords<StockReceipt>('retail_stock_receipts', institutionId),
                 apiService.fetchModuleRecords<Supplier>('suppliers', institutionId),
-                apiService.fetchModuleRecords<RetailInventoryItem>('retail_inventory_items', institutionId)
+                apiService.fetchModuleRecords<RetailInventoryItem>('retail_inventory_items', institutionId),
+                apiService.fetchModuleRecords<RetailStore>('retail_stores', institutionId).catch(() => []),
+                apiService.fetchModuleRecords<RetailSerializedItem>('retail_serialized_items', institutionId).catch(() => [])
             ]);
             
             // Merge with local fallback receipts if any
@@ -104,9 +167,21 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                 console.error("Failed to parse local fallback receipts:", e);
             }
 
+            let mergedSerials: RetailSerializedItem[] = Array.isArray(serialsData) ? serialsData : [];
+            try {
+                const localSerials = JSON.parse(localStorage.getItem('eduai_fallback_serialized_items') || '[]');
+                if (Array.isArray(localSerials) && localSerials.length > 0) {
+                    const dbSerialIds = new Set(mergedSerials.map(s => s.id));
+                    const uniqueLocalSerials = localSerials.filter((s: any) => s && s.institutionId === institutionId && !dbSerialIds.has(s.id));
+                    mergedSerials = [...mergedSerials, ...uniqueLocalSerials];
+                }
+            } catch {}
+
             setReceipts(mergedReceipts);
             setSuppliers(suppliersData || []);
             setInventoryItems(itemsData || []);
+            setStores(storesData || []);
+            setSerializedRecords(mergedSerials);
         } catch (error) {
             console.error('Failed to load stock receipts data:', error);
             try {
@@ -118,43 +193,371 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
         }
     };
 
-    const handleAddItem = (inventoryItem: RetailInventoryItem) => {
+    const existingSerialsSet = useMemo(() => {
+        const set = new Set<string>();
+        for (const rec of serializedRecords) {
+            if (editingReceiptId && (rec as any).receiptId === editingReceiptId) continue;
+            if (editingReceiptId && (rec as any).receipt_id === editingReceiptId) continue;
+            const sn = normalizeSerial((rec as any).serialNumber || (rec as any).serial_number || '');
+            if (sn) set.add(sn.toLowerCase());
+        }
+        // Also guard against serials already recorded on completed receipts (in case table sync was offline)
+        for (const r of receipts) {
+            if (editingReceiptId && r.id === editingReceiptId) continue;
+            for (const it of (r.items || [])) {
+                for (const sn of (it.serialNumbers || [])) {
+                    const norm = normalizeSerial(sn).toLowerCase();
+                    if (norm) set.add(norm);
+                }
+            }
+        }
+        return set;
+    }, [serializedRecords, receipts, editingReceiptId]);
+
+    const handleAddItem = (inventoryItem: RetailInventoryItem, addedByScan = false) => {
         const currentItems = formData.items || [];
         const existingItemIndex = currentItems.findIndex(i => i.itemId === inventoryItem.id);
+        const shouldTrackSerial = isElectronicOrSerializedItem(inventoryItem);
 
         if (existingItemIndex >= 0) {
             const newItems = [...currentItems];
-            newItems[existingItemIndex].quantity += 1;
-            setFormData({ ...formData, items: newItems });
+            const existing = newItems[existingItemIndex];
+            const updated: StockReceiptItem = {
+                ...existing,
+                quantity: existing.quantity + 1,
+                scannedCount: addedByScan && !existing.requiresSerialScan
+                    ? (existing.scannedCount || 0) + 1
+                    : existing.scannedCount
+            };
+            newItems[existingItemIndex] = updated;
+            setFormData(prev => ({ ...prev, items: newItems }));
+            if (existing.requiresSerialScan) {
+                setExpandedSerialRows(prev => ({ ...prev, [existingItemIndex]: true }));
+                setActiveSerialItemIndex(existingItemIndex);
+                setTimeout(() => serialInputRefs.current[existingItemIndex]?.focus(), 60);
+            }
         } else {
-            setFormData({
-                ...formData,
-                items: [
-                    ...currentItems,
-                    {
-                        itemId: inventoryItem.id,
-                        itemName: inventoryItem.name,
-                        sku: inventoryItem.sku,
-                        quantity: 1,
-                        unitCost: inventoryItem.costPrice || 0
-                    }
-                ]
-            });
+            const newIndex = currentItems.length;
+            const nextItem: StockReceiptItem = {
+                itemId: inventoryItem.id,
+                itemName: inventoryItem.name,
+                sku: inventoryItem.sku,
+                barcode: inventoryItem.barcode,
+                category: inventoryItem.category,
+                quantity: 1,
+                unitCost: inventoryItem.costPrice || 0,
+                requiresSerialScan: shouldTrackSerial,
+                serialNumbers: [],
+                scannedCount: addedByScan && !shouldTrackSerial ? 1 : 0,
+                scanSkipped: false
+            };
+            setFormData(prev => ({
+                ...prev,
+                items: [...(prev.items || []), nextItem]
+            }));
+            if (shouldTrackSerial) {
+                setExpandedSerialRows(prev => ({ ...prev, [newIndex]: true }));
+                setActiveSerialItemIndex(newIndex);
+                flashFeedback('info', `${inventoryItem.name} is electronic — scan its Serial / IMEI number.`);
+                setTimeout(() => serialInputRefs.current[newIndex]?.focus(), 60);
+            }
         }
         setItemSearchQuery('');
         setShowItemDropdown(false);
     };
 
-    const handleUpdateItem = (index: number, field: keyof StockReceiptItem, value: number) => {
+    const handleAttachSerials = (itemIndex: number, rawInput: string): boolean => {
+        const parsed = parseSerialBatch(rawInput);
+        if (parsed.length === 0) return false;
+
+        const currentItems = [...(formData.items || [])];
+        const item = currentItems[itemIndex];
+        if (!item) return false;
+
+        const currentSerials = Array.isArray(item.serialNumbers) ? [...item.serialNumbers] : [];
+        const allOtherReceiptSerials = new Set<string>();
+        currentItems.forEach((it, idx) => {
+            if (idx === itemIndex) return;
+            (it.serialNumbers || []).forEach(s => allOtherReceiptSerials.add(normalizeSerial(s).toLowerCase()));
+        });
+        const currentLower = new Set(currentSerials.map(s => normalizeSerial(s).toLowerCase()));
+
+        const added: string[] = [];
+        const rejected: string[] = [];
+
+        for (const sn of parsed) {
+            const key = sn.toLowerCase();
+            if (currentLower.has(key)) {
+                rejected.push(`${sn} (already scanned)`);
+                continue;
+            }
+            if (allOtherReceiptSerials.has(key)) {
+                rejected.push(`${sn} (used on another item)`);
+                continue;
+            }
+            if (existingSerialsSet.has(key)) {
+                rejected.push(`${sn} (already in stock)`);
+                continue;
+            }
+            currentSerials.push(sn);
+            currentLower.add(key);
+            added.push(sn);
+        }
+
+        const nextQty = Math.max(Number(item.quantity || 1), currentSerials.length);
+        currentItems[itemIndex] = {
+            ...item,
+            requiresSerialScan: true,
+            serialNumbers: currentSerials,
+            quantity: nextQty
+        };
+        setFormData(prev => ({ ...prev, items: currentItems }));
+        setSerialDrafts(prev => ({ ...prev, [itemIndex]: '' }));
+        setExpandedSerialRows(prev => ({ ...prev, [itemIndex]: true }));
+
+        if (rejected.length > 0 && added.length === 0) {
+            flashFeedback('error', `Duplicate blocked: ${rejected.join(', ')}`);
+            return false;
+        }
+        if (rejected.length > 0) {
+            flashFeedback('error', `Added ${added.length}, blocked duplicate(s): ${rejected.join(', ')}`);
+        } else {
+            const remaining = Math.max(0, nextQty - currentSerials.length);
+            flashFeedback(
+                'ok',
+                remaining === 0
+                    ? `✓ All ${currentSerials.length}/${nextQty} serial/IMEI scanned for ${item.itemName}!`
+                    : `Scanned ${added.length} SN (${currentSerials.length}/${nextQty}) for ${item.itemName}`
+            );
+            // Auto-advance to next incomplete serialized item when done
+            if (remaining === 0) {
+                const nextIncomplete = currentItems.findIndex((it, idx) =>
+                    idx !== itemIndex &&
+                    it.requiresSerialScan &&
+                    (it.serialNumbers?.length || 0) < Number(it.quantity || 0)
+                );
+                if (nextIncomplete >= 0) {
+                    setActiveSerialItemIndex(nextIncomplete);
+                    setExpandedSerialRows(prev => ({ ...prev, [nextIncomplete]: true }));
+                    setTimeout(() => serialInputRefs.current[nextIncomplete]?.focus(), 80);
+                } else {
+                    setActiveSerialItemIndex(null);
+                }
+            }
+        }
+        return added.length > 0;
+    };
+
+    const handleRemoveSerial = (itemIndex: number, serialIndex: number) => {
+        const currentItems = [...(formData.items || [])];
+        const item = currentItems[itemIndex];
+        if (!item) return;
+        const nextSerials = [...(item.serialNumbers || [])];
+        nextSerials.splice(serialIndex, 1);
+        currentItems[itemIndex] = { ...item, serialNumbers: nextSerials };
+        setFormData(prev => ({ ...prev, items: currentItems }));
+    };
+
+    const handleGlobalScan = (rawCode: string) => {
+        const code = normalizeSerial(rawCode);
+        if (!code) return;
+        const codeLow = code.toLowerCase();
+
+        // Check if it matches an inventory item barcode or SKU
+        const matchedInventory = inventoryItems.find(i =>
+            (i.barcode && i.barcode.trim().toLowerCase() === codeLow) ||
+            (i.sku && i.sku.trim().toLowerCase() === codeLow)
+        );
+
+        // If a serialized line is currently selected AND the scanned code is NOT a known product SKU/barcode,
+        // treat it as a Serial/IMEI scan for that active line!
+        if (activeSerialItemIndex !== null && formData.items?.[activeSerialItemIndex]?.requiresSerialScan && !matchedInventory) {
+            handleAttachSerials(activeSerialItemIndex, code);
+            setGlobalScanInput('');
+            return;
+        }
+
+        const currentItems = formData.items || [];
+        if (matchedInventory) {
+            const existingIdx = currentItems.findIndex(i => i.itemId === matchedInventory.id);
+            if (existingIdx >= 0) {
+                const existing = currentItems[existingIdx];
+                if (existing.requiresSerialScan) {
+                    setExpandedSerialRows(prev => ({ ...prev, [existingIdx]: true }));
+                    setActiveSerialItemIndex(existingIdx);
+                    flashFeedback('info', `${existing.itemName} found — now scan its Serial / IMEI (${(existing.serialNumbers?.length || 0)}/${existing.quantity}).`);
+                    setTimeout(() => serialInputRefs.current[existingIdx]?.focus(), 60);
+                } else {
+                    const nextScanned = (existing.scannedCount || 0) + 1;
+                    const nextQty = Math.max(Number(existing.quantity || 0), nextScanned);
+                    const nextItems = [...currentItems];
+                    nextItems[existingIdx] = { ...existing, scannedCount: nextScanned, quantity: nextQty, scanSkipped: false };
+                    setFormData(prev => ({ ...prev, items: nextItems }));
+                    flashFeedback('ok', `✓ Scanned ${existing.itemName} (${nextScanned}/${nextQty})`);
+                }
+            } else {
+                handleAddItem(matchedInventory, true);
+                if (!isElectronicOrSerializedItem(matchedInventory)) {
+                    flashFeedback('ok', `✓ Added & scanned ${matchedInventory.name}`);
+                }
+            }
+            setGlobalScanInput('');
+            return;
+        }
+
+        // If there's an incomplete serialized line waiting for a serial number, attach it automatically
+        const waitingIdx = currentItems.findIndex(it =>
+            it.requiresSerialScan && (it.serialNumbers?.length || 0) < Number(it.quantity || 0)
+        );
+        if (waitingIdx >= 0) {
+            handleAttachSerials(waitingIdx, code);
+            setGlobalScanInput('');
+            return;
+        }
+
+        flashFeedback('error', `No product matched barcode/SKU "${code}". Search manually or select an electronic item to scan its Serial/IMEI.`);
+        setGlobalScanInput('');
+    };
+
+    // Global USB/Bluetooth handheld scanner listener while Receive Stock modal is open
+    useEffect(() => {
+        if (!isAddModalOpen || cameraTarget !== null) return;
+        let buffer = '';
+        let lastTime = Date.now();
+
+        const onKeyDown = (e: KeyboardEvent) => {
+            const target = e.target as HTMLElement | null;
+            if (
+                target && (
+                    target.tagName === 'INPUT' ||
+                    target.tagName === 'TEXTAREA' ||
+                    target.tagName === 'SELECT' ||
+                    target.isContentEditable
+                )
+            ) {
+                return;
+            }
+            const now = Date.now();
+            if (now - lastTime > 65) buffer = '';
+            if (e.key === 'Enter' && buffer.length >= 3) {
+                e.preventDefault();
+                handleGlobalScan(buffer);
+                buffer = '';
+            } else if (e.key.length === 1) {
+                buffer += e.key;
+                lastTime = now;
+            }
+        };
+
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    });
+
+    const handleUpdateItem = (index: number, field: keyof StockReceiptItem, value: any) => {
         const newItems = [...(formData.items || [])];
         newItems[index] = { ...newItems[index], [field]: value };
         setFormData({ ...formData, items: newItems });
     };
 
+    const handleToggleSerialRequired = (index: number) => {
+        const newItems = [...(formData.items || [])];
+        const current = newItems[index];
+        if (!current) return;
+        const nextReq = !current.requiresSerialScan;
+        newItems[index] = {
+            ...current,
+            requiresSerialScan: nextReq,
+            serialNumbers: current.serialNumbers || []
+        };
+        setFormData({ ...formData, items: newItems });
+        if (nextReq) {
+            setExpandedSerialRows(prev => ({ ...prev, [index]: true }));
+            setActiveSerialItemIndex(index);
+            setTimeout(() => serialInputRefs.current[index]?.focus(), 60);
+        } else if (activeSerialItemIndex === index) {
+            setActiveSerialItemIndex(null);
+        }
+    };
+
+    const syncSerializedItemsForReceipt = async (receipt: StockReceipt, isUpdateOrDelete = false, deleteOnly = false) => {
+        const effectiveStoreId = receipt.storeId || lockedStoreId || stores[0]?.id || 'main';
+        const nowIso = new Date().toISOString();
+
+        // Remove previous non-sold serial records for this receipt when editing or deleting
+        if (isUpdateOrDelete) {
+            const oldRows = serializedRecords.filter(r =>
+                ((r as any).receiptId === receipt.id || (r as any).receipt_id === receipt.id) &&
+                r.status !== 'sold'
+            );
+            for (const row of oldRows) {
+                await apiService.deleteModuleRecord('retail_serialized_items', row.id).catch(() => {});
+            }
+            try {
+                const localSerials = JSON.parse(localStorage.getItem('eduai_fallback_serialized_items') || '[]');
+                const filtered = localSerials.filter((s: any) => !(((s.receiptId === receipt.id || s.receipt_id === receipt.id)) && s.status !== 'sold'));
+                localStorage.setItem('eduai_fallback_serialized_items', JSON.stringify(filtered));
+            } catch {}
+        }
+
+        if (deleteOnly) return;
+
+        const newRecords: RetailSerializedItem[] = [];
+        for (const it of (receipt.items || [])) {
+            if (!it.requiresSerialScan || !Array.isArray(it.serialNumbers) || it.serialNumbers.length === 0) continue;
+            for (const rawSn of it.serialNumbers) {
+                const sn = normalizeSerial(rawSn);
+                if (!sn) continue;
+                const rec: RetailSerializedItem = {
+                    id: `ser_${receipt.id}_${Math.random().toString(36).substring(2, 8)}_${Date.now().toString(36)}`,
+                    institutionId,
+                    itemId: it.itemId,
+                    storeId: effectiveStoreId,
+                    serialNumber: sn,
+                    status: 'in_stock',
+                    costPrice: Number(it.unitCost || 0),
+                    receiptId: receipt.id,
+                    createdAt: nowIso
+                };
+                try {
+                    await apiService.saveModuleRecord('retail_serialized_items', rec);
+                } catch {
+                    // Saved in fallback below
+                }
+                newRecords.push(rec);
+            }
+        }
+
+        if (newRecords.length > 0) {
+            try {
+                const localSerials = JSON.parse(localStorage.getItem('eduai_fallback_serialized_items') || '[]');
+                localStorage.setItem('eduai_fallback_serialized_items', JSON.stringify([...localSerials, ...newRecords]));
+            } catch {}
+        }
+    };
+
+    const scanValidation = useMemo(() => {
+        return validateReceiptScanning(formData.items || [], {
+            existingSerials: existingSerialsSet,
+            requireUnitScanForAll
+        });
+    }, [formData.items, existingSerialsSet, requireUnitScanForAll]);
+
     const handleRemoveItem = (index: number) => {
         const newItems = [...(formData.items || [])];
         newItems.splice(index, 1);
         setFormData({ ...formData, items: newItems });
+        setActiveSerialItemIndex(prev => {
+            if (prev === null) return null;
+            if (prev === index) return null;
+            return prev > index ? prev - 1 : prev;
+        });
+        setCameraTarget(prev => {
+            if (typeof prev !== 'number') return prev;
+            if (prev === index) return null;
+            return prev > index ? prev - 1 : prev;
+        });
+        setExpandedSerialRows({});
+        setSerialDrafts({});
     };
 
     const calculateTotal = () => {
@@ -205,7 +608,12 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                 <tbody>
                     ${items.map((it, idx) => `<tr>
                         <td>${idx + 1}</td>
-                        <td>${it.itemName}</td>
+                        <td>
+                            ${it.itemName}
+                            ${Array.isArray(it.serialNumbers) && it.serialNumbers.length > 0
+                                ? `<div style="margin-top:4px;font-size:10px;color:#334155;font-family:monospace;"><strong>SN / IMEI (${it.serialNumbers.length}):</strong> ${it.serialNumbers.join(', ')}</div>`
+                                : ''}
+                        </td>
                         <td class="r">${Number(it.quantity || 0)}</td>
                         <td class="r">KES ${Number(it.unitCost || 0).toLocaleString()}</td>
                         <td class="r"><strong>KES ${(Number(it.quantity || 0) * Number(it.unitCost || 0)).toLocaleString()}</strong></td>
@@ -265,6 +673,7 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
             }
 
             if (req.type === 'delete') {
+                await syncSerializedItemsForReceipt(receipt, true, true);
                 await apiService.deleteModuleRecord('retail_stock_receipts', receipt.id).catch(() => {});
                 alert('Delete request approved — receipt removed and stock reverted!');
             } else {
@@ -272,6 +681,8 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                     ...receipt,
                     supplierId: req.proposedReceipt.supplierId,
                     supplierName: req.proposedReceipt.supplierName,
+                    storeId: req.proposedReceipt.storeId || receipt.storeId,
+                    storeName: req.proposedReceipt.storeName || receipt.storeName,
                     referenceNumber: req.proposedReceipt.referenceNumber,
                     receiptDate: req.proposedReceipt.receiptDate,
                     totalAmount: req.proposedReceipt.totalAmount,
@@ -294,6 +705,7 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                         unitCost: Number(item.unitCost || 0)
                     }))
                 );
+                await syncSerializedItemsForReceipt(approvedReceipt, true, false);
                 alert('Edit request approved — stock receipt updated and inventory reconciled!');
             }
 
@@ -366,7 +778,8 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                 }
             }
 
-            // 3. Delete stock receipt record
+            // 3. Remove linked non-sold serial numbers & delete stock receipt record
+            await syncSerializedItemsForReceipt(receipt, true, true);
             try {
                 await apiService.deleteModuleRecord('retail_stock_receipts', receipt.id);
             } catch (err) {
@@ -406,8 +819,22 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
             return;
         }
 
+        // Enforce serial/IMEI scanning for all electronic/serialized items (and unit scan if enabled)
+        if (!scanValidation.valid) {
+            const summary = scanValidation.issues.slice(0, 5).map(i => `• ${i.message}`).join('\n');
+            alert(`Scanning incomplete — please scan every required item before saving:\n\n${summary}`);
+            const firstIdx = scanValidation.issues[0]?.itemIndex;
+            if (firstIdx !== undefined) {
+                setExpandedSerialRows(prev => ({ ...prev, [firstIdx]: true }));
+                setActiveSerialItemIndex(firstIdx);
+                setTimeout(() => serialInputRefs.current[firstIdx]?.focus(), 80);
+            }
+            return;
+        }
+
         try {
             const supplier = suppliers.find(s => s.id === formData.supplierId);
+            const selectedStore = stores.find(s => s.id === (formData.storeId || lockedStoreId));
             const totalAmount = calculateTotal();
             
             const oldReceipt = editingReceiptId ? receipts.find(r => r.id === editingReceiptId) : null;
@@ -432,6 +859,8 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                             proposedReceipt: {
                                 supplierId: formData.supplierId,
                                 supplierName: supplier?.name || 'Unknown',
+                                storeId: selectedStore?.id || formData.storeId || lockedStoreId || undefined,
+                                storeName: selectedStore?.name || undefined,
                                 referenceNumber: formData.referenceNumber || oldReceipt.referenceNumber,
                                 receiptDate: formData.receiptDate || oldReceipt.receiptDate,
                                 totalAmount,
@@ -446,11 +875,15 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                 setEditingReceiptId(null);
                 setFormData({
                     supplierId: '',
+                    storeId: lockedStoreId || stores[0]?.id || '',
                     referenceNumber: '',
                     receiptDate: new Date().toISOString().split('T')[0],
                     notes: '',
                     items: []
                 });
+                setScanFeedback(null);
+                setExpandedSerialRows({});
+                setActiveSerialItemIndex(null);
                 await fetchData();
                 alert('Edit request submitted — pending Director/Manager approval. Inventory will update once approved.');
                 return;
@@ -477,6 +910,8 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                 institutionId,
                 supplierId: formData.supplierId,
                 supplierName: supplier?.name || 'Unknown',
+                storeId: selectedStore?.id || formData.storeId || lockedStoreId || undefined,
+                storeName: selectedStore?.name || undefined,
                 referenceNumber: formData.referenceNumber || `REF-${Date.now()}`,
                 receiptDate: formData.receiptDate || new Date().toISOString(),
                 totalAmount,
@@ -514,6 +949,13 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                 }
             }
 
+            // Persist scanned serial / IMEI numbers into retail_serialized_items
+            try {
+                await syncSerializedItemsForReceipt(receipt, Boolean(editingReceiptId), false);
+            } catch (serErr) {
+                console.warn('Failed to sync serialized items:', serErr);
+            }
+
             // Automatically update or create inventory quantities with new receipt values
             try {
                 await syncInventoryWithReceipt(
@@ -522,7 +964,9 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                         itemId: item.itemId,
                         itemName: item.itemName,
                         quantity: Number(item.quantity || 0),
-                        unitCost: Number(item.unitCost || 0)
+                        unitCost: Number(item.unitCost || 0),
+                        storeId: receipt.storeId,
+                        storeName: receipt.storeName
                     }))
                 );
             } catch (stockUpdateErr) {
@@ -533,11 +977,15 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
             setEditingReceiptId(null);
             setFormData({
                 supplierId: '',
+                storeId: lockedStoreId || stores[0]?.id || '',
                 referenceNumber: '',
                 receiptDate: new Date().toISOString().split('T')[0],
                 notes: '',
                 items: []
             });
+            setScanFeedback(null);
+            setExpandedSerialRows({});
+            setActiveSerialItemIndex(null);
             fetchData();
             if (typeof window !== 'undefined' && window.dispatchEvent) {
                 window.dispatchEvent(new CustomEvent('inventory_updated'));
@@ -573,13 +1021,21 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                 </div>
                 <button
                     onClick={() => {
+                        setEditingReceiptId(null);
                         setFormData({
                             supplierId: '',
+                            storeId: lockedStoreId || stores[0]?.id || '',
                             referenceNumber: '',
                             receiptDate: new Date().toISOString().split('T')[0],
                             notes: '',
                             items: []
                         });
+                        setRequireUnitScanForAll(true);
+                        setScanFeedback(null);
+                        setExpandedSerialRows({});
+                        setActiveSerialItemIndex(null);
+                        setSerialDrafts({});
+                        setGlobalScanInput('');
                         setIsAddModalOpen(true);
                     }}
                     className="flex items-center gap-2 px-6 py-3 bg-indigo-600 text-white rounded-2xl font-black uppercase text-[10px] tracking-widest shadow-lg shadow-indigo-100 hover:bg-indigo-700 transition-all active:scale-95"
@@ -663,7 +1119,24 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                                         <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-tight">{receipt.supplierName}</span>
                                     </td>
                                     <td className="py-5">
-                                        <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-tight">{receipt.items.length} unique item(s)</span>
+                                        {(() => {
+                                            const totalSerials = (receipt.items || []).reduce((acc, it) => acc + (Array.isArray(it.serialNumbers) ? it.serialNumbers.length : 0), 0);
+                                            return (
+                                                <div className="flex items-center gap-2 flex-wrap">
+                                                    <span className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-tight">{receipt.items.length} unique item(s)</span>
+                                                    {totalSerials > 0 && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setExpandedReceiptId(expandedReceiptId === receipt.id ? null : receipt.id)}
+                                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 text-[9px] font-black uppercase tracking-wider"
+                                                        >
+                                                            <Cpu className="w-3 h-3" />
+                                                            {totalSerials} SN{totalSerials === 1 ? '' : 's'}
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            );
+                                        })()}
                                     </td>
                                     <td className="py-5">
                                         <span className="text-xs font-black text-slate-900 dark:text-white tracking-tight">KES {receipt.totalAmount.toLocaleString()}</span>
@@ -693,11 +1166,20 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                                                         onClick={() => {
                                                             setFormData({
                                                                 supplierId: receipt.supplierId,
+                                                                storeId: receipt.storeId || lockedStoreId || stores[0]?.id || '',
                                                                 referenceNumber: receipt.referenceNumber,
                                                                 receiptDate: new Date(receipt.receiptDate).toISOString().split('T')[0],
                                                                 notes: receipt.notes || '',
-                                                                items: [...receipt.items]
+                                                                items: (receipt.items || []).map(it => ({
+                                                                    ...it,
+                                                                    serialNumbers: Array.isArray(it.serialNumbers) ? [...it.serialNumbers] : []
+                                                                }))
                                                             });
+                                                            setRequireUnitScanForAll(false);
+                                                            setScanFeedback(null);
+                                                            setExpandedSerialRows({});
+                                                            setActiveSerialItemIndex(null);
+                                                            setSerialDrafts({});
                                                             setEditingReceiptId(receipt.id);
                                                             setIsAddModalOpen(true);
                                                         }}
@@ -717,6 +1199,40 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                                         </div>
                                     </td>
                                 </tr>
+                                {expandedReceiptId === receipt.id && (
+                                    <tr className="bg-indigo-50/40 dark:bg-indigo-950/20">
+                                        <td colSpan={6} className="px-5 py-4">
+                                            <div className="space-y-2.5">
+                                                <div className="flex items-center justify-between">
+                                                    <span className="text-[10px] font-black uppercase tracking-widest text-indigo-700 dark:text-indigo-300">
+                                                        Scanned Serial / IMEI Numbers — {receipt.referenceNumber}
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setExpandedReceiptId(null)}
+                                                        className="text-[10px] font-black uppercase text-slate-400 hover:text-slate-600"
+                                                    >
+                                                        Hide
+                                                    </button>
+                                                </div>
+                                                {(receipt.items || []).filter(it => Array.isArray(it.serialNumbers) && it.serialNumbers.length > 0).map((it, idx) => (
+                                                    <div key={idx} className="bg-white dark:bg-slate-800 rounded-xl p-3 border border-indigo-100 dark:border-indigo-900/50">
+                                                        <p className="text-[10px] font-black uppercase text-slate-700 dark:text-slate-200 mb-2">
+                                                            {it.itemName} ({it.serialNumbers!.length} unit{it.serialNumbers!.length === 1 ? '' : 's'})
+                                                        </p>
+                                                        <div className="flex flex-wrap gap-1.5">
+                                                            {it.serialNumbers!.map((sn, sIdx) => (
+                                                                <span key={sIdx} className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-900 font-mono text-[10px] font-bold text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700">
+                                                                    {sn}
+                                                                </span>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </td>
+                                    </tr>
+                                )}
                                 {isPendingApproval && pendingReq && (
                                     <tr className="bg-amber-50/80 dark:bg-amber-950/20">
                                         <td colSpan={6} className="px-4 py-3">
@@ -795,14 +1311,14 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                             </button>
                         </div>
 
-                        <div className="p-8 overflow-y-auto flex-1 space-y-8">
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                                <div className="space-y-1.5 md:col-span-1">
+                        <div className="p-6 sm:p-8 overflow-y-auto flex-1 space-y-6">
+                            <div className={`grid grid-cols-1 gap-4 ${stores.length > 0 ? 'md:grid-cols-4' : 'md:grid-cols-3'}`}>
+                                <div className="space-y-1.5">
                                     <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-2">Supplier *</label>
                                     <select
                                         value={formData.supplierId}
                                         onChange={(e) => setFormData({...formData, supplierId: e.target.value})}
-                                        className="w-full p-4 bg-slate-50 dark:bg-slate-800 rounded-2xl border-none text-xs font-bold uppercase tracking-tight focus:ring-2 focus:ring-indigo-500 outline-none appearance-none"
+                                        className="w-full p-3.5 bg-slate-50 dark:bg-slate-800 rounded-2xl border-none text-xs font-bold uppercase tracking-tight focus:ring-2 focus:ring-indigo-500 outline-none appearance-none"
                                     >
                                         <option value="">-- Select Supplier --</option>
                                         {suppliers.map(s => (
@@ -810,35 +1326,131 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                                         ))}
                                     </select>
                                 </div>
-                                <div className="space-y-1.5 md:col-span-1">
+                                {stores.length > 0 && (
+                                    <div className="space-y-1.5">
+                                        <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-2">Receiving Store</label>
+                                        <select
+                                            value={formData.storeId || lockedStoreId || ''}
+                                            onChange={(e) => setFormData({...formData, storeId: e.target.value})}
+                                            disabled={Boolean(lockedStoreId)}
+                                            className="w-full p-3.5 bg-slate-50 dark:bg-slate-800 rounded-2xl border-none text-xs font-bold uppercase tracking-tight focus:ring-2 focus:ring-indigo-500 outline-none appearance-none disabled:opacity-60"
+                                        >
+                                            <option value="">-- Default Store --</option>
+                                            {stores.map(st => (
+                                                <option key={st.id} value={st.id}>{st.name}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                )}
+                                <div className="space-y-1.5">
                                     <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-2">Reference / Invoice No. *</label>
                                     <input
                                         type="text"
                                         required
                                         value={formData.referenceNumber}
                                         onChange={(e) => setFormData({...formData, referenceNumber: e.target.value})}
-                                        className="w-full p-4 bg-slate-50 dark:bg-slate-800 rounded-2xl border-none text-xs font-bold uppercase tracking-tight focus:ring-2 focus:ring-indigo-500 outline-none"
+                                        className="w-full p-3.5 bg-slate-50 dark:bg-slate-800 rounded-2xl border-none text-xs font-bold uppercase tracking-tight focus:ring-2 focus:ring-indigo-500 outline-none"
                                         placeholder="e.g. INV-20234"
                                     />
                                 </div>
-                                <div className="space-y-1.5 md:col-span-1">
+                                <div className="space-y-1.5">
                                     <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-2">Date Received *</label>
                                     <input
                                         type="date"
                                         required
                                         value={formData.receiptDate}
                                         onChange={(e) => setFormData({...formData, receiptDate: e.target.value})}
-                                        className="w-full p-4 bg-slate-50 dark:bg-slate-800 rounded-2xl border-none text-xs font-bold uppercase tracking-tight focus:ring-2 focus:ring-indigo-500 outline-none"
+                                        className="w-full p-3.5 bg-slate-50 dark:bg-slate-800 rounded-2xl border-none text-xs font-bold uppercase tracking-tight focus:ring-2 focus:ring-indigo-500 outline-none"
                                     />
                                 </div>
                             </div>
 
-                            <div className="space-y-4 pt-4 border-t border-slate-100 dark:border-slate-800">
-                                <div className="flex justify-between items-end">
+                            {/* Dedicated Barcode / Serial / IMEI Scan Bar */}
+                            <div className="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/60 space-y-3">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2">
+                                        <ScanBarcode className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                                        <span className="text-[10px] font-black uppercase tracking-widest text-indigo-900 dark:text-indigo-200">
+                                            {activeSerialItemIndex !== null && formData.items?.[activeSerialItemIndex]
+                                                ? `Scanning Serial / IMEI for: ${formData.items[activeSerialItemIndex].itemName}`
+                                                : 'Scan Product Barcode, SKU, or Electronic Serial / IMEI'}
+                                        </span>
+                                    </div>
+                                    <label className="inline-flex items-center gap-2 text-[10px] font-bold text-indigo-800 dark:text-indigo-300 cursor-pointer select-none">
+                                        <input
+                                            type="checkbox"
+                                            checked={requireUnitScanForAll}
+                                            onChange={e => setRequireUnitScanForAll(e.target.checked)}
+                                            className="rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500"
+                                        />
+                                        Require scan check for every unit
+                                    </label>
+                                </div>
+                                <div className="flex gap-2">
+                                    <div className="relative flex-1">
+                                        <ScanBarcode className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                                        <input
+                                            type="text"
+                                            value={globalScanInput}
+                                            onChange={e => setGlobalScanInput(e.target.value)}
+                                            onKeyDown={e => {
+                                                if (e.key === 'Enter') {
+                                                    e.preventDefault();
+                                                    handleGlobalScan(globalScanInput);
+                                                }
+                                            }}
+                                            placeholder={
+                                                activeSerialItemIndex !== null
+                                                    ? 'Scan IMEI / Serial No. with USB scanner or type & press Enter...'
+                                                    : 'Scan barcode / SKU with USB scanner (or press Enter)...'
+                                            }
+                                            className="w-full pl-10 pr-4 py-2.5 bg-white dark:bg-slate-900 rounded-xl border border-indigo-200 dark:border-indigo-700 text-xs font-mono font-bold text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 outline-none"
+                                        />
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleGlobalScan(globalScanInput)}
+                                        className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[10px] font-black uppercase tracking-wider shrink-0"
+                                    >
+                                        Add Scan
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setCameraTarget(activeSerialItemIndex !== null ? activeSerialItemIndex : 'global')}
+                                        className="px-3.5 py-2.5 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 text-white rounded-xl text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 shrink-0"
+                                        title="Scan with Camera"
+                                    >
+                                        <Camera className="w-3.5 h-3.5" />
+                                        <span className="hidden sm:inline">Camera</span>
+                                    </button>
+                                </div>
+                                {scanFeedback && (
+                                    <div className={`px-3 py-2 rounded-xl text-[11px] font-bold flex items-center gap-2 ${
+                                        scanFeedback.type === 'error'
+                                            ? 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-200'
+                                            : scanFeedback.type === 'ok'
+                                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200'
+                                                : 'bg-white text-indigo-800 dark:bg-slate-800 dark:text-indigo-200'
+                                    }`}>
+                                        {scanFeedback.type === 'error'
+                                            ? <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                                            : <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+                                        <span>{scanFeedback.message}</span>
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="space-y-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+                                <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3">
                                     <div>
                                         <h4 className="text-sm font-black uppercase tracking-tight text-slate-900 dark:text-white">Received Items</h4>
+                                        {scanValidation.totalRequiredSerials > 0 && (
+                                            <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 mt-0.5">
+                                                Electronic Serials / IMEIs Scanned: {scanValidation.totalScannedSerials} / {scanValidation.totalRequiredSerials}
+                                            </p>
+                                        )}
                                     </div>
-                                    <div className="relative w-72">
+                                    <div className="relative w-full sm:w-72">
                                         <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                                         <input
                                             type="text"
@@ -854,17 +1466,27 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                                         {showItemDropdown && itemSearchQuery && (
                                             <div className="absolute z-10 w-full mt-2 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-100 dark:border-slate-700 max-h-48 overflow-y-auto">
                                                 {filteredInventoryItems.length > 0 ? (
-                                                    filteredInventoryItems.slice(0, 10).map(item => (
-                                                        <button
-                                                            key={item.id}
-                                                            type="button"
-                                                            onClick={() => handleAddItem(item)}
-                                                            className="w-full text-left px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors border-b border-slate-50 dark:border-slate-700/50 last:border-0"
-                                                        >
-                                                            <div className="text-xs font-bold text-slate-900 dark:text-white uppercase truncate">{item.name}</div>
-                                                            <div className="text-[9px] font-black text-slate-400 uppercase tracking-widest">{item.sku}</div>
-                                                        </button>
-                                                    ))
+                                                    filteredInventoryItems.slice(0, 10).map(item => {
+                                                        const isElec = isElectronicOrSerializedItem(item);
+                                                        return (
+                                                            <button
+                                                                key={item.id}
+                                                                type="button"
+                                                                onClick={() => handleAddItem(item)}
+                                                                className="w-full text-left px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors border-b border-slate-50 dark:border-slate-700/50 last:border-0 flex items-center justify-between gap-2"
+                                                            >
+                                                                <div className="min-w-0">
+                                                                    <div className="text-xs font-bold text-slate-900 dark:text-white uppercase truncate">{item.name}</div>
+                                                                    <div className="text-[9px] font-black text-slate-400 uppercase tracking-widest">{item.sku}{item.barcode ? ` • ${item.barcode}` : ''}</div>
+                                                                </div>
+                                                                {isElec && (
+                                                                    <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300 text-[8px] font-black uppercase shrink-0">
+                                                                        SN Req
+                                                                    </span>
+                                                                )}
+                                                            </button>
+                                                        );
+                                                    })
                                                 ) : (
                                                     <div className="px-4 py-3 text-[10px] font-black uppercase tracking-widest text-slate-400">No items found</div>
                                                 )}
@@ -878,7 +1500,7 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                                         <table className="w-full text-left">
                                             <thead>
                                                 <tr className="border-b border-slate-200 dark:border-slate-700">
-                                                    <th className="px-4 py-3 text-[9px] font-black uppercase tracking-widest text-slate-400">Item</th>
+                                                    <th className="px-4 py-3 text-[9px] font-black uppercase tracking-widest text-slate-400">Item &amp; Scan Status</th>
                                                     <th className="px-4 py-3 text-[9px] font-black uppercase tracking-widest text-slate-400 w-24">Qty Recv</th>
                                                     <th className="px-4 py-3 text-[9px] font-black uppercase tracking-widest text-slate-400 w-32 text-right">Unit Cost (KES)</th>
                                                     <th className="px-4 py-3 text-[9px] font-black uppercase tracking-widest text-slate-400 w-32 text-right">Total (KES)</th>
@@ -886,11 +1508,81 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                                                 </tr>
                                             </thead>
                                             <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
-                                                {formData.items.map((item, index) => (
-                                                    <tr key={index}>
+                                                {formData.items.map((item, index) => {
+                                                    const serials = Array.isArray(item.serialNumbers) ? item.serialNumbers : [];
+                                                    const qty = Number(item.quantity || 0);
+                                                    const isSerialComplete = item.requiresSerialScan && serials.length === qty && qty > 0;
+                                                    const isUnitComplete = !item.requiresSerialScan && ((item.scannedCount || 0) >= qty || Boolean(item.scanSkipped));
+                                                    const isSerialOpen = Boolean(expandedSerialRows[index]) || (Boolean(item.requiresSerialScan) && serials.length !== qty);
+                                                    const isActiveSerial = activeSerialItemIndex === index;
+
+                                                    return (
+                                                    <React.Fragment key={index}>
+                                                    <tr className={isActiveSerial ? 'bg-indigo-50/50 dark:bg-indigo-950/20' : ''}>
                                                         <td className="px-4 py-3">
                                                             <div className="text-xs font-bold text-slate-900 dark:text-white uppercase truncate">{item.itemName}</div>
-                                                            <div className="text-[9px] font-black text-slate-400 uppercase tracking-widest">{item.sku}</div>
+                                                            <div className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                                                                {item.sku}{item.barcode ? ` • ${item.barcode}` : ''}
+                                                            </div>
+                                                            <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleToggleSerialRequired(index)}
+                                                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider transition-colors ${
+                                                                        item.requiresSerialScan
+                                                                            ? isSerialComplete
+                                                                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+                                                                                : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
+                                                                            : 'bg-slate-200/70 text-slate-500 hover:bg-indigo-100 hover:text-indigo-700 dark:bg-slate-700 dark:text-slate-300'
+                                                                    }`}
+                                                                >
+                                                                    <Cpu className="w-3 h-3" />
+                                                                    {item.requiresSerialScan
+                                                                        ? `SN/IMEI ${serials.length}/${qty}${isSerialComplete ? ' ✓' : ''}`
+                                                                        : '+ Track SN/IMEI'}
+                                                                </button>
+
+                                                                {item.requiresSerialScan ? (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => {
+                                                                            const nextOpen = !isSerialOpen;
+                                                                            setExpandedSerialRows(prev => ({ ...prev, [index]: nextOpen }));
+                                                                            if (nextOpen) {
+                                                                                setActiveSerialItemIndex(index);
+                                                                                setTimeout(() => serialInputRefs.current[index]?.focus(), 60);
+                                                                            }
+                                                                        }}
+                                                                        className="px-2 py-0.5 rounded-md bg-indigo-100 hover:bg-indigo-200 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300 text-[9px] font-black uppercase tracking-wider"
+                                                                    >
+                                                                        {isSerialOpen ? 'Hide Scanner' : 'Scan SNs'}
+                                                                    </button>
+                                                                ) : (
+                                                                    <>
+                                                                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider ${
+                                                                            isUnitComplete
+                                                                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+                                                                                : requireUnitScanForAll
+                                                                                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
+                                                                                    : 'bg-slate-200/70 text-slate-500 dark:bg-slate-700 dark:text-slate-300'
+                                                                        }`}>
+                                                                            <ScanBarcode className="w-3 h-3" />
+                                                                            {item.scanSkipped
+                                                                                ? 'No Barcode'
+                                                                                : `Scanned ${item.scannedCount || 0}/${qty}${isUnitComplete ? ' ✓' : ''}`}
+                                                                        </span>
+                                                                        {requireUnitScanForAll && (item.scannedCount || 0) < qty && (
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => handleUpdateItem(index, 'scanSkipped', !item.scanSkipped)}
+                                                                                className="px-2 py-0.5 rounded-md bg-slate-200/80 hover:bg-slate-300 dark:bg-slate-700 text-slate-600 dark:text-slate-200 text-[9px] font-bold uppercase tracking-wider"
+                                                                            >
+                                                                                {item.scanSkipped ? 'Require Scan' : 'No Barcode'}
+                                                                            </button>
+                                                                        )}
+                                                                    </>
+                                                                )}
+                                                            </div>
                                                         </td>
                                                         <td className="px-4 py-3">
                                                             <input
@@ -925,7 +1617,95 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                                                             </button>
                                                         </td>
                                                     </tr>
-                                                ))}
+                                                    {item.requiresSerialScan && isSerialOpen && (
+                                                        <tr className="bg-white dark:bg-slate-900/70">
+                                                            <td colSpan={5} className="px-4 py-3.5">
+                                                                <div className={`p-3 rounded-xl border space-y-2.5 ${
+                                                                    isSerialComplete
+                                                                        ? 'border-emerald-200 bg-emerald-50/40 dark:border-emerald-800/50 dark:bg-emerald-950/10'
+                                                                        : 'border-amber-200 bg-amber-50/40 dark:border-amber-800/50 dark:bg-amber-950/10'
+                                                                }`}>
+                                                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                                                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                                                                            Serial / IMEI Numbers Required: {serials.length} / {qty}
+                                                                        </span>
+                                                                        {serials.length > 0 && serials.length !== qty && (
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => handleUpdateItem(index, 'quantity', serials.length)}
+                                                                                className="text-[9px] font-black uppercase tracking-wider text-indigo-600 hover:text-indigo-700 underline"
+                                                                            >
+                                                                                Match Qty to Scanned ({serials.length})
+                                                                            </button>
+                                                                        )}
+                                                                    </div>
+                                                                    <div className="flex gap-2">
+                                                                        <input
+                                                                            ref={el => { serialInputRefs.current[index] = el; }}
+                                                                            type="text"
+                                                                            value={serialDrafts[index] || ''}
+                                                                            onFocus={() => setActiveSerialItemIndex(index)}
+                                                                            onChange={e => setSerialDrafts(prev => ({ ...prev, [index]: e.target.value }))}
+                                                                            onKeyDown={e => {
+                                                                                if (e.key === 'Enter') {
+                                                                                    e.preventDefault();
+                                                                                    handleAttachSerials(index, serialDrafts[index] || '');
+                                                                                }
+                                                                            }}
+                                                                            onPaste={e => {
+                                                                                const text = e.clipboardData?.getData('text') || '';
+                                                                                if (/[\r\n,;\t]/.test(text)) {
+                                                                                    e.preventDefault();
+                                                                                    handleAttachSerials(index, text);
+                                                                                }
+                                                                            }}
+                                                                            placeholder="Scan Serial / IMEI (or paste multiple separated by newline/comma)..."
+                                                                            className="flex-1 px-3 py-2 bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 font-mono text-[11px] font-bold text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 outline-none"
+                                                                        />
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => handleAttachSerials(index, serialDrafts[index] || '')}
+                                                                            className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[10px] font-black uppercase tracking-wider shrink-0"
+                                                                        >
+                                                                            Add
+                                                                        </button>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => setCameraTarget(index)}
+                                                                            className="px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1 shrink-0"
+                                                                            title="Scan Serial / IMEI with Camera"
+                                                                        >
+                                                                            <Camera className="w-3.5 h-3.5" />
+                                                                            Cam
+                                                                        </button>
+                                                                    </div>
+                                                                    {serials.length > 0 && (
+                                                                        <div className="flex flex-wrap gap-1.5 pt-1">
+                                                                            {serials.map((sn, sIdx) => (
+                                                                                <span
+                                                                                    key={`${sn}-${sIdx}`}
+                                                                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-[10px] font-bold text-slate-800 dark:text-slate-100"
+                                                                                >
+                                                                                    <span>{sn}</span>
+                                                                                    <button
+                                                                                        type="button"
+                                                                                        onClick={() => handleRemoveSerial(index, sIdx)}
+                                                                                        className="text-rose-500 hover:text-rose-700"
+                                                                                        title="Remove serial"
+                                                                                    >
+                                                                                        <X className="w-3 h-3" />
+                                                                                    </button>
+                                                                                </span>
+                                                                            ))}
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+                                                            </td>
+                                                        </tr>
+                                                    )}
+                                                    </React.Fragment>
+                                                    );
+                                                })}
                                             </tbody>
                                             <tfoot>
                                                 <tr className="border-t border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
@@ -943,23 +1723,64 @@ export function RetailStockReceipts({ institutionId, currentUser }: RetailStockR
                                 ) : (
                                     <div className="py-12 border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-3xl text-center">
                                         <Package className="w-8 h-8 text-slate-300 mx-auto mb-3" />
-                                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Search and select items above to add to receipt</p>
+                                        <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Scan a barcode above or search items to add to receipt</p>
                                     </div>
                                 )}
                             </div>
                         </div>
 
-                        <div className="p-8 border-t border-slate-100 dark:border-slate-800 shrink-0">
+                        <div className="p-6 sm:p-8 border-t border-slate-100 dark:border-slate-800 shrink-0 space-y-3">
+                            {(formData.items?.length || 0) > 0 && !scanValidation.valid && (
+                                <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 text-[11px] font-bold space-y-1">
+                                    <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider">
+                                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                                        Scan Required Before Saving ({scanValidation.issues.length} pending)
+                                    </div>
+                                    <ul className="list-disc pl-5 space-y-0.5 text-[10px]">
+                                        {scanValidation.issues.slice(0, 4).map((iss, idx) => (
+                                            <li key={idx}>{iss.message}</li>
+                                        ))}
+                                        {scanValidation.issues.length > 4 && (
+                                            <li>...and {scanValidation.issues.length - 4} more item(s)</li>
+                                        )}
+                                    </ul>
+                                </div>
+                            )}
                             <button
                                 type="button"
                                 onClick={handleSaveReceipt}
-                                className="w-full py-4 bg-indigo-600 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-xl shadow-indigo-100 hover:bg-indigo-700 transition-all active:scale-95 flex items-center justify-center gap-2"
+                                disabled={(formData.items?.length || 0) > 0 && !scanValidation.valid}
+                                className="w-full py-4 bg-indigo-600 disabled:bg-slate-300 disabled:dark:bg-slate-700 disabled:text-slate-500 disabled:cursor-not-allowed text-white rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-xl shadow-indigo-100 disabled:shadow-none hover:bg-indigo-700 transition-all active:scale-95 flex items-center justify-center gap-2"
                             >
                                 {editingReceiptId ? 'Save & Adjust Inventory Stock' : 'Save & Process Inventory Update'}
                             </button>
                         </div>
                     </div>
                 </div>
+            )}
+
+            {cameraTarget !== null && (
+                <BarcodeCameraScanner
+                    title={
+                        cameraTarget === 'global'
+                            ? 'Scan Product Barcode / SKU'
+                            : `Scan Serial / IMEI — ${formData.items?.[cameraTarget]?.itemName || 'Item'}`
+                    }
+                    subtitle={
+                        cameraTarget === 'global'
+                            ? 'Hold camera over each product barcode or serial label.'
+                            : 'Scan each unit’s unique Serial Number or IMEI barcode.'
+                    }
+                    continuous
+                    onScan={(code) => {
+                        if (cameraTarget === 'global') {
+                            handleGlobalScan(code);
+                        } else {
+                            handleAttachSerials(cameraTarget, code);
+                        }
+                    }}
+                    onClose={() => setCameraTarget(null)}
+                />
             )}
         </div>
     );
