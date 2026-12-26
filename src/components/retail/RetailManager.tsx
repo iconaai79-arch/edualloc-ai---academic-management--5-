@@ -426,7 +426,7 @@ export function RetailManager(props: RetailManagerProps) {
     useEffect(() => {
         if (['stores', 'config', 'activity_log'].includes(activeView) && !isManagerRole) {
             setActiveView('dashboard');
-        } else if (['expenses', 'reports', 'commissions'].includes(activeView) && !isFinanceRole) {
+        } else if (['expenses', 'reports'].includes(activeView) && !isFinanceRole) {
             setActiveView('dashboard');
         } else if (activeView === 'hr_payroll' && !(isFinanceRole || isManagerRole)) {
             setActiveView('dashboard');
@@ -469,7 +469,7 @@ export function RetailManager(props: RetailManagerProps) {
             
             // Operations & Agents
             { id: 'stores', label: 'Agent Stores', description: 'Agency outlets & branch counters', icon: Store, category: 'operations', color: 'from-fuchsia-500 to-pink-600' },
-            { id: 'commissions', label: 'Commissions', description: 'Agent earnings & payout ledger', icon: HandCoins, category: 'operations', color: 'from-emerald-500 to-green-600' },
+            { id: 'commissions', label: 'Share & Earn', description: 'Referral link & commission earnings', icon: HandCoins, category: 'operations', color: 'from-emerald-500 to-green-600' },
             { id: 'logistics', label: 'Deliveries', description: 'Dispatch rider tracking & packages', icon: TruckIcon, category: 'operations', color: 'from-sky-500 to-blue-600' },
             { id: 'vendors', label: 'Suppliers', description: 'Wholesalers & supplier profiles', icon: BuildingIcon, category: 'operations', color: 'from-rose-500 to-red-600' },
             { id: 'wishlist', label: 'Wishlist & Quotes', description: 'Customer requests & backorders', icon: Target, category: 'operations', color: 'from-pink-500 to-rose-600' },
@@ -490,7 +490,7 @@ export function RetailManager(props: RetailManagerProps) {
             if (['stores', 'config', 'activity_log'].includes(item.id)) {
                 return isManagerRole;
             }
-            if (['expenses', 'reports', 'commissions', 'hr_payroll'].includes(item.id)) {
+            if (['expenses', 'reports', 'hr_payroll'].includes(item.id)) {
                 return isFinanceRole || isManagerRole;
             }
             return true;
@@ -1245,16 +1245,12 @@ export function RetailManager(props: RetailManagerProps) {
                         )}
 
                         {activeView === 'commissions' && (
-                            isFinanceRole ? (
-                                <RetailCommissionLedger 
-                                    institutionId={institutionId} 
-                                    currentUser={currentUser} 
-                                />
-                            ) : (
-                                <div className="p-12 bg-rose-50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900 rounded-[2.5rem] text-rose-800 dark:text-rose-400 font-black text-sm uppercase tracking-widest text-center shadow-lg">
-                                    ⛔ Access Denied: Agent commission ledgers and payout authorizations are restricted to management and finance personnel.
-                                </div>
-                            )
+                            <RetailCommissionLedger
+                                institutionId={institutionId}
+                                currentUser={currentUser}
+                                currentInstitution={currentInstitution}
+                                canManageCommissions={isFinanceRole || isManagerRole}
+                            />
                         )}
 
                         {activeView === 'logistics' && (

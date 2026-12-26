@@ -34,6 +34,14 @@ import { CreditCardIcon } from '../icons/CreditCardIcon';
 import { VehicleMarketplaceView } from '../VehicleMarketplaceView';
 import { AiSalesAgentWidget } from '../public/AiSalesAgentWidget';
 import { VendorRatingModal, VendorRatingBadge, VendorReview, computeVendorRatingsMap } from './VendorRatingModal';
+import {
+    captureReferralFromUrl,
+    getStoredReferral,
+    generateStaffReferralCode,
+    calculateReferralCommission,
+    isSelfReferral,
+    normalizeReferralConfig
+} from '../../utils/staffReferralUtils';
 
 interface TenantStorefrontViewProps {
     institutionId: string;
@@ -68,6 +76,21 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
     useEffect(() => {
         setActiveProductPhotoIdx(0);
     }, [selectedProduct?.id]);
+
+    // Capture ?ref=CODE on storefront visit (30-day last-click attribution)
+    useEffect(() => {
+        const cfg = normalizeReferralConfig((tenant as any)?.metadata?.referralConfig);
+        captureReferralFromUrl(cfg.attributionDays);
+    }, [tenant]);
+
+    // Auto-open deep-linked ?product=ID when shared via a staff referral link
+    useEffect(() => {
+        if (typeof window === 'undefined' || !retailProducts.length || selectedProduct) return;
+        const pid = new URLSearchParams(window.location.search).get('product');
+        if (!pid) return;
+        const match = retailProducts.find(p => p.id === pid);
+        if (match) setSelectedProduct(match);
+    }, [retailProducts]);
 
     const getProductGallery = (item?: RetailInventoryItem | null): string[] => {
         if (!item) return [];
@@ -464,6 +487,9 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                 throw new Error(response?.message || 'Unable to send M-Pesa STK Push to your phone. Please check your phone number and try again.');
             }
 
+            const activeRef = getStoredReferral();
+            const orderReferralCode = activeRef?.code || undefined;
+
             await apiService.saveModuleRecord('retail_marketplace_orders', {
                 id: orderId,
                 institutionId: inquiryProduct.institutionId,
@@ -489,11 +515,17 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                 total_amount: amount,
                 payment_status: 'Pending',
                 order_status: 'Pending Payment',
+                ...(orderReferralCode ? { referral_code: orderReferralCode, referralCode: orderReferralCode } : {}),
                 created_at: new Date().toISOString()
             });
 
             setPaymentId(checkoutId);
-            pollPaymentStatus(checkoutId, orderId, orderQuantity);
+            pollPaymentStatus(checkoutId, orderId, orderQuantity, {
+                referralCode: orderReferralCode,
+                soldUnitPrice: unitPrice,
+                buyerPhone: inquiryData.phone,
+                buyerEmail: inquiryData.email
+            });
         } catch (error: any) {
             console.error('Checkout failed:', error);
             alert(error?.message || 'M-Pesa STK prompt could not be delivered. Please check your phone number and try again, or use "Book Order (Pay on Delivery / Invoice)".');
@@ -501,7 +533,12 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
         }
     };
 
-    const pollPaymentStatus = async (checkoutId: string, orderId: string, qtyPurchased: number = 1) => {
+    const pollPaymentStatus = async (
+        checkoutId: string,
+        orderId: string,
+        qtyPurchased: number = 1,
+        refMeta?: { referralCode?: string; soldUnitPrice?: number; buyerPhone?: string; buyerEmail?: string }
+    ) => {
         let attempts = 0;
         const interval = setInterval(async () => {
             attempts++;
@@ -528,6 +565,44 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                             id: inquiryProduct.id,
                             quantity: Math.max(0, (inquiryProduct.quantity || 0) - qtyPurchased)
                         });
+                    }
+
+                    // Auto-credit staff referral commission once payment is confirmed
+                    if (refMeta?.referralCode && inquiryProduct) {
+                        try {
+                            const refCfg = normalizeReferralConfig((tenant as any)?.metadata?.referralConfig);
+                            if (refCfg.enabled) {
+                                const instUsers = await apiService.fetchModuleRecords<any>('users', inquiryProduct.institutionId).catch(() => []);
+                                const matchedAgent = (instUsers || []).find(
+                                    (u: any) => generateStaffReferralCode(u) === refMeta.referralCode?.toUpperCase()
+                                );
+                                if (matchedAgent && !isSelfReferral(matchedAgent, refMeta.buyerPhone, refMeta.buyerEmail)) {
+                                    const basePrice = Number(inquiryProduct.costPrice || inquiryProduct.basePrice || 0);
+                                    const soldPrice = Number(refMeta.soldUnitPrice || inquiryProduct.srpPrice || inquiryProduct.basePrice || 0);
+                                    const commissionAmount = calculateReferralCommission(refCfg, {
+                                        basePrice,
+                                        soldPrice,
+                                        quantity: qtyPurchased
+                                    });
+                                    if (commissionAmount > 0) {
+                                        await apiService.saveModuleRecord('retail_commission_ledger', {
+                                            id: `comm_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                                            institutionId: inquiryProduct.institutionId,
+                                            agentId: matchedAgent.id,
+                                            saleId: orderId,
+                                            itemId: inquiryProduct.id,
+                                            basePrice,
+                                            soldPrice,
+                                            commissionAmount,
+                                            isPaid: false,
+                                            createdAt: new Date().toISOString()
+                                        });
+                                    }
+                                }
+                            }
+                        } catch (commErr) {
+                            console.warn('Referral commission logging notice:', commErr);
+                        }
                     }
 
                     setInquirySuccess(true);
@@ -567,18 +642,20 @@ export const TenantStorefrontView: React.FC<TenantStorefrontViewProps> = ({ inst
                 await createNotification(tenant.id, `New inquiry from ${inquiryData.name} for: ${inquiryListing.title}`, 'property_inquiry');
             } else if (inquiryProduct) {
                 apiService.incrementCount('retail_inventory_items', inquiryProduct.id, 'inquiry_count');
+                const activeRef = getStoredReferral();
+                const refSuffix = activeRef?.code ? ` [Ref: ${activeRef.code}]` : '';
                 const lead = {
                     id: `wish_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
                     institutionId: tenant.id,
                     customerName: inquiryData.name,
                     phoneNumber: inquiryData.phone,
-                    productQuery: `${orderQuantity}x ${inquiryProduct.name} (Wholesale Inquiry)`,
+                    productQuery: `${orderQuantity}x ${inquiryProduct.name} (Wholesale Inquiry)${refSuffix}`,
                     urgency: 'urgent',
                     status: 'Open',
                     createdAt: new Date().toISOString()
                 };
                 await apiService.saveModuleRecord('retail_wishlist', lead);
-                await createNotification(tenant.id, `New wholesale order lead from ${inquiryData.name} (${inquiryData.phone}) for ${orderQuantity}x ${inquiryProduct.name}`, 'retail_lead');
+                await createNotification(tenant.id, `New wholesale order lead from ${inquiryData.name} (${inquiryData.phone}) for ${orderQuantity}x ${inquiryProduct.name}${refSuffix}`, 'retail_lead');
             } else if (isGeneralContact) {
                 const lead = {
                     id: `wish_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
