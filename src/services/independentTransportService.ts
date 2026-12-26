@@ -1,0 +1,322 @@
+import type { IndependentBillingCycle, IndependentTripEvent, IndependentTripPreference } from '../utils/independentTransportUtils';
+
+export interface IndependentOperator {
+    id: string;
+    ownerUserId: string;
+    slug: string;
+    businessName: string;
+    ownerName?: string | null;
+    phoneNumber: string;
+    mpesaPhoneNumber?: string | null;
+    email?: string | null;
+    town: string;
+    county?: string | null;
+    ntsaPsvRef?: string | null;
+    isVerified: boolean;
+    isActive: boolean;
+    smsBalance: number;
+    subscriptionEndsAt?: string | null;
+}
+
+export interface IndependentVehicle {
+    id: string;
+    operatorId: string;
+    plateNumber: string;
+    model?: string | null;
+    capacity: number;
+    driverName?: string | null;
+    driverPhone?: string | null;
+    minderName?: string | null;
+    minderPhone?: string | null;
+    insuranceExpiry?: string | null;
+    ntsaExpiry?: string | null;
+    status: 'active' | 'maintenance' | 'inactive';
+}
+
+export interface IndependentRoute {
+    id: string;
+    operatorId: string;
+    vehicleId?: string | null;
+    routeName: string;
+    pickupZone?: string | null;
+    schoolsServed: string[];
+    capacity: number;
+    monthlyFee: number;
+    termlyFee: number;
+    oneWayPct: number;
+    morningDeparture?: string | null;
+    eveningDeparture?: string | null;
+    isOpenForSignup: boolean;
+    plateNumber?: string | null;
+    vehicleModel?: string | null;
+    filledSeats?: number;
+}
+
+export interface IndependentSubscription {
+    id: string;
+    operatorId: string;
+    routeId: string;
+    studentName: string;
+    schoolName: string;
+    schoolInstitutionId?: string | null;
+    gradeOrClass?: string | null;
+    parentName: string;
+    parentPhone: string;
+    parentEmail?: string | null;
+    pickupLandmark?: string | null;
+    stopOrder: number;
+    tripPreference: IndependentTripPreference;
+    billingCycle: IndependentBillingCycle;
+    feeAmount: number;
+    status: 'pending' | 'active' | 'paused' | 'cancelled';
+    source: string;
+    createdAt?: string;
+}
+
+export interface IndependentBill {
+    id: string;
+    operatorId: string;
+    subscriptionId: string;
+    periodLabel: string;
+    amount: number;
+    amountPaid: number;
+    status: 'unpaid' | 'partial' | 'paid' | 'waived';
+    paymentMethod?: string | null;
+    paymentReference?: string | null;
+    paidAt?: string | null;
+    studentName?: string;
+    schoolName?: string;
+    parentPhone?: string;
+    routeId?: string;
+    createdAt?: string;
+}
+
+export interface IndependentTripLog {
+    id: string;
+    operatorId: string;
+    routeId: string;
+    subscriptionId: string;
+    tripDate: string;
+    direction: 'to_school' | 'from_school';
+    eventType: IndependentTripEvent;
+    smsSent: boolean;
+    recordedAt: string;
+}
+
+const mapOp = (r: any): IndependentOperator => ({
+    id: r.id,
+    ownerUserId: r.owner_user_id,
+    slug: r.slug,
+    businessName: r.business_name,
+    ownerName: r.owner_name,
+    phoneNumber: r.phone_number,
+    mpesaPhoneNumber: r.mpesa_phone_number,
+    email: r.email,
+    town: r.town || 'Nairobi',
+    county: r.county,
+    ntsaPsvRef: r.ntsa_psv_ref,
+    isVerified: Boolean(r.is_verified),
+    isActive: r.is_active !== false,
+    smsBalance: Number(r.sms_balance || 0),
+    subscriptionEndsAt: r.subscription_ends_at,
+});
+
+const mapVehicle = (r: any): IndependentVehicle => ({
+    id: r.id,
+    operatorId: r.operator_id,
+    plateNumber: r.plate_number,
+    model: r.model,
+    capacity: Number(r.capacity || 14),
+    driverName: r.driver_name,
+    driverPhone: r.driver_phone,
+    minderName: r.minder_name,
+    minderPhone: r.minder_phone,
+    insuranceExpiry: r.insurance_expiry ? String(r.insurance_expiry).slice(0, 10) : null,
+    ntsaExpiry: r.ntsa_expiry ? String(r.ntsa_expiry).slice(0, 10) : null,
+    status: r.status || 'active',
+});
+
+const mapRoute = (r: any): IndependentRoute => ({
+    id: r.id,
+    operatorId: r.operator_id,
+    vehicleId: r.vehicle_id,
+    routeName: r.route_name,
+    pickupZone: r.pickup_zone,
+    schoolsServed: Array.isArray(r.schools_served) ? r.schools_served : [],
+    capacity: Number(r.capacity || 14),
+    monthlyFee: Number(r.monthly_fee || 0),
+    termlyFee: Number(r.termly_fee || 0),
+    oneWayPct: Number(r.one_way_pct ?? 60),
+    morningDeparture: r.morning_departure,
+    eveningDeparture: r.evening_departure,
+    isOpenForSignup: r.is_open_for_signup !== false,
+    plateNumber: r.plate_number,
+    vehicleModel: r.model,
+    filledSeats: r.filled_seats != null ? Number(r.filled_seats) : undefined,
+});
+
+const mapSub = (r: any): IndependentSubscription => ({
+    id: r.id,
+    operatorId: r.operator_id,
+    routeId: r.route_id,
+    studentName: r.student_name,
+    schoolName: r.school_name,
+    schoolInstitutionId: r.school_institution_id,
+    gradeOrClass: r.grade_or_class,
+    parentName: r.parent_name,
+    parentPhone: r.parent_phone,
+    parentEmail: r.parent_email,
+    pickupLandmark: r.pickup_landmark,
+    stopOrder: Number(r.stop_order || 1),
+    tripPreference: r.trip_preference || 'both',
+    billingCycle: r.billing_cycle || 'monthly',
+    feeAmount: Number(r.fee_amount || 0),
+    status: r.status || 'active',
+    source: r.source || 'manual',
+    createdAt: r.created_at,
+});
+
+const mapBill = (r: any): IndependentBill => ({
+    id: r.id,
+    operatorId: r.operator_id,
+    subscriptionId: r.subscription_id,
+    periodLabel: r.period_label,
+    amount: Number(r.amount || 0),
+    amountPaid: Number(r.amount_paid || 0),
+    status: r.status || 'unpaid',
+    paymentMethod: r.payment_method,
+    paymentReference: r.payment_reference,
+    paidAt: r.paid_at,
+    studentName: r.student_name,
+    schoolName: r.school_name,
+    parentPhone: r.parent_phone,
+    routeId: r.route_id,
+    createdAt: r.created_at,
+});
+
+const mapTrip = (r: any): IndependentTripLog => ({
+    id: r.id,
+    operatorId: r.operator_id,
+    routeId: r.route_id,
+    subscriptionId: r.subscription_id,
+    tripDate: String(r.trip_date || '').slice(0, 10),
+    direction: r.direction,
+    eventType: r.event_type,
+    smsSent: Boolean(r.sms_sent),
+    recordedAt: r.recorded_at,
+});
+
+async function callTransportApi<T>(action: string, opts: { method?: 'GET' | 'POST'; query?: Record<string, string>; body?: any } = {}): Promise<T> {
+    const qs = new URLSearchParams({ action, ...(opts.query || {}) });
+    const res = await fetch(`/api/independent-transport?${qs.toString()}`, {
+        method: opts.method || 'GET',
+        headers: { 'Content-Type': 'application/json' },
+        body: opts.body ? JSON.stringify(opts.body) : undefined,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error || 'Request failed');
+    return data as T;
+}
+
+export const independentTransportService = {
+    async getMyOperatorData(userId: string) {
+        const data = await callTransportApi<any>('operator_me', { query: { userId } });
+        return {
+            operator: data.operator ? mapOp(data.operator) : null,
+            vehicles: (data.vehicles || []).map(mapVehicle) as IndependentVehicle[],
+            routes: (data.routes || []).map(mapRoute) as IndependentRoute[],
+            subscriptions: (data.subscriptions || []).map(mapSub) as IndependentSubscription[],
+            bills: (data.bills || []).map(mapBill) as IndependentBill[],
+        };
+    },
+
+    async registerOperator(input: {
+        userId: string; businessName: string; ownerName?: string; phoneNumber: string;
+        mpesaPhoneNumber?: string; email?: string; town?: string; county?: string; ntsaPsvRef?: string;
+    }): Promise<IndependentOperator> {
+        const data = await callTransportApi<any>('operator_register', { method: 'POST', body: input });
+        return mapOp(data.operator);
+    },
+
+    async saveVehicle(input: Partial<IndependentVehicle> & { operatorId: string; plateNumber: string }): Promise<IndependentVehicle> {
+        const data = await callTransportApi<any>('vehicle_save', { method: 'POST', body: input });
+        return mapVehicle(data.vehicle);
+    },
+
+    async deleteVehicle(id: string, operatorId: string): Promise<void> {
+        await callTransportApi('vehicle_delete', { method: 'POST', body: { id, operatorId } });
+    },
+
+    async saveRoute(input: Partial<IndependentRoute> & { operatorId: string; routeName: string; schoolsServed: string[] | string }): Promise<IndependentRoute> {
+        const data = await callTransportApi<any>('route_save', { method: 'POST', body: input });
+        return mapRoute(data.route);
+    },
+
+    async deleteRoute(id: string, operatorId: string): Promise<void> {
+        await callTransportApi('route_delete', { method: 'POST', body: { id, operatorId } });
+    },
+
+    async saveSubscription(input: Partial<IndependentSubscription> & {
+        operatorId: string; routeId: string; studentName: string; schoolName: string; parentName: string; parentPhone: string;
+    }): Promise<IndependentSubscription> {
+        const data = await callTransportApi<any>('subscription_save', { method: 'POST', body: input });
+        return mapSub(data.subscription);
+    },
+
+    async setSubscriptionStatus(id: string, operatorId: string, status: IndependentSubscription['status']): Promise<IndependentSubscription> {
+        const data = await callTransportApi<any>('subscription_status', { method: 'POST', body: { id, operatorId, status } });
+        return mapSub(data.subscription);
+    },
+
+    async deleteSubscription(id: string, operatorId: string): Promise<void> {
+        await callTransportApi('subscription_delete', { method: 'POST', body: { id, operatorId } });
+    },
+
+    async generateBills(operatorId: string, periodLabel: string): Promise<number> {
+        const data = await callTransportApi<{ createdCount: number }>('bills_generate', { method: 'POST', body: { operatorId, periodLabel } });
+        return data.createdCount || 0;
+    },
+
+    async recordBillPayment(input: { id: string; operatorId: string; amountPaid: number; paymentMethod?: string; paymentReference?: string }): Promise<IndependentBill> {
+        const data = await callTransportApi<any>('bill_record_payment', { method: 'POST', body: input });
+        return mapBill(data.bill);
+    },
+
+    async getTripsToday(operatorId: string, routeId?: string): Promise<IndependentTripLog[]> {
+        const query: Record<string, string> = { operatorId };
+        if (routeId) query.routeId = routeId;
+        const data = await callTransportApi<any>('trips_today', { query });
+        return (data.trips || []).map(mapTrip);
+    },
+
+    async logTripEvent(input: {
+        operatorId: string; routeId: string; subscriptionId: string;
+        direction: 'to_school' | 'from_school'; eventType: IndependentTripEvent;
+        lat?: number; lng?: number; smsSent?: boolean;
+    }): Promise<IndependentTripLog> {
+        const data = await callTransportApi<any>('trip_log', { method: 'POST', body: input });
+        return mapTrip(data.trip);
+    },
+
+    async getPublicOperator(slug: string): Promise<{ operator: IndependentOperator; routes: IndependentRoute[] }> {
+        const data = await callTransportApi<any>('public_operator', { query: { slug } });
+        return {
+            operator: mapOp(data.operator),
+            routes: (data.routes || []).map(mapRoute),
+        };
+    },
+
+    async publicSubscribe(input: {
+        operatorSlug: string; routeId: string; studentName: string; schoolName: string;
+        gradeOrClass?: string; parentName: string; parentPhone: string; parentEmail?: string;
+        pickupLandmark?: string; tripPreference: IndependentTripPreference; billingCycle: IndependentBillingCycle;
+        paymentMode?: 'pay_later' | 'paid_now'; paymentReference?: string;
+    }): Promise<{ subscription: IndependentSubscription; bill: IndependentBill; operatorName: string }> {
+        const data = await callTransportApi<any>('public_subscribe', { method: 'POST', body: input });
+        return {
+            subscription: mapSub(data.subscription),
+            bill: mapBill(data.bill),
+            operatorName: data.operatorName,
+        };
+    },
+};

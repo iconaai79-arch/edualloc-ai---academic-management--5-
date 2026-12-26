@@ -206,6 +206,8 @@ const CampaignLandingPage = safeLazy(() => import('./Political/CampaignLandingPa
 const PublicCarInvoicePayment = safeLazy(() => import('./automotive/PublicCarInvoicePayment').then((m: any) => ({ default: m?.PublicCarInvoicePayment || m?.default || m })));
 const PublicScanToPayView = safeLazy(() => import('./public/PublicScanToPayView').then(m => ({ default: m?.PublicScanToPayView || m?.default || m })));
 const PublicTransportSubscriptionView = safeLazy(() => import('./public/PublicTransportSubscriptionView').then((m: any) => ({ default: m?.PublicTransportSubscriptionView || m?.default || m })));
+const PublicIndependentTransportSignup = safeLazy(() => import('./public/PublicIndependentTransportSignup').then((m: any) => ({ default: m?.PublicIndependentTransportSignup || m?.default || m })));
+const IndependentTransportPortal = safeLazy(() => import('./transport/IndependentTransportPortal').then((m: any) => ({ default: m?.IndependentTransportPortal || m?.default || m })));
 const PublicPhotoGalleryView = safeLazy(() => import('./public/PublicPhotoGalleryView').then((m: any) => ({ default: m?.PublicPhotoGalleryView || m?.default || m })));
 const PublicVaultGalleryView = safeLazy(() => import('./public/PublicVaultGalleryView').then((m: any) => ({ default: m?.PublicVaultGalleryView || m?.default || m })));
 const CloudVaultLandingPage = safeLazy(() => import('./public/CloudVaultLandingPage').then((m: any) => ({ default: m?.CloudVaultLandingPage || m?.default || m })));
@@ -8886,6 +8888,32 @@ NOTIFY pgrst, 'reload schema';
                 <PublicSaccoWalkInPortal
                     institutionId={saccoJoinParams.get('inst')!}
                     institutionName={saccoJoinParams.get('name') || 'Financial SACCO'}
+                />
+            </Suspense>
+        );
+    }
+
+    // ── EARLY ESCAPE: Independent Student Transport Parent Signup (?view=transport_join&op=slug) ──
+    const indTransportParams = new URLSearchParams(window.location.search);
+    if (indTransportParams.get('view') === 'transport_join' && indTransportParams.get('op')) {
+        return (
+            <Suspense fallback={<div className="min-h-screen bg-slate-50" />}>
+                <PublicIndependentTransportSignup
+                    operatorSlug={indTransportParams.get('op')!}
+                    initialRouteId={indTransportParams.get('route') || undefined}
+                />
+            </Suspense>
+        );
+    }
+
+    // ── EARLY ESCAPE: Independent Student Transport Operator Portal (?view=independent_transport) ──
+    if (indTransportParams.get('view') === 'independent_transport' && currentUser) {
+        return (
+            <Suspense fallback={<div className="min-h-screen bg-slate-50 dark:bg-slate-950" />}>
+                <IndependentTransportPortal
+                    currentUser={currentUser}
+                    onBack={() => { window.location.href = `${window.location.origin}/`; }}
+                    onLogout={handleLogout}
                 />
             </Suspense>
         );
