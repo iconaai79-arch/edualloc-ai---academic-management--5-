@@ -9758,6 +9758,44 @@ NOTIFY pgrst, 'reload schema';
         );
     }
 
+    // Dedicated standalone shell for Independent Student Transport operators (Logistics → Educational Transport)
+    const isIndependentTransportUser = Boolean(
+        currentUser &&
+        activeRole !== 'super_admin' &&
+        activeRole !== 'reseller' &&
+        (
+            (activeInstitution?.category || '').toLowerCase().includes('educational transport') ||
+            (activeInstitution?.category || '').toLowerCase().includes('independent student transport') ||
+            (activeInstitution?.businessSubType || '').toLowerCase().includes('educational transport') ||
+            (activeInstitution?.businessSubType || '').toLowerCase().includes('independent student transport') ||
+            ((activeInstitution?.institutionType as string) || '').toLowerCase() === 'independent transport'
+        )
+    );
+    if (isIndependentTransportUser && currentUser) {
+        const hasResellerOrig = Boolean(originalResellerSession || localStorage.getItem('eduai_reseller_session'));
+        const hasSuperAdminOrig = Boolean(
+            originalSuperAdminSession ||
+            localStorage.getItem('eduai_super_admin_session') ||
+            currentUser?.isImpersonated ||
+            (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('eduai_impersonated_by_admin'))
+        );
+        const exitPerspective =
+            hasResellerOrig ? onRestoreResellerSession :
+            hasSuperAdminOrig ? onRestoreSuperAdminSession :
+            undefined;
+        return (
+            <AppErrorBoundary>
+                <Suspense fallback={<div className="min-h-screen bg-slate-50 dark:bg-slate-950" />}>
+                    <IndependentTransportPortal
+                        currentUser={currentUser}
+                        onBack={exitPerspective}
+                        onLogout={handleLogout}
+                    />
+                </Suspense>
+            </AppErrorBoundary>
+        );
+    }
+
     return (
         <AppErrorBoundary>
             {targetManageLessonId ? (
