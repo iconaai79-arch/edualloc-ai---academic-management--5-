@@ -577,6 +577,7 @@ export const EditInstitutionModal: React.FC<EditInstitutionModalProps> = ({ inst
                         <option value="Cargo & Delivery">Logistics & Cargo Delivery</option>
                         <option value="Staff Shuttle">Corporate / Staff Shuttle</option>
                         <option value="Educational Transport">Educational Transport</option>
+                        <option value="Independent Student Transport">Independent Student Transport (Multi-School)</option>
                         <option value="Public Transport SACCO">Public Transport (SACCO)</option>
                         <option value="SACCO Savings">SACCO Savings & Transport</option>
                       </select>

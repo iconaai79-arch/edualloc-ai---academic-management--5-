@@ -21,7 +21,9 @@ if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
     host === 'www.eduai.co.ke' ||
     host === 'eduai.co.ke' ||
     host === 'www.edual.co.ke' ||
-    host === 'edual.co.ke';
+    host === 'edual.co.ke' ||
+    host === 'transport.eduai.co.ke' ||
+    host.startsWith('transport.');
 
   if (isStaticShowcaseHost) {
     const originalFetch = window.fetch.bind(window);
