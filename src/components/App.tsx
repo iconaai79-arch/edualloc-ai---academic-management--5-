@@ -207,7 +207,7 @@ const PublicCarInvoicePayment = safeLazy(() => import('./automotive/PublicCarInv
 const PublicScanToPayView = safeLazy(() => import('./public/PublicScanToPayView').then(m => ({ default: m?.PublicScanToPayView || m?.default || m })));
 const PublicTransportSubscriptionView = safeLazy(() => import('./public/PublicTransportSubscriptionView').then((m: any) => ({ default: m?.PublicTransportSubscriptionView || m?.default || m })));
 const PublicIndependentTransportSignup = safeLazy(() => import('./public/PublicIndependentTransportSignup').then((m: any) => ({ default: m?.PublicIndependentTransportSignup || m?.default || m })));
-const IndependentTransportPortal = safeLazy(() => import('./transport/IndependentTransportPortal').then((m: any) => ({ default: m?.IndependentTransportPortal || m?.default || m })));
+const IndependentTransportPortal = safeLazy(() => import('./Transport/IndependentTransportPortal').then((m: any) => ({ default: m?.IndependentTransportPortal || m?.default || m })));
 const PublicPhotoGalleryView = safeLazy(() => import('./public/PublicPhotoGalleryView').then((m: any) => ({ default: m?.PublicPhotoGalleryView || m?.default || m })));
 const PublicVaultGalleryView = safeLazy(() => import('./public/PublicVaultGalleryView').then((m: any) => ({ default: m?.PublicVaultGalleryView || m?.default || m })));
 const CloudVaultLandingPage = safeLazy(() => import('./public/CloudVaultLandingPage').then((m: any) => ({ default: m?.CloudVaultLandingPage || m?.default || m })));
