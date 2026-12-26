@@ -4,7 +4,7 @@ import {
     Trash2, ExternalLink, ArrowLeft, ShieldCheck, Clock, RefreshCw,
     Calendar, Users, Palette, Download, LogOut, Smartphone, X, ScanFace,
     HardDrive, TrendingUp, Cloud, MessageSquare, MessageCircle, Printer, Package, Receipt,
-    Menu, Building2, Image as ImageIcon, LayoutDashboard, Bell, BellRing
+    Menu, Building2, Image as ImageIcon, LayoutDashboard, Bell, BellRing, Mic
 } from 'lucide-react';
 import { faceSearchService } from '../../services/faceSearchService';
 import { photoVaultService } from '../../services/photoVaultService';
@@ -31,6 +31,7 @@ import { PhotographerTeamTab } from './PhotographerTeamTab';
 import { PhotographerOverviewTab } from './PhotographerOverviewTab';
 import { photoTeamService, type AssignmentStatus, type PayoutSummary, type ProductionStage, type StaffContext, type StudioProductionJob, type StudioStaffAssignment, type StudioStaffPayout, type StudioTabKey } from '../../services/photoTeamService';
 import { PrintStudioDashboard } from './PrintStudioDashboard';
+import { McStudioDashboard } from './McStudioDashboard';
 import { PhotoApertureLoader } from './PhotoApertureLoader';
 
 interface Props {
@@ -90,6 +91,13 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
         if (p.get('lab') === '1' || p.get('view') === 'print_studio') return true;
         const rawCat = String((currentUser as any)?.category || (currentUser as any)?.businessSubType || (currentUser as any)?.metadata?.category || '').toLowerCase();
         return rawCat.includes('print studio') || rawCat.includes('photo lab');
+    });
+    const [showMcStudioPortal, setShowMcStudioPortal] = useState<boolean>(() => {
+        if (typeof window === 'undefined') return false;
+        const p = new URLSearchParams(window.location.search);
+        if (p.get('mc') === '1' || p.get('view') === 'mc_studio') return true;
+        const rawCat = String((currentUser as any)?.category || (currentUser as any)?.businessSubType || (currentUser as any)?.metadata?.category || '').toLowerCase();
+        return rawCat.includes('mc / host') || rawCat.includes('master of ceremonies');
     });
     const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
     const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -651,6 +659,10 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
         return <PrintStudioDashboard currentUser={currentUser} onBack={() => setShowPrintStudioPortal(false)} />;
     }
 
+    if (showMcStudioPortal) {
+        return <McStudioDashboard currentUser={currentUser} onBack={() => setShowMcStudioPortal(false)} />;
+    }
+
     if (loading) {
         return <PhotoApertureLoader message="Opening Photographer Studio..." subtext="Syncing events, prints & wallet balance" />;
     }
@@ -778,10 +790,11 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
             ],
         },
         {
-            heading: 'Team & Lab',
+            heading: 'Team & Partners',
             items: [
                 { key: 'team', label: 'Team & Roles', icon: ShieldCheck, show: staffContext?.canManageTeam ?? true },
                 { key: 'print_lab', label: 'Print Lab Portal', icon: Printer, show: !staffContext || staffContext.allowedTabs.includes('prints') },
+                { key: 'mc_portal', label: 'MC / Host Portal', icon: Mic, show: true },
             ],
         },
         {
@@ -862,7 +875,7 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                                 </p>
                                 {visibleItems.map(item => {
                                     const Icon = item.icon;
-                                    const isActive = item.key !== 'print_lab' && tab === item.key;
+                                    const isActive = item.key !== 'print_lab' && item.key !== 'mc_portal' && tab === item.key;
                                     return (
                                         <button
                                             key={item.key}
@@ -870,6 +883,8 @@ export const PhotographerDashboard: React.FC<Props> = ({ currentUser, onBack, on
                                             onClick={() => {
                                                 if (item.key === 'print_lab') {
                                                     setShowPrintStudioPortal(true);
+                                                } else if (item.key === 'mc_portal') {
+                                                    setShowMcStudioPortal(true);
                                                 } else {
                                                     setTab(item.key);
                                                     if (item.key !== 'events') setSelectedEvent(null);

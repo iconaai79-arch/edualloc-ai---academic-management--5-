@@ -8372,3 +8372,71 @@ export interface PhotoBooking {
     notes?: string | null;
     createdAt?: string;
 }
+
+export interface PhotoMcPackage {
+    id: string;
+    mcId: string;
+    title: string;
+    eventType: string;
+    durationHours?: number | null;
+    price: number;
+    depositPct: number;
+    deliverables?: string | null;
+    isActive: boolean;
+    sortOrder?: number;
+}
+
+export interface PhotoMcProfile {
+    id: string;
+    userId: string;
+    stageName: string;
+    fullName?: string | null;
+    phoneNumber: string;
+    mpesaPhoneNumber?: string | null;
+    email?: string | null;
+    town: string;
+    county?: string | null;
+    languages: string[];
+    categories: string[];
+    bio?: string | null;
+    reelUrl?: string | null;
+    avatarUrl?: string | null;
+    referralCode: string;
+    isVerified: boolean;
+    isActive: boolean;
+    ratingAvg: number;
+    ratingCount: number;
+    availableBalance: number;
+    totalEarned: number;
+    totalWithdrawn?: number;
+    packages?: PhotoMcPackage[];
+    createdAt?: string;
+}
+
+export interface PhotoMcEarningRow {
+    id: string;
+    orderRef: string;
+    eventId?: string | null;
+    eventTitle?: string | null;
+    buyerName?: string | null;
+    grossAmount: number;
+    mcCommissionAmount: number;
+    referralCode?: string | null;
+    status: string;
+    paidAt?: string | null;
+    createdAt?: string;
+}
+
+export interface PhotoMcWithdrawal {
+    id: string;
+    mcId: string;
+    grossAmount: number;
+    transferFee: number;
+    netAmount: number;
+    mpesaPhoneNumber: string;
+    status: PhotoWithdrawalStatus;
+    providerReference?: string | null;
+    failureReason?: string | null;
+    requestedAt?: string;
+    processedAt?: string | null;
+}

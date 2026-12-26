@@ -279,6 +279,106 @@ const ensureAuxTables = async (pool: any) => {
                 notes TEXT,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             );
+            -- ── Independent MC (Master of Ceremonies) Marketplace Tables ──
+            CREATE TABLE IF NOT EXISTS public.photo_mc_profiles (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                user_id VARCHAR(120) NOT NULL UNIQUE,
+                stage_name VARCHAR(160) NOT NULL,
+                full_name VARCHAR(160),
+                phone_number VARCHAR(30) NOT NULL,
+                mpesa_phone_number VARCHAR(30),
+                email VARCHAR(160),
+                town VARCHAR(120) NOT NULL DEFAULT 'Nairobi',
+                county VARCHAR(120),
+                languages TEXT[] NOT NULL DEFAULT ARRAY['English','Swahili'],
+                categories TEXT[] NOT NULL DEFAULT ARRAY['wedding','corporate'],
+                bio TEXT,
+                reel_url TEXT,
+                avatar_url TEXT,
+                referral_code VARCHAR(32) NOT NULL UNIQUE,
+                is_verified BOOLEAN NOT NULL DEFAULT FALSE,
+                is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                rating_avg NUMERIC(3, 2) NOT NULL DEFAULT 0.00,
+                rating_count INTEGER NOT NULL DEFAULT 0,
+                available_balance NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                total_earned NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                total_withdrawn NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE TABLE IF NOT EXISTS public.photo_mc_packages (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                mc_id UUID NOT NULL REFERENCES public.photo_mc_profiles(id) ON DELETE CASCADE,
+                title VARCHAR(160) NOT NULL,
+                event_type VARCHAR(40) NOT NULL DEFAULT 'wedding',
+                duration_hours NUMERIC(4, 1),
+                price NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                deposit_pct NUMERIC(5, 2) NOT NULL DEFAULT 30.00,
+                deliverables TEXT,
+                is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE TABLE IF NOT EXISTS public.photo_mc_bookings (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                mc_id UUID NOT NULL REFERENCES public.photo_mc_profiles(id) ON DELETE CASCADE,
+                photographer_id UUID,
+                event_id UUID,
+                package_id UUID REFERENCES public.photo_mc_packages(id) ON DELETE SET NULL,
+                booked_by_type VARCHAR(20) NOT NULL DEFAULT 'client',
+                client_name VARCHAR(160) NOT NULL,
+                client_phone VARCHAR(30) NOT NULL,
+                client_email VARCHAR(160),
+                event_title VARCHAR(180) NOT NULL,
+                event_type VARCHAR(40),
+                event_date DATE,
+                venue VARCHAR(180),
+                total_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                deposit_required NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                amount_paid NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                mc_gallery_commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 5.00,
+                status VARCHAR(25) NOT NULL DEFAULT 'inquiry',
+                notes TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE TABLE IF NOT EXISTS public.photo_mc_cues (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                event_id UUID NOT NULL,
+                mc_id UUID REFERENCES public.photo_mc_profiles(id) ON DELETE SET NULL,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                start_time VARCHAR(20),
+                duration_mins INTEGER,
+                title VARCHAR(180) NOT NULL,
+                speaker_or_vip TEXT,
+                photo_needed BOOLEAN NOT NULL DEFAULT TRUE,
+                status VARCHAR(20) NOT NULL DEFAULT 'pending',
+                alert_sent_at TIMESTAMPTZ,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE TABLE IF NOT EXISTS public.photo_mc_withdrawals (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                mc_id UUID NOT NULL REFERENCES public.photo_mc_profiles(id) ON DELETE CASCADE,
+                gross_amount NUMERIC(12, 2) NOT NULL,
+                transfer_fee NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                net_amount NUMERIC(12, 2) NOT NULL,
+                mpesa_phone_number VARCHAR(30) NOT NULL,
+                status VARCHAR(25) NOT NULL DEFAULT 'requested',
+                provider_reference VARCHAR(120),
+                failure_reason TEXT,
+                requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                processed_at TIMESTAMPTZ
+            );
+            ALTER TABLE public.photo_events
+                ADD COLUMN IF NOT EXISTS mc_id UUID,
+                ADD COLUMN IF NOT EXISTS mc_stage_name VARCHAR(160),
+                ADD COLUMN IF NOT EXISTS mc_referral_code VARCHAR(32),
+                ADD COLUMN IF NOT EXISTS mc_commission_pct NUMERIC(5, 2) DEFAULT 5.00;
+            ALTER TABLE public.photo_orders
+                ADD COLUMN IF NOT EXISTS referral_code VARCHAR(32),
+                ADD COLUMN IF NOT EXISTS mc_id UUID,
+                ADD COLUMN IF NOT EXISTS mc_commission_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00;
         `).catch(() => {});
         _schemaChecked = true;
     } catch (e) {
@@ -774,6 +874,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 buyerPhone,
                 buyerName,
                 accessCode,
+                referralCode,
             } = req.body || {};
             const cleanPhone = normalizePhone(buyerPhone);
             const rawSoftIds: string[] = Array.isArray(photoIds) ? photoIds.map(String).filter(Boolean) : [];
@@ -899,8 +1000,36 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const softCommission = round2(softCopyAmount * (softCommissionPct / 100));
             const printCommission = round2((printAmount + deliveryFee) * (printCommissionPct / 100));
             const platformCommission = round2(softCommission + printCommission);
-            const photographerEarning = round2(grossAmount - platformCommission);
+            let photographerEarning = round2(grossAmount - platformCommission);
             const effectiveCommissionPct = grossAmount > 0 ? round2((platformCommission / grossAmount) * 100) : softCommissionPct;
+
+            // Resolve MC referral code commission (deducted from photographer's net share; self-referrals blocked)
+            const cleanRefCode = String(referralCode || ev.mc_referral_code || '').trim().toUpperCase();
+            let resolvedMcId: string | null = null;
+            let mcCommissionAmount = 0;
+            if (cleanRefCode && grossAmount > 0) {
+                try {
+                    const mcRes = await pool.query(
+                        `SELECT id, phone_number, mpesa_phone_number FROM public.photo_mc_profiles WHERE UPPER(referral_code) = $1 AND is_active = TRUE LIMIT 1`,
+                        [cleanRefCode]
+                    );
+                    const mcRow = mcRes.rows[0];
+                    if (mcRow) {
+                        const mcPhoneTail = String(mcRow.phone_number || '').replace(/\D/g, '').slice(-9);
+                        const buyerTail = cleanPhone.replace(/\D/g, '').slice(-9);
+                        const isSelf = mcPhoneTail.length >= 9 && buyerTail.length >= 9 && mcPhoneTail === buyerTail;
+                        if (!isSelf) {
+                            const mcPct = Math.min(30, Math.max(0, Number(ev.mc_commission_pct ?? 5)));
+                            const calcMc = round2(grossAmount * (mcPct / 100));
+                            if (calcMc > 0 && calcMc <= photographerEarning) {
+                                resolvedMcId = mcRow.id;
+                                mcCommissionAmount = calcMc;
+                                photographerEarning = round2(photographerEarning - mcCommissionAmount);
+                            }
+                        }
+                    }
+                } catch (_) {}
+            }
 
             const orderKind = hasPrints && validSoftIds.length > 0 ? 'mixed' : hasPrints ? 'print' : 'soft_copy';
             const prefix = hasPrints ? 'PRT' : 'PHO';
@@ -915,8 +1044,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     pricing_mode, photo_count, gross_amount, commission_pct_applied,
                     platform_commission, photographer_earning, status, paid_at,
                     order_kind, soft_copy_amount, print_amount, delivery_fee,
-                    fulfillment_method, delivery_address, fulfillment_status
-                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+                    fulfillment_method, delivery_address, fulfillment_status,
+                    referral_code, mc_id, mc_commission_amount
+                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
                 RETURNING *
             `, [
                 orderRef, ev.id, ev.photographer_id, cleanPhone, buyerName ? String(buyerName).trim().slice(0, 120) : null,
@@ -925,7 +1055,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 platformCommission, photographerEarning, grossAmount === 0 ? 'paid' : 'pending',
                 grossAmount === 0 ? new Date().toISOString() : null,
                 orderKind, softCopyAmount, printAmount, deliveryFee,
-                cleanFulfillment, deliveryAddress ? String(deliveryAddress).trim().slice(0, 300) : null, initialFulfillmentStatus
+                cleanFulfillment, deliveryAddress ? String(deliveryAddress).trim().slice(0, 300) : null, initialFulfillmentStatus,
+                cleanRefCode || null, resolvedMcId, mcCommissionAmount
             ]);
             const order = ordRes.rows[0];
 
@@ -1006,6 +1137,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                updated_at = NOW()
                          WHERE id = $1
                     `, [order.photographer_id, releaseImmediate ? earning : 0, releaseImmediate ? 0 : earning, earning]);
+
+                    // Credit MC referral commission immediately upon confirmed payment
+                    const mcComm = Number(order.mc_commission_amount || 0);
+                    if (order.mc_id && mcComm > 0) {
+                        await pool.query(`
+                            UPDATE public.photo_mc_profiles
+                               SET available_balance = available_balance + $2,
+                                   total_earned = total_earned + $2,
+                                   updated_at = NOW()
+                             WHERE id = $1
+                        `, [order.mc_id, mcComm]).catch(() => {});
+                    }
 
                     // Phase 2 Auto-SMS: Event Order Receipt + Link (non-blocking, skips if disabled/no credits)
                     if (order.buyer_phone) {
@@ -3021,6 +3164,244 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 await pool.query(
                     `UPDATE public.photo_print_studios SET available_balance = available_balance + $2, updated_at = NOW() WHERE id = $1`,
                     [r.rows[0].studio_id, Number(r.rows[0].gross_amount || 0)]
+                );
+            }
+            return res.status(200).json({ ok: true });
+        }
+
+        // =====================================================================
+        // INDEPENDENT MC (MASTER OF CEREMONIES) MARKETPLACE ENDPOINTS
+        // =====================================================================
+        if (action === 'mc_me') {
+            const { userId } = getCaller(req);
+            if (!userId) return res.status(400).json({ error: 'userId is required.' });
+            const r = await pool.query(`SELECT * FROM public.photo_mc_profiles WHERE user_id = $1 LIMIT 1`, [userId]);
+            const mc = r.rows[0] || null;
+            if (!mc) return res.status(200).json({ mc: null, packages: [] });
+            const pkgRes = await pool.query(
+                `SELECT * FROM public.photo_mc_packages WHERE mc_id = $1 ORDER BY sort_order ASC, price ASC`,
+                [mc.id]
+            );
+            return res.status(200).json({ mc, packages: pkgRes.rows });
+        }
+
+        if (action === 'mc_register' && req.method === 'POST') {
+            const { userId } = getCaller(req);
+            const { stageName, fullName, phoneNumber, mpesaPhoneNumber, email, town, county, languages, categories, bio, reelUrl, avatarUrl } = req.body || {};
+            if (!userId || !stageName || !phoneNumber) {
+                return res.status(400).json({ error: 'userId, stageName, and phoneNumber are required.' });
+            }
+            const cleanPhone = normalizePhone(phoneNumber);
+            const cleanMpesa = mpesaPhoneNumber ? normalizePhone(mpesaPhoneNumber) : cleanPhone;
+            const safeStage = String(stageName).trim().slice(0, 160);
+            const prefix = safeStage.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5) || 'MC';
+            const refCode = `MC${prefix}${crypto.randomBytes(2).toString('hex').toUpperCase()}`.slice(0, 14);
+            const langArr = Array.isArray(languages) && languages.length > 0 ? languages.map((x: any) => String(x).trim()).filter(Boolean) : ['English', 'Swahili'];
+            const catArr = Array.isArray(categories) && categories.length > 0 ? categories.map((x: any) => String(x).trim().toLowerCase()).filter(Boolean) : ['wedding', 'corporate'];
+
+            const r = await pool.query(`
+                INSERT INTO public.photo_mc_profiles (
+                    user_id, stage_name, full_name, phone_number, mpesa_phone_number, email,
+                    town, county, languages, categories, bio, reel_url, avatar_url, referral_code,
+                    is_verified, is_active
+                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,FALSE,TRUE)
+                ON CONFLICT (user_id) DO UPDATE SET
+                    stage_name = EXCLUDED.stage_name,
+                    full_name = EXCLUDED.full_name,
+                    phone_number = EXCLUDED.phone_number,
+                    mpesa_phone_number = EXCLUDED.mpesa_phone_number,
+                    email = EXCLUDED.email,
+                    town = EXCLUDED.town,
+                    county = EXCLUDED.county,
+                    languages = EXCLUDED.languages,
+                    categories = EXCLUDED.categories,
+                    bio = EXCLUDED.bio,
+                    reel_url = EXCLUDED.reel_url,
+                    avatar_url = EXCLUDED.avatar_url,
+                    updated_at = NOW()
+                RETURNING *
+            `, [
+                userId, safeStage, fullName ? String(fullName).trim().slice(0, 160) : null,
+                cleanPhone, cleanMpesa, email || null,
+                String(town || 'Nairobi').trim().slice(0, 120), county ? String(county).trim().slice(0, 120) : null,
+                langArr, catArr, bio || null, reelUrl || null, avatarUrl || null, refCode
+            ]);
+            const mc = r.rows[0];
+
+            // Auto-seed starter MC packages on first registration
+            const cnt = await pool.query(`SELECT COUNT(*)::int AS cnt FROM public.photo_mc_packages WHERE mc_id = $1`, [mc.id]);
+            if (Number(cnt.rows[0]?.cnt || 0) === 0) {
+                const defaultPkgs = [
+                    { title: 'Full-Day Wedding MC', event_type: 'wedding', duration_hours: 8, price: 35000, deposit_pct: 30, deliverables: 'Programme curation, crowd games, bridal entrance, reception & cake hosting', sort_order: 1 },
+                    { title: 'Ruracio / Traditional Dowry MC', event_type: 'party', duration_hours: 6, price: 25000, deposit_pct: 30, deliverables: 'Cultural protocol hosting, bilingual transitions, guest engagement', sort_order: 2 },
+                    { title: 'Corporate Conference / Gala MC', event_type: 'corporate', duration_hours: 6, price: 45000, deposit_pct: 40, deliverables: 'Keynote intros, panel moderation, sponsor shout-outs & awards', sort_order: 3 },
+                    { title: 'Graduation / School Event Host', event_type: 'graduation', duration_hours: 5, price: 20000, deposit_pct: 30, deliverables: 'Stage announcements, photo QR promos, family tributes', sort_order: 4 },
+                ];
+                for (const dp of defaultPkgs) {
+                    await pool.query(
+                        `INSERT INTO public.photo_mc_packages (mc_id, title, event_type, duration_hours, price, deposit_pct, deliverables, is_active, sort_order)
+                         VALUES ($1,$2,$3,$4,$5,$6,$7,TRUE,$8)`,
+                        [mc.id, dp.title, dp.event_type, dp.duration_hours, dp.price, dp.deposit_pct, dp.deliverables, dp.sort_order]
+                    );
+                }
+            }
+            const pkgRes = await pool.query(`SELECT * FROM public.photo_mc_packages WHERE mc_id = $1 ORDER BY sort_order ASC, price ASC`, [mc.id]);
+            return res.status(200).json({ mc, packages: pkgRes.rows });
+        }
+
+        if (action === 'mcs_list') {
+            const town = String(req.query.town || '').trim().toLowerCase();
+            const eventType = String(req.query.eventType || '').trim().toLowerCase();
+            const r = await pool.query(
+                `SELECT * FROM public.photo_mc_profiles WHERE is_active = TRUE ORDER BY is_verified DESC, rating_avg DESC, stage_name ASC LIMIT 100`
+            );
+            let mcs = r.rows;
+            if (town) {
+                mcs = mcs.filter((m: any) =>
+                    String(m.town || '').toLowerCase().includes(town) ||
+                    String(m.county || '').toLowerCase().includes(town) ||
+                    String(m.stage_name || '').toLowerCase().includes(town)
+                );
+            }
+            if (eventType) {
+                mcs = mcs.filter((m: any) => Array.isArray(m.categories) && m.categories.map((c: any) => String(c).toLowerCase()).includes(eventType));
+            }
+            const ids = mcs.map((m: any) => m.id);
+            const pkgMap = new Map<string, any[]>();
+            if (ids.length > 0) {
+                const pr = await pool.query(
+                    `SELECT * FROM public.photo_mc_packages WHERE mc_id = ANY($1::uuid[]) AND is_active = TRUE ORDER BY sort_order ASC, price ASC`,
+                    [ids]
+                );
+                for (const row of pr.rows) {
+                    const arr = pkgMap.get(row.mc_id) || [];
+                    arr.push(row);
+                    pkgMap.set(row.mc_id, arr);
+                }
+            }
+            return res.status(200).json({ mcs: mcs.map((m: any) => ({ ...m, packages: pkgMap.get(m.id) || [] })) });
+        }
+
+        if (action === 'mc_package_save' && req.method === 'POST') {
+            const { id, mcId, title, eventType, durationHours, price, depositPct, deliverables, isActive, sortOrder } = req.body || {};
+            if (!mcId || !title) return res.status(400).json({ error: 'mcId and title are required.' });
+            const cleanPrice = round2(Math.max(0, Number(price || 0)));
+            const cleanDep = Math.min(100, Math.max(0, Number(depositPct ?? 30)));
+            if (id) {
+                const r = await pool.query(`
+                    UPDATE public.photo_mc_packages
+                       SET title = $2, event_type = $3, duration_hours = $4, price = $5,
+                           deposit_pct = $6, deliverables = $7, is_active = $8,
+                           sort_order = $9, updated_at = NOW()
+                     WHERE id = $1 AND mc_id = $10
+                     RETURNING *
+                `, [id, String(title).trim().slice(0, 160), String(eventType || 'wedding'), durationHours != null ? Number(durationHours) : null, cleanPrice, cleanDep, deliverables || null, isActive !== false, Number(sortOrder || 0), mcId]);
+                return res.status(200).json({ pkg: r.rows[0] });
+            }
+            const r = await pool.query(`
+                INSERT INTO public.photo_mc_packages (mc_id, title, event_type, duration_hours, price, deposit_pct, deliverables, is_active, sort_order)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+                RETURNING *
+            `, [mcId, String(title).trim().slice(0, 160), String(eventType || 'wedding'), durationHours != null ? Number(durationHours) : null, cleanPrice, cleanDep, deliverables || null, isActive !== false, Number(sortOrder || 0)]);
+            return res.status(200).json({ pkg: r.rows[0] });
+        }
+
+        if (action === 'mc_package_delete' && req.method === 'POST') {
+            const { id, mcId } = req.body || {};
+            if (!id || !mcId) return res.status(400).json({ error: 'id and mcId are required.' });
+            await pool.query(`DELETE FROM public.photo_mc_packages WHERE id = $1 AND mc_id = $2`, [id, mcId]);
+            return res.status(200).json({ ok: true });
+        }
+
+        if (action === 'mc_earnings') {
+            const mcId = String(req.query.mcId || '').trim();
+            if (!mcId) return res.status(400).json({ error: 'mcId is required.' });
+            const r = await pool.query(`
+                SELECT o.id, o.order_ref, o.event_id, e.title AS event_title, o.buyer_name,
+                       o.gross_amount, o.mc_commission_amount, o.referral_code, o.status, o.paid_at, o.created_at
+                  FROM public.photo_orders o
+                  LEFT JOIN public.photo_events e ON e.id = o.event_id
+                 WHERE o.mc_id = $1 AND o.status = 'paid'
+                 ORDER BY o.paid_at DESC NULLS LAST, o.created_at DESC
+                 LIMIT 200
+            `, [mcId]);
+            return res.status(200).json({ earnings: r.rows });
+        }
+
+        if (action === 'mc_withdrawals_list') {
+            const mcId = String(req.query.mcId || '').trim();
+            if (!mcId) return res.status(400).json({ error: 'mcId is required.' });
+            const r = await pool.query(
+                `SELECT * FROM public.photo_mc_withdrawals WHERE mc_id = $1 ORDER BY requested_at DESC LIMIT 100`,
+                [mcId]
+            );
+            return res.status(200).json({ withdrawals: r.rows });
+        }
+
+        if (action === 'mc_withdraw_request' && req.method === 'POST') {
+            const { mcId, amount } = req.body || {};
+            const gross = round2(Number(amount || 0));
+            if (!mcId || !isFinite(gross) || gross <= 0) return res.status(400).json({ error: 'Enter a valid withdrawal amount.' });
+
+            const [settingsRow, mcRes] = await Promise.all([
+                getSettingsRow(pool),
+                pool.query(`SELECT * FROM public.photo_mc_profiles WHERE id = $1 LIMIT 1`, [mcId]),
+            ]);
+            const mc = mcRes.rows[0];
+            if (!mc) return res.status(404).json({ error: 'MC profile not found.' });
+            const minW = Number(settingsRow.min_withdrawal ?? 200);
+            if (gross < minW) return res.status(400).json({ error: `Minimum withdrawal is KES ${minW}.` });
+            if (gross > Number(mc.available_balance || 0)) return res.status(400).json({ error: 'Insufficient available balance.' });
+
+            const transferFee = await computePayoutFee(pool, gross);
+            const net = round2(Math.max(0, gross - transferFee));
+            if (net <= 0) return res.status(400).json({ error: 'Amount must exceed the transfer fee.' });
+
+            const upd = await pool.query(
+                `UPDATE public.photo_mc_profiles SET available_balance = available_balance - $2, updated_at = NOW() WHERE id = $1 AND available_balance >= $2 RETURNING id`,
+                [mc.id, gross]
+            );
+            if (!upd.rows.length) return res.status(400).json({ error: 'Insufficient available balance.' });
+
+            const wRes = await pool.query(`
+                INSERT INTO public.photo_mc_withdrawals (mc_id, gross_amount, transfer_fee, net_amount, mpesa_phone_number, status)
+                VALUES ($1,$2,$3,$4,$5,'requested')
+                RETURNING *
+            `, [mc.id, gross, transferFee, net, mc.mpesa_phone_number || mc.phone_number]);
+            return res.status(200).json({ withdrawal: wRes.rows[0] });
+        }
+
+        if (action === 'mc_withdraw_complete' && req.method === 'POST') {
+            const { withdrawalId, providerReference } = req.body || {};
+            if (!withdrawalId) return res.status(400).json({ error: 'withdrawalId is required.' });
+            const r = await pool.query(`
+                UPDATE public.photo_mc_withdrawals
+                   SET status = 'completed', provider_reference = $2, processed_at = NOW()
+                 WHERE id = $1 AND status IN ('requested', 'approved', 'processing')
+                 RETURNING *
+            `, [withdrawalId, providerReference || null]);
+            if (r.rows[0]) {
+                await pool.query(
+                    `UPDATE public.photo_mc_profiles SET total_withdrawn = COALESCE(total_withdrawn, 0) + $2, updated_at = NOW() WHERE id = $1`,
+                    [r.rows[0].mc_id, Number(r.rows[0].gross_amount || 0)]
+                );
+            }
+            return res.status(200).json({ ok: true });
+        }
+
+        if (action === 'mc_withdraw_reject' && req.method === 'POST') {
+            const { withdrawalId, reason } = req.body || {};
+            if (!withdrawalId) return res.status(400).json({ error: 'withdrawalId is required.' });
+            const r = await pool.query(`
+                UPDATE public.photo_mc_withdrawals
+                   SET status = 'rejected', failure_reason = $2, processed_at = NOW()
+                 WHERE id = $1 AND status IN ('requested', 'approved', 'processing')
+                 RETURNING *
+            `, [withdrawalId, reason || 'Rejected by admin']);
+            if (r.rows[0]) {
+                await pool.query(
+                    `UPDATE public.photo_mc_profiles SET available_balance = available_balance + $2, updated_at = NOW() WHERE id = $1`,
+                    [r.rows[0].mc_id, Number(r.rows[0].gross_amount || 0)]
                 );
             }
             return res.status(200).json({ ok: true });

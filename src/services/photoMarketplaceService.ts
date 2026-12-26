@@ -7,6 +7,7 @@ import type {
     PhotoMarketplaceSettings, PhotoOrder, PhotoPricingMode,
     PhotoPrintFulfillmentStatus, PhotoPrintOrderItem, PhotoPrintProduct,
     PhotoPrintStudio, PhotoPrintStudioRate, PhotoPrintStudioWithdrawal,
+    PhotoMcProfile, PhotoMcPackage, PhotoMcEarningRow, PhotoMcWithdrawal,
     PhotoServicePackage, PhotoWithdrawal
 } from '../types';
 
@@ -1260,6 +1261,138 @@ class PhotoMarketplaceService {
             query: studioId ? { studioId } : undefined,
         });
         return (data.withdrawals || []).map(w => this.mapStudioWithdrawal(w));
+    }
+
+    // ── Independent MC (Master of Ceremonies) Marketplace Methods ──
+    private mapMcPackage(r: any): PhotoMcPackage {
+        return {
+            id: r.id,
+            mcId: r.mc_id,
+            title: r.title,
+            eventType: r.event_type || 'wedding',
+            durationHours: r.duration_hours == null ? null : Number(r.duration_hours),
+            price: Number(r.price || 0),
+            depositPct: Number(r.deposit_pct ?? 30),
+            deliverables: r.deliverables,
+            isActive: r.is_active !== false,
+            sortOrder: Number(r.sort_order || 0),
+        };
+    }
+
+    private mapMcProfile(r: any): PhotoMcProfile {
+        return {
+            id: r.id,
+            userId: r.user_id,
+            stageName: r.stage_name,
+            fullName: r.full_name,
+            phoneNumber: r.phone_number,
+            mpesaPhoneNumber: r.mpesa_phone_number,
+            email: r.email,
+            town: r.town || 'Nairobi',
+            county: r.county,
+            languages: Array.isArray(r.languages) ? r.languages : ['English', 'Swahili'],
+            categories: Array.isArray(r.categories) ? r.categories : ['wedding', 'corporate'],
+            bio: r.bio,
+            reelUrl: r.reel_url,
+            avatarUrl: r.avatar_url,
+            referralCode: r.referral_code || '',
+            isVerified: Boolean(r.is_verified),
+            isActive: r.is_active !== false,
+            ratingAvg: Number(r.rating_avg || 0),
+            ratingCount: Number(r.rating_count || 0),
+            availableBalance: Number(r.available_balance || 0),
+            totalEarned: Number(r.total_earned || 0),
+            totalWithdrawn: Number(r.total_withdrawn || 0),
+            packages: Array.isArray(r.packages) ? r.packages.map((p: any) => this.mapMcPackage(p)) : undefined,
+            createdAt: r.created_at,
+        };
+    }
+
+    private mapMcWithdrawal(r: any): PhotoMcWithdrawal {
+        return {
+            id: r.id,
+            mcId: r.mc_id,
+            grossAmount: Number(r.gross_amount || 0),
+            transferFee: Number(r.transfer_fee || 0),
+            netAmount: Number(r.net_amount || 0),
+            mpesaPhoneNumber: r.mpesa_phone_number,
+            status: r.status,
+            providerReference: r.provider_reference,
+            failureReason: r.failure_reason,
+            requestedAt: r.requested_at,
+            processedAt: r.processed_at,
+        };
+    }
+
+    async getMyMcProfile(userId: string): Promise<{ mc: PhotoMcProfile | null; packages: PhotoMcPackage[] }> {
+        const data = await callApi<{ mc: any; packages: any[] }>('mc_me', { query: { userId } });
+        return {
+            mc: data.mc ? this.mapMcProfile(data.mc) : null,
+            packages: (data.packages || []).map(p => this.mapMcPackage(p)),
+        };
+    }
+
+    async registerMcProfile(input: {
+        userId: string;
+        stageName: string;
+        fullName?: string;
+        phoneNumber: string;
+        mpesaPhoneNumber?: string;
+        email?: string;
+        town: string;
+        county?: string;
+        languages?: string[];
+        categories?: string[];
+        bio?: string;
+        reelUrl?: string;
+        avatarUrl?: string;
+    }): Promise<{ mc: PhotoMcProfile; packages: PhotoMcPackage[] }> {
+        const data = await callApi<{ mc: any; packages: any[] }>('mc_register', { method: 'POST', body: input });
+        return {
+            mc: this.mapMcProfile(data.mc),
+            packages: (data.packages || []).map(p => this.mapMcPackage(p)),
+        };
+    }
+
+    async listMcs(params?: { town?: string; eventType?: string }): Promise<PhotoMcProfile[]> {
+        const data = await callApi<{ mcs: any[] }>('mcs_list', { query: params as any });
+        return (data.mcs || []).map(m => this.mapMcProfile(m));
+    }
+
+    async saveMcPackage(input: Partial<PhotoMcPackage> & { mcId: string; title: string }): Promise<PhotoMcPackage> {
+        const data = await callApi<{ pkg: any }>('mc_package_save', { method: 'POST', body: input });
+        return this.mapMcPackage(data.pkg);
+    }
+
+    async deleteMcPackage(id: string, mcId: string): Promise<void> {
+        await callApi('mc_package_delete', { method: 'POST', body: { id, mcId } });
+    }
+
+    async getMcEarnings(mcId: string): Promise<PhotoMcEarningRow[]> {
+        const data = await callApi<{ earnings: any[] }>('mc_earnings', { query: { mcId } });
+        return (data.earnings || []).map(r => ({
+            id: r.id,
+            orderRef: r.order_ref,
+            eventId: r.event_id,
+            eventTitle: r.event_title,
+            buyerName: r.buyer_name,
+            grossAmount: Number(r.gross_amount || 0),
+            mcCommissionAmount: Number(r.mc_commission_amount || 0),
+            referralCode: r.referral_code,
+            status: r.status,
+            paidAt: r.paid_at,
+            createdAt: r.created_at,
+        }));
+    }
+
+    async listMcWithdrawals(mcId: string): Promise<PhotoMcWithdrawal[]> {
+        const data = await callApi<{ withdrawals: any[] }>('mc_withdrawals_list', { query: { mcId } });
+        return (data.withdrawals || []).map(w => this.mapMcWithdrawal(w));
+    }
+
+    async requestMcWithdrawal(mcId: string, amount: number): Promise<PhotoMcWithdrawal> {
+        const data = await callApi<{ withdrawal: any }>('mc_withdraw_request', { method: 'POST', body: { mcId, amount } });
+        return this.mapMcWithdrawal(data.withdrawal);
     }
 
     async completePrintStudioWithdrawal(withdrawalId: string, providerReference?: string): Promise<void> {

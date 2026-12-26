@@ -143,6 +143,17 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
             if (el.getAttribute('rel')?.includes('icon')) el.setAttribute('type', 'image/png');
         });
     }, [event?.title]);
+
+    // Capture ?ref=MC_CODE from Stage QR or MC share link (30-day last-click attribution)
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        try {
+            const ref = String(new URLSearchParams(window.location.search).get('ref') || '').trim().toUpperCase();
+            if (ref && /^[A-Z0-9_-]{3,32}$/.test(ref)) {
+                localStorage.setItem('eduai_photo_ref', JSON.stringify({ code: ref, expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000 }));
+            }
+        } catch {}
+    }, []);
     const [selfieStatus, setSelfieStatus] = useState<string | null>(null);
     const [selfieError, setSelfieError] = useState<string | null>(null);
     const [selfieMatches, setSelfieMatches] = useState<Record<string, number> | null>(null);
@@ -742,6 +753,14 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
         setPayMessage('Creating your photo order...');
         try {
             const formattedPhone = normalizeKenyanPhone(buyerPhone);
+            let storedRefCode: string | undefined;
+            try {
+                const rawRef = localStorage.getItem('eduai_photo_ref');
+                if (rawRef) {
+                    const parsed = JSON.parse(rawRef);
+                    if (parsed?.code && parsed?.expiresAt > Date.now()) storedRefCode = String(parsed.code);
+                }
+            } catch {}
             const resp = await fetch('/api/photo-marketplace?action=checkout', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -754,6 +773,7 @@ export const PublicPhotoGalleryView: React.FC<Props> = ({
                     buyerPhone: formattedPhone,
                     buyerName,
                     accessCode: accessCode || undefined,
+                    referralCode: storedRefCode,
                 }),
             });
             const data = await resp.json();
