@@ -19,6 +19,7 @@ interface HeaderProps {
     onEditProfile?: () => void;
     logoUrl?: string | null;
     systemLogoUrl?: string | null;
+    useInstitutionBrand?: boolean;
     applicationTitle?: string;
     notifications?: AppNotification[];
     onMarkAsRead?: (id?: string) => void;
@@ -81,7 +82,7 @@ const TrialTimer: React.FC<{ trialEndsAt: string }> = ({ trialEndsAt }) => {
 };
 
 export const Header: React.FC<HeaderProps> = ({ 
-    currentUser, institutionName, onLogout, onEditProfile, logoUrl, systemLogoUrl, 
+    currentUser, institutionName, onLogout, onEditProfile, logoUrl, systemLogoUrl, useInstitutionBrand,
     applicationTitle, notifications, onMarkAsRead, currentInstitution, 
     isApiOnline = true, activeRole, onSwitchRole, onExitPerspective, exitPerspectiveLabel, 
     onToggleHealthSystem, isHealthSystemOpen, onTogglePharmacySystem, isPharmacySystemOpen, primaryColor, secondaryColor,
@@ -89,7 +90,12 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const [isScrolled, setIsScrolled] = useState(false);
+    const [brandLogoFailed, setBrandLogoFailed] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        setBrandLogoFailed(false);
+    }, [logoUrl]);
 
     useEffect(() => {
         const handleScroll = () => {
@@ -168,18 +174,36 @@ export const Header: React.FC<HeaderProps> = ({
                 <div className="flex items-center justify-between">
                     <div className="flex items-center gap-6">
                         <div className="flex items-center gap-3">
-                            <img 
-                                src="/eduai_logo_3d.png" 
-                                alt="EduAI Logo" 
-                                className="h-8 w-8 object-contain drop-shadow-sm flex-shrink-0"
-                                onError={(e) => {
-                                    (e.target as HTMLImageElement).src = '/eduai_logo_3d.png';
-                                }}
-                            />
+                            {useInstitutionBrand ? (
+                                logoUrl && !brandLogoFailed ? (
+                                    <img
+                                        src={logoUrl}
+                                        alt={String(displayInstitutionName || applicationTitle || 'Portal Logo')}
+                                        className="h-8 w-8 object-contain rounded shadow-sm flex-shrink-0 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-0.5"
+                                        onError={() => setBrandLogoFailed(true)}
+                                    />
+                                ) : (
+                                    <div
+                                        className="h-8 w-8 rounded-lg flex items-center justify-center text-white text-xs font-black shadow-sm flex-shrink-0"
+                                        style={{ backgroundColor: primaryColor || '#4f46e5' }}
+                                    >
+                                        {getInitials(String(displayInstitutionName || applicationTitle || 'RP'))}
+                                    </div>
+                                )
+                            ) : (
+                                <img 
+                                    src="/eduai_logo_3d.png" 
+                                    alt="EduAI Logo" 
+                                    className="h-8 w-8 object-contain drop-shadow-sm flex-shrink-0"
+                                    onError={(e) => {
+                                        (e.target as HTMLImageElement).src = '/eduai_logo_3d.png';
+                                    }}
+                                />
+                            )}
                             <div className="flex flex-col">
                                 <div className="flex items-center gap-2">
                                     <h1 className="text-xl font-extrabold text-slate-900 dark:text-white leading-tight">
-                                        {String(applicationTitle || 'EduAi')}
+                                        {String(useInstitutionBrand ? (displayInstitutionName || applicationTitle || 'Reseller Portal') : (applicationTitle || 'EduAi'))}
                                     </h1>
                                     <div className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider transition-all duration-500 ${isApiOnline || (typeof navigator !== 'undefined' && navigator.onLine) ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' : 'bg-rose-500/10 text-rose-500 dark:text-rose-400 border border-rose-500/20'}`}>
                                         <span className={`w-1.5 h-1.5 rounded-full ${isApiOnline || (typeof navigator !== 'undefined' && navigator.onLine) ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.7)] animate-pulse' : 'bg-rose-400'}`}></span>
@@ -189,7 +213,7 @@ export const Header: React.FC<HeaderProps> = ({
                             </div>
                         </div>
 
-                        {displayInstitutionName && (
+                        {displayInstitutionName && !useInstitutionBrand && (
                             <div className="hidden lg:flex items-center gap-3 pl-6 border-l border-slate-200 dark:border-slate-700">
                                 {systemLogoUrl && (
                                     <div 

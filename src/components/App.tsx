@@ -1556,7 +1556,8 @@ export const App: React.FC = () => {
                 logoUrl: isPortalHost ? '/eduai_logo_3d.png' : '/alumnae_logo_3d.png',
                 motto: 'Connecting Excellence Across Generations',
                 website: 'https://network.eduai.co.ke',
-                displayName: 'EduAI Network'
+                displayName: 'EduAI Network',
+                useInstitutionBrand: false
             };
         }
 
@@ -1567,7 +1568,26 @@ export const App: React.FC = () => {
                 logoUrl: isPortalHost ? '/eduai_logo_3d.png' : (effectiveDSInstitution?.logoUrl || activeInstitution?.logoUrl || '/driving_school_logo_3d.png'),
                 motto: 'Safety First, Success Always',
                 website: effectiveDSInstitution?.kioskUrl || activeInstitution?.kioskUrl || 'https://urbands.eduai.co.ke',
-                displayName: effectiveDSInstitution?.name || activeInstitution?.name || 'Driving School Portal'
+                displayName: effectiveDSInstitution?.name || activeInstitution?.name || 'Driving School Portal',
+                useInstitutionBrand: false
+            };
+        }
+
+        const isResellerContext =
+            activeRole === 'reseller' ||
+            activeInstitution?.institutionType === 'Reseller' ||
+            activeInstitution?.category === 'Reseller' ||
+            (activeInstitution as any)?.businessSubType === 'Reseller';
+
+        if (isResellerContext) {
+            return {
+                primaryColor: activeInstitution?.themeColor || '#4f46e5',
+                secondaryColor: '#0f172a',
+                logoUrl: activeInstitution?.logoUrl || null,
+                motto: null,
+                website: activeInstitution?.kioskUrl || null,
+                displayName: activeInstitution?.name || 'Reseller Portal',
+                useInstitutionBrand: true
             };
         }
 
@@ -1580,7 +1600,8 @@ export const App: React.FC = () => {
                 logoUrl: isPortalHost ? '/eduai_logo_3d.png' : (activeCounty.logoUrl || companyDetails.logoUrl || '/eduai_logo_3d.png'),
                 motto: activeCounty.motto,
                 website: activeCounty.website,
-                displayName: activeCounty.name
+                displayName: activeCounty.name,
+                useInstitutionBrand: false
             };
         }
 
@@ -1590,7 +1611,8 @@ export const App: React.FC = () => {
             logoUrl: isPortalHost ? '/eduai_logo_3d.png' : (activeInstitution?.logoUrl || companyDetails.logoUrl || '/eduai_logo_3d.png'),
             motto: null,
             website: null,
-            displayName: activeInstitution?.name
+            displayName: activeInstitution?.name,
+            useInstitutionBrand: false
         };
     }, [activeRole, activeCounty, activeInstitution, companyDetails, isAlumnaeMode, showDrivingSchoolPortal, isDSStudent, effectiveDSInstitution]);
 
@@ -5892,6 +5914,9 @@ NOTIFY pgrst, 'reload schema';
                 if (!originalSuperAdminSession && currentUser?.role === 'super_admin') {
                     setOriginalSuperAdminSession(currentUser);
                     localStorage.setItem('eduai_super_admin_session', JSON.stringify(currentUser));
+                    try {
+                        sessionStorage.setItem('eduai_impersonated_by_admin', 'true');
+                    } catch (_) {}
                 } else if (!originalResellerSession && (currentUser?.role === 'reseller' || activeInstitution?.institutionType === 'Reseller')) {
                     setOriginalResellerSession(currentUser);
                     localStorage.setItem('eduai_reseller_session', JSON.stringify(currentUser));
@@ -9876,7 +9901,8 @@ NOTIFY pgrst, 'reload schema';
                             onEditProfile={() => setIsProfileModalOpen(true)}
                             onOpenShowcase={() => setShowMarketing(true)}
                             logoUrl={activeBranding.logoUrl}
-                            systemLogoUrl={companyDetails.logoUrl}
+                            systemLogoUrl={activeBranding.useInstitutionBrand ? null : companyDetails.logoUrl}
+                            useInstitutionBrand={activeBranding.useInstitutionBrand}
                             notifications={notifications}
                             onMarkAsRead={(id) => handleMarkNotificationAsRead(id)}
                             onAcknowledgeVisitorMet={handleAcknowledgeVisitorMet}
@@ -9884,7 +9910,7 @@ NOTIFY pgrst, 'reload schema';
                             primaryColor={activeBranding.primaryColor}
                             secondaryColor={activeBranding.secondaryColor}
                             isApiOnline={isApiOnline}
-                            applicationTitle={companyDetails.applicationTitle}
+                            applicationTitle={activeBranding.useInstitutionBrand ? (activeBranding.displayName || 'Reseller Portal') : companyDetails.applicationTitle}
                             activeRole={activeRole as Role}
                             onSwitchRole={(r) => {
                                 if ((isStrictTeacherUser(currentUser) || isTeacherRole(currentUser?.role)) && !isTeacherRole(r)) {
@@ -11947,8 +11973,22 @@ NOTIFY pgrst, 'reload schema';
                                     if (normalizedU.role === 'super_admin') {
                                         try {
                                             localStorage.setItem('eduai_super_admin_session', JSON.stringify(normalizedU));
+                                            localStorage.removeItem('eduai_reseller_session');
+                                            sessionStorage.removeItem('eduai_impersonated_by_admin');
+                                            sessionStorage.removeItem('eduai_impersonated_by_reseller');
                                             setOriginalSuperAdminSession(normalizedU);
+                                            setOriginalResellerSession(null);
                                         } catch (e) {}
+                                    } else {
+                                        try {
+                                            localStorage.removeItem('eduai_super_admin_session');
+                                            localStorage.removeItem('eduai_impersonated_user');
+                                            localStorage.removeItem('eduai_reseller_session');
+                                            sessionStorage.removeItem('eduai_impersonated_by_admin');
+                                            sessionStorage.removeItem('eduai_impersonated_by_reseller');
+                                        } catch (e) {}
+                                        setOriginalSuperAdminSession(null);
+                                        setOriginalResellerSession(null);
                                     }
                                     setCurrentUser(normalizedU);
                                     apiService.storeSession(normalizedU);
@@ -11986,8 +12026,22 @@ NOTIFY pgrst, 'reload schema';
                                     if (normalizedOtpUser.role === 'super_admin' || isSuper) {
                                         try {
                                             localStorage.setItem('eduai_super_admin_session', JSON.stringify(normalizedOtpUser));
+                                            localStorage.removeItem('eduai_reseller_session');
+                                            sessionStorage.removeItem('eduai_impersonated_by_admin');
+                                            sessionStorage.removeItem('eduai_impersonated_by_reseller');
                                             setOriginalSuperAdminSession(normalizedOtpUser);
+                                            setOriginalResellerSession(null);
                                         } catch (e) {}
+                                    } else {
+                                        try {
+                                            localStorage.removeItem('eduai_super_admin_session');
+                                            localStorage.removeItem('eduai_impersonated_user');
+                                            localStorage.removeItem('eduai_reseller_session');
+                                            sessionStorage.removeItem('eduai_impersonated_by_admin');
+                                            sessionStorage.removeItem('eduai_impersonated_by_reseller');
+                                        } catch (e) {}
+                                        setOriginalSuperAdminSession(null);
+                                        setOriginalResellerSession(null);
                                     }
                                     setCurrentUser(normalizedOtpUser);
                                     apiService.storeSession(normalizedOtpUser);

@@ -586,11 +586,28 @@ export const apiService = {
             localStorage.setItem('eduai_active_session', JSON.stringify(normalizedUser));
             // If logging in as a tenant user (not super_admin), clear stale super admin and impersonation keys
             // to ensure backend queries are never elevated to global/bypass mode!
-            // BUT: if this is an impersonated session, preserve super admin session and impersonation keys!
-            const isImpersonating = !!normalizedUser?.isImpersonated || !!(normalizedUser as any)?.impersonated || !!localStorage.getItem('eduai_super_admin_session') || !!sessionStorage.getItem('eduai_impersonated_by_admin');
+            // BUT: if this is an explicit impersonated session, preserve the parent session and impersonation keys!
+            let isImpersonatedByAdmin = false;
+            let isImpersonatedByReseller = !!(normalizedUser as any)?.impersonatedByReseller;
+            try {
+                isImpersonatedByAdmin = sessionStorage.getItem('eduai_impersonated_by_admin') === 'true';
+                isImpersonatedByReseller =
+                    isImpersonatedByReseller ||
+                    sessionStorage.getItem('eduai_impersonated_by_reseller') === 'true';
+            } catch (_) {}
+            const isImpersonating =
+                !!normalizedUser?.isImpersonated ||
+                !!(normalizedUser as any)?.impersonated ||
+                isImpersonatedByAdmin ||
+                isImpersonatedByReseller;
             if (normalizedUser && normalizedUser.role !== 'super_admin' && !isImpersonating) {
                 localStorage.removeItem('eduai_super_admin_session');
                 localStorage.removeItem('eduai_impersonated_user');
+                localStorage.removeItem('eduai_reseller_session');
+                try {
+                    sessionStorage.removeItem('eduai_impersonated_by_admin');
+                    sessionStorage.removeItem('eduai_impersonated_by_reseller');
+                } catch (_) {}
             } else if (normalizedUser && normalizedUser.role === 'super_admin') {
                 localStorage.setItem('eduai_super_admin_session', JSON.stringify(normalizedUser));
             }
@@ -602,8 +619,13 @@ export const apiService = {
             localStorage.removeItem('eduai_active_session');
             localStorage.removeItem('eduai_signed_token');
             localStorage.removeItem('eduai_super_admin_session');
+            localStorage.removeItem('eduai_reseller_session');
             localStorage.removeItem('eduai_impersonated_user');
             localStorage.removeItem('eduai_user_session');
+            try {
+                sessionStorage.removeItem('eduai_impersonated_by_admin');
+                sessionStorage.removeItem('eduai_impersonated_by_reseller');
+            } catch (_) {}
         } catch (e) {}
     },
     getSession(): User | null {
