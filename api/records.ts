@@ -117,6 +117,18 @@ const ensureInvoiceColumnsPg = async (pool: any): Promise<void> => {
   `).catch(() => { _invoiceColsEnsured = false; });
 };
 
+let _bookColsEnsured = false;
+const ensureBookColumnsPg = async (pool: any): Promise<void> => {
+  if (_bookColsEnsured) return;
+  _bookColsEnsured = true;
+  await pool.query(`
+    ALTER TABLE public.books ADD COLUMN IF NOT EXISTS grade TEXT;
+    ALTER TABLE public.books ADD COLUMN IF NOT EXISTS pdf_url TEXT;
+    ALTER TABLE public.books ADD COLUMN IF NOT EXISTS metadata JSONB DEFAULT '{}'::jsonb;
+    NOTIFY pgrst, 'reload schema';
+  `).catch(() => { _bookColsEnsured = false; });
+};
+
 const INVOICE_SNAKE_TO_CAMEL_MAP: ReadonlyArray<[string, string]> = [
   ['invoice_number', 'invoiceNumber'],
   ['issue_date', 'issueDate'],
@@ -10125,13 +10137,37 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 };
                 currentPayload = Array.isArray(currentPayload) ? currentPayload.map(cleanBillingRecord) : cleanBillingRecord(currentPayload);
             } else if (moduleName === 'books') {
+                try {
+                    const pool = await getPgPool();
+                    if (pool) await executeWithTimeout(ensureBookColumnsPg(pool), 2500).catch(() => {});
+                } catch (_) {}
                 const cleanBookRecord = (item: any) => {
                     if (!item || typeof item !== 'object') return item;
                     const copy = { ...item };
+                    if (copy.targetGrade !== undefined && copy.grade === undefined) copy.grade = copy.targetGrade;
+                    if (copy.target_grade !== undefined && copy.grade === undefined) copy.grade = copy.target_grade;
+                    if (copy.classLevel !== undefined && copy.grade === undefined) copy.grade = copy.classLevel;
+                    if (copy.class_level !== undefined && copy.grade === undefined) copy.grade = copy.class_level;
+                    if (copy.pdfUrl !== undefined && copy.pdf_url === undefined) copy.pdf_url = copy.pdfUrl;
+                    delete copy.targetGrade;
+                    delete copy.target_grade;
+                    delete copy.classLevel;
+                    delete copy.class_level;
+                    delete copy.pdfUrl;
                     delete copy.available_copies;
                     delete copy.availableCopies;
                     delete copy.total_copies;
                     delete copy.totalCopies;
+                    delete copy.gradeRaw;
+                    delete copy.grade_raw;
+                    delete copy.gradeAutoMapped;
+                    delete copy.grade_auto_mapped;
+                    delete copy.gradeNeedsReview;
+                    delete copy.grade_needs_review;
+                    delete copy.gradeCandidates;
+                    delete copy.grade_candidates;
+                    delete copy.wasAutoAssigned;
+                    delete copy.was_auto_assigned;
                     return copy;
                 };
                 currentPayload = Array.isArray(currentPayload) ? currentPayload.map(cleanBookRecord) : cleanBookRecord(currentPayload);
@@ -12969,6 +13005,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                         continue;
                     }
 
+                    if (moduleName === 'books' || targetDbTable === 'books') {
+                        if (['grade', 'pdf_url', 'pdfUrl', 'metadata'].includes(offendingCol)) {
+                            try {
+                                const pool = await getPgPool();
+                                if (pool) {
+                                    _bookColsEnsured = false;
+                                    await executeWithTimeout(
+                                        ensureBookColumnsPg(pool).then(() => pool.query(`NOTIFY pgrst, 'reload schema';`)),
+                                        2500
+                                    ).catch(() => {});
+                                }
+                            } catch (_) {}
+                        }
+                    }
+
                     if (moduleName === 'institutions' || targetDbTable === 'institutions') {
                         try {
                             const pool = await getPgPool();
@@ -14209,6 +14260,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                             error: `Registry Conflict: This ${field} is already registered in the system. Please use a unique value or contact support for account recovery.`,
                             code: error.code
                         });
+                    }
+
+                    if (moduleName === 'books' || targetDbTable === 'books') {
+                        if (['grade', 'pdf_url', 'pdfUrl', 'metadata'].includes(offendingCol)) {
+                            try {
+                                const pool = await getPgPool();
+                                if (pool) {
+                                    _bookColsEnsured = false;
+                                    await executeWithTimeout(
+                                        ensureBookColumnsPg(pool).then(() => pool.query(`NOTIFY pgrst, 'reload schema';`)),
+                                        2500
+                                    ).catch(() => {});
+                                }
+                            } catch (_) {}
+                        }
                     }
 
                     if (moduleName === 'institutions' || targetDbTable === 'institutions') {
@@ -15872,7 +15938,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                             continue;
                         }
 
-                        if (moduleName === 'institutions' || targetDbTable === 'institutions') {
+                        if (moduleName === 'books' || targetDbTable === 'books') {
+                        if (['grade', 'pdf_url', 'pdfUrl', 'metadata'].includes(offendingCol)) {
+                            try {
+                                const pool = await getPgPool();
+                                if (pool) {
+                                    _bookColsEnsured = false;
+                                    await executeWithTimeout(
+                                        ensureBookColumnsPg(pool).then(() => pool.query(`NOTIFY pgrst, 'reload schema';`)),
+                                        2500
+                                    ).catch(() => {});
+                                }
+                            } catch (_) {}
+                        }
+                    }
+
+                    if (moduleName === 'institutions' || targetDbTable === 'institutions') {
                             try {
                                 const pool = await getPgPool();
                                 const isResellerCol = offendingCol === 'reseller_id' || offendingCol === 'resellerId';

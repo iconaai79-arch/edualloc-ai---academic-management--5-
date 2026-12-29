@@ -268,8 +268,24 @@ export const BookInventoryManager: React.FC<BookInventoryManagerProps> = ({
         const isbn = String(raw.isbn || raw.isbn_number || raw.barcode || raw.code || 'N/A').trim();
         const category = String(raw.category || raw.classification || raw.genre || raw.subject || 'General').trim();
         const location = String(raw.location || raw.shelf || raw.shelf_location || raw.rack || '').trim();
-        const grade = String(raw.grade || raw.target_grade || raw.class_level || raw.academic_level || '').trim() || undefined;
-        const pdfUrl = String(raw.pdfUrl || raw.pdf_url || '').trim() || undefined;
+        let meta = raw.metadata;
+        if (typeof meta === 'string') {
+            try { meta = JSON.parse(meta); } catch (_) { meta = {}; }
+        }
+        if (typeof meta !== 'object' || meta === null) meta = {};
+        const grade = String(
+            raw.grade ||
+            raw.target_grade ||
+            raw.targetGrade ||
+            raw.class_level ||
+            raw.classLevel ||
+            raw.academic_level ||
+            raw.academicLevel ||
+            meta.grade ||
+            meta.targetGrade ||
+            ''
+        ).trim() || undefined;
+        const pdfUrl = String(raw.pdfUrl || raw.pdf_url || meta.pdfUrl || meta.pdf_url || '').trim() || undefined;
 
         // Stable addedDate extraction
         let addedDate = String(raw.addedDate || raw.added_date || raw.created_at || raw.createdAt || '');
@@ -621,7 +637,8 @@ export const BookInventoryManager: React.FC<BookInventoryManagerProps> = ({
                     isbn: (newBook.isbn || '').trim(),
                     category: (newBook.category || 'General').trim(),
                     location: (newBook.location || '').trim(),
-                    grade: (newBook.grade || '').trim() || undefined,
+                    grade: (newBook.grade || '').trim() || null,
+                    pdf_url: ((newBook as any).pdfUrl || (newBook as any).pdf_url || '').trim() || null,
                     quantity: qty,
                     available: Math.min(qty, Math.max(0, avail)),
                     institutionId,
@@ -637,7 +654,8 @@ export const BookInventoryManager: React.FC<BookInventoryManagerProps> = ({
                     isbn: (newBook.isbn || 'N/A').trim(),
                     category: (newBook.category || 'General').trim(),
                     location: (newBook.location || '').trim(),
-                    grade: (newBook.grade || '').trim() || undefined,
+                    grade: (newBook.grade || '').trim() || null,
+                    pdf_url: ((newBook as any).pdfUrl || (newBook as any).pdf_url || '').trim() || null,
                     quantity: qty,
                     available: qty,
                     institutionId,
@@ -687,12 +705,16 @@ export const BookInventoryManager: React.FC<BookInventoryManagerProps> = ({
         }
     };
 
-    const handleImportBooks = async (items: any[]) => {
+    const handleImportBooks = async (
+        items: any[],
+        onProgress?: (progress: { done: number; total: number; batch: number; totalBatches: number }) => void
+    ) => {
         try {
             const nowIso = new Date().toISOString();
+            const baseTs = Date.now();
             const normalizedItems = items.map((item, idx) => ({
                 ...item,
-                id: item.id || `bk_${Date.now()}_${idx}_${Math.random().toString(36).substr(2, 6)}`,
+                id: item.id || `bk_${baseTs}_${idx}_${Math.random().toString(36).substr(2, 6)}`,
                 accession_number: item.accessionNumber || item.accession_number,
                 grade: (item.grade || '').trim() || undefined,
                 institution_id: item.institutionId || item.institution_id || institutionId,
@@ -717,21 +739,42 @@ export const BookInventoryManager: React.FC<BookInventoryManagerProps> = ({
                 return merged;
             });
 
-            // 2. Persist to IndexedDB bulk
-            try {
-                await localDb.bulkPut('books', normalizedItems);
-            } catch (_) {}
+            // 2. Persist to IndexedDB in one bulk write (non-blocking if slow)
+            const idbPromise = localDb.bulkPut('books', normalizedItems).catch(() => {});
 
-            // 3. Save each record via API
-            for (const item of normalizedItems) {
-                await apiService.saveModuleRecord('books', item);
+            // 3. Bulk upsert to API in chunks of 200 (turns 1,000 sequential calls into 5 batch calls)
+            const CHUNK_SIZE = 200;
+            const total = normalizedItems.length;
+            const totalBatches = Math.max(1, Math.ceil(total / CHUNK_SIZE));
+            let done = 0;
+
+            onProgress?.({ done: 0, total, batch: 1, totalBatches });
+
+            for (let i = 0; i < total; i += CHUNK_SIZE) {
+                const batchIndex = Math.floor(i / CHUNK_SIZE) + 1;
+                const chunk = normalizedItems.slice(i, i + CHUNK_SIZE);
+                try {
+                    await apiService.saveModuleRecords('books', chunk);
+                } catch (bulkErr) {
+                    console.warn(`[BookImport] Bulk batch ${batchIndex}/${totalBatches} failed, retrying in parallel sub-batches:`, bulkErr);
+                    // Fallback: small concurrent sub-batches of 10 so one bad row doesn't stall the whole import
+                    const SUB_SIZE = 10;
+                    for (let j = 0; j < chunk.length; j += SUB_SIZE) {
+                        const sub = chunk.slice(j, j + SUB_SIZE);
+                        await Promise.all(sub.map(item => apiService.saveModuleRecord('books', item)));
+                    }
+                }
+                done += chunk.length;
+                onProgress?.({ done, total, batch: batchIndex, totalBatches });
             }
 
-            await onLogAction(`Batch imported ${items.length} book titles into inventory`);
-            setIsImportModalOpen(false);
+            await idbPromise;
+            void onLogAction(`Batch imported ${items.length} book titles into inventory`).catch(() => {});
             setCurrentPage(1);
-            await loadBooks();
+            // Refresh in background so the UI completes immediately without waiting for a full 100k refetch
+            void loadBooks();
             onDataChange();
+            setIsImportModalOpen(false);
         } catch (error: any) {
             console.error('Import error:', error);
             throw new Error(`Failed to import books: ${error.message}`);

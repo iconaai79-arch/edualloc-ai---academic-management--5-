@@ -1676,7 +1676,10 @@ CREATE TABLE IF NOT EXISTS books (
     quantity INTEGER DEFAULT 1,
     available INTEGER DEFAULT 1,
     category TEXT,
+    grade TEXT,
     location TEXT,
+    pdf_url TEXT,
+    metadata JSONB DEFAULT '{}'::jsonb,
     added_date TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     institution_id TEXT NOT NULL REFERENCES institutions(id) ON DELETE CASCADE
 );

@@ -16,7 +16,10 @@ const REQUIRED_BOOK_MAPPING_FIELDS: BookMappingField[] = ['title', 'author', 'qu
 
 interface SmartLibraryImporterModalProps {
     onClose: () => void;
-    onImport: (items: any[]) => Promise<void>;
+    onImport: (
+        items: any[],
+        onProgress?: (progress: { done: number; total: number; batch: number; totalBatches: number }) => void
+    ) => Promise<void>;
     institutionId: string;
     existingBooks?: Book[];
     liveGrades?: string[];
@@ -52,6 +55,7 @@ export const SmartLibraryImporterModal: React.FC<SmartLibraryImporterModalProps>
     const [defaultGrade, setDefaultGrade] = useState<string>('');
     const [bulkPreviewGrade, setBulkPreviewGrade] = useState<string>('');
     const [parsedData, setParsedData] = useState<{ valid: any[], invalid: { row: any, error: string }[] } | null>(null);
+    const [importProgress, setImportProgress] = useState<{ done: number; total: number; batch: number; totalBatches: number } | null>(null);
     const [errorMessage, setErrorMessage] = useState('');
     const [rawData, setRawData] = useState<any[]>([]);
 
@@ -90,20 +94,28 @@ export const SmartLibraryImporterModal: React.FC<SmartLibraryImporterModalProps>
                 const jsonData = XLSX.utils.sheet_to_json(worksheet);
                 setRawData(jsonData);
 
-                // Run Heuristic Guessing First
+                // Run Heuristic Guessing First (instant, zero network latency)
                 const guessedMapping = guessHeaderMapping(headers);
+                const missingRequired = REQUIRED_BOOK_MAPPING_FIELDS.some(f => !guessedMapping[f]);
 
-                // Try AI Mapping safely with fallback to Heuristic
+                // Only call Gemini AI when heuristic matching missed a required column, with a 4s timeout
                 let aiMapping: Record<string, string | null> = {};
-                try {
-                    aiMapping = await analyzeBookSpreadsheet(headers);
-                } catch (aiErr) {
-                    console.warn("AI Mapping unavailable, falling back to heuristic matching:", aiErr);
+                if (missingRequired) {
+                    try {
+                        aiMapping = await Promise.race([
+                            analyzeBookSpreadsheet(headers),
+                            new Promise<Record<string, string | null>>((_, reject) =>
+                                setTimeout(() => reject(new Error('AI mapping timeout')), 4000)
+                            )
+                        ]);
+                    } catch (aiErr) {
+                        console.warn("AI Mapping unavailable, falling back to heuristic matching:", aiErr);
+                    }
                 }
 
                 const initialMapping: any = { ...guessedMapping };
                 Object.keys(aiMapping).forEach(key => {
-                    if (ALL_BOOK_MAPPING_FIELDS.includes(key as any) && aiMapping[key]) {
+                    if (ALL_BOOK_MAPPING_FIELDS.includes(key as any) && aiMapping[key] && !initialMapping[key]) {
                         initialMapping[key] = aiMapping[key];
                     }
                 });
@@ -134,15 +146,45 @@ export const SmartLibraryImporterModal: React.FC<SmartLibraryImporterModalProps>
         const validItems: any[] = [];
         const invalidRows: { row: any, error: string }[] = [];
 
-        // Build a tracking set of already assigned accession numbers
+        // Build a tracking set & O(1) sequence generator once instead of rescanning all books per row
         const usedAccs = new Set<string>();
-        const currentBooksPool = [...(existingBooks || [])];
-        currentBooksPool.forEach(b => {
+        (existingBooks || []).forEach(b => {
             const acc = normAcc(b.accessionNumber);
             if (acc) usedAccs.add(acc);
         });
 
-        (rawData || []).forEach((row) => {
+        const seedSample = getNextAccessionNumber(existingBooks || []);
+        const seedMatch = seedSample.match(/^(.*?)(\d+)$/);
+        const seqPrefix = seedMatch ? seedMatch[1] : 'ACC-';
+        const seqPad = seedMatch ? seedMatch[2].length : 5;
+        let seqCounter = seedMatch ? parseInt(seedMatch[2], 10) : 1;
+
+        const allocateNextAcc = (rawSeed?: string): string => {
+            if (rawSeed) {
+                const trimmed = rawSeed.trim().toUpperCase();
+                const m = trimmed.match(/^(.*?)(\d+)$/);
+                if (m) {
+                    const p = m[1];
+                    const pad = m[2].length;
+                    let n = parseInt(m[2], 10);
+                    for (let k = 0; k < 50000; k++) {
+                        n++;
+                        const cand = `${p}${String(n).padStart(pad, '0')}`;
+                        if (!usedAccs.has(cand)) return cand;
+                    }
+                }
+            }
+            while (true) {
+                const cand = `${seqPrefix}${String(seqCounter).padStart(seqPad, '0')}`;
+                seqCounter++;
+                if (!usedAccs.has(cand)) return cand;
+            }
+        };
+
+        const batchTs = Date.now();
+        const batchIso = new Date().toISOString();
+
+        (rawData || []).forEach((row, idx) => {
             try {
                 const title = row[userMapping.title!];
                 const author = row[userMapping.author!];
@@ -157,26 +199,11 @@ export const SmartLibraryImporterModal: React.FC<SmartLibraryImporterModalProps>
                 let wasAutoAssigned = false;
 
                 if (!finalAccNo || usedAccs.has(finalAccNo)) {
-                    // Generate a distinct unique accession number
-                    finalAccNo = getNextAccessionNumber(currentBooksPool, finalAccNo || undefined);
+                    finalAccNo = allocateNextAcc(finalAccNo || undefined);
                     wasAutoAssigned = true;
                 }
 
-                // Register into tracked set and pool for subsequent items in the batch
                 usedAccs.add(finalAccNo);
-                currentBooksPool.push({
-                    id: `temp_${validItems.length}`,
-                    accessionNumber: finalAccNo,
-                    title: String(title).trim(),
-                    author: String(author).trim(),
-                    isbn: '',
-                    quantity: 1,
-                    available: 1,
-                    category: '',
-                    location: '',
-                    addedDate: '',
-                    institutionId
-                });
 
                 const isbn = userMapping.isbn ? String(row[userMapping.isbn] || '') : '';
                 const category = userMapping.category ? String(row[userMapping.category] || 'General') : 'General';
@@ -196,7 +223,7 @@ export const SmartLibraryImporterModal: React.FC<SmartLibraryImporterModalProps>
                 );
 
                 validItems.push({
-                    id: `bk_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+                    id: `bk_${batchTs}_${idx}_${Math.random().toString(36).substr(2, 6)}`,
                     title: String(title).trim(),
                     author: String(author).trim(),
                     isbn: String(isbn).trim(),
@@ -211,7 +238,7 @@ export const SmartLibraryImporterModal: React.FC<SmartLibraryImporterModalProps>
                     quantity: isNaN(quantity) ? 1 : quantity,
                     available: isNaN(quantity) ? 1 : quantity,
                     institutionId,
-                    addedDate: new Date().toISOString(),
+                    addedDate: batchIso,
                     wasAutoAssigned
                 });
 
@@ -227,12 +254,13 @@ export const SmartLibraryImporterModal: React.FC<SmartLibraryImporterModalProps>
     const handleFinalImport = async () => {
         if (!parsedData?.valid) return;
         setStep('finalizing');
+        setImportProgress({ done: 0, total: parsedData.valid.length, batch: 1, totalBatches: Math.max(1, Math.ceil(parsedData.valid.length / 200)) });
 
         try {
             const cleanItems = parsedData.valid.map(
-                ({ gradeRaw: _gr, gradeAutoMapped: _ga, gradeNeedsReview: _gn, gradeCandidates: _gc, ...rest }) => rest
+                ({ gradeRaw: _gr, gradeAutoMapped: _ga, gradeNeedsReview: _gn, gradeCandidates: _gc, wasAutoAssigned: _wa, ...rest }) => rest
             );
-            await onImport(cleanItems);
+            await onImport(cleanItems, (p) => setImportProgress(p));
             setStep('success');
         } catch (err: any) {
             setErrorMessage(err.message || "Failed to save data.");
@@ -440,9 +468,24 @@ export const SmartLibraryImporterModal: React.FC<SmartLibraryImporterModalProps>
                     )}
 
                     {(step === 'importing' || step === 'finalizing') && (
-                        <div className="flex flex-col items-center justify-center py-20 text-center">
-                            <div className="w-16 h-16 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mb-6"></div>
-                            <h4 className="text-xl font-bold text-slate-900 dark:text-white">Processing Spreadsheet...</h4>
+                        <div className="flex flex-col items-center justify-center py-20 text-center space-y-4">
+                            <div className="w-16 h-16 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
+                            <h4 className="text-xl font-bold text-slate-900 dark:text-white">
+                                {step === 'finalizing' ? 'Saving Books in Bulk...' : 'Processing Spreadsheet...'}
+                            </h4>
+                            {step === 'finalizing' && importProgress && (
+                                <div className="w-full max-w-md space-y-2">
+                                    <div className="h-2.5 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                                        <div
+                                            className="h-full bg-indigo-600 transition-all duration-200"
+                                            style={{ width: `${Math.min(100, Math.round((importProgress.done / Math.max(1, importProgress.total)) * 100))}%` }}
+                                        />
+                                    </div>
+                                    <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                                        Batch {importProgress.batch} of {importProgress.totalBatches} • {importProgress.done.toLocaleString()} / {importProgress.total.toLocaleString()} books saved
+                                    </p>
+                                </div>
+                            )}
                         </div>
                     )}
 
