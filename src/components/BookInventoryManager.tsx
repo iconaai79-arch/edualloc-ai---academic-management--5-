@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import type { Book, User, LibraryTransaction } from '../types';
+import type { AcademicLevel, Book, User, LibraryTransaction } from '../types';
 import { PlusIcon } from './icons/PlusIcon';
 import { SearchIcon } from './icons/SearchIcon';
 import { Edit2Icon } from './icons/Edit2Icon';
@@ -44,6 +44,7 @@ export const BookInventoryManager: React.FC<BookInventoryManagerProps> = ({
 }) => {
     const [books, setBooks] = useState<Book[]>([]);
     const [transactions, setTransactions] = useState<LibraryTransaction[]>([]);
+    const [liveLevels, setLiveLevels] = useState<AcademicLevel[]>([]);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
     const [categoryFilter, setCategoryFilter] = useState('All');
@@ -95,7 +96,68 @@ export const BookInventoryManager: React.FC<BookInventoryManagerProps> = ({
 
     useEffect(() => {
         loadBooks();
+        loadLiveGrades();
     }, [institutionId]);
+
+    const loadLiveGrades = async () => {
+        try {
+            let levels: any[] = await apiService.fetchAcademicLevels(institutionId).catch(() => []);
+            if (!Array.isArray(levels) || levels.length === 0) {
+                const localLevels = await localDb.getAll<any>('academic_levels').catch(() => []);
+                if (Array.isArray(localLevels)) {
+                    levels = localLevels.filter(l => {
+                        const inst = String(l?.institutionId || l?.institution_id || '').trim();
+                        return !inst || !institutionId || institutionId === 'ALL' || inst.toLowerCase() === institutionId.toLowerCase();
+                    });
+                }
+            }
+            setLiveLevels(Array.isArray(levels) ? levels : []);
+        } catch (_) {
+            setLiveLevels([]);
+        }
+    };
+
+    const liveGrades = useMemo(() => {
+        const seen = new Set<string>();
+        const out: string[] = [];
+        const add = (val?: string | null) => {
+            const clean = String(val || '').trim();
+            if (!clean) return;
+            const key = clean.toLowerCase();
+            if (seen.has(key)) return;
+            seen.add(key);
+            out.push(clean);
+        };
+
+        // 1. Live institutional Academic Levels (primary source)
+        const levelNames: string[] = [];
+        liveLevels.forEach((lvl: any) => {
+            const name = String(lvl?.name || lvl?.levelName || lvl?.grade || '').trim();
+            if (name) levelNames.push(name);
+        });
+        levelNames
+            .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
+            .forEach(add);
+
+        // 2. Fallback/supplement from live student grade assignments in this institution
+        const userGrades: string[] = [];
+        (users || []).forEach((u: any) => {
+            const uInst = String(u?.institutionId || u?.institution_id || '').trim();
+            if (uInst && institutionId && institutionId !== 'ALL' && uInst.toLowerCase() !== institutionId.toLowerCase()) {
+                return;
+            }
+            const g = String(u?.academicLevel || u?.academic_level || u?.grade || u?.className || u?.class_name || '').trim();
+            if (g) userGrades.push(g);
+        });
+        userGrades
+            .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
+            .forEach(add);
+
+        // 3. Any grades already saved on existing books
+        books.forEach(b => add(b.grade));
+
+        return out;
+    }, [liveLevels, users, books, institutionId]);
 
     const normalizeBook = (raw: any, transList: LibraryTransaction[] = []): Book => {
         const id = String(raw.id || `bk_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`);
@@ -114,6 +176,8 @@ export const BookInventoryManager: React.FC<BookInventoryManagerProps> = ({
         const isbn = String(raw.isbn || raw.isbn_number || raw.barcode || raw.code || 'N/A').trim();
         const category = String(raw.category || raw.classification || raw.genre || raw.subject || 'General').trim();
         const location = String(raw.location || raw.shelf || raw.shelf_location || raw.rack || '').trim();
+        const grade = String(raw.grade || raw.target_grade || raw.class_level || raw.academic_level || '').trim() || undefined;
+        const pdfUrl = String(raw.pdfUrl || raw.pdf_url || '').trim() || undefined;
 
         // Stable addedDate extraction
         let addedDate = String(raw.addedDate || raw.added_date || raw.created_at || raw.createdAt || '');
@@ -156,9 +220,11 @@ export const BookInventoryManager: React.FC<BookInventoryManagerProps> = ({
             available,
             category,
             location,
+            grade,
+            ...(pdfUrl ? { pdfUrl } : {}),
             addedDate,
             institutionId: String(raw.institutionId || raw.institution_id || institutionId)
-        };
+        } as Book;
     };
 
     const loadBooks = async () => {
@@ -317,7 +383,7 @@ export const BookInventoryManager: React.FC<BookInventoryManagerProps> = ({
 
             // Search query tokens
             if (tokens.length > 0) {
-                const searchHaystack = `${b.title} ${b.author} ${b.isbn} ${b.accessionNumber} ${b.category} ${b.location}`.toLowerCase();
+                const searchHaystack = `${b.title} ${b.author} ${b.isbn} ${b.accessionNumber} ${b.category} ${b.location} ${b.grade || ''}`.toLowerCase();
                 const allMatch = tokens.every(tok => searchHaystack.includes(tok));
                 if (!allMatch) return false;
             }
@@ -536,6 +602,7 @@ export const BookInventoryManager: React.FC<BookInventoryManagerProps> = ({
                 ...item,
                 id: item.id || `bk_${Date.now()}_${idx}_${Math.random().toString(36).substr(2, 6)}`,
                 accession_number: item.accessionNumber || item.accession_number,
+                grade: (item.grade || '').trim() || undefined,
                 institution_id: item.institutionId || item.institution_id || institutionId,
                 quantity: item.quantity || 1,
                 available: item.available ?? item.quantity ?? 1,
@@ -776,9 +843,16 @@ export const BookInventoryManager: React.FC<BookInventoryManagerProps> = ({
                                         </div>
                                     </td>
                                     <td className="px-6 py-5">
-                                        <span className="px-3 py-1 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 rounded-full text-[10px] font-black uppercase tracking-widest border border-indigo-100 dark:border-indigo-800">
-                                            {book.category}
-                                        </span>
+                                        <div className="flex flex-col items-start gap-1">
+                                            <span className="px-3 py-1 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 rounded-full text-[10px] font-black uppercase tracking-widest border border-indigo-100 dark:border-indigo-800">
+                                                {book.category}
+                                            </span>
+                                            {book.grade && (
+                                                <span className="px-2 py-0.5 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 rounded-md text-[9px] font-black uppercase tracking-wider border border-emerald-100 dark:border-emerald-800">
+                                                    {book.grade}
+                                                </span>
+                                            )}
+                                        </div>
                                     </td>
                                     <td className="px-6 py-5">
                                         <div className="space-y-1.5 min-w-[140px]">
@@ -990,49 +1064,55 @@ export const BookInventoryManager: React.FC<BookInventoryManagerProps> = ({
 
             {/* Add/Edit Modal */}
             {isAddingBook && createPortal(
-                <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
-                    <div className="bg-white dark:bg-slate-800 rounded-[3rem] w-full max-w-2xl shadow-2xl border border-slate-100 dark:border-slate-700 overflow-hidden">
-                        <div className="p-8 border-b border-slate-50 dark:border-slate-700 flex justify-between items-center">
+                <div
+                    className="fixed inset-0 z-[150] flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in"
+                    onClick={() => setIsAddingBook(false)}
+                >
+                    <div
+                        className="bg-white dark:bg-slate-800 rounded-2xl sm:rounded-3xl w-full max-w-xl max-h-[90vh] flex flex-col shadow-2xl border border-slate-100 dark:border-slate-700 overflow-hidden"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-700 flex justify-between items-center shrink-0">
                             <div>
-                                <h3 className="text-2xl font-black text-slate-900 dark:text-white uppercase tracking-tighter">
+                                <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">
                                     {editingBook ? 'Edit Catalog Entry' : 'New Book Intake'}
                                 </h3>
-                                <p className="text-xs font-bold text-slate-500 uppercase tracking-[0.2em] mt-1">Register resource to central database</p>
+                                <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mt-0.5">Register resource to central database</p>
                             </div>
-                            <button onClick={() => setIsAddingBook(false)} className="p-3 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-2xl transition-all">
-                                <XIcon className="w-6 h-6 text-slate-400" />
+                            <button type="button" onClick={() => setIsAddingBook(false)} className="p-2 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl transition-all cursor-pointer">
+                                <XIcon className="w-5 h-5 text-slate-400" />
                             </button>
                         </div>
-                        <form onSubmit={handleSaveBook} className="p-8 space-y-6">
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                <div className="md:col-span-2 space-y-2">
-                                    <label className="text-[10px] font-black uppercase text-slate-400 ml-1">Book Title</label>
-                                    <input
-                                        type="text" required
-                                        value={newBook.title}
-                                        onChange={(e) => setNewBook({ ...newBook, title: e.target.value })}
-                                        className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-900 border-2 border-transparent focus:border-indigo-500 rounded-2xl text-sm font-bold transition-all"
-                                        placeholder="e.g. Advanced Calculus for Engineers"
-                                    />
-                                </div>
-                                <div className="space-y-2">
-                                    <label className="text-[10px] font-black uppercase text-slate-400 ml-1">Author / Publisher</label>
-                                    <input
-                                        type="text" required
-                                        value={newBook.author}
-                                        onChange={(e) => setNewBook({ ...newBook, author: e.target.value })}
-                                        className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-900 border-2 border-transparent focus:border-indigo-500 rounded-2xl text-sm font-bold transition-all"
-                                        placeholder="e.g. John Doe"
-                                    />
-                                </div>
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                    <div className="space-y-2">
-                                        <div className="flex items-center justify-between">
-                                            <label className="text-[10px] font-black uppercase text-slate-400 ml-1">Accession Number (Unique ID)</label>
+                        <form onSubmit={handleSaveBook} className="flex flex-col flex-1 min-h-0">
+                            <div className="px-5 py-4 overflow-y-auto flex-1">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                    <div className="sm:col-span-2 space-y-1">
+                                        <label className="text-[10px] font-black uppercase text-slate-400 ml-0.5">Book Title</label>
+                                        <input
+                                            type="text" required
+                                            value={newBook.title}
+                                            onChange={(e) => setNewBook({ ...newBook, title: e.target.value })}
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border-2 border-transparent focus:border-indigo-500 rounded-xl text-sm font-bold transition-all"
+                                            placeholder="e.g. Advanced Calculus for Engineers"
+                                        />
+                                    </div>
+                                    <div className="sm:col-span-2 space-y-1">
+                                        <label className="text-[10px] font-black uppercase text-slate-400 ml-0.5">Author / Publisher</label>
+                                        <input
+                                            type="text" required
+                                            value={newBook.author}
+                                            onChange={(e) => setNewBook({ ...newBook, author: e.target.value })}
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border-2 border-transparent focus:border-indigo-500 rounded-xl text-sm font-bold transition-all"
+                                            placeholder="e.g. John Doe"
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <label className="text-[10px] font-black uppercase text-slate-400 ml-0.5 truncate">Accession No. (Unique)</label>
                                             <button
                                                 type="button"
                                                 onClick={handleSuggestNextAcc}
-                                                className="text-[10px] font-black uppercase text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 flex items-center gap-1 hover:underline cursor-pointer"
+                                                className="text-[10px] font-black uppercase text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 flex items-center gap-0.5 hover:underline cursor-pointer whitespace-nowrap shrink-0"
                                                 title="Generate next available sequential unique ID"
                                             >
                                                 <SparklesIcon className="w-3 h-3" />
@@ -1044,7 +1124,7 @@ export const BookInventoryManager: React.FC<BookInventoryManagerProps> = ({
                                             required
                                             value={newBook.accessionNumber || ''}
                                             onChange={(e) => setNewBook({ ...newBook, accessionNumber: e.target.value.toUpperCase() })}
-                                            className={`w-full px-5 py-4 bg-slate-50 dark:bg-slate-900 border-2 rounded-2xl text-sm font-bold font-mono transition-all ${
+                                            className={`w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border-2 rounded-xl text-sm font-bold font-mono transition-all ${
                                                 accessionConflictBook
                                                     ? 'border-rose-500 focus:border-rose-600 dark:border-rose-600'
                                                     : 'border-transparent focus:border-indigo-500'
@@ -1052,92 +1132,104 @@ export const BookInventoryManager: React.FC<BookInventoryManagerProps> = ({
                                             placeholder="e.g. 04428 or LIB-001"
                                         />
                                         {accessionConflictBook && (
-                                            <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-1 flex items-center gap-1">
-                                                ⚠️ Already in use by &quot;{accessionConflictBook.title}&quot;. Each book must have a unique ID.
+                                            <p className="text-[10px] font-bold text-rose-600 dark:text-rose-400 leading-tight">
+                                                ⚠️ Already in use by &quot;{accessionConflictBook.title}&quot;.
                                             </p>
                                         )}
                                         {!accessionConflictBook && newBook.accessionNumber && (
-                                            <p className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-1">
-                                                ✓ Unique & Available Accession Number
+                                            <p className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 leading-tight">
+                                                ✓ Unique &amp; available
                                             </p>
                                         )}
                                     </div>
-                                    <div className="space-y-2">
-                                        <label className="text-[10px] font-black uppercase text-slate-400 ml-1">Standard Reference (ISBN)</label>
+                                    <div className="space-y-1">
+                                        <label className="text-[10px] font-black uppercase text-slate-400 ml-0.5">Standard Reference (ISBN)</label>
                                         <input
                                             type="text"
                                             value={newBook.isbn}
                                             onChange={(e) => setNewBook({ ...newBook, isbn: e.target.value })}
-                                            className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-900 border-2 border-transparent focus:border-indigo-500 rounded-2xl text-sm font-bold transition-all"
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border-2 border-transparent focus:border-indigo-500 rounded-xl text-sm font-bold transition-all"
                                             placeholder="ISBN-13 or ISSN"
                                         />
                                     </div>
-                                </div>
-                                <div className="space-y-2">
-                                    <label className="text-[10px] font-black uppercase text-slate-400 ml-1">Quantity</label>
-                                    <input
-                                        type="number" required min="1"
-                                        value={newBook.quantity}
-                                        onChange={(e) => setNewBook({ ...newBook, quantity: parseInt(e.target.value) })}
-                                        className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-900 border-2 border-transparent focus:border-indigo-500 rounded-2xl text-sm font-bold transition-all"
-                                    />
-                                </div>
-                                <div className="space-y-2">
-                                    <label className="text-[10px] font-black uppercase text-slate-400 ml-1">Classification / Category</label>
-                                    <input
-                                        type="text" required list="category-list"
-                                        value={newBook.category}
-                                        onChange={(e) => setNewBook({ ...newBook, category: e.target.value })}
-                                        className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-900 border-2 border-transparent focus:border-indigo-500 rounded-2xl text-sm font-bold transition-all"
-                                        placeholder="e.g. Science, Literature, Tech"
-                                    />
-                                    <datalist id="category-list">
-                                        {categories.filter(c => c !== 'All').map(c => <option key={c} value={c} />)}
-                                    </datalist>
-                                </div>
-                                <div className="md:col-span-2 space-y-2">
-                                    <label className="text-[10px] font-black uppercase text-slate-400 ml-1">Shelf Location / Unit</label>
-                                    <input
-                                        type="text"
-                                        value={newBook.location}
-                                        onChange={(e) => setNewBook({ ...newBook, location: e.target.value })}
-                                        className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-900 border-2 border-transparent focus:border-indigo-500 rounded-2xl text-sm font-bold transition-all"
-                                        placeholder="e.g. A2-S4 (Aisle 2, Shelf 4)"
-                                    />
-                                </div>
-                                <div className="space-y-2">
-                                    <label className="text-[10px] font-black uppercase text-slate-400 ml-1">
-                                        Target Grade / Class Level <span className="normal-case font-semibold text-slate-300">(Optional)</span>
-                                    </label>
-                                    <input
-                                        type="text"
-                                        value={(newBook as any).grade || ''}
-                                        onChange={(e) => setNewBook({ ...newBook, grade: e.target.value } as any)}
-                                        list="grade-list"
-                                        className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-900 border-2 border-transparent focus:border-indigo-500 rounded-2xl text-sm font-bold transition-all"
-                                        placeholder="e.g. Form 1, Grade 7, All Levels"
-                                    />
-                                    <datalist id="grade-list">
-                                        {['All Levels', 'Grade 1', 'Grade 2', 'Grade 3', 'Grade 4', 'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8', 'Grade 9', 'Form 1', 'Form 2', 'Form 3', 'Form 4', 'Year 1', 'Year 2', 'Year 3', 'Year 4'].map(g => <option key={g} value={g} />)}
-                                    </datalist>
-                                </div>
-                                <div className="md:col-span-2 space-y-2">
-                                    <label className="text-[10px] font-black uppercase text-slate-400 ml-1">Digital PDF / E-Book URL (Optional)</label>
-                                    <input
-                                        type="url"
-                                        value={(newBook as any).pdfUrl || ''}
-                                        onChange={(e) => setNewBook({ ...newBook, pdfUrl: e.target.value } as any)}
-                                        className="w-full px-5 py-4 bg-slate-50 dark:bg-slate-900 border-2 border-transparent focus:border-indigo-500 rounded-2xl text-sm font-bold transition-all"
-                                        placeholder="https://example.com/books/sample-document.pdf"
-                                    />
+                                    <div className="space-y-1">
+                                        <label className="text-[10px] font-black uppercase text-slate-400 ml-0.5">Quantity</label>
+                                        <input
+                                            type="number" required min="1"
+                                            value={newBook.quantity}
+                                            onChange={(e) => setNewBook({ ...newBook, quantity: parseInt(e.target.value) })}
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border-2 border-transparent focus:border-indigo-500 rounded-xl text-sm font-bold transition-all"
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <label className="text-[10px] font-black uppercase text-slate-400 ml-0.5">Classification / Category</label>
+                                        <input
+                                            type="text" required list="category-list"
+                                            value={newBook.category}
+                                            onChange={(e) => setNewBook({ ...newBook, category: e.target.value })}
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border-2 border-transparent focus:border-indigo-500 rounded-xl text-sm font-bold transition-all"
+                                            placeholder="e.g. Science, Literature, Tech"
+                                        />
+                                        <datalist id="category-list">
+                                            {categories.filter(c => c !== 'All').map(c => <option key={c} value={c} />)}
+                                        </datalist>
+                                    </div>
+                                    <div className="space-y-1">
+                                        <label className="text-[10px] font-black uppercase text-slate-400 ml-0.5">Shelf Location / Unit</label>
+                                        <input
+                                            type="text"
+                                            value={newBook.location}
+                                            onChange={(e) => setNewBook({ ...newBook, location: e.target.value })}
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border-2 border-transparent focus:border-indigo-500 rounded-xl text-sm font-bold transition-all"
+                                            placeholder="e.g. A2-S4 (Aisle 2, Shelf 4)"
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <label className="text-[10px] font-black uppercase text-slate-400 ml-0.5">
+                                            Target Grade / Class <span className="normal-case font-semibold text-slate-400/80">(Opt.)</span>
+                                        </label>
+                                        <select
+                                            value={newBook.grade || ''}
+                                            onChange={(e) => setNewBook({ ...newBook, grade: e.target.value })}
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border-2 border-transparent focus:border-indigo-500 rounded-xl text-sm font-bold transition-all cursor-pointer"
+                                        >
+                                            <option value="">-- Select Grade (Optional) --</option>
+                                            <option value="All Levels">All Levels</option>
+                                            {liveGrades
+                                                .filter(g => g.toLowerCase() !== 'all levels')
+                                                .map(g => (
+                                                    <option key={g} value={g}>{g}</option>
+                                                ))}
+                                            {newBook.grade &&
+                                                newBook.grade.toLowerCase() !== 'all levels' &&
+                                                !liveGrades.some(g => g.toLowerCase() === newBook.grade!.toLowerCase()) && (
+                                                    <option value={newBook.grade}>{newBook.grade}</option>
+                                                )}
+                                        </select>
+                                        {liveGrades.length === 0 && (
+                                            <p className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 leading-tight">
+                                                No live grades configured yet — add Academic Levels in Academics settings.
+                                            </p>
+                                        )}
+                                    </div>
+                                    <div className="sm:col-span-2 space-y-1">
+                                        <label className="text-[10px] font-black uppercase text-slate-400 ml-0.5">Digital PDF / E-Book URL (Optional)</label>
+                                        <input
+                                            type="url"
+                                            value={(newBook as any).pdfUrl || ''}
+                                            onChange={(e) => setNewBook({ ...newBook, pdfUrl: e.target.value } as any)}
+                                            className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-900 border-2 border-transparent focus:border-indigo-500 rounded-xl text-sm font-bold transition-all"
+                                            placeholder="https://example.com/books/sample-document.pdf"
+                                        />
+                                    </div>
                                 </div>
                             </div>
-                            <div className="pt-6 flex gap-3">
-                                <button type="button" onClick={() => setIsAddingBook(false)} className="flex-1 py-4 bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 rounded-2xl font-black uppercase tracking-widest text-xs transition-all cursor-pointer">Discard</button>
+                            <div className="px-5 py-3.5 border-t border-slate-100 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/40 flex gap-2.5 shrink-0">
+                                <button type="button" onClick={() => setIsAddingBook(false)} className="flex-1 py-2.5 bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl font-black uppercase tracking-wider text-xs transition-all cursor-pointer">Discard</button>
                                 <button 
                                     type="submit" 
                                     disabled={Boolean(accessionConflictBook)}
-                                    className="flex-[2] py-4 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-2xl font-black uppercase tracking-widest text-xs transition-all shadow-lg shadow-indigo-100 dark:shadow-none hover:translate-y-[-2px] active:translate-y-0 cursor-pointer"
+                                    className="flex-[2] py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl font-black uppercase tracking-wider text-xs transition-all shadow-md shadow-indigo-500/20 cursor-pointer"
                                 >
                                     {editingBook ? 'Update Registry' : 'Commit Entry'}
                                 </button>
@@ -1175,6 +1267,7 @@ export const BookInventoryManager: React.FC<BookInventoryManagerProps> = ({
                     onImport={handleImportBooks}
                     institutionId={institutionId}
                     existingBooks={books}
+                    liveGrades={liveGrades}
                 />
             )}
         </div>

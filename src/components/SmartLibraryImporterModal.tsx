@@ -9,8 +9,8 @@ import { analyzeBookSpreadsheet } from '../services/geminiService';
 import { getNextAccessionNumber, normAcc } from '../utils/accessionUtils';
 import * as XLSX from 'xlsx';
 
-type BookMappingField = 'title' | 'author' | 'isbn' | 'accessionNumber' | 'category' | 'location' | 'quantity';
-const ALL_BOOK_MAPPING_FIELDS: BookMappingField[] = ['title', 'author', 'isbn', 'accessionNumber', 'category', 'location', 'quantity'];
+type BookMappingField = 'title' | 'author' | 'isbn' | 'accessionNumber' | 'category' | 'grade' | 'location' | 'quantity';
+const ALL_BOOK_MAPPING_FIELDS: BookMappingField[] = ['title', 'author', 'isbn', 'accessionNumber', 'category', 'grade', 'location', 'quantity'];
 const REQUIRED_BOOK_MAPPING_FIELDS: BookMappingField[] = ['title', 'author', 'quantity'];
 
 interface SmartLibraryImporterModalProps {
@@ -18,7 +18,22 @@ interface SmartLibraryImporterModalProps {
     onImport: (items: any[]) => Promise<void>;
     institutionId: string;
     existingBooks?: Book[];
+    liveGrades?: string[];
 }
+
+const matchLiveGrade = (raw: string, grades: string[]): string => {
+    const clean = String(raw || '').trim();
+    if (!clean) return '';
+    if (clean.toLowerCase() === 'all levels' || clean.toLowerCase() === 'all') return 'All Levels';
+    const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+    const target = norm(clean);
+    const exact = grades.find(g => norm(g) === target);
+    if (exact) return exact;
+    const compactTarget = target.replace(/\s+/g, '');
+    const compactMatch = grades.find(g => norm(g).replace(/\s+/g, '') === compactTarget);
+    if (compactMatch) return compactMatch;
+    return clean;
+};
 
 const guessHeaderMapping = (headers: string[]): Record<BookMappingField, string | null> => {
     const findMatch = (candidates: string[]): string | null => {
@@ -34,21 +49,38 @@ const guessHeaderMapping = (headers: string[]): Record<BookMappingField, string 
         author: findMatch(['author', 'writer', 'by', 'author name']),
         isbn: findMatch(['isbn', 'isbn13', 'isbn10', 'barcode', 'code']),
         accessionNumber: findMatch(['accession', 'acc no', 'acc_no', 'acc', 'reg no', 'book id']),
-        category: findMatch(['category', 'genre', 'subject', 'class', 'type']),
+        category: findMatch(['category', 'genre', 'subject', 'classification', 'type']),
+        grade: findMatch(['target grade', 'grade', 'class level', 'academic level', 'level', 'form', 'class']),
         location: findMatch(['location', 'shelf', 'rack', 'cabinet', 'room']),
         quantity: findMatch(['quantity', 'qty', 'copies', 'count', 'stock', 'amount', 'total'])
     };
 };
 
 export const SmartLibraryImporterModal: React.FC<SmartLibraryImporterModalProps> = ({
-    onClose, onImport, institutionId, existingBooks = []
+    onClose, onImport, institutionId, existingBooks = [], liveGrades = []
 }) => {
     const [step, setStep] = useState<'upload' | 'mapping' | 'preview' | 'importing' | 'finalizing' | 'success' | 'error'>('upload');
     const [fileHeaders, setFileHeaders] = useState<string[]>([]);
     const [userMapping, setUserMapping] = useState<Record<BookMappingField, string | null>>(ALL_BOOK_MAPPING_FIELDS.reduce((acc, field) => ({ ...acc, [field]: null }), {} as Record<BookMappingField, string | null>));
+    const [defaultGrade, setDefaultGrade] = useState<string>('');
+    const [bulkPreviewGrade, setBulkPreviewGrade] = useState<string>('');
     const [parsedData, setParsedData] = useState<{ valid: any[], invalid: { row: any, error: string }[] } | null>(null);
     const [errorMessage, setErrorMessage] = useState('');
     const [rawData, setRawData] = useState<any[]>([]);
+
+    const gradeOptions = React.useMemo(() => {
+        const seen = new Set<string>(['all levels']);
+        const extras: string[] = [];
+        liveGrades.forEach(g => {
+            const clean = String(g || '').trim();
+            if (!clean) return;
+            const k = clean.toLowerCase();
+            if (seen.has(k)) return;
+            seen.add(k);
+            extras.push(clean);
+        });
+        return ['All Levels', ...extras];
+    }, [liveGrades]);
 
     const handleFileSelect = (selectedFile: File) => {
         setStep('importing');
@@ -162,6 +194,10 @@ export const SmartLibraryImporterModal: React.FC<SmartLibraryImporterModalProps>
                 const isbn = userMapping.isbn ? String(row[userMapping.isbn] || '') : '';
                 const category = userMapping.category ? String(row[userMapping.category] || 'General') : 'General';
                 const location = userMapping.location ? String(row[userMapping.location] || '') : '';
+                const rawGrade = userMapping.grade ? String(row[userMapping.grade] || '').trim() : '';
+                const resolvedGrade = rawGrade
+                    ? matchLiveGrade(rawGrade, gradeOptions)
+                    : defaultGrade;
 
                 validItems.push({
                     id: `bk_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
@@ -170,6 +206,7 @@ export const SmartLibraryImporterModal: React.FC<SmartLibraryImporterModalProps>
                     isbn: String(isbn).trim(),
                     accessionNumber: finalAccNo,
                     category: String(category).trim(),
+                    grade: resolvedGrade || undefined,
                     location: String(location).trim(),
                     quantity: isNaN(quantity) ? 1 : quantity,
                     available: isNaN(quantity) ? 1 : quantity,
@@ -243,6 +280,22 @@ export const SmartLibraryImporterModal: React.FC<SmartLibraryImporterModalProps>
                                     </div>
                                 ))}
                             </div>
+                            <div className="p-4 bg-indigo-50/70 dark:bg-indigo-950/30 rounded-2xl border border-indigo-100 dark:border-indigo-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <div>
+                                    <p className="text-xs font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300">Default Target Grade (Live Grades)</p>
+                                    <p className="text-[11px] text-slate-600 dark:text-slate-400">Used when no Grade column is mapped or a row&apos;s Grade cell is blank.</p>
+                                </div>
+                                <select
+                                    value={defaultGrade}
+                                    onChange={e => setDefaultGrade(e.target.value)}
+                                    className="sm:w-64 px-4 py-2.5 bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 rounded-xl text-sm font-bold text-slate-900 dark:text-white cursor-pointer"
+                                >
+                                    <option value="">-- Leave Blank (Optional) --</option>
+                                    {gradeOptions.map(g => (
+                                        <option key={g} value={g}>{g}</option>
+                                    ))}
+                                </select>
+                            </div>
                             <div className="flex justify-end pt-4">
                                 <button onClick={handleConfirmMapping} className="bg-indigo-600 text-white px-10 py-3.5 rounded-2xl font-black uppercase tracking-wider text-xs shadow-lg shadow-indigo-500/20 hover:bg-indigo-700">Review & Preview Books</button>
                             </div>
@@ -250,9 +303,39 @@ export const SmartLibraryImporterModal: React.FC<SmartLibraryImporterModalProps>
                     )}
 
                     {step === 'preview' && (
-                        <div className="space-y-6 animate-fade-in-up">
-                            <h4 className="font-black text-xl tracking-tight text-slate-900 dark:text-white">Import Preview ({parsedData?.valid.length} books)</h4>
-                            <div className="overflow-hidden border border-slate-100 dark:border-slate-800 rounded-2xl">
+                        <div className="space-y-4 animate-fade-in-up">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                <h4 className="font-black text-xl tracking-tight text-slate-900 dark:text-white">Import Preview ({parsedData?.valid.length} books)</h4>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <select
+                                        value={bulkPreviewGrade}
+                                        onChange={e => setBulkPreviewGrade(e.target.value)}
+                                        className="px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-900 dark:text-white cursor-pointer"
+                                    >
+                                        <option value="">-- Set Grade for All --</option>
+                                        {gradeOptions.map(g => (
+                                            <option key={g} value={g}>{g}</option>
+                                        ))}
+                                    </select>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            if (!parsedData) return;
+                                            setParsedData({
+                                                ...parsedData,
+                                                valid: parsedData.valid.map(item => ({
+                                                    ...item,
+                                                    grade: bulkPreviewGrade || undefined
+                                                }))
+                                            });
+                                        }}
+                                        className="px-3.5 py-2 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 rounded-xl text-[10px] font-black uppercase tracking-wider hover:bg-indigo-100 cursor-pointer"
+                                    >
+                                        Apply to All
+                                    </button>
+                                </div>
+                            </div>
+                            <div className="overflow-x-auto border border-slate-100 dark:border-slate-800 rounded-2xl">
                                 <table className="min-w-full divide-y divide-slate-100 dark:divide-slate-800">
                                     <thead className="bg-slate-50 dark:bg-slate-950">
                                         <tr>
@@ -261,6 +344,7 @@ export const SmartLibraryImporterModal: React.FC<SmartLibraryImporterModalProps>
                                             <th className="px-4 py-3 text-left text-[10px] font-black uppercase text-slate-500">Author</th>
                                             <th className="px-4 py-3 text-left text-[10px] font-black uppercase text-slate-500">ISBN</th>
                                             <th className="px-4 py-3 text-left text-[10px] font-black uppercase text-slate-500">Category / Shelf</th>
+                                            <th className="px-4 py-3 text-left text-[10px] font-black uppercase text-slate-500">Grade</th>
                                             <th className="px-4 py-3 text-center text-[10px] font-black uppercase text-slate-500">Qty</th>
                                         </tr>
                                     </thead>
@@ -286,12 +370,38 @@ export const SmartLibraryImporterModal: React.FC<SmartLibraryImporterModalProps>
                                                     <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-bold">{v.category || 'General'}</span>
                                                     {v.location ? <span className="ml-1 text-slate-400">({v.location})</span> : ''}
                                                 </td>
+                                                <td className="px-4 py-3">
+                                                    <select
+                                                        value={v.grade || ''}
+                                                        onChange={e => {
+                                                            const nextGrade = e.target.value;
+                                                            setParsedData(prev => prev ? {
+                                                                ...prev,
+                                                                valid: prev.valid.map((row, rowIdx) => rowIdx === i ? { ...row, grade: nextGrade || undefined } : row)
+                                                            } : prev);
+                                                        }}
+                                                        className="px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer"
+                                                    >
+                                                        <option value="">None</option>
+                                                        {gradeOptions.map(g => (
+                                                            <option key={g} value={g}>{g}</option>
+                                                        ))}
+                                                        {v.grade && !gradeOptions.some(g => g.toLowerCase() === String(v.grade).toLowerCase()) && (
+                                                            <option value={v.grade}>{v.grade}</option>
+                                                        )}
+                                                    </select>
+                                                </td>
                                                 <td className="px-4 py-3 text-sm font-black text-center text-emerald-600">{v.quantity}</td>
                                             </tr>
                                         ))}
                                     </tbody>
                                 </table>
                             </div>
+                            {parsedData && parsedData.valid.length > 25 && (
+                                <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                    Showing first 25 of {parsedData.valid.length} books. Use &ldquo;Apply to All&rdquo; above to assign a live grade to every row.
+                                </p>
+                            )}
                             <div className="flex justify-end pt-4 gap-3">
                                 <button onClick={() => setStep('upload')} className="px-6 py-3.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 rounded-2xl font-black uppercase text-xs">Restart</button>
                                 <button onClick={handleFinalImport} className="bg-indigo-600 text-white px-10 py-3.5 rounded-2xl font-black uppercase text-xs shadow-lg shadow-indigo-500/20">Confirm & Import</button>
