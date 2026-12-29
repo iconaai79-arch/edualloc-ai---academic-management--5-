@@ -307,7 +307,7 @@ export const independentTransportService = {
         await callTransportApi('vehicle_delete', { method: 'POST', body: { id, operatorId } });
     },
 
-    async saveRoute(input: Partial<IndependentRoute> & { operatorId: string; routeName: string; schoolsServed: string[] | string }): Promise<IndependentRoute> {
+    async saveRoute(input: Omit<Partial<IndependentRoute>, 'schoolsServed'> & { operatorId: string; routeName: string; schoolsServed: string[] | string }): Promise<IndependentRoute> {
         const data = await callTransportApi<any>('route_save', { method: 'POST', body: input });
         return mapRoute(data.route);
     },
@@ -321,6 +321,33 @@ export const independentTransportService = {
     }): Promise<IndependentSubscription> {
         const data = await callTransportApi<any>('subscription_save', { method: 'POST', body: input });
         return mapSub(data.subscription);
+    },
+
+    async bulkImportSubscriptions(input: {
+        operatorId: string;
+        skipDuplicates?: boolean;
+        rows: Array<{
+            routeId: string;
+            studentName: string;
+            schoolName: string;
+            gradeOrClass?: string;
+            parentName: string;
+            parentPhone: string;
+            parentEmail?: string;
+            pickupLandmark?: string;
+            tripPreference?: IndependentTripPreference;
+            billingCycle?: IndependentBillingCycle;
+            feeAmount?: number;
+            status?: 'active' | 'pending' | 'paused';
+        }>;
+    }): Promise<{ createdCount: number; skippedCount: number; failedRows: Array<{ index: number; studentName?: string; reason: string }>; subscriptions: IndependentSubscription[] }> {
+        const data = await callTransportApi<any>('subscriptions_bulk_import', { method: 'POST', body: input });
+        return {
+            createdCount: Number(data.createdCount || 0),
+            skippedCount: Number(data.skippedCount || 0),
+            failedRows: Array.isArray(data.failedRows) ? data.failedRows : [],
+            subscriptions: (data.subscriptions || []).map(mapSub),
+        };
     },
 
     async setSubscriptionStatus(id: string, operatorId: string, status: IndependentSubscription['status']): Promise<IndependentSubscription> {

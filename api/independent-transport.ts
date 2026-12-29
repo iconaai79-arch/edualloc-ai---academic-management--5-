@@ -423,6 +423,116 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             return res.status(200).json({ subscription: r.rows[0] });
         }
 
+        if (action === 'subscriptions_bulk_import' && req.method === 'POST') {
+            const { operatorId, rows, skipDuplicates = true } = req.body || {};
+            if (!operatorId || !Array.isArray(rows) || rows.length === 0) {
+                return res.status(400).json({ error: 'operatorId and a non-empty rows array are required.' });
+            }
+            if (rows.length > 500) {
+                return res.status(400).json({ error: 'Please import at most 500 students per file.' });
+            }
+
+            const [rtRes, exRes] = await Promise.all([
+                pool.query(`SELECT * FROM public.independent_transport_routes WHERE operator_id=$1`, [operatorId]),
+                pool.query(`SELECT route_id, student_name, parent_phone FROM public.independent_transport_subscriptions WHERE operator_id=$1`, [operatorId]),
+            ]);
+            const routeById = new Map<string, any>();
+            for (const rt of rtRes.rows) routeById.set(String(rt.id), rt);
+
+            const makeDupKey = (rId: string, sName: string, phone: string) =>
+                `${rId}|${String(sName || '').toLowerCase().replace(/\s+/g, ' ').trim()}|${normalizePhone(phone)}`;
+            const existingKeys = new Set<string>(
+                exRes.rows.map((r: any) => makeDupKey(r.route_id, r.student_name, r.parent_phone))
+            );
+
+            const created: any[] = [];
+            let skippedCount = 0;
+            const failedRows: { index: number; studentName?: string; reason: string }[] = [];
+
+            const client = await pool.connect();
+            try {
+                await client.query('BEGIN');
+                for (let i = 0; i < rows.length; i++) {
+                    const item = rows[i] || {};
+                    const routeId = String(item.routeId || '').trim();
+                    const studentName = String(item.studentName || '').trim().slice(0, 160);
+                    const schoolName = String(item.schoolName || '').trim().slice(0, 160);
+                    const parentName = String(item.parentName || '').trim().slice(0, 160);
+                    const parentPhone = normalizePhone(item.parentPhone);
+                    const route = routeById.get(routeId);
+
+                    if (!route) {
+                        failedRows.push({ index: i + 1, studentName, reason: 'Route not found.' });
+                        continue;
+                    }
+                    if (!studentName || !schoolName || !parentName || !parentPhone || parentPhone.length < 9) {
+                        failedRows.push({ index: i + 1, studentName, reason: 'Missing required student, school, or parent details.' });
+                        continue;
+                    }
+
+                    const dupKey = makeDupKey(routeId, studentName, parentPhone);
+                    if (skipDuplicates && existingKeys.has(dupKey)) {
+                        skippedCount += 1;
+                        continue;
+                    }
+
+                    const tripPreference = ['to_school', 'from_school', 'both'].includes(item.tripPreference)
+                        ? item.tripPreference
+                        : 'both';
+                    const billingCycle = ['monthly', 'termly'].includes(item.billingCycle)
+                        ? item.billingCycle
+                        : 'monthly';
+                    const status = ['active', 'pending', 'paused'].includes(item.status)
+                        ? item.status
+                        : 'active';
+                    const resolvedFee = item.feeAmount != null && Number(item.feeAmount) > 0
+                        ? round2(Number(item.feeAmount))
+                        : calcFeeServer(route, tripPreference, billingCycle);
+
+                    const ins = await client.query(`
+                        INSERT INTO public.independent_transport_subscriptions (
+                            operator_id, route_id, student_name, school_name, school_institution_id,
+                            grade_or_class, parent_name, parent_phone, parent_email, pickup_landmark,
+                            stop_order, trip_preference, billing_cycle, fee_amount, status, source
+                        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+                        RETURNING *
+                    `, [
+                        operatorId,
+                        routeId,
+                        studentName,
+                        schoolName,
+                        item.schoolInstitutionId || null,
+                        item.gradeOrClass ? String(item.gradeOrClass).trim().slice(0, 80) : null,
+                        parentName,
+                        parentPhone,
+                        item.parentEmail ? String(item.parentEmail).trim().slice(0, 160) : null,
+                        item.pickupLandmark ? String(item.pickupLandmark).trim().slice(0, 200) : null,
+                        Math.max(1, Number(item.stopOrder || 1)),
+                        tripPreference,
+                        billingCycle,
+                        resolvedFee,
+                        status,
+                        'excel_import'
+                    ]);
+                    created.push(ins.rows[0]);
+                    existingKeys.add(dupKey);
+                }
+                await client.query('COMMIT');
+            } catch (txErr) {
+                await client.query('ROLLBACK');
+                throw txErr;
+            } finally {
+                client.release();
+            }
+
+            return res.status(200).json({
+                createdCount: created.length,
+                skippedCount,
+                failedRows,
+                subscriptions: created,
+            });
+        }
+
         if (action === 'subscription_status' && req.method === 'POST') {
             const { id, operatorId, status } = req.body || {};
             if (!id || !operatorId || !status) return res.status(400).json({ error: 'id, operatorId, and status are required.' });

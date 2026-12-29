@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     AlertTriangle, ArrowLeft, BarChart3, Bus, Check, CheckCircle2, Copy, CreditCard,
-    Download, ExternalLink, LayoutDashboard, LogOut, MapPin, Menu, MessageCircle,
+    Download, ExternalLink, FileSpreadsheet, LayoutDashboard, LogOut, MapPin, Menu, MessageCircle,
     Plus, Printer, QrCode, Receipt, RefreshCw, School, Settings, Trash2, UserCheck, Users, X
 } from 'lucide-react';
+import { IndependentStudentsImportModal } from './IndependentStudentsImportModal';
 import {
     independentTransportService,
     type IndependentBill,
@@ -133,6 +134,7 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
 
     // Student subscription form
     const [showSubForm, setShowSubForm] = useState(false);
+    const [showImportModal, setShowImportModal] = useState(false);
     const [sRouteId, setSRouteId] = useState('');
     const [sName, setSName] = useState('');
     const [sSchool, setSSchool] = useState('');
@@ -1083,10 +1085,35 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
                                         {uniqueSchools.map(sc => <option key={sc} value={sc}>{sc}</option>)}
                                     </select>
                                 </div>
-                                <button onClick={() => setShowSubForm(v => !v)} disabled={routes.length === 0} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 disabled:opacity-50 text-white text-xs font-black uppercase">
-                                    <Plus className="w-4 h-4" /> Subscribe Student
-                                </button>
+                                <div className="flex flex-wrap gap-2">
+                                    <button
+                                        onClick={() => setShowImportModal(true)}
+                                        disabled={routes.length === 0}
+                                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-black uppercase"
+                                    >
+                                        <FileSpreadsheet className="w-4 h-4" /> Import Excel
+                                    </button>
+                                    <button onClick={() => setShowSubForm(v => !v)} disabled={routes.length === 0} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 disabled:opacity-50 text-white text-xs font-black uppercase">
+                                        <Plus className="w-4 h-4" /> Subscribe Student
+                                    </button>
+                                </div>
                             </div>
+                            {showImportModal && (
+                                <IndependentStudentsImportModal
+                                    operatorId={operator.id}
+                                    routes={routes}
+                                    existingSubscriptions={subscriptions}
+                                    onClose={() => setShowImportModal(false)}
+                                    onImported={async ({ createdCount, skippedCount, failedCount }) => {
+                                        setShowImportModal(false);
+                                        const parts = [`Imported ${createdCount} student${createdCount === 1 ? '' : 's'}`];
+                                        if (skippedCount > 0) parts.push(`${skippedCount} duplicate${skippedCount === 1 ? '' : 's'} skipped`);
+                                        if (failedCount > 0) parts.push(`${failedCount} failed`);
+                                        flash('ok', `${parts.join(', ')}.`);
+                                        await loadAll();
+                                    }}
+                                />
+                            )}
                             {showSubForm && (
                                 <form onSubmit={handleSaveSubscription} className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-indigo-300 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                                     <select required value={sRouteId} onChange={e => setSRouteId(e.target.value)} className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold">
