@@ -1018,7 +1018,29 @@ const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
                     <CorporateInvoicingManager
                         currentUser={currentUser}
                         currentInstitution={resellerInstState}
-                        companyDetails={companyDetails}
+                        companyDetails={{
+                            ...companyDetails,
+                            name: resellerInstState?.name || 'Reseller Agency',
+                            applicationTitle: resellerInstState?.name || 'Reseller Agency',
+                            address: resellerInstState?.address || '',
+                            phone: resellerInstState?.phoneNumber || '',
+                            email: resellerInstState?.email || '',
+                            website: resellerInstState?.website || resellerInstState?.kioskUrl || '',
+                            logoUrl: resellerInstState?.logoUrl || null,
+                            themeColor: resellerInstState?.themeColor || '#4f46e5',
+                            letterheadConfig: resellerInstState?.letterheadConfig || {
+                                headerImageUrl: null,
+                                stampImageUrl: null,
+                                footerImageUrl: null,
+                                footerText: '',
+                                showStamp: false,
+                            },
+                            headerImageUrl: null,
+                            footerImageUrl: null,
+                            stampImageUrl: null,
+                            stampUrl: null,
+                        } as CompanyDetails}
+                        logoUrl={resellerInstState?.logoUrl || null}
                         availableInstitutions={tenants}
                         onLogAction={(msg) => console.log('[Reseller Invoicing]', msg)}
                     />
