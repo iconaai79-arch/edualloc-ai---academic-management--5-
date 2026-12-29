@@ -45,6 +45,8 @@ export const BookInventoryManager: React.FC<BookInventoryManagerProps> = ({
     const [books, setBooks] = useState<Book[]>([]);
     const [transactions, setTransactions] = useState<LibraryTransaction[]>([]);
     const [liveLevels, setLiveLevels] = useState<AcademicLevel[]>([]);
+    const [liveCourses, setLiveCourses] = useState<any[]>([]);
+    const [liveEnrollments, setLiveEnrollments] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
     const [categoryFilter, setCategoryFilter] = useState('All');
@@ -100,64 +102,154 @@ export const BookInventoryManager: React.FC<BookInventoryManagerProps> = ({
     }, [institutionId]);
 
     const loadLiveGrades = async () => {
+        const matchesInst = (rec: any) => {
+            if (!rec || typeof rec !== 'object') return false;
+            const inst = String(rec.institutionId || rec.institution_id || '').trim();
+            return !inst || !institutionId || institutionId === 'ALL' || inst.toLowerCase() === institutionId.toLowerCase();
+        };
         try {
-            let levels: any[] = await apiService.fetchAcademicLevels(institutionId).catch(() => []);
-            if (!Array.isArray(levels) || levels.length === 0) {
+            const [remLevels, remCourses, remEnrollments] = await Promise.all([
+                apiService.fetchAcademicLevels(institutionId).catch(() => []),
+                apiService.fetchCourses(institutionId).catch(() => []),
+                apiService.fetchModuleRecords<any>('student_enrollments', institutionId, undefined, { limit: 10000 }).catch(() => []),
+            ]);
+
+            let levels: any[] = Array.isArray(remLevels) ? remLevels : [];
+            if (levels.length === 0) {
                 const localLevels = await localDb.getAll<any>('academic_levels').catch(() => []);
-                if (Array.isArray(localLevels)) {
-                    levels = localLevels.filter(l => {
-                        const inst = String(l?.institutionId || l?.institution_id || '').trim();
-                        return !inst || !institutionId || institutionId === 'ALL' || inst.toLowerCase() === institutionId.toLowerCase();
-                    });
-                }
+                if (Array.isArray(localLevels)) levels = localLevels.filter(matchesInst);
             }
-            setLiveLevels(Array.isArray(levels) ? levels : []);
+
+            let courses: any[] = Array.isArray(remCourses) ? remCourses : [];
+            if (courses.length === 0) {
+                const localCourses = await localDb.getAll<any>('courses').catch(() => []);
+                if (Array.isArray(localCourses)) courses = localCourses.filter(matchesInst);
+            }
+
+            let enrollments: any[] = Array.isArray(remEnrollments) ? remEnrollments : [];
+            if (enrollments.length === 0) {
+                const localEnr = await localDb.getAll<any>('student_enrollments').catch(() => []);
+                if (Array.isArray(localEnr)) enrollments = localEnr.filter(matchesInst);
+            }
+
+            setLiveLevels(levels);
+            setLiveCourses(courses);
+            setLiveEnrollments(enrollments);
         } catch (_) {
             setLiveLevels([]);
+            setLiveCourses([]);
+            setLiveEnrollments([]);
         }
     };
 
     const liveGrades = useMemo(() => {
         const seen = new Set<string>();
         const out: string[] = [];
-        const add = (val?: string | null) => {
-            const clean = String(val || '').trim();
-            if (!clean) return;
+        const isSyntheticId = (val: string) => /^(lvl|crs|c|enr|usr|inst|cls)[_-]/i.test(val);
+        const add = (val?: any) => {
+            if (val === null || val === undefined) return;
+            const clean = String(val).replace(/\s+/g, ' ').trim();
+            if (!clean || isSyntheticId(clean)) return;
             const key = clean.toLowerCase();
             if (seen.has(key)) return;
             seen.add(key);
             out.push(clean);
         };
 
-        // 1. Live institutional Academic Levels (primary source)
-        const levelNames: string[] = [];
+        // 1. Live institutional Academic Levels
         liveLevels.forEach((lvl: any) => {
-            const name = String(lvl?.name || lvl?.levelName || lvl?.grade || '').trim();
-            if (name) levelNames.push(name);
+            add(lvl?.name || lvl?.levelName || lvl?.grade);
         });
-        levelNames
-            .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
-            .forEach(add);
 
-        // 2. Fallback/supplement from live student grade assignments in this institution
-        const userGrades: string[] = [];
+        // 2. Live Courses & nested Course Levels (primary source for many EduAI schools)
+        liveCourses.forEach((c: any) => {
+            const cName = String(c?.name || c?.title || '').trim();
+            let levelsArr: any[] = [];
+            if (Array.isArray(c?.levels)) {
+                levelsArr = c.levels;
+            } else if (typeof c?.levels === 'string') {
+                try { levelsArr = JSON.parse(c.levels); } catch (_) { levelsArr = []; }
+            }
+            if (levelsArr.length > 0) {
+                levelsArr.forEach((l: any) => {
+                    add(l?.name || l?.levelName || l?.label || (typeof l === 'string' ? l : ''));
+                });
+            }
+            if (cName && /^(pp|pre[\s-]*primary|playgroup|baby|nursery|grade|form|year|std|standard|class|jss|sss)\b/i.test(cName)) {
+                add(cName);
+            } else if (cName && levelsArr.length === 0) {
+                add(cName);
+            }
+        });
+
+        // 3. Live Student Enrollments (exact grades students are actively enrolled in)
+        liveEnrollments.forEach((enr: any) => {
+            if (!enr) return;
+            let meta = enr.metadata;
+            if (typeof meta === 'string') {
+                try { meta = JSON.parse(meta); } catch (_) { meta = {}; }
+            }
+            if (typeof meta !== 'object' || meta === null) meta = {};
+            const g =
+                enr.gradeLevel || enr.grade_level ||
+                enr.studentClass || enr.student_class ||
+                enr.className || enr.class_name ||
+                enr.grade || enr.class ||
+                meta.gradeLevel || meta.grade_level ||
+                meta.studentClass || meta.student_class ||
+                meta.className || meta.class_name ||
+                meta.grade || meta.class || meta.form;
+            add(g);
+        });
+
+        // 4. Live student grade assignments from Users prop
         (users || []).forEach((u: any) => {
+            if (!u) return;
             const uInst = String(u?.institutionId || u?.institution_id || '').trim();
             if (uInst && institutionId && institutionId !== 'ALL' && uInst.toLowerCase() !== institutionId.toLowerCase()) {
                 return;
             }
-            const g = String(u?.academicLevel || u?.academic_level || u?.grade || u?.className || u?.class_name || '').trim();
-            if (g) userGrades.push(g);
+            let meta = u.metadata;
+            if (typeof meta === 'string') {
+                try { meta = JSON.parse(meta); } catch (_) { meta = {}; }
+            }
+            if (typeof meta !== 'object' || meta === null) meta = {};
+            const g =
+                u.academicLevel || u.academic_level ||
+                u.studentClass || u.student_class ||
+                u.gradeLevel || u.grade_level ||
+                u.classLevel || u.class_level ||
+                u.className || u.class_name ||
+                u.grade ||
+                meta.academicLevel || meta.studentClass || meta.gradeLevel || meta.className || meta.grade;
+            add(g);
         });
-        userGrades
-            .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
-            .forEach(add);
 
-        // 3. Any grades already saved on existing books
+        // 5. Any grades already saved on existing books
         books.forEach(b => add(b.grade));
 
-        return out;
-    }, [liveLevels, users, books, institutionId]);
+        const getRank = (str: string) => {
+            const lower = str.toLowerCase();
+            if (lower === 'all levels') return 0;
+            if (lower.startsWith('playgroup') || lower.startsWith('baby')) return 1;
+            if (lower.startsWith('pp1')) return 2;
+            if (lower.startsWith('pp2')) return 3;
+            const gMatch = lower.match(/grade\s*(\d+)/);
+            if (gMatch) return 10 + parseInt(gMatch[1], 10);
+            const fMatch = lower.match(/form\s*(\d+)/);
+            if (fMatch) return 40 + parseInt(fMatch[1], 10);
+            const yMatch = lower.match(/year\s*(\d+)/);
+            if (yMatch) return 60 + parseInt(yMatch[1], 10);
+            return 100;
+        };
+
+        return out.sort((a, b) => {
+            const ra = getRank(a);
+            const rb = getRank(b);
+            if (ra !== rb) return ra - rb;
+            return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+        });
+    }, [liveLevels, liveCourses, liveEnrollments, users, books, institutionId]);
 
     const normalizeBook = (raw: any, transList: LibraryTransaction[] = []): Book => {
         const id = String(raw.id || `bk_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`);

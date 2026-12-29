@@ -7,6 +7,7 @@ import { CheckCircleIcon } from './icons/CheckCircleIcon';
 import { ArrowUpTrayIcon } from './icons/ArrowUpTrayIcon';
 import { analyzeBookSpreadsheet } from '../services/geminiService';
 import { getNextAccessionNumber, normAcc } from '../utils/accessionUtils';
+import { matchLiveGradeDetailed } from '../utils/libraryUtils';
 import * as XLSX from 'xlsx';
 
 type BookMappingField = 'title' | 'author' | 'isbn' | 'accessionNumber' | 'category' | 'grade' | 'location' | 'quantity';
@@ -20,20 +21,6 @@ interface SmartLibraryImporterModalProps {
     existingBooks?: Book[];
     liveGrades?: string[];
 }
-
-const matchLiveGrade = (raw: string, grades: string[]): string => {
-    const clean = String(raw || '').trim();
-    if (!clean) return '';
-    if (clean.toLowerCase() === 'all levels' || clean.toLowerCase() === 'all') return 'All Levels';
-    const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
-    const target = norm(clean);
-    const exact = grades.find(g => norm(g) === target);
-    if (exact) return exact;
-    const compactTarget = target.replace(/\s+/g, '');
-    const compactMatch = grades.find(g => norm(g).replace(/\s+/g, '') === compactTarget);
-    if (compactMatch) return compactMatch;
-    return clean;
-};
 
 const guessHeaderMapping = (headers: string[]): Record<BookMappingField, string | null> => {
     const findMatch = (candidates: string[]): string | null => {
@@ -195,9 +182,18 @@ export const SmartLibraryImporterModal: React.FC<SmartLibraryImporterModalProps>
                 const category = userMapping.category ? String(row[userMapping.category] || 'General') : 'General';
                 const location = userMapping.location ? String(row[userMapping.location] || '') : '';
                 const rawGrade = userMapping.grade ? String(row[userMapping.grade] || '').trim() : '';
-                const resolvedGrade = rawGrade
-                    ? matchLiveGrade(rawGrade, gradeOptions)
-                    : defaultGrade;
+                const gradeMatch = rawGrade ? matchLiveGradeDetailed(rawGrade, gradeOptions) : null;
+                const resolvedGrade = rawGrade ? gradeMatch!.value : defaultGrade;
+                const gradeAutoMapped = Boolean(
+                    gradeMatch &&
+                    gradeMatch.matched &&
+                    (gradeMatch.strategy === 'alias' || gradeMatch.strategy === 'number')
+                );
+                const gradeNeedsReview = Boolean(
+                    gradeMatch &&
+                    !gradeMatch.matched &&
+                    (gradeMatch.strategy === 'ambiguous' || gradeMatch.strategy === 'unmatched')
+                );
 
                 validItems.push({
                     id: `bk_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
@@ -207,6 +203,10 @@ export const SmartLibraryImporterModal: React.FC<SmartLibraryImporterModalProps>
                     accessionNumber: finalAccNo,
                     category: String(category).trim(),
                     grade: resolvedGrade || undefined,
+                    gradeRaw: rawGrade || undefined,
+                    gradeAutoMapped,
+                    gradeNeedsReview,
+                    gradeCandidates: gradeMatch?.candidates,
                     location: String(location).trim(),
                     quantity: isNaN(quantity) ? 1 : quantity,
                     available: isNaN(quantity) ? 1 : quantity,
@@ -229,7 +229,10 @@ export const SmartLibraryImporterModal: React.FC<SmartLibraryImporterModalProps>
         setStep('finalizing');
 
         try {
-            await onImport(parsedData.valid);
+            const cleanItems = parsedData.valid.map(
+                ({ gradeRaw: _gr, gradeAutoMapped: _ga, gradeNeedsReview: _gn, gradeCandidates: _gc, ...rest }) => rest
+            );
+            await onImport(cleanItems);
             setStep('success');
         } catch (err: any) {
             setErrorMessage(err.message || "Failed to save data.");
@@ -325,7 +328,10 @@ export const SmartLibraryImporterModal: React.FC<SmartLibraryImporterModalProps>
                                                 ...parsedData,
                                                 valid: parsedData.valid.map(item => ({
                                                     ...item,
-                                                    grade: bulkPreviewGrade || undefined
+                                                    grade: bulkPreviewGrade || undefined,
+                                                    gradeAutoMapped: false,
+                                                    gradeNeedsReview: false,
+                                                    gradeCandidates: undefined
                                                 }))
                                             });
                                         }}
@@ -371,25 +377,49 @@ export const SmartLibraryImporterModal: React.FC<SmartLibraryImporterModalProps>
                                                     {v.location ? <span className="ml-1 text-slate-400">({v.location})</span> : ''}
                                                 </td>
                                                 <td className="px-4 py-3">
-                                                    <select
-                                                        value={v.grade || ''}
-                                                        onChange={e => {
-                                                            const nextGrade = e.target.value;
-                                                            setParsedData(prev => prev ? {
-                                                                ...prev,
-                                                                valid: prev.valid.map((row, rowIdx) => rowIdx === i ? { ...row, grade: nextGrade || undefined } : row)
-                                                            } : prev);
-                                                        }}
-                                                        className="px-2.5 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer"
-                                                    >
-                                                        <option value="">None</option>
-                                                        {gradeOptions.map(g => (
-                                                            <option key={g} value={g}>{g}</option>
-                                                        ))}
-                                                        {v.grade && !gradeOptions.some(g => g.toLowerCase() === String(v.grade).toLowerCase()) && (
-                                                            <option value={v.grade}>{v.grade}</option>
+                                                    <div className="flex flex-col gap-1">
+                                                        <select
+                                                            value={v.grade || ''}
+                                                            onChange={e => {
+                                                                const nextGrade = e.target.value;
+                                                                setParsedData(prev => prev ? {
+                                                                    ...prev,
+                                                                    valid: prev.valid.map((row, rowIdx) => rowIdx === i ? {
+                                                                        ...row,
+                                                                        grade: nextGrade || undefined,
+                                                                        gradeAutoMapped: false,
+                                                                        gradeNeedsReview: false,
+                                                                        gradeCandidates: undefined
+                                                                    } : row)
+                                                                } : prev);
+                                                            }}
+                                                            className={`px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer border ${
+                                                                v.gradeNeedsReview
+                                                                    ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-400 text-amber-800 dark:text-amber-200'
+                                                                    : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200'
+                                                            }`}
+                                                        >
+                                                            <option value="">None</option>
+                                                            {gradeOptions.map(g => (
+                                                                <option key={g} value={g}>{g}</option>
+                                                            ))}
+                                                            {v.grade && !gradeOptions.some(g => g.toLowerCase() === String(v.grade).toLowerCase()) && (
+                                                                <option value={v.grade}>{v.grade}</option>
+                                                            )}
+                                                        </select>
+                                                        {v.gradeAutoMapped && v.gradeRaw && (
+                                                            <span className="text-[9px] font-bold text-emerald-600 dark:text-emerald-400">
+                                                                Auto: &ldquo;{v.gradeRaw}&rdquo; → {v.grade}
+                                                            </span>
                                                         )}
-                                                    </select>
+                                                        {v.gradeNeedsReview && (
+                                                            <span className="text-[9px] font-bold text-amber-600 dark:text-amber-400">
+                                                                {v.gradeCandidates?.length
+                                                                    ? `Choose: ${v.gradeCandidates.join(' / ')}`
+                                                                    : 'Not in live grades'}
+                                                            </span>
+                                                        )}
+                                                    </div>
                                                 </td>
                                                 <td className="px-4 py-3 text-sm font-black text-center text-emerald-600">{v.quantity}</td>
                                             </tr>

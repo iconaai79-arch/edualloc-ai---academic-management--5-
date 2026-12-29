@@ -4,6 +4,8 @@ import {
     clampAvailableCopies,
     computeFineSettlement,
     computeOverdueDaysAndFine,
+    matchLiveGrade,
+    matchLiveGradeDetailed,
     mergeServerAndCachedBooks,
     parseLibraryNumber,
     resolveLibraryPatronId,
@@ -112,4 +114,49 @@ test('resolveLibraryPatronId resolves genuine admission/staff IDs and rejects sy
     assert.equal(resolveLibraryPatronId({ id: 'usr_99', admissionNumber: 'ADM-2026-89CG', staffId: 'STF-2026-89CG' }), '—');
     assert.equal(resolveLibraryPatronId({ id: 'enr_101', admissionNo: 'ADM-1004' }), '—');
     assert.equal(resolveLibraryPatronId({ metadata: '{"admissionNo":"G8/2026/014"}' }), 'G8/2026/014');
+});
+
+test('matchLiveGradeDetailed auto-maps numeric shorthands, abbreviations, Roman numerals, and flags ambiguity', () => {
+    const kGrades = ['PP1', 'PP2', 'Grade 1', 'Grade 7', 'Grade 8', 'Grade 9', 'Form 1', 'Form 4'];
+
+    // Exact & spacing
+    assert.deepEqual(matchLiveGradeDetailed('grade9', kGrades), {
+        value: 'Grade 9',
+        matched: true,
+        strategy: 'exact',
+        raw: 'grade9',
+    });
+    assert.equal(matchLiveGrade('all', kGrades), 'All Levels');
+
+    // Abbreviations & Roman numerals
+    assert.equal(matchLiveGrade('G9', kGrades), 'Grade 9');
+    assert.equal(matchLiveGrade('Grd. 9', kGrades), 'Grade 9');
+    assert.equal(matchLiveGrade('Grade IX', kGrades), 'Grade 9');
+    assert.equal(matchLiveGrade('9th Grade', kGrades), 'Grade 9');
+    assert.equal(matchLiveGrade('F4', kGrades), 'Form 4');
+    assert.equal(matchLiveGrade('Form IV', kGrades), 'Form 4');
+    assert.equal(matchLiveGrade('PP 2', kGrades), 'PP2');
+
+    // Bare number -> unique live grade
+    assert.deepEqual(matchLiveGradeDetailed('9', kGrades), {
+        value: 'Grade 9',
+        matched: true,
+        strategy: 'number',
+        raw: '9',
+    });
+    assert.equal(matchLiveGrade(9, kGrades), 'Grade 9');
+    assert.equal(matchLiveGrade('09', kGrades), 'Grade 9');
+    assert.equal(matchLiveGrade('IX', kGrades), 'Grade 9');
+    assert.equal(matchLiveGrade('4', kGrades), 'Form 4');
+
+    // Ambiguous bare number (Grade 1 vs Form 1) -> does NOT silently guess wrong; excludes PP1
+    const ambig = matchLiveGradeDetailed('1', kGrades);
+    assert.equal(ambig.matched, false);
+    assert.equal(ambig.strategy, 'ambiguous');
+    assert.deepEqual(ambig.candidates, ['Grade 1', 'Form 1']);
+
+    // Bare 2 should NOT collide with PP2
+    const ppOnly = matchLiveGradeDetailed('2', kGrades);
+    assert.equal(ppOnly.matched, false);
+    assert.equal(ppOnly.strategy, 'unmatched');
 });

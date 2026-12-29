@@ -171,3 +171,123 @@ export const sanitizeLibrarySettings = (raw: any, institutionId: string): Librar
         defaultLendingPeriodDays: Math.floor(parseLibraryNumber(raw?.defaultLendingPeriodDays, 14, 1)),
     };
 };
+
+export interface GradeMatchResult {
+    value: string;
+    matched: boolean;
+    strategy: 'empty' | 'exact' | 'alias' | 'number' | 'ambiguous' | 'unmatched';
+    raw: string;
+    candidates?: string[];
+}
+
+const ROMAN_MAP: Record<string, number> = {
+    i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6,
+    vii: 7, viii: 8, ix: 9, x: 10, xi: 11, xii: 12,
+};
+
+const toCanonicalNumber = (token: string): number | null => {
+    const clean = String(token || '').toLowerCase().replace(/(st|nd|rd|th)$/i, '').trim();
+    if (/^\d+$/.test(clean)) {
+        const n = parseInt(clean, 10);
+        return Number.isFinite(n) ? n : null;
+    }
+    return ROMAN_MAP[clean] ?? null;
+};
+
+const normalizeGradeTokens = (input: string): string => {
+    let s = String(input || '')
+        .toLowerCase()
+        .replace(/[._-]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    if (!s) return '';
+
+    // Handle "<ordinal/num> grade|form|year|class|std" e.g. "9th grade" -> "grade 9"
+    const suffixMatch = s.match(/^(\d+(?:st|nd|rd|th)?|[ivx]+)\s+(grade|form|year|class|std|standard)$/i);
+    if (suffixMatch) {
+        s = `${suffixMatch[2]} ${suffixMatch[1]}`;
+    }
+
+    // Expand common Kenyan & international school prefixes
+    const prefixMatch = s.match(/^(g|gr|grd|gd|grade|f|fm|form|y|yr|year|std|standard|cls|class|pp|pre\s*primary)\s*(\d+(?:st|nd|rd|th)?|[ivx]+)$/i);
+    if (prefixMatch) {
+        const rawPrefix = prefixMatch[1].toLowerCase().replace(/\s+/g, '');
+        const num = toCanonicalNumber(prefixMatch[2]);
+        if (num !== null) {
+            if (['g', 'gr', 'grd', 'gd', 'grade'].includes(rawPrefix)) return `grade ${num}`;
+            if (['f', 'fm', 'form'].includes(rawPrefix)) return `form ${num}`;
+            if (['y', 'yr', 'year'].includes(rawPrefix)) return `year ${num}`;
+            if (['std', 'standard'].includes(rawPrefix)) return `standard ${num}`;
+            if (['cls', 'class'].includes(rawPrefix)) return `class ${num}`;
+            if (['pp', 'preprimary'].includes(rawPrefix)) return `pp ${num}`;
+        }
+    }
+
+    return s.replace(/\s+/g, ' ').trim();
+};
+
+const extractMainGradeNumber = (label: string): number | null => {
+    const normalized = normalizeGradeTokens(label);
+    if (!normalized) return null;
+    // Do not let bare numeric inputs like "1" or "2" accidentally collide with PP1 / PP2 / Playgroup
+    if (/^(pp|pre\s*primary|baby|nursery|playgroup)\b/i.test(normalized)) return null;
+    const m = normalized.match(/\b(\d+)\b/);
+    if (!m) return null;
+    return parseInt(m[1], 10);
+};
+
+/**
+ * Matches free-text Excel grade cells (e.g. "9", "G9", "Grd. 9", "Grade IX", "F2")
+ * against the institution's registered live grade names.
+ * Avoids guessing when a bare number matches multiple live grades (e.g. both "Grade 1" and "Form 1").
+ */
+export const matchLiveGradeDetailed = (raw: unknown, liveGrades: string[] = []): GradeMatchResult => {
+    const clean = String(raw ?? '').trim();
+    if (!clean) {
+        return { value: '', matched: false, strategy: 'empty', raw: '' };
+    }
+
+    const lower = clean.toLowerCase().replace(/\s+/g, ' ');
+    if (lower === 'all' || lower === 'all levels' || lower === 'general' || lower === 'any') {
+        return { value: 'All Levels', matched: true, strategy: 'exact', raw: clean };
+    }
+
+    const candidatesPool = Array.from(new Set((liveGrades || []).map(g => String(g || '').trim()).filter(Boolean)));
+    const compact = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+    // 1. Exact / spacing-insensitive match
+    const exactMatch = candidatesPool.find(g => compact(g) === compact(clean));
+    if (exactMatch) {
+        return { value: exactMatch, matched: true, strategy: 'exact', raw: clean };
+    }
+
+    // 2. Prefix / abbreviation / Roman numeral normalization
+    const normInput = normalizeGradeTokens(clean);
+    if (normInput) {
+        const aliasMatch = candidatesPool.find(g => normalizeGradeTokens(g) === normInput);
+        if (aliasMatch) {
+            return { value: aliasMatch, matched: true, strategy: 'alias', raw: clean };
+        }
+    }
+
+    // 3. Bare number or bare Roman numeral fallback (e.g. "9", "09", "IX")
+    const bareNum = toCanonicalNumber(clean);
+    if (bareNum !== null) {
+        const matching = candidatesPool.filter(g => {
+            if (g.toLowerCase() === 'all levels') return false;
+            return extractMainGradeNumber(g) === bareNum;
+        });
+        if (matching.length === 1) {
+            return { value: matching[0], matched: true, strategy: 'number', raw: clean };
+        }
+        if (matching.length > 1) {
+            return { value: clean, matched: false, strategy: 'ambiguous', raw: clean, candidates: matching };
+        }
+    }
+
+    return { value: clean, matched: false, strategy: 'unmatched', raw: clean };
+};
+
+export const matchLiveGrade = (raw: unknown, liveGrades: string[] = []): string =>
+    matchLiveGradeDetailed(raw, liveGrades).value;
