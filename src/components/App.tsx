@@ -208,6 +208,8 @@ const PublicScanToPayView = safeLazy(() => import('./public/PublicScanToPayView'
 const PublicTransportSubscriptionView = safeLazy(() => import('./public/PublicTransportSubscriptionView').then((m: any) => ({ default: m?.PublicTransportSubscriptionView || m?.default || m })));
 const PublicIndependentTransportSignup = safeLazy(() => import('./public/PublicIndependentTransportSignup').then((m: any) => ({ default: m?.PublicIndependentTransportSignup || m?.default || m })));
 const IndependentTransportPortal = safeLazy(() => import('./Transport/IndependentTransportPortal').then((m: any) => ({ default: m?.IndependentTransportPortal || m?.default || m })));
+const TvDisplayApp = safeLazy(() => import('./tv/TvDisplayApp').then((m: any) => ({ default: m?.TvDisplayApp || m?.default || m })));
+const TvPairConfirmPage = safeLazy(() => import('./tv/TvPairConfirmPage').then((m: any) => ({ default: m?.TvPairConfirmPage || m?.default || m })));
 const PublicPhotoGalleryView = safeLazy(() => import('./public/PublicPhotoGalleryView').then((m: any) => ({ default: m?.PublicPhotoGalleryView || m?.default || m })));
 const PublicVaultGalleryView = safeLazy(() => import('./public/PublicVaultGalleryView').then((m: any) => ({ default: m?.PublicVaultGalleryView || m?.default || m })));
 const CloudVaultLandingPage = safeLazy(() => import('./public/CloudVaultLandingPage').then((m: any) => ({ default: m?.CloudVaultLandingPage || m?.default || m })));
@@ -8646,11 +8648,6 @@ NOTIFY pgrst, 'reload schema';
                 success("Payment deleted successfully");
             } catch (err: any) {
                 console.error("Failed to delete car payment:", err);
-                toastError(`Failed to delete payment: ${err.message || 'Unknown error'}`);
-            }
-        },
-        onAddCarListing: async (data: Partial<CarListing>) => {
-            const instId = activeInstitution?.id || currentUser?.institutionId;
             await apiService.saveCarListing({ ...data, id: `v_${Date.now()}`, institutionId: instId || '' });
             await loadData();
         },
@@ -9334,6 +9331,38 @@ NOTIFY pgrst, 'reload schema';
                 />
             </Suspense>
         );
+    }
+
+    // ── EARLY ESCAPE: Standalone Smart TV Signage App (/tv, ?view=tv, tv.eduai.co.ke) & Pairing Page (?view=tv_pair) ──
+    if (typeof window !== 'undefined') {
+        const tvParams = new URLSearchParams(window.location.search);
+        const tvView = tvParams.get('view');
+        const tvHost = window.location.hostname.toLowerCase();
+        const tvPath = window.location.pathname.toLowerCase();
+
+        if (tvView === 'tv_pair' || /^\/tv\/pair\/?$/.test(tvPath)) {
+            return (
+                <Suspense fallback={<div className="min-h-screen bg-slate-950" />}>
+                    <TvPairConfirmPage
+                        initialCode={tvParams.get('code') || ''}
+                        institutionId={currentUser?.institutionId || activeInstitution?.id || ''}
+                        institutionName={activeInstitution?.name || ''}
+                        onBack={() => {
+                            window.history.pushState({}, '', '/');
+                            window.location.reload();
+                        }}
+                    />
+                </Suspense>
+            );
+        }
+
+        if (tvView === 'tv' || /^\/tv\/?$/.test(tvPath) || tvHost === 'tv.eduai.co.ke' || tvHost.startsWith('tv.')) {
+            return (
+                <Suspense fallback={<div className="min-h-screen bg-slate-950" />}>
+                    <TvDisplayApp initialDemo={tvParams.get('demo') === '1' || tvParams.get('demo') === 'true'} />
+                </Suspense>
+            );
+        }
     }
 
     // ── EARLY ESCAPE: Standalone Education Transport Marketing Landing Page (transport.eduai.co.ke, /transport, /school-transport, ?view=transport-landing) ──

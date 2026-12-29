@@ -1,0 +1,15 @@
+<!-- Merge these snippets into android/app/src/main/AndroidManifest.xml for Android TV / Google TV builds -->
+
+<!-- 1. Under <manifest> -->
+<uses-feature android:name="android.software.leanback" android:required="false" />
+<uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+<!-- 2. On <application> (add a 320x180 TV banner drawable at res/drawable/tv_banner.png) -->
+<!-- android:banner="@drawable/tv_banner" -->
+
+<!-- 3. Inside <activity android:name=".MainActivity"> -->
+<!-- Set android:screenOrientation="landscape" and android:keepScreenOn="true" -->
+<intent-filter>
+    <action android:name="android.intent.action.MAIN" />
+    <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+</intent-filter>

@@ -1,0 +1,18 @@
+{
+  "id": "com.eduai.tv",
+  "version": "1.0.0",
+  "vendor": "EduAI Automation",
+  "type": "web",
+  "main": "index.html",
+  "title": "EduAI Smart TV",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "bgColor": "#020617",
+  "iconColor": "#4f46e5",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "requiredPermissions": [
+    "time.query",
+    "internet"
+  ]
+}

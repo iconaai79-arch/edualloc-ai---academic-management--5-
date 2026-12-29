@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">EduAI Smart TV</string>
+    <string name="title_activity_main">EduAI Smart TV</string>
+    <string name="package_name">com.eduai.tv</string>
+    <string name="custom_url_scheme">com.eduai.tv</string>
+</resources>
