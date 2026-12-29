@@ -144,6 +144,35 @@ const ensureTables = async (pool: any) => {
             sms_sent BOOLEAN NOT NULL DEFAULT FALSE,
             recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+
+        CREATE TABLE IF NOT EXISTS public.independent_transport_drivers (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            operator_id UUID NOT NULL REFERENCES public.independent_transport_operators(id) ON DELETE CASCADE,
+            full_name VARCHAR(160) NOT NULL,
+            role VARCHAR(20) NOT NULL DEFAULT 'driver',
+            phone_number VARCHAR(30) NOT NULL,
+            national_id VARCHAR(40),
+            license_number VARCHAR(60),
+            license_expiry DATE,
+            psv_badge_ref VARCHAR(60),
+            assigned_vehicle_id UUID REFERENCES public.independent_transport_vehicles(id) ON DELETE SET NULL,
+            monthly_salary NUMERIC(12, 2) NOT NULL DEFAULT 0,
+            status VARCHAR(20) NOT NULL DEFAULT 'active',
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        CREATE TABLE IF NOT EXISTS public.independent_transport_expenses (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            operator_id UUID NOT NULL REFERENCES public.independent_transport_operators(id) ON DELETE CASCADE,
+            vehicle_id UUID REFERENCES public.independent_transport_vehicles(id) ON DELETE SET NULL,
+            category VARCHAR(30) NOT NULL DEFAULT 'fuel',
+            description VARCHAR(240) NOT NULL,
+            amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+            expense_date DATE NOT NULL DEFAULT CURRENT_DATE,
+            paid_via VARCHAR(25) NOT NULL DEFAULT 'mpesa',
+            receipt_ref VARCHAR(80),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
     `);
     _schemaChecked = true;
 };
@@ -214,9 +243,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             if (!userId) return res.status(400).json({ error: 'userId is required.' });
             const opRes = await pool.query(`SELECT * FROM public.independent_transport_operators WHERE owner_user_id = $1 LIMIT 1`, [userId]);
             const operator = opRes.rows[0] || null;
-            if (!operator) return res.status(200).json({ operator: null, vehicles: [], routes: [], subscriptions: [], bills: [] });
+            if (!operator) return res.status(200).json({ operator: null, vehicles: [], routes: [], subscriptions: [], bills: [], drivers: [], expenses: [] });
 
-            const [vehRes, rtRes, subRes, billRes] = await Promise.all([
+            const [vehRes, rtRes, subRes, billRes, drvRes, expRes] = await Promise.all([
                 pool.query(`SELECT * FROM public.independent_transport_vehicles WHERE operator_id = $1 ORDER BY created_at DESC`, [operator.id]),
                 pool.query(`SELECT * FROM public.independent_transport_routes WHERE operator_id = $1 ORDER BY created_at DESC`, [operator.id]),
                 pool.query(`SELECT * FROM public.independent_transport_subscriptions WHERE operator_id = $1 ORDER BY route_id, stop_order ASC, student_name ASC`, [operator.id]),
@@ -228,6 +257,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                      ORDER BY b.created_at DESC
                      LIMIT 300
                 `, [operator.id]),
+                pool.query(`SELECT * FROM public.independent_transport_drivers WHERE operator_id = $1 ORDER BY created_at DESC`, [operator.id]),
+                pool.query(`SELECT * FROM public.independent_transport_expenses WHERE operator_id = $1 ORDER BY expense_date DESC, created_at DESC LIMIT 400`, [operator.id]),
             ]);
 
             return res.status(200).json({
@@ -236,6 +267,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 routes: rtRes.rows,
                 subscriptions: subRes.rows,
                 bills: billRes.rows,
+                drivers: drvRes.rows,
+                expenses: expRes.rows,
             });
         }
 
@@ -578,6 +611,74 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 RETURNING *
             `, [operatorId, routeId, subscriptionId, direction, eventType, lat ?? null, lng ?? null, Boolean(smsSent)]);
             return res.status(200).json({ trip: r.rows[0] });
+        }
+
+        // ── Drivers & Minders ──
+        if (action === 'driver_save' && req.method === 'POST') {
+            const { id, operatorId, fullName, role = 'driver', phoneNumber, nationalId, licenseNumber, licenseExpiry, psvBadgeRef, assignedVehicleId, monthlySalary, status = 'active' } = req.body || {};
+            if (!operatorId || !fullName || !phoneNumber) {
+                return res.status(400).json({ error: 'operatorId, fullName, and phoneNumber are required.' });
+            }
+            const cleanPhone = normalizePhone(phoneNumber);
+            const salary = round2(Math.max(0, Number(monthlySalary || 0)));
+            if (id) {
+                const r = await pool.query(`
+                    UPDATE public.independent_transport_drivers
+                       SET full_name=$2, role=$3, phone_number=$4, national_id=$5, license_number=$6,
+                           license_expiry=$7, psv_badge_ref=$8, assigned_vehicle_id=$9, monthly_salary=$10, status=$11
+                     WHERE id=$1 AND operator_id=$12
+                     RETURNING *
+                `, [id, String(fullName).trim().slice(0, 160), role, cleanPhone, nationalId || null, licenseNumber || null, licenseExpiry || null, psvBadgeRef || null, assignedVehicleId || null, salary, status, operatorId]);
+                return res.status(200).json({ driver: r.rows[0] });
+            }
+            const r = await pool.query(`
+                INSERT INTO public.independent_transport_drivers (
+                    operator_id, full_name, role, phone_number, national_id, license_number,
+                    license_expiry, psv_badge_ref, assigned_vehicle_id, monthly_salary, status
+                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+                RETURNING *
+            `, [operatorId, String(fullName).trim().slice(0, 160), role, cleanPhone, nationalId || null, licenseNumber || null, licenseExpiry || null, psvBadgeRef || null, assignedVehicleId || null, salary, status]);
+            return res.status(200).json({ driver: r.rows[0] });
+        }
+
+        if (action === 'driver_delete' && req.method === 'POST') {
+            const { id, operatorId } = req.body || {};
+            if (!id || !operatorId) return res.status(400).json({ error: 'id and operatorId are required.' });
+            await pool.query(`DELETE FROM public.independent_transport_drivers WHERE id=$1 AND operator_id=$2`, [id, operatorId]);
+            return res.status(200).json({ ok: true });
+        }
+
+        // ── Operating Expenses ──
+        if (action === 'expense_save' && req.method === 'POST') {
+            const { id, operatorId, vehicleId, category = 'fuel', description, amount, expenseDate, paidVia = 'mpesa', receiptRef } = req.body || {};
+            if (!operatorId || !description || Number(amount) <= 0) {
+                return res.status(400).json({ error: 'operatorId, description, and positive amount are required.' });
+            }
+            const cleanAmt = round2(Math.max(0, Number(amount || 0)));
+            const dateVal = expenseDate ? String(expenseDate).slice(0, 10) : new Date().toISOString().slice(0, 10);
+            if (id) {
+                const r = await pool.query(`
+                    UPDATE public.independent_transport_expenses
+                       SET vehicle_id=$2, category=$3, description=$4, amount=$5, expense_date=$6, paid_via=$7, receipt_ref=$8
+                     WHERE id=$1 AND operator_id=$9
+                     RETURNING *
+                `, [id, vehicleId || null, String(category).trim(), String(description).trim().slice(0, 240), cleanAmt, dateVal, paidVia, receiptRef || null, operatorId]);
+                return res.status(200).json({ expense: r.rows[0] });
+            }
+            const r = await pool.query(`
+                INSERT INTO public.independent_transport_expenses (
+                    operator_id, vehicle_id, category, description, amount, expense_date, paid_via, receipt_ref
+                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+                RETURNING *
+            `, [operatorId, vehicleId || null, String(category).trim(), String(description).trim().slice(0, 240), cleanAmt, dateVal, paidVia, receiptRef || null]);
+            return res.status(200).json({ expense: r.rows[0] });
+        }
+
+        if (action === 'expense_delete' && req.method === 'POST') {
+            const { id, operatorId } = req.body || {};
+            if (!id || !operatorId) return res.status(400).json({ error: 'id and operatorId are required.' });
+            await pool.query(`DELETE FROM public.independent_transport_expenses WHERE id=$1 AND operator_id=$2`, [id, operatorId]);
+            return res.status(200).json({ ok: true });
         }
 
         return res.status(400).json({ error: `Unknown action: ${action}` });

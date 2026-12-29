@@ -103,6 +103,36 @@ export interface IndependentTripLog {
     recordedAt: string;
 }
 
+export interface IndependentDriver {
+    id: string;
+    operatorId: string;
+    fullName: string;
+    role: 'driver' | 'minder' | 'mechanic';
+    phoneNumber: string;
+    nationalId?: string | null;
+    licenseNumber?: string | null;
+    licenseExpiry?: string | null;
+    psvBadgeRef?: string | null;
+    assignedVehicleId?: string | null;
+    monthlySalary: number;
+    status: 'active' | 'inactive' | 'on_leave';
+}
+
+export type IndependentExpenseCategory = 'fuel' | 'maintenance' | 'wages' | 'parking' | 'insurance' | 'ntsa' | 'other';
+
+export interface IndependentExpense {
+    id: string;
+    operatorId: string;
+    vehicleId?: string | null;
+    category: IndependentExpenseCategory;
+    description: string;
+    amount: number;
+    expenseDate: string;
+    paidVia: string;
+    receiptRef?: string | null;
+    createdAt?: string;
+}
+
 const mapOp = (r: any): IndependentOperator => ({
     id: r.id,
     ownerUserId: r.owner_user_id,
@@ -206,6 +236,34 @@ const mapTrip = (r: any): IndependentTripLog => ({
     recordedAt: r.recorded_at,
 });
 
+const mapDriver = (r: any): IndependentDriver => ({
+    id: r.id,
+    operatorId: r.operator_id,
+    fullName: r.full_name,
+    role: r.role || 'driver',
+    phoneNumber: r.phone_number,
+    nationalId: r.national_id,
+    licenseNumber: r.license_number,
+    licenseExpiry: r.license_expiry ? String(r.license_expiry).slice(0, 10) : null,
+    psvBadgeRef: r.psv_badge_ref,
+    assignedVehicleId: r.assigned_vehicle_id,
+    monthlySalary: Number(r.monthly_salary || 0),
+    status: r.status || 'active',
+});
+
+const mapExpense = (r: any): IndependentExpense => ({
+    id: r.id,
+    operatorId: r.operator_id,
+    vehicleId: r.vehicle_id,
+    category: r.category || 'fuel',
+    description: r.description,
+    amount: Number(r.amount || 0),
+    expenseDate: String(r.expense_date || '').slice(0, 10),
+    paidVia: r.paid_via || 'mpesa',
+    receiptRef: r.receipt_ref,
+    createdAt: r.created_at,
+});
+
 async function callTransportApi<T>(action: string, opts: { method?: 'GET' | 'POST'; query?: Record<string, string>; body?: any } = {}): Promise<T> {
     const qs = new URLSearchParams({ action, ...(opts.query || {}) });
     const res = await fetch(`/api/independent-transport?${qs.toString()}`, {
@@ -227,6 +285,8 @@ export const independentTransportService = {
             routes: (data.routes || []).map(mapRoute) as IndependentRoute[],
             subscriptions: (data.subscriptions || []).map(mapSub) as IndependentSubscription[],
             bills: (data.bills || []).map(mapBill) as IndependentBill[],
+            drivers: (data.drivers || []).map(mapDriver) as IndependentDriver[],
+            expenses: (data.expenses || []).map(mapExpense) as IndependentExpense[],
         };
     },
 
@@ -318,5 +378,23 @@ export const independentTransportService = {
             bill: mapBill(data.bill),
             operatorName: data.operatorName,
         };
+    },
+
+    async saveDriver(input: Partial<IndependentDriver> & { operatorId: string; fullName: string; phoneNumber: string }): Promise<IndependentDriver> {
+        const data = await callTransportApi<any>('driver_save', { method: 'POST', body: input });
+        return mapDriver(data.driver);
+    },
+
+    async deleteDriver(id: string, operatorId: string): Promise<void> {
+        await callTransportApi('driver_delete', { method: 'POST', body: { id, operatorId } });
+    },
+
+    async saveExpense(input: Partial<IndependentExpense> & { operatorId: string; description: string; amount: number }): Promise<IndependentExpense> {
+        const data = await callTransportApi<any>('expense_save', { method: 'POST', body: input });
+        return mapExpense(data.expense);
+    },
+
+    async deleteExpense(id: string, operatorId: string): Promise<void> {
+        await callTransportApi('expense_delete', { method: 'POST', body: { id, operatorId } });
     },
 };
