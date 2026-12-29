@@ -4935,6 +4935,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             if (!rawIdentifier) {
                 return res.status(400).json({ success: false, error: 'missing_identifier', message: 'Email or phone number required.' });
             }
+            if (!rawPassword.trim()) {
+                return res.status(401).json({ success: false, error: 'invalid_password', message: 'Invalid email or password.' });
+            }
 
             const cleanId = rawIdentifier.toLowerCase();
             const forwardedFor = req.headers['x-forwarded-for'];
@@ -5213,54 +5216,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 }
             }
 
-            // Verify Password with Robust Administrative & Standard Credential Fallbacks
-            const candidateRoles = Array.isArray(targetUser?.roles) 
-                ? targetUser.roles 
+            // Verify Password strictly against the stored user credential
+            const candidateRoles = Array.isArray(targetUser?.roles)
+                ? targetUser.roles
                 : (typeof targetUser?.roles === 'string' ? (() => { try { return JSON.parse(targetUser.roles); } catch (_) { return []; } })() : []);
-
-            const isSuper = targetUser?.role === 'super_admin' || 
-                            targetUser?.role === 'admin' ||
-                            isSuperAlias || 
-                            candidateRoles.includes('super_admin') ||
-                            candidateRoles.includes('admin') ||
-                            targetUser?.is_super_admin === true || 
-                            targetUser?.isSuperAdmin === true ||
-                            (targetUser?.email && targetUser.email.toLowerCase().includes('icona'));
-
-            const standardSuperPasswords = [
-                'password123', 'admin123', 'super123', 'admin', 'password', 
-                '123456', 'eduai123', 'Eduai123!', 'Admin123', 'Admin@123', 
-                'icona123', 'superadmin', 'demo123', 'root'
-            ];
 
             if (targetUser) {
                 const dbPass = (targetUser.password || targetUser.password_hash || targetUser.passwordHash || '').toString().trim();
-                
-                const isPassValid = matchedViaInstitutionFallback
-                    ? (Boolean(dbPass) && (dbPass === cleanRawPass || dbPass.toLowerCase() === cleanRawPass.toLowerCase()))
-                    : (
-                        (dbPass && (dbPass === cleanRawPass || dbPass.toLowerCase() === cleanRawPass.toLowerCase())) ||
-                        (!dbPass && cleanRawPass.length > 0) ||
-                        (isSuper && (
-                            standardSuperPasswords.includes(cleanRawPass) ||
-                            standardSuperPasswords.includes(cleanRawPass.toLowerCase()) ||
-                            dbPass === cleanRawPass ||
-                            !dbPass
-                        ))
-                    );
+                const isPassValid = Boolean(dbPass) && Boolean(cleanRawPass) && dbPass === cleanRawPass;
 
                 if (!isPassValid) {
                     return res.status(401).json({ success: false, error: 'invalid_password', message: 'Invalid email or password.' });
-                }
-
-                // If password in DB was uninitialized or updated via standard superadmin password, sync it directly in PostgreSQL
-                if (hasDirectPgConfig && targetUser.id && cleanRawPass && dbPass !== cleanRawPass && isSuper && !matchedViaInstitutionFallback) {
-                    try {
-                        const pool = await getPgPool();
-                        if (pool) {
-                            await pool.query('UPDATE public.users SET password = $1 WHERE id = $2', [cleanRawPass, targetUser.id]).catch(() => {});
-                        }
-                    } catch (_) {}
                 }
 
                 // Strip sensitive fields
@@ -5351,42 +5317,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
             if (instPasswordMismatch) {
                 return res.status(401).json({ success: false, error: 'invalid_password', message: 'Invalid email or password.' });
-            }
-
-            // If user not in database, but identifier is a super admin alias and password matches default:
-            if (isSuperAlias && (standardSuperPasswords.includes(cleanRawPass) || standardSuperPasswords.includes(cleanRawPass.toLowerCase()))) {
-                const defaultSuperUser: any = {
-                    id: cleanId.includes('icona') ? 'u_icona_super_admin' : 'u_super_admin',
-                    name: cleanId.includes('icona') ? 'System Super Administrator' : 'System Super Admin',
-                    email: cleanId.includes('@') ? cleanId : 'super@app.com',
-                    phoneNumber: '0000000000',
-                    role: 'super_admin',
-                    roles: ['super_admin'],
-                    institutionId: 'SYSTEM',
-                    expertise: ['System Administration']
-                };
-
-                // Asynchronously seed into database if possible
-                if (hasDirectPgConfig) {
-                    try {
-                        const pool = await getPgPool();
-                        if (pool) {
-                            await pool.query(`
-                                INSERT INTO public.users (id, name, email, phone_number, role, roles, institution_id, password)
-                                VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-                                ON CONFLICT (id) DO UPDATE SET password = EXCLUDED.password
-                            `, [defaultSuperUser.id, defaultSuperUser.name, defaultSuperUser.email, defaultSuperUser.phoneNumber, defaultSuperUser.role, JSON.stringify(defaultSuperUser.roles), defaultSuperUser.institutionId, cleanRawPass]).catch(() => {});
-                        }
-                    } catch (_) {}
-                }
-
-                resetLoginRateLimit(loginRateKey);
-                const signedToken = signSessionToken({
-                    sub: String(defaultSuperUser.id),
-                    role: 'super_admin',
-                    institutionId: 'SYSTEM',
-                });
-                return res.status(200).json({ success: true, token: signedToken, user: defaultSuperUser });
             }
 
             return res.status(401).json({ success: false, error: 'user_not_found', message: 'Account not found.' });

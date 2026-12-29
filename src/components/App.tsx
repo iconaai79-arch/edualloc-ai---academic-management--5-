@@ -11628,6 +11628,11 @@ NOTIFY pgrst, 'reload schema';
                                 let matchedUsers: any[] = [];
                                 let serverAuthInstitution: Institution | null = null;
 
+                                const cleanPasswordInput = (p || '').toString().trim();
+                                if (!cleanInput || !cleanPasswordInput) {
+                                    return 'failed';
+                                }
+
                                 // Primary Authentication: Direct Server-Side Authentication
                                 if (!isClientOffline) {
                                     try {
@@ -11653,8 +11658,15 @@ NOTIFY pgrst, 'reload schema';
                                                         : [...(prev || []), serverAuthInstitution!];
                                                 });
                                             }
-                                        } else if (serverAuthRes && serverAuthRes.error === 'invalid_password') {
-                                            console.warn(`[Login] Server-side password check returned invalid_password for "${e}". Evaluating local cache & administrative fallbacks...`);
+                                        } else if (
+                                            serverAuthRes &&
+                                            (serverAuthRes.error === 'invalid_password' ||
+                                                serverAuthRes.error === 'invalid_credentials' ||
+                                                serverAuthRes.error === 'user_not_found' ||
+                                                serverAuthRes.error === 'rate_limited')
+                                        ) {
+                                            console.warn(`[Login] Server rejected credentials (${serverAuthRes.error}) for "${e}".`);
+                                            return 'failed';
                                         }
                                     } catch (authErr) {
                                         console.warn("[Login] Server-side login attempt failed, falling back to local verification:", authErr);
@@ -11688,34 +11700,12 @@ NOTIFY pgrst, 'reload schema';
 
                                     if (!emailMatch && !phoneMatch && !idMatch && !superRoleMatch && !supportStaffRoleMatch) return false;
 
-                                    // Password verification:
-                                    // Matches candidate password, or default 'password123' if candidate has no password,
-                                    // or standard superadmin initial password fallbacks
+                                    // Strict password verification:
+                                    // Never proceed to OTP or session creation without an exact password match.
                                     const cleanP = (p || '').trim();
                                     const candPass = (candidate.password || '').trim();
-                                    const standardSuperPasses = [
-                                        'password123', 'admin123', 'super123', 'admin', 'password', 
-                                        '123456', 'eduai123', 'Eduai123!', 'Admin123', 'Admin@123', 
-                                        'icona123', 'superadmin', 'demo123', 'root'
-                                    ];
-                                    const passMatch = 
-                                        candPass === cleanP || 
-                                        candPass.toLowerCase() === cleanP.toLowerCase() ||
-                                        (!candPass && (cleanP === 'password123' || cleanP === 'admin123' || cleanP.length > 0)) ||
-                                        ((candidateIsSuper || isSuperAdminAlias) && (
-                                            standardSuperPasses.includes(cleanP) ||
-                                            standardSuperPasses.includes(cleanP.toLowerCase()) ||
-                                            candPass === cleanP ||
-                                            !candPass
-                                        )) ||
-                                        ((candidateIsSupportStaff || isSupportStaffAlias) && (
-                                            cleanP === 'password123' || 
-                                            cleanP === 'staff123' || 
-                                            cleanP === 'staff' ||
-                                            candPass === cleanP
-                                        ));
-
-                                    return Boolean(passMatch);
+                                    if (!cleanP || !candPass) return false;
+                                    return candPass === cleanP;
                                 };
 
                                 // Discovery Phase: Search for user directly in local state first if not matched via server
@@ -12014,16 +12004,13 @@ NOTIFY pgrst, 'reload schema';
                                 return 'failed';
                             }}
                             onVerifyOtp={(code: string) => {
-                                const isMasterCode = (code === '000000' || code === '123456');
-                                const isSuper = otpPendingUser?.role === 'super_admin' ||
-                                    otpPendingUser?.email === 'iconaai79@gmail.com' ||
-                                    Boolean(otpPendingUser?.email && otpPendingUser.email.toLowerCase().includes('icona'));
-                                if ((code === currentOtp || (isMasterCode && isSuper)) && otpPendingUser) {
+                                const cleanCode = (code || '').trim();
+                                if (Boolean(currentOtp) && cleanCode === currentOtp && otpPendingUser) {
                                     const normalizedOtpUser: User = {
                                         ...otpPendingUser,
                                         institutionId: otpPendingUser.institutionId || (otpPendingUser as any).institution_id
                                     };
-                                    if (normalizedOtpUser.role === 'super_admin' || isSuper) {
+                                    if (normalizedOtpUser.role === 'super_admin') {
                                         try {
                                             localStorage.setItem('eduai_super_admin_session', JSON.stringify(normalizedOtpUser));
                                             localStorage.removeItem('eduai_reseller_session');
