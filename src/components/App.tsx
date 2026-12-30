@@ -8648,6 +8648,11 @@ NOTIFY pgrst, 'reload schema';
                 success("Payment deleted successfully");
             } catch (err: any) {
                 console.error("Failed to delete car payment:", err);
+                toastError(`Failed to delete payment: ${err.message || 'Unknown error'}`);
+            }
+        },
+        onAddCarListing: async (data: Partial<CarListing>) => {
+            const instId = activeInstitution?.id || currentUser?.institutionId;
             await apiService.saveCarListing({ ...data, id: `v_${Date.now()}`, institutionId: instId || '' });
             await loadData();
         },
