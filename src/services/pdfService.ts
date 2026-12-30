@@ -22,8 +22,13 @@ const getJsPdf = () => {
 
 // Internal in-memory image cache for fast zero-latency re-use across PDF generations
 const pdfImageCache = new Map<string, HTMLImageElement>();
+// Short-lived negative cache so broken/slow remote logos don't stall every receipt click
+const pdfImageFailCache = new Map<string, number>();
+const PDF_IMAGE_FAIL_TTL_MS = 5 * 60 * 1000;
+// In-memory QR cache for instant EPOS thermal receipt re-renders
+const eposQrCache = new Map<string, string>();
 
-// Internal utility to load images safely with caching & generous timeout for reliable PDF generation
+// Internal utility to load images safely with caching & timeout for reliable PDF generation
 const loadImage = (url: string | null | undefined, timeoutMs: number = 7000): Promise<HTMLImageElement | null> => {
     return new Promise((resolve) => {
         let safeUrl = (url || '').trim();
@@ -37,6 +42,10 @@ const loadImage = (url: string | null | undefined, timeoutMs: number = 7000): Pr
         if (pdfImageCache.has(safeUrl)) {
             return resolve(pdfImageCache.get(safeUrl)!);
         }
+        const failedAt = pdfImageFailCache.get(safeUrl);
+        if (failedAt && Date.now() - failedAt < PDF_IMAGE_FAIL_TTL_MS) {
+            return resolve(null);
+        }
         let settled = false;
         const img = new Image();
 
@@ -49,6 +58,7 @@ const loadImage = (url: string | null | undefined, timeoutMs: number = 7000): Pr
         const timer = setTimeout(() => {
             if (!settled) {
                 settled = true;
+                try { pdfImageFailCache.set(safeUrl, Date.now()); } catch (e) { }
                 console.warn("PDF Service: Image load timed out after", timeoutMs, "ms:", safeUrl.slice(0, 100));
                 resolve(null);
             }
@@ -85,6 +95,7 @@ const loadImage = (url: string | null | undefined, timeoutMs: number = 7000): Pr
                             if (!settled) {
                                 settled = true;
                                 clearTimeout(timer);
+                                try { pdfImageFailCache.set(safeUrl, Date.now()); } catch (e) { }
                                 console.warn("PDF Service: Failed to load asset image. Proceeding without it.", safeUrl.slice(0, 100));
                                 resolve(null);
                             }
@@ -110,6 +121,7 @@ const loadImage = (url: string | null | undefined, timeoutMs: number = 7000): Pr
                         if (!settled) {
                             settled = true;
                             clearTimeout(timer);
+                            try { pdfImageFailCache.set(safeUrl, Date.now()); } catch (e) { }
                             console.warn("PDF Service: Failed to load asset image. Proceeding without it.", safeUrl.slice(0, 100));
                             resolve(null);
                         }
@@ -118,6 +130,7 @@ const loadImage = (url: string | null | undefined, timeoutMs: number = 7000): Pr
                 } else {
                     settled = true;
                     clearTimeout(timer);
+                    try { pdfImageFailCache.set(safeUrl, Date.now()); } catch (e) { }
                     console.warn("PDF Service: Failed to load asset image. Proceeding without it.", safeUrl.slice(0, 100));
                     resolve(null);
                 }
@@ -2423,7 +2436,7 @@ export const downloadReceiptPdf = async (
     link.click();
 };
 
-export const generateFinanceEposThermalReceiptPdfDataUri = async (
+const buildFinanceEposThermalReceiptDoc = async (
     receipt: Receipt,
     student: User | null | undefined,
     institution: Institution,
@@ -2446,7 +2459,7 @@ export const generateFinanceEposThermalReceiptPdfDataUri = async (
         parentPortalUrl?: string;
         portalUrl?: string;
     }
-): Promise<string> => {
+): Promise<any> => {
     const lib = getJsPdf();
     if (!lib) throw new Error("jsPDF library not available.");
 
@@ -2461,7 +2474,67 @@ export const generateFinanceEposThermalReceiptPdfDataUri = async (
         format: [80, estimatedHeight]
     });
 
-    const logoImg = await loadImage(logoUrl);
+    const resolvedAdmForQr = extraMeta?.studentAdmNo ||
+        extraMeta?.admNo ||
+        extraMeta?.admissionNumber ||
+        student?.admissionNumber ||
+        (student as any)?.admission_number ||
+        (student as any)?.admNo ||
+        (student as any)?.adm_no ||
+        (student as any)?.staffId ||
+        (student as any)?.staff_id ||
+        (student as any)?.customStudentId ||
+        (student as any)?.registrationNumber ||
+        (student as any)?.metadata?.admissionNumber ||
+        (student as any)?.metadata?.admission_number ||
+        (student as any)?.metadata?.admNo ||
+        (student as any)?.metadata?.staffId ||
+        (receipt as any)?.admissionNumber ||
+        (receipt as any)?.admission_number ||
+        (receipt as any)?.admNo ||
+        (receipt as any)?.studentAdmissionNumber ||
+        (receipt as any)?.metadata?.admissionNumber ||
+        'N/A';
+
+    const portalOriginForQr = typeof window !== 'undefined' && window.location?.origin && !window.location.origin.includes('localhost') && !window.location.origin.includes('127.0.0.1')
+        ? window.location.origin
+        : ((institution as any)?.portalUrl || (institution as any)?.website || 'https://portal.eduai.co.ke');
+
+    const parentPortalUrlForQr = extraMeta?.parentPortalUrl ||
+        extraMeta?.portalUrl ||
+        `${portalOriginForQr}/?view=parent-ledger&adm=${encodeURIComponent(resolvedAdmForQr !== 'N/A' ? resolvedAdmForQr : '')}&inst=${encodeURIComponent(institution?.id || '')}`;
+
+    // Load logo and generate QR in parallel with a fast timeout so previews stay snappy
+    const qrPromise = (async (): Promise<string | null> => {
+        if (eposQrCache.has(parentPortalUrlForQr)) {
+            return eposQrCache.get(parentPortalUrlForQr)!;
+        }
+        try {
+            if (typeof window !== 'undefined' && (window as any).QRCode) {
+                const QRCodeLib = (window as any).QRCode;
+                const url: string = await new Promise((resolve, reject) => {
+                    QRCodeLib.toDataURL(parentPortalUrlForQr, { margin: 1, width: 140, errorCorrectionLevel: 'M' }, (err: any, dataUrl: string) => {
+                        if (err) reject(err);
+                        else resolve(dataUrl);
+                    });
+                });
+                if (url) {
+                    if (eposQrCache.size > 200) eposQrCache.clear();
+                    eposQrCache.set(parentPortalUrlForQr, url);
+                }
+                return url || null;
+            }
+        } catch (err) {
+            console.warn("Could not render QR code for parent portal:", err);
+        }
+        return null;
+    })();
+
+    const [logoImg, qrDataUri] = await Promise.all([
+        loadImage(logoUrl, 1800),
+        qrPromise
+    ]);
+
     const margin = 4;
     const pageWidth = doc.internal.pageSize.getWidth();
     let yPos = 8;
@@ -2475,7 +2548,7 @@ export const generateFinanceEposThermalReceiptPdfDataUri = async (
     if (logoImg) {
         const logoWidth = 18;
         const logoHeight = (logoImg.height * logoWidth) / logoImg.width;
-        doc.addImage(logoImg, 'PNG', (pageWidth - logoWidth) / 2, yPos, logoWidth, logoHeight);
+        doc.addImage(logoImg, 'PNG', (pageWidth - logoWidth) / 2, yPos, logoWidth, logoHeight, 'epos-logo', 'FAST');
         yPos += logoHeight + 4;
     }
 
@@ -2675,47 +2748,26 @@ export const generateFinanceEposThermalReceiptPdfDataUri = async (
         yPos += 4.2;
     }
 
-    // QR Code for Parents Portal Access
-    const portalOrigin = typeof window !== 'undefined' && window.location?.origin && !window.location.origin.includes('localhost') && !window.location.origin.includes('127.0.0.1')
-        ? window.location.origin
-        : ((institution as any)?.portalUrl || (institution as any)?.website || 'https://portal.eduai.co.ke');
+    // QR Code for Parents Portal Access (pre-generated in parallel; pass data URI directly to jsPDF)
+    if (qrDataUri) {
+        try {
+            doc.setFontSize(7);
+            doc.setFont('helvetica', 'bold');
+            centerText("PARENTS PORTAL ACCESS", yPos);
+            yPos += 3.5;
 
-    const parentPortalUrl = extraMeta?.parentPortalUrl ||
-        extraMeta?.portalUrl ||
-        `${portalOrigin}/?view=parent-ledger&adm=${encodeURIComponent(resolvedAdm !== 'N/A' ? resolvedAdm : '')}&inst=${encodeURIComponent(institution?.id || '')}`;
+            doc.setFontSize(5.8);
+            doc.setFont('helvetica', 'normal');
+            centerText("Scan to view fee statements & live balance", yPos);
+            yPos += 2.5;
 
-    try {
-        if (typeof window !== 'undefined' && (window as any).QRCode) {
-            const QRCodeLib = (window as any).QRCode;
-            const qrDataUri: string = await new Promise((resolve, reject) => {
-                QRCodeLib.toDataURL(parentPortalUrl, { margin: 1, width: 140, errorCorrectionLevel: 'M' }, (err: any, url: string) => {
-                    if (err) reject(err);
-                    else resolve(url);
-                });
-            });
-
-            if (qrDataUri) {
-                const qrImg = await loadImage(qrDataUri);
-                if (qrImg) {
-                    doc.setFontSize(7);
-                    doc.setFont('helvetica', 'bold');
-                    centerText("PARENTS PORTAL ACCESS", yPos);
-                    yPos += 3.5;
-
-                    doc.setFontSize(5.8);
-                    doc.setFont('helvetica', 'normal');
-                    centerText("Scan to view fee statements & live balance", yPos);
-                    yPos += 2.5;
-
-                    const qrSize = 22;
-                    const qrX = (pageWidth - qrSize) / 2;
-                    doc.addImage(qrImg, 'PNG', qrX, yPos, qrSize, qrSize);
-                    yPos += qrSize + 3;
-                }
-            }
+            const qrSize = 22;
+            const qrX = (pageWidth - qrSize) / 2;
+            doc.addImage(qrDataUri, 'PNG', qrX, yPos, qrSize, qrSize, undefined, 'FAST');
+            yPos += qrSize + 3;
+        } catch (err) {
+            console.warn("Could not embed QR code for parent portal:", err);
         }
-    } catch (err) {
-        console.warn("Could not render QR code for parent portal:", err);
     }
 
     doc.setFontSize(7);
@@ -2729,6 +2781,63 @@ export const generateFinanceEposThermalReceiptPdfDataUri = async (
 
     centerText(`*${recNo}*`, yPos);
 
+    return doc;
+};
+
+export const generateFinanceEposThermalReceiptPdfBlobUrl = async (
+    receipt: Receipt,
+    student: User | null | undefined,
+    institution: Institution,
+    companyDetails: CompanyDetails,
+    logoUrl: string | null,
+    extraMeta?: {
+        studentClass?: string;
+        photoUrl?: string | null;
+        photoData?: string | null;
+        invoiceDetails?: any;
+        isReprint?: boolean;
+        previousBalance?: number;
+        remainingBalance?: number;
+        admNo?: string;
+        studentAdmNo?: string;
+        admissionNumber?: string;
+        studentName?: string;
+        accountantName?: string;
+        servedBy?: string;
+        parentPortalUrl?: string;
+        portalUrl?: string;
+    }
+): Promise<string> => {
+    const doc = await buildFinanceEposThermalReceiptDoc(receipt, student, institution, companyDetails, logoUrl, extraMeta);
+    const blob = doc.output('blob');
+    return URL.createObjectURL(blob);
+};
+
+export const generateFinanceEposThermalReceiptPdfDataUri = async (
+    receipt: Receipt,
+    student: User | null | undefined,
+    institution: Institution,
+    companyDetails: CompanyDetails,
+    logoUrl: string | null,
+    extraMeta?: {
+        studentClass?: string;
+        photoUrl?: string | null;
+        photoData?: string | null;
+        invoiceDetails?: any;
+        isReprint?: boolean;
+        previousBalance?: number;
+        remainingBalance?: number;
+        admNo?: string;
+        studentAdmNo?: string;
+        admissionNumber?: string;
+        studentName?: string;
+        accountantName?: string;
+        servedBy?: string;
+        parentPortalUrl?: string;
+        portalUrl?: string;
+    }
+): Promise<string> => {
+    const doc = await buildFinanceEposThermalReceiptDoc(receipt, student, institution, companyDetails, logoUrl, extraMeta);
     return doc.output('datauristring');
 };
 
@@ -2756,11 +2865,14 @@ export const downloadFinanceEposThermalReceiptPdf = async (
         portalUrl?: string;
     }
 ) => {
-    const dataUri = await generateFinanceEposThermalReceiptPdfDataUri(receipt, student, institution, companyDetails, logoUrl, extraMeta);
+    const blobUrl = await generateFinanceEposThermalReceiptPdfBlobUrl(receipt, student, institution, companyDetails, logoUrl, extraMeta);
     const link = document.createElement('a');
-    link.href = dataUri;
+    link.href = blobUrl;
     link.download = `EPOS-Receipt-${receipt.receiptNumber || receipt.id}.pdf`;
     link.click();
+    setTimeout(() => {
+        try { URL.revokeObjectURL(blobUrl); } catch (_) {}
+    }, 30_000);
 };
 
 export const generateUserListPdf = async (

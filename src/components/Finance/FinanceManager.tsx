@@ -10224,38 +10224,58 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         }
     };
 
-    const [eposModalReceipt, setEposModalReceipt] = useState<{ receipt: Receipt; dataUri: string } | null>(null);
+    const [eposModalReceipt, setEposModalReceipt] = useState<{ receipt: Receipt; blobUrl: string; loading?: boolean } | null>(null);
+    const eposRequestIdRef = useRef(0);
+
+    const closeEposModal = () => {
+        eposRequestIdRef.current += 1;
+        setEposModalReceipt(prev => {
+            if (prev?.blobUrl && prev.blobUrl.startsWith('blob:')) {
+                try { URL.revokeObjectURL(prev.blobUrl); } catch (_) {}
+            }
+            return null;
+        });
+    };
 
     const handlePrintEposThermalReceipt = async (receipt: Receipt) => {
+        const requestId = ++eposRequestIdRef.current;
+        const student = receipt.studentId ? mergedStudents.find(s => s.id === receipt.studentId) : null;
+        const admNo = (student ? studentAdmissionNumber(student) : '') || (receipt as any).admissionNumber || (receipt as any).studentAdmissionNumber || (receipt as any).admNo || '—';
+        const studentClass = student ? studentClassGroup(student) : ((receipt as any).studentClass || (receipt as any).grade || undefined);
+        const studentFinanceRecord = student ? studentFinanceData.find(s => s.id === student.id) : null;
+        const remainingBalance = studentFinanceRecord ? studentFinanceRecord.totals.balance : undefined;
+        const previousBalance = remainingBalance !== undefined ? (remainingBalance + (Number(receipt.amountPaid) || 0)) : undefined;
+
+        // Ensure votehead distribution is attached and clean transaction reference is passed
+        const existingBreakdown = (receipt as any).allocations || (receipt as any).voteheadsBreakdown || (receipt as any).voteHeadBreakdown || (receipt as any).items;
+        const cleanRef = resolveReceiptDisplayReference(receipt);
+        const txId = (cleanRef && cleanRef !== '—') ? cleanRef : receipt.relatedTransactionId;
+        const enrichedReceipt: any = {
+            ...receipt,
+            relatedTransactionId: txId,
+            items: existingBreakdown
+                ? (typeof existingBreakdown === 'string' ? JSON.parse(existingBreakdown) : existingBreakdown)
+                : computeVoteheadDistribution(receipt.amountPaid, receipt.studentId, (receipt as any).invoiceId)
+        };
+
+        const accountantName = props.currentUser?.name || (receipt as any).issuedBy || (receipt as any).accountantName || (receipt as any).accountant || 'Chief Accountant';
+
+        // Open modal immediately so preview feels instant while PDF renders in the background
+        setEposModalReceipt(prev => {
+            if (prev?.blobUrl && prev.blobUrl.startsWith('blob:')) {
+                try { URL.revokeObjectURL(prev.blobUrl); } catch (_) {}
+            }
+            return { receipt: enrichedReceipt, blobUrl: '', loading: true };
+        });
+
         try {
-            const student = receipt.studentId ? mergedStudents.find(s => s.id === receipt.studentId) : null;
-            const admNo = (student ? studentAdmissionNumber(student) : '') || (receipt as any).admissionNumber || (receipt as any).studentAdmissionNumber || (receipt as any).admNo || '—';
-            const studentClass = student ? studentClassGroup(student) : ((receipt as any).studentClass || (receipt as any).grade || undefined);
-            const studentFinanceRecord = student ? studentFinanceData.find(s => s.id === student.id) : null;
-            const remainingBalance = studentFinanceRecord ? studentFinanceRecord.totals.balance : undefined;
-            const previousBalance = remainingBalance !== undefined ? (remainingBalance + (Number(receipt.amountPaid) || 0)) : undefined;
-
-            // Ensure votehead distribution is attached and clean transaction reference is passed
-            const existingBreakdown = (receipt as any).allocations || (receipt as any).voteheadsBreakdown || (receipt as any).voteHeadBreakdown || (receipt as any).items;
-            const cleanRef = resolveReceiptDisplayReference(receipt);
-            const txId = (cleanRef && cleanRef !== '—') ? cleanRef : receipt.relatedTransactionId;
-            const enrichedReceipt: any = {
-                ...receipt,
-                relatedTransactionId: txId,
-                items: existingBreakdown 
-                    ? (typeof existingBreakdown === 'string' ? JSON.parse(existingBreakdown) : existingBreakdown) 
-                    : computeVoteheadDistribution(receipt.amountPaid, receipt.studentId, (receipt as any).invoiceId)
-            };
-
-            const accountantName = props.currentUser?.name || (receipt as any).issuedBy || (receipt as any).accountantName || (receipt as any).accountant || 'Chief Accountant';
-
-            const dataUri = await pdfService.generateFinanceEposThermalReceiptPdfDataUri(
+            const blobUrl = await pdfService.generateFinanceEposThermalReceiptPdfBlobUrl(
                 enrichedReceipt,
                 student,
                 props.institution,
                 props.companyDetails || {} as any,
                 props.institution.logoUrl || null,
-                { 
+                {
                     studentClass,
                     admNo,
                     studentAdmNo: admNo,
@@ -10265,8 +10285,14 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                     servedBy: accountantName
                 }
             );
-            setEposModalReceipt({ receipt: enrichedReceipt, dataUri });
+            if (eposRequestIdRef.current !== requestId) {
+                try { URL.revokeObjectURL(blobUrl); } catch (_) {}
+                return;
+            }
+            setEposModalReceipt({ receipt: enrichedReceipt, blobUrl, loading: false });
         } catch (err: any) {
+            if (eposRequestIdRef.current !== requestId) return;
+            setEposModalReceipt(null);
             console.error("Failed to generate EPOS Thermal Receipt:", err);
             alert("Failed to generate EPOS Thermal Receipt: " + (err.message || err));
         }
@@ -20053,7 +20079,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                 </div>
                             </div>
                             <button
-                                onClick={() => setEposModalReceipt(null)}
+                                onClick={closeEposModal}
                                 className="p-2.5 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white rounded-2xl transition-all cursor-pointer"
                             >
                                 <XIcon className="w-5 h-5" />
@@ -20062,56 +20088,45 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
 
                         <div className="flex-1 overflow-y-auto p-6 bg-slate-950/60 flex justify-center">
                             {/* 80mm EPOS Receipt Frame */}
-                            <PdfViewer
-                                src={eposModalReceipt.dataUri}
-                                className="w-[340px] h-[500px] shrink-0 bg-white rounded-xl shadow-2xl border border-slate-200"
-                                title="EPOS Receipt Preview"
-                            />
+                            {eposModalReceipt.loading || !eposModalReceipt.blobUrl ? (
+                                <div className="w-[340px] h-[500px] shrink-0 bg-white/95 rounded-xl shadow-2xl border border-slate-200 flex flex-col items-center justify-center gap-3 text-slate-600">
+                                    <div className="w-8 h-8 border-3 border-emerald-500 border-t-transparent rounded-full animate-spin" />
+                                    <p className="text-xs font-bold uppercase tracking-wider">Preparing EPOS Receipt...</p>
+                                </div>
+                            ) : (
+                                <PdfViewer
+                                    src={eposModalReceipt.blobUrl}
+                                    className="w-[340px] h-[500px] shrink-0 bg-white rounded-xl shadow-2xl border border-slate-200"
+                                    title="EPOS Receipt Preview"
+                                />
+                            )}
                         </div>
 
                         <div className="p-6 bg-slate-950 border-t border-slate-800 flex items-center justify-between gap-3">
                             <button
+                                disabled={eposModalReceipt.loading || !eposModalReceipt.blobUrl}
                                 onClick={() => {
-                                    const student = eposModalReceipt.receipt.studentId ? mergedStudents.find(s => s.id === eposModalReceipt.receipt.studentId) : null;
-                                    const admNo = (student ? studentAdmissionNumber(student) : '') || (eposModalReceipt.receipt as any).admissionNumber || (eposModalReceipt.receipt as any).studentAdmissionNumber || (eposModalReceipt.receipt as any).admNo || '—';
-                                    const studentClass = student ? studentClassGroup(student) : ((eposModalReceipt.receipt as any).studentClass || (eposModalReceipt.receipt as any).grade || undefined);
-                                    const studentFinanceRecord = student ? studentFinanceData.find(s => s.id === student.id) : null;
-                                    const remainingBalance = studentFinanceRecord ? studentFinanceRecord.totals.balance : undefined;
-                                    const previousBalance = remainingBalance !== undefined ? (remainingBalance + (Number(eposModalReceipt.receipt.amountPaid) || 0)) : undefined;
-
-                                    const accountantName = props.currentUser?.name || (eposModalReceipt.receipt as any).issuedBy || (eposModalReceipt.receipt as any).accountantName || (eposModalReceipt.receipt as any).accountant || 'Chief Accountant';
-
-                                    pdfService.downloadFinanceEposThermalReceiptPdf(
-                                        eposModalReceipt.receipt,
-                                        student,
-                                        props.institution,
-                                        props.companyDetails || {} as any,
-                                        props.institution.logoUrl || null,
-                                        {
-                                            studentClass,
-                                            admNo,
-                                            studentAdmNo: admNo,
-                                            previousBalance,
-                                            remainingBalance,
-                                            accountantName,
-                                            servedBy: accountantName
-                                        }
-                                    );
+                                    if (!eposModalReceipt.blobUrl) return;
+                                    const link = document.createElement('a');
+                                    link.href = eposModalReceipt.blobUrl;
+                                    link.download = `EPOS-Receipt-${eposModalReceipt.receipt.receiptNumber || eposModalReceipt.receipt.id}.pdf`;
+                                    link.click();
                                 }}
-                                className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer"
+                                className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer"
                             >
                                 📥 Save EPOS PDF
                             </button>
                             <div className="flex items-center gap-3">
                                 <button
-                                    onClick={() => openPdfDataUriInNewTab(eposModalReceipt.dataUri, true)}
-                                    className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black uppercase tracking-widest transition-all cursor-pointer shadow-lg shadow-emerald-600/30 active:scale-95 flex items-center gap-2"
+                                    disabled={eposModalReceipt.loading || !eposModalReceipt.blobUrl}
+                                    onClick={() => openPdfDataUriInNewTab(eposModalReceipt.blobUrl, true)}
+                                    className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white rounded-xl text-xs font-black uppercase tracking-widest transition-all cursor-pointer shadow-lg shadow-emerald-600/30 active:scale-95 flex items-center gap-2"
                                 >
                                     <PrinterIcon className="w-4 h-4" />
                                     <span>Print to EPOS</span>
                                 </button>
                                 <button
-                                    onClick={() => setEposModalReceipt(null)}
+                                    onClick={closeEposModal}
                                     className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-bold transition-all cursor-pointer"
                                 >
                                     Close

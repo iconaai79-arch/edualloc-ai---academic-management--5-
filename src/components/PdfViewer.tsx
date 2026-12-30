@@ -226,24 +226,7 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ src, pdfDataUri, className
         if (effectiveSrc.startsWith('blob:') || effectiveSrc.startsWith('http://') || effectiveSrc.startsWith('https://')) {
             return effectiveSrc;
         }
-        if (effectiveSrc.includes(';base64,') || effectiveSrc.startsWith('data:application/pdf')) {
-            try {
-                const base64 = effectiveSrc.includes(';base64,') ? effectiveSrc.split(';base64,')[1] : effectiveSrc.split(',')[1];
-                if (base64) {
-                    const binaryStr = atob(base64);
-                    const len = binaryStr.length;
-                    const bytes = new Uint8Array(len);
-                    for (let i = 0; i < len; i++) {
-                        bytes[i] = binaryStr.charCodeAt(i);
-                    }
-                    const blob = new Blob([bytes], { type: 'application/pdf' });
-                    return URL.createObjectURL(blob);
-                }
-            } catch (e) {
-                console.error("PdfViewer initial blob error:", e);
-            }
-        }
-        return effectiveSrc;
+        return '';
     });
 
     useEffect(() => {
