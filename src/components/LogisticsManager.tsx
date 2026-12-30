@@ -67,12 +67,14 @@ import {
     Eye,
     Check,
     RotateCcw,
-    Building2
+    Building2,
+    MessageSquare
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import type { Institution, User as UserType, Course, StudentEnrollment, TransportSaccoAccount, TransportSaccoTransaction, TransportSaccoSavingsCategory, SaccoRemittanceTier, SaccoRemittanceSettings, SaccoDailyRemittanceRecord, SaccoLoanSettings, SaccoLoanApplication, SaccoRoleLoanThreshold } from '../types';
+import type { Institution, User as UserType, Course, StudentEnrollment, SmsConfig, TransportSaccoAccount, TransportSaccoTransaction, TransportSaccoSavingsCategory, SaccoRemittanceTier, SaccoRemittanceSettings, SaccoDailyRemittanceRecord, SaccoLoanSettings, SaccoLoanApplication, SaccoRoleLoanThreshold } from '../types';
 import { getStudentResolvedAdm, getStudentResolvedClass } from './his/RegisterPatientModal';
 import { TransportDisruptionAlert } from './TransportDisruptionAlert';
+import { TransportBulkSmsPanel } from './TransportBulkSmsPanel';
 import { SaccoMemberStatementModal } from './SaccoMemberStatementModal';
 import type { TransportDisruption } from './TransportDisruptionAlert';
 import { TransportBillingManager } from './TransportBillingManager';
@@ -137,9 +139,18 @@ interface LogisticsManagerProps {
     courses?: Course[];
     currentUser?: UserType;
     onUpdateInstitution?: (id: string, data: Partial<Institution>) => void;
+    smsConfig?: SmsConfig;
+    smsBalance?: number;
+    onSendSms?: (
+        recipient: string | string[],
+        message: string,
+        config?: SmsConfig,
+        units?: number,
+        institutionId?: string
+    ) => Promise<{ success: boolean; message: string; remainingBalance?: number; unitsDeducted?: number }>;
 }
 
-export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInstitution, users, courses: initialCourses = [], currentUser, onUpdateInstitution }) => {
+export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInstitution, users, courses: initialCourses = [], currentUser, onUpdateInstitution, smsConfig, smsBalance, onSendSms }) => {
     const { success: toastSuccess, error: toastError } = useToast();
     const activeUser = currentUser || apiService.getSession();
     const isSuperAdmin = activeUser?.role === 'super_admin' || 
@@ -154,7 +165,7 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
     const isSaccoSavings = currentInstitution.category === 'SACCO Savings' || currentInstitution.category === 'Transport SACCO & Savings' || currentInstitution.category?.toLowerCase().includes('savings');
     const isEduTransport = currentInstitution.category === 'Educational Transport' || currentInstitution.institutionType === 'Education' || currentInstitution.institutionType === 'Primary' || currentInstitution.institutionType === 'Secondary';
 
-    const [activeTab, setActiveTab] = useState<'manifest' | 'fleet' | 'vehicle_reg' | 'analytics' | 'epod' | 'shuttle' | 'sacco' | 'sacco_savings' | 'sacco_remittance' | 'sacco_loans' | 'sacco_settings' | 'sacco_driver_app' | 'trips' | 'alerts' | 'billing' | 'reports' | 'branding'>(
+    const [activeTab, setActiveTab] = useState<'manifest' | 'fleet' | 'vehicle_reg' | 'analytics' | 'epod' | 'shuttle' | 'sacco' | 'sacco_savings' | 'sacco_remittance' | 'sacco_loans' | 'sacco_settings' | 'sacco_driver_app' | 'trips' | 'alerts' | 'bulksms' | 'billing' | 'reports' | 'branding'>(
         isSaccoSavings ? 'sacco_savings' : isSACCO ? 'sacco' : isShuttle ? 'shuttle' : 'manifest'
     );
 
@@ -9615,6 +9626,7 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
         { id: 'trips', label: 'School Trips', subLabel: 'Academic Transit & Field Trips', icon: Calendar, show: isEduTransport },
         { id: 'analytics', label: isSACCO ? 'Dividend & Yield' : isShuttle ? 'Commute Data' : isEduTransport ? 'Commute Insights' : 'Route Science', subLabel: 'Performance & Revenue Data', icon: BarChart3, show: true },
         { id: 'alerts',  label: 'Disruption Alerts', subLabel: 'Delays & Route Issues', icon: Bell, show: isEduTransport },
+        { id: 'bulksms', label: 'Bulk SMS', subLabel: 'Parent Alerts & Broadcasts', icon: MessageSquare, show: isEduTransport },
         { id: 'billing', label: 'Transport Billing', subLabel: 'Fee Invoices & Commuter Fares', icon: Receipt, show: isEduTransport },
         { id: 'branding', label: 'Fleet & Transit Branding', subLabel: 'Letterhead, Logo & Footer', icon: Palette, show: true },
         { id: 'reports', label: 'Reports & Logs', subLabel: 'Exportable Audit Spreadsheets', icon: FileText, show: true },
@@ -9878,6 +9890,30 @@ export const LogisticsManager: React.FC<LogisticsManagerProps> = ({ currentInsti
                                 routes={busRoutes}
                                 users={users}
                                 institutionId={currentInstitution?.id}
+                            />
+                        )}
+                        {activeTab === 'bulksms' && isEduTransport && (
+                            <TransportBulkSmsPanel
+                                currentInstitution={currentInstitution}
+                                currentUser={currentUser}
+                                students={resolvedCommuterStudents.map(cs => {
+                                    const rawUser = users.find(u => u.id === cs.id);
+                                    const pref = studentCommutePrefs[cs.id];
+                                    const assignedVehicleId = (rawUser as any)?.vehicle_id || (rawUser as any)?.vehicleId || (rawUser as any)?.assignedVehicleId || rawUser?.metadata?.vehicleId || rawUser?.metadata?.assignedVehicleId || '';
+                                    return {
+                                        ...cs,
+                                        assignedRouteId: pref?.routeId && pref.routeId !== 'none' ? pref.routeId : cs.assignedRouteId,
+                                        assignedVehicleId: assignedVehicleId ? String(assignedVehicleId).trim() : '',
+                                        commutePreference: pref?.preference,
+                                        rawUser
+                                    };
+                                })}
+                                routes={busRoutes}
+                                vehicles={dbVehicles}
+                                enrollments={institutionEnrollments}
+                                smsConfig={smsConfig || (currentInstitution as any)?.smsConfig}
+                                smsBalance={smsBalance ?? currentInstitution?.smsBalance}
+                                onSendSms={onSendSms}
                             />
                         )}
                         {activeTab === 'billing' && isEduTransport && (

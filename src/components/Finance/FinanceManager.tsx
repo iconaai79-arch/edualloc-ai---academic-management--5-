@@ -76,6 +76,7 @@ import { SparklesIcon } from '../icons/SparklesIcon';
 import { DocumentTextIcon } from '../icons/DocumentTextIcon';
 import * as pdfService from '../../services/pdfService';
 import { PdfPreviewModal } from '../PdfPreviewModal';
+import { PdfViewer } from '../PdfViewer';
 import { SuspenseAccountResolverModal, UnmatchedTransaction } from './SuspenseAccountResolverModal';
 import { ExclamationTriangleIcon } from '../icons/ExclamationTriangleIcon';
 import { DigitalExamPermitManager } from './DigitalExamPermitManager';
@@ -8001,11 +8002,159 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         setPreviewIframeLoading(true);
     };
 
+    const isMobilePdfViewer = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
+        (window as any).Capacitor?.getPlatform() === 'android' ||
+        (window as any).Capacitor?.getPlatform() === 'ios';
+
+    const openPdfDataUriInNewTab = (sourceUrl: string, shouldPrint = false) => {
+        if (!sourceUrl) return;
+        let targetUrl = sourceUrl;
+        let createdBlobUrl = false;
+        if (sourceUrl.startsWith('data:') && (sourceUrl.includes(';base64,') || sourceUrl.startsWith('data:application/pdf'))) {
+            try {
+                const base64 = sourceUrl.includes(';base64,') ? sourceUrl.split(';base64,')[1] : sourceUrl.split(',')[1];
+                if (base64) {
+                    const binaryStr = atob(base64);
+                    const len = binaryStr.length;
+                    const bytes = new Uint8Array(len);
+                    for (let i = 0; i < len; i++) {
+                        bytes[i] = binaryStr.charCodeAt(i);
+                    }
+                    const blob = new Blob([bytes], { type: 'application/pdf' });
+                    targetUrl = URL.createObjectURL(blob);
+                    createdBlobUrl = true;
+                }
+            } catch (err) {
+                console.error('Failed to convert PDF data URI to blob URL:', err);
+            }
+        }
+        const win = window.open(targetUrl, '_blank');
+        if (win) {
+            win.focus();
+            if (shouldPrint) {
+                try {
+                    win.addEventListener('load', () => {
+                        try { win.print(); } catch (_) {}
+                    }, { once: true });
+                } catch (_) {}
+            }
+        }
+        if (createdBlobUrl) {
+            setTimeout(() => {
+                try { URL.revokeObjectURL(targetUrl); } catch (_) {}
+            }, 60_000);
+        }
+    };
+
     // Class Receipts Reprint State & Handler
     const [isClassReceiptReprintModalOpen, setIsClassReceiptReprintModalOpen] = useState(false);
     const [reprintSelectedClass, setReprintSelectedClass] = useState<string>('All');
     const [reprintSelectedStream, setReprintSelectedStream] = useState<string>('All');
+    const [reprintDatePreset, setReprintDatePreset] = useState<'all' | 'this_month' | 'last_month' | 'this_term' | 'custom'>('all');
+    const [reprintCustomStartDate, setReprintCustomStartDate] = useState<string>('');
+    const [reprintCustomEndDate, setReprintCustomEndDate] = useState<string>('');
     const [isReprintingClass, setIsReprintingClass] = useState(false);
+
+    const formatLocalYmd = (date: Date): string => {
+        const y = date.getFullYear();
+        const m = String(date.getMonth() + 1).padStart(2, '0');
+        const d = String(date.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+    };
+
+    const extractReceiptDateYmd = (rec: any): string => {
+        const raw = rec?.paymentDate || rec?.payment_date || rec?.date || rec?.createdAt || rec?.created_at || '';
+        if (!raw) return '';
+        if (raw instanceof Date && !isNaN(raw.getTime())) return formatLocalYmd(raw);
+        const str = String(raw).trim();
+        const isoMatch = str.match(/^(\d{4}-\d{2}-\d{2})/);
+        if (isoMatch) return isoMatch[1];
+        const parsed = new Date(str);
+        if (!isNaN(parsed.getTime())) return formatLocalYmd(parsed);
+        return '';
+    };
+
+    const reprintDateRange = useMemo((): { start: string; end: string; label: string; isInvalid: boolean } => {
+        const now = new Date();
+        const year = now.getFullYear();
+        const month = now.getMonth();
+        const todayYmd = formatLocalYmd(now);
+
+        if (reprintDatePreset === 'this_month') {
+            const start = formatLocalYmd(new Date(year, month, 1));
+            const end = formatLocalYmd(new Date(year, month + 1, 0));
+            return { start, end, label: `This Month (${start} to ${end})`, isInvalid: false };
+        }
+        if (reprintDatePreset === 'last_month') {
+            const start = formatLocalYmd(new Date(year, month - 1, 1));
+            const end = formatLocalYmd(new Date(year, month, 0));
+            return { start, end, label: `Last Month (${start} to ${end})`, isInvalid: false };
+        }
+        if (reprintDatePreset === 'this_term') {
+            const semesters = (props.semesters || []).filter(s => s && s.startDate && s.endDate);
+            const normDate = (d: string) => {
+                const m = String(d).trim().match(/^(\d{4}-\d{2}-\d{2})/);
+                if (m) return m[1];
+                const parsed = new Date(d);
+                return !isNaN(parsed.getTime()) ? formatLocalYmd(parsed) : '';
+            };
+            const matched =
+                semesters.find(s => s.status === 'active') ||
+                semesters.find(s => {
+                    const st = normDate(s.startDate);
+                    const en = normDate(s.endDate);
+                    return Boolean(st && en && todayYmd >= st && todayYmd <= en);
+                });
+            if (matched) {
+                const start = normDate(matched.startDate);
+                const end = normDate(matched.endDate);
+                if (start && end) {
+                    return { start, end, label: `${matched.name || 'This Term'} (${start} to ${end})`, isInvalid: false };
+                }
+            }
+            // Fallback calendar term (Jan-Apr, May-Aug, Sep-Dec)
+            const termIdx = month < 4 ? 0 : month < 8 ? 1 : 2;
+            const termStartMonth = termIdx * 4;
+            const start = formatLocalYmd(new Date(year, termStartMonth, 1));
+            const end = formatLocalYmd(new Date(year, termStartMonth + 4, 0));
+            return { start, end, label: `Term ${termIdx + 1} ${year} (${start} to ${end})`, isInvalid: false };
+        }
+        if (reprintDatePreset === 'custom') {
+            const start = reprintCustomStartDate.trim();
+            const end = reprintCustomEndDate.trim();
+            const isInvalid = Boolean(start && end && start > end);
+            const label = start && end
+                ? `${start} to ${end}`
+                : start
+                ? `From ${start}`
+                : end
+                ? `Up to ${end}`
+                : 'Custom Range (All Dates)';
+            return { start, end, label, isInvalid };
+        }
+        return { start: '', end: '', label: 'All Dates', isInvalid: false };
+    }, [reprintDatePreset, reprintCustomStartDate, reprintCustomEndDate, props.semesters]);
+
+    const reprintMatchingReceipts = useMemo(() => {
+        if (reprintDateRange.isInvalid) return [];
+        const studentPool = mergedStudents.length > 0 ? mergedStudents : (props.students || []);
+        return mappedReceipts.filter(rec => {
+            if (!rec.studentId) return false;
+            const student = studentPool.find(s => s.id === rec.studentId);
+            if (!student) return false;
+            const studentClass = studentClassGroup(student);
+            if (reprintSelectedClass !== 'All' && studentClass !== reprintSelectedClass) return false;
+            const studentStream = getStudentStream(student);
+            if (reprintSelectedStream !== 'All' && studentStream.toLowerCase() !== reprintSelectedStream.toLowerCase()) return false;
+            if (reprintDateRange.start || reprintDateRange.end) {
+                const recYmd = extractReceiptDateYmd(rec);
+                if (!recYmd) return false;
+                if (reprintDateRange.start && recYmd < reprintDateRange.start) return false;
+                if (reprintDateRange.end && recYmd > reprintDateRange.end) return false;
+            }
+            return true;
+        });
+    }, [mappedReceipts, mergedStudents, props.students, reprintSelectedClass, reprintSelectedStream, reprintDateRange]);
 
     const availableStreamsForReprint = useMemo(() => {
         const streamSet = new Set<string>();
@@ -8022,23 +8171,19 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
     }, [props.students, reprintSelectedClass, enrollments]);
 
     const handleReprintClassReceipts = async () => {
+        if (reprintDateRange.isInvalid) {
+            alert('Invalid custom date range: Start date cannot be after end date.');
+            return;
+        }
         setIsReprintingClass(true);
         setReprintProgressText('Preparing student records...');
         try {
-            const classFilteredReceipts = mappedReceipts.filter(rec => {
-                if (!rec.studentId) return false;
-                const student = mergedStudents.find(s => s.id === rec.studentId);
-                if (!student) return false;
-                const studentClass = studentClassGroup(student);
-                if (reprintSelectedClass !== 'All' && studentClass !== reprintSelectedClass) return false;
-                const studentStream = getStudentStream(student);
-                if (reprintSelectedStream !== 'All' && studentStream.toLowerCase() !== reprintSelectedStream.toLowerCase()) return false;
-                return true;
-            });
+            const classFilteredReceipts = reprintMatchingReceipts;
 
             if (classFilteredReceipts.length === 0) {
                 const classLabel = `${reprintSelectedClass === 'All' ? 'any class' : 'class ' + reprintSelectedClass}${reprintSelectedStream !== 'All' ? ` (${reprintSelectedStream} stream)` : ''}`;
-                alert(`No receipts found for ${classLabel}.`);
+                const dateLabel = reprintDatePreset !== 'all' ? ` for ${reprintDateRange.label}` : '';
+                alert(`No receipts found for ${classLabel}${dateLabel}.`);
                 return;
             }
 
@@ -8081,7 +8226,12 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
             });
 
             const streamSuffix = reprintSelectedStream !== 'All' ? `-${reprintSelectedStream.replace(/[^a-zA-Z0-9_-]/g, '_')}` : '';
-            const fileName = `Receipts-Class-${reprintSelectedClass.replace(/[^a-zA-Z0-9_-]/g, '_')}${streamSuffix}-${new Date().toISOString().split('T')[0]}.pdf`;
+            const dateSuffix = reprintDatePreset === 'all'
+                ? ''
+                : `-${reprintDatePreset === 'custom'
+                    ? `${reprintDateRange.start || 'start'}_to_${reprintDateRange.end || 'end'}`
+                    : reprintDatePreset}`;
+            const fileName = `Receipts-Class-${reprintSelectedClass.replace(/[^a-zA-Z0-9_-]/g, '_')}${streamSuffix}${dateSuffix}-${new Date().toISOString().split('T')[0]}.pdf`;
 
             const dataUri = await pdfService.generateCombinedReceiptsPdfDataUri(
                 receiptEntries,
@@ -8100,7 +8250,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                 dataUri,
                 title: `Class ${reprintSelectedClass}${reprintSelectedStream !== 'All' ? ` (${reprintSelectedStream})` : ''} Batch Receipts Preview`,
                 studentName: `Batch Bundle (${classFilteredReceipts.length} Receipts)`,
-                admNo: `Class: ${reprintSelectedClass}${reprintSelectedStream !== 'All' ? ` • Stream: ${reprintSelectedStream}` : ''}`,
+                admNo: `Class: ${reprintSelectedClass}${reprintSelectedStream !== 'All' ? ` • Stream: ${reprintSelectedStream}` : ''} • ${reprintDateRange.label}`,
                 fileName
             });
 
@@ -18506,22 +18656,75 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                 </div>
                             </div>
 
+                            <div>
+                                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2 uppercase tracking-wider">
+                                    Receipt Date Range:
+                                </label>
+                                <div className="flex flex-wrap gap-2">
+                                    {[
+                                        { id: 'all', label: 'All Dates' },
+                                        { id: 'this_month', label: 'This Month' },
+                                        { id: 'last_month', label: 'Last Month' },
+                                        { id: 'this_term', label: 'This Term' },
+                                        { id: 'custom', label: 'Custom Range' }
+                                    ].map(preset => (
+                                        <button
+                                            key={preset.id}
+                                            type="button"
+                                            onClick={() => setReprintDatePreset(preset.id as any)}
+                                            className={`px-3.5 py-2 rounded-xl text-[11px] font-black uppercase tracking-wider border transition-all cursor-pointer ${
+                                                reprintDatePreset === preset.id
+                                                    ? 'bg-purple-600 text-white border-purple-600 shadow-sm shadow-purple-500/20'
+                                                    : 'bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-purple-400'
+                                            }`}
+                                        >
+                                            {preset.label}
+                                        </button>
+                                    ))}
+                                </div>
+
+                                {reprintDatePreset === 'custom' && (
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+                                        <div>
+                                            <label className="block text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                                                From Date
+                                            </label>
+                                            <input
+                                                type="date"
+                                                value={reprintCustomStartDate}
+                                                onChange={(e) => setReprintCustomStartDate(e.target.value)}
+                                                className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl font-bold text-slate-900 dark:text-white text-xs outline-none focus:ring-2 focus:ring-purple-500"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                                                To Date
+                                            </label>
+                                            <input
+                                                type="date"
+                                                value={reprintCustomEndDate}
+                                                onChange={(e) => setReprintCustomEndDate(e.target.value)}
+                                                className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl font-bold text-slate-900 dark:text-white text-xs outline-none focus:ring-2 focus:ring-purple-500"
+                                            />
+                                        </div>
+                                    </div>
+                                )}
+
+                                {reprintDateRange.isInvalid && (
+                                    <p className="mt-2 text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                                        Start date cannot be after end date.
+                                    </p>
+                                )}
+                            </div>
+
                             <div className="p-4 bg-purple-50 dark:bg-purple-950/30 rounded-2xl border border-purple-100 dark:border-purple-900/40 text-xs text-purple-900 dark:text-purple-200 space-y-1">
                                 <p className="font-bold">Summary of Selection:</p>
                                 <p>• Class: <span className="font-black">{reprintSelectedClass}</span></p>
                                 {reprintSelectedStream !== 'All' && (
                                     <p>• Stream: <span className="font-black">{reprintSelectedStream}</span></p>
                                 )}
-                                <p>• Total Matching Receipts: <span className="font-black">
-                                    {mappedReceipts.filter(rec => {
-                                        if (!rec.studentId) return false;
-                                        const s = (mergedStudents.length > 0 ? mergedStudents : (props.students || [])).find(st => st.id === rec.studentId);
-                                        if (!s) return false;
-                                        const matchClass = reprintSelectedClass === 'All' || studentClassGroup(s) === reprintSelectedClass;
-                                        const matchStream = reprintSelectedStream === 'All' || getStudentStream(s).toLowerCase() === reprintSelectedStream.toLowerCase();
-                                        return matchClass && matchStream;
-                                    }).length}
-                                </span> receipts</p>
+                                <p>• Date Range: <span className="font-black">{reprintDateRange.label}</span></p>
+                                <p>• Total Matching Receipts: <span className="font-black">{reprintMatchingReceipts.length}</span> receipts</p>
                                 <p className="text-[10px] text-purple-700 dark:text-purple-300 italic pt-1">
                                     Includes official Copy Bookmark stamps & document bookmarks for each student record.
                                 </p>
@@ -18539,7 +18742,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                             <button
                                 type="button"
                                 onClick={handleReprintClassReceipts}
-                                disabled={isReprintingClass}
+                                disabled={isReprintingClass || reprintDateRange.isInvalid}
                                 className="px-6 py-2.5 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 transition-all shadow-lg shadow-purple-500/25 active:scale-95 cursor-pointer"
                             >
                                 {isReprintingClass ? (
@@ -19859,9 +20062,9 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
 
                         <div className="flex-1 overflow-y-auto p-6 bg-slate-950/60 flex justify-center">
                             {/* 80mm EPOS Receipt Frame */}
-                            <iframe
+                            <PdfViewer
                                 src={eposModalReceipt.dataUri}
-                                className="w-[340px] h-[500px] bg-white rounded-xl shadow-2xl border border-slate-200"
+                                className="w-[340px] h-[500px] shrink-0 bg-white rounded-xl shadow-2xl border border-slate-200"
                                 title="EPOS Receipt Preview"
                             />
                         </div>
@@ -19901,13 +20104,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                             </button>
                             <div className="flex items-center gap-3">
                                 <button
-                                    onClick={() => {
-                                        const win = window.open(eposModalReceipt.dataUri);
-                                        if (win) {
-                                            win.focus();
-                                            win.print();
-                                        }
-                                    }}
+                                    onClick={() => openPdfDataUriInNewTab(eposModalReceipt.dataUri, true)}
                                     className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black uppercase tracking-widest transition-all cursor-pointer shadow-lg shadow-emerald-600/30 active:scale-95 flex items-center gap-2"
                                 >
                                     <PrinterIcon className="w-4 h-4" />
@@ -19948,7 +20145,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                             </div>
                             <div className="flex items-center gap-2">
                                 <button
-                                    onClick={() => window.open(onScreenReceiptModal.dataUri, '_blank')}
+                                    onClick={() => openPdfDataUriInNewTab(onScreenReceiptModal.dataUri)}
                                     className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border border-slate-700"
                                     title="Open PDF in a new browser window"
                                 >
@@ -19964,13 +20161,13 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                         </div>
 
                         <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-950/70 flex justify-center items-center relative min-h-[500px]">
-                            {previewIframeLoading && (
+                            {previewIframeLoading && !isMobilePdfViewer && (
                                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-900/90 z-10 backdrop-blur-sm gap-3">
                                     <div className="w-8 h-8 border-3 border-indigo-500 border-t-transparent rounded-full animate-spin" />
                                     <p className="text-xs font-bold text-slate-300">Rendering PDF Document Preview...</p>
                                 </div>
                             )}
-                            <iframe
+                            <PdfViewer
                                 src={onScreenReceiptModal.dataUri}
                                 className="w-full h-[650px] bg-white rounded-2xl shadow-2xl border border-slate-700"
                                 title="On-Screen Receipt Preview"
@@ -20010,12 +20207,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                             </div>
                             <div className="flex items-center gap-3">
                                 <button
-                                    onClick={() => {
-                                        const win = window.open(onScreenReceiptModal.dataUri);
-                                        if (win) {
-                                            win.focus();
-                                        }
-                                    }}
+                                    onClick={() => openPdfDataUriInNewTab(onScreenReceiptModal.dataUri, true)}
                                     className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black uppercase tracking-widest transition-all cursor-pointer shadow-lg shadow-emerald-600/30 active:scale-95 flex items-center gap-2"
                                 >
                                     <PrinterIcon className="w-4 h-4" />

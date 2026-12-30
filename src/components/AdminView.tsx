@@ -3236,6 +3236,9 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                         courses={props.courses || []}
                         currentUser={props.currentUser}
                         onUpdateInstitution={props.onUpdateInstitution}
+                        smsConfig={props.smsConfig}
+                        smsBalance={props.currentInstitution?.smsBalance}
+                        onSendSms={props.onSendSms}
                     />
                 )}
                 {activeTab === 'dashboard' && !isCoop && !isFinancialSacco && !isDS && !isBC && !isAutoMarket && !isCampaign && !isLaw && !isInvoicing && !isLogistics && activeScope !== 'ds' && activeScope !== 'bc' && (
@@ -5026,6 +5029,9 @@ export const AdminView: React.FC<AdminViewProps> = (props) => {
                         courses={props.courses || []}
                         currentUser={props.currentUser}
                         onUpdateInstitution={props.onUpdateInstitution}
+                        smsConfig={props.smsConfig}
+                        smsBalance={props.currentInstitution?.smsBalance}
+                        onSendSms={props.onSendSms}
                     />
                 )}
                 {activeTab === 'fiscal_guard' && (
