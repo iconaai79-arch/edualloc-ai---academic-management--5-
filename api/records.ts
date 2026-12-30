@@ -14192,21 +14192,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                         });
                     }
 
-                    if (moduleName === 'books' || targetDbTable === 'books') {
-                        if (['grade', 'pdf_url', 'pdfUrl', 'metadata'].includes(offendingCol)) {
-                            try {
-                                const pool = await getPgPool();
-                                if (pool) {
-                                    _bookColsEnsured = false;
-                                    await executeWithTimeout(
-                                        ensureBookColumnsPg(pool).then(() => pool.query(`NOTIFY pgrst, 'reload schema';`)),
-                                        2500
-                                    ).catch(() => {});
-                                }
-                            } catch (_) {}
-                        }
-                    }
-
                     if (moduleName === 'institutions' || targetDbTable === 'institutions') {
                         if (message.includes('email')) {
                             return res.status(400).json({
