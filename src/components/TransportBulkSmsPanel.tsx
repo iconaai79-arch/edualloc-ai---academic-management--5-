@@ -68,6 +68,8 @@ export interface TransportBulkSmsPanelProps {
     enrollments?: StudentEnrollment[];
     smsConfig?: SmsConfig;
     smsBalance?: number;
+    classFilterLabel?: string;
+    allClassesLabel?: string;
     onSendSms?: (
         recipient: string | string[],
         message: string,
@@ -163,6 +165,8 @@ export const TransportBulkSmsPanel: React.FC<TransportBulkSmsPanelProps> = ({
     enrollments = [],
     smsConfig,
     smsBalance: smsBalanceProp,
+    classFilterLabel = 'Class',
+    allClassesLabel = 'All Classes',
     onSendSms
 }) => {
     const { success: toastSuccess, error: toastError } = useToast();
@@ -726,7 +730,7 @@ export const TransportBulkSmsPanel: React.FC<TransportBulkSmsPanelProps> = ({
                             { id: 'transport', label: 'All Commuters' },
                             { id: 'route', label: 'By Route' },
                             { id: 'vehicle', label: 'By Bus' },
-                            { id: 'class', label: 'By Class' },
+                            { id: 'class', label: `By ${classFilterLabel}` },
                             { id: 'all', label: 'All Students' }
                         ].map(mode => (
                             <button
@@ -780,7 +784,7 @@ export const TransportBulkSmsPanel: React.FC<TransportBulkSmsPanelProps> = ({
                                 onChange={e => setSelectedClass(e.target.value)}
                                 className="sm:col-span-2 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold outline-none focus:border-indigo-500 dark:text-white"
                             >
-                                <option value="all">All Classes</option>
+                                <option value="all">{allClassesLabel}</option>
                                 {classOptions.map(c => (
                                     <option key={c} value={c}>{c}</option>
                                 ))}

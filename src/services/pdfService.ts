@@ -105,39 +105,133 @@ const loadImage = (url: string | null | undefined, timeoutMs: number = 7000): Pr
                     } catch (_) { }
                 }
 
-                if (!isDataOrBlob) {
-                    const fallbackImg = new Image();
-                    fallbackImg.onload = () => {
-                        if (!settled) {
-                            settled = true;
-                            clearTimeout(timer);
-                            try {
-                                pdfImageCache.set(safeUrl, fallbackImg);
-                            } catch (e) { }
-                            resolve(fallbackImg);
-                        }
-                    };
-                    fallbackImg.onerror = () => {
-                        if (!settled) {
-                            settled = true;
-                            clearTimeout(timer);
-                            try { pdfImageFailCache.set(safeUrl, Date.now()); } catch (e) { }
-                            console.warn("PDF Service: Failed to load asset image. Proceeding without it.", safeUrl.slice(0, 100));
-                            resolve(null);
-                        }
-                    };
-                    fallbackImg.src = safeUrl;
-                } else {
-                    settled = true;
-                    clearTimeout(timer);
-                    try { pdfImageFailCache.set(safeUrl, Date.now()); } catch (e) { }
-                    console.warn("PDF Service: Failed to load asset image. Proceeding without it.", safeUrl.slice(0, 100));
-                    resolve(null);
-                }
+                // Do NOT retry cross-origin images without CORS: a tainted HTMLImageElement cannot be read by jsPDF's canvas encoder
+                settled = true;
+                clearTimeout(timer);
+                try { pdfImageFailCache.set(safeUrl, Date.now()); } catch (e) { }
+                console.warn("PDF Service: Failed to load asset image (CORS or unreachable). Proceeding without it.", safeUrl.slice(0, 100));
+                resolve(null);
             }
         };
         img.src = safeUrl;
     });
+};
+
+// Tracks image sources that failed jsPDF embedding (e.g. corrupt/tainted) so batch PDFs skip them immediately
+const pdfBadImageEmbedCache = new Set<string>();
+
+const detectPdfImageFormat = (src: string | undefined, preferred: 'PNG' | 'JPEG' | 'WEBP' = 'PNG'): 'PNG' | 'JPEG' | 'WEBP' => {
+    const s = (src || '').toLowerCase();
+    if (s.startsWith('data:image/jpeg') || s.startsWith('data:image/jpg') || /\.jpe?g(\?|#|$)/.test(s)) return 'JPEG';
+    if (s.startsWith('data:image/webp') || /\.webp(\?|#|$)/.test(s)) return 'WEBP';
+    if (s.startsWith('data:image/png') || /\.png(\?|#|$)/.test(s)) return 'PNG';
+    return preferred;
+};
+
+const safeAddImageToDoc = (
+    doc: any,
+    imgOrData: HTMLImageElement | string | null | undefined,
+    preferredFormat: 'PNG' | 'JPEG' | 'WEBP',
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    alias?: string,
+    compression?: string
+): boolean => {
+    if (!imgOrData || !w || !h || w <= 0 || h <= 0) return false;
+
+    const srcKey = typeof imgOrData === 'string' ? imgOrData : (imgOrData.currentSrc || imgOrData.src || '');
+    if (srcKey && pdfBadImageEmbedCache.has(srcKey)) return false;
+
+    const isImgEl = typeof imgOrData !== 'string';
+    if (isImgEl) {
+        const natW = imgOrData.naturalWidth || imgOrData.width || 0;
+        const natH = imgOrData.naturalHeight || imgOrData.height || 0;
+        if (natW <= 0 || natH <= 0) return false;
+    }
+
+    // Never pass raw SVG data URIs directly to jsPDF's PNG/JPEG parser
+    if (typeof imgOrData === 'string' && /^data:image\/svg\+xml/i.test(imgOrData)) {
+        return false;
+    }
+
+    // For HTMLImageElement, prefer rasterizing via offscreen canvas when possible to guarantee valid PNG/JPEG bytes
+    let payload: any = imgOrData;
+    let format: 'PNG' | 'JPEG' | 'WEBP' = detectPdfImageFormat(srcKey, preferredFormat);
+
+    if (isImgEl) {
+        const isSvgEl = /^data:image\/svg\+xml/i.test(srcKey) || /\.svg(\?|#|$)/i.test(srcKey);
+        const isDataOrBlob = srcKey.startsWith('data:') || srcKey.startsWith('blob:');
+        if (isSvgEl || (!isDataOrBlob && !imgOrData.crossOrigin) || format === 'WEBP') {
+            try {
+                const canvas = document.createElement('canvas');
+                canvas.width = imgOrData.naturalWidth || imgOrData.width;
+                canvas.height = imgOrData.naturalHeight || imgOrData.height;
+                const ctx = canvas.getContext('2d');
+                if (ctx && canvas.width > 0 && canvas.height > 0) {
+                    ctx.drawImage(imgOrData, 0, 0);
+                    // Throws SecurityError if image is cross-origin tainted
+                    const pngData = canvas.toDataURL('image/png');
+                    if (pngData && pngData.startsWith('data:image/png;base64,') && pngData.length > 64) {
+                        payload = pngData;
+                        format = 'PNG';
+                    } else {
+                        if (srcKey) pdfBadImageEmbedCache.add(srcKey);
+                        return false;
+                    }
+                }
+            } catch (_) {
+                // Cross-origin tainted canvas or SVG raster failure — skip silently without crashing PDF generation
+                if (srcKey) pdfBadImageEmbedCache.add(srcKey);
+                return false;
+            }
+        }
+    }
+
+    const attempts: Array<'PNG' | 'JPEG' | 'WEBP'> = [format];
+    if (format !== 'PNG') attempts.push('PNG');
+    if (format !== 'JPEG') attempts.push('JPEG');
+
+    for (const fmt of attempts) {
+        try {
+            if (alias !== undefined || compression !== undefined) {
+                doc.addImage(payload, fmt, x, y, w, h, alias, compression);
+            } else {
+                doc.addImage(payload, fmt, x, y, w, h);
+            }
+            return true;
+        } catch (_) {
+            // Try fallback format or canvas re-encode below
+        }
+    }
+
+    // Final recovery: rasterize HTMLImageElement onto a fresh canvas as valid PNG
+    if (isImgEl) {
+        try {
+            const canvas = document.createElement('canvas');
+            canvas.width = imgOrData.naturalWidth || imgOrData.width;
+            canvas.height = imgOrData.naturalHeight || imgOrData.height;
+            const ctx = canvas.getContext('2d');
+            if (ctx && canvas.width > 0 && canvas.height > 0) {
+                ctx.drawImage(imgOrData, 0, 0);
+                const pngData = canvas.toDataURL('image/png');
+                if (pngData && pngData.startsWith('data:image/png;base64,') && pngData.length > 64) {
+                    if (alias !== undefined || compression !== undefined) {
+                        doc.addImage(pngData, 'PNG', x, y, w, h, alias, compression);
+                    } else {
+                        doc.addImage(pngData, 'PNG', x, y, w, h);
+                    }
+                    return true;
+                }
+            }
+        } catch (finalErr) {
+            console.warn('[pdfService] Skipping unreadable/corrupt image in PDF:', srcKey.slice(0, 100), finalErr);
+        }
+    }
+
+    if (srcKey) pdfBadImageEmbedCache.add(srcKey);
+    return false;
 };
 
 const setupPdfHeader = (doc: any, headerImg: HTMLImageElement | null) => {
@@ -153,10 +247,10 @@ const setupPdfHeader = (doc: any, headerImg: HTMLImageElement | null) => {
             const finalHeight = maxHeight;
             const finalWidth = (headerImg.width * finalHeight) / headerImg.height;
             const xPos = (pageWidth - finalWidth) / 2;
-            doc.addImage(headerImg, 'JPEG', xPos, startY, finalWidth, finalHeight);
+            safeAddImageToDoc(doc, headerImg, 'JPEG', xPos, startY, finalWidth, finalHeight);
             startY += finalHeight + 5;
         } else {
-            doc.addImage(headerImg, 'JPEG', margin, startY, imgWidth, imgHeight);
+            safeAddImageToDoc(doc, headerImg, 'JPEG', margin, startY, imgWidth, imgHeight);
             startY += imgHeight + 5;
         }
     } else {
@@ -197,7 +291,7 @@ const setupPdfFooter = (doc: any, footerImg: HTMLImageElement | null, footerText
             }
             const xPos = (pageWidth - finalWidth) / 2;
             const yPos = pageHeight - finalHeight - footerMargin;
-            doc.addImage(footerImg, 'PNG', xPos, yPos, finalWidth, finalHeight);
+            safeAddImageToDoc(doc, footerImg, 'PNG', xPos, yPos, finalWidth, finalHeight);
         }
 
         const copyrightText = footerText || "EduAi Automation - Secure Document";
@@ -234,22 +328,8 @@ const createPdfWithLetterhead = (
         }
         const xPos = (pageWidth - finalWidth) / 2;
 
-        let format = 'JPEG';
-        if (headerImg.src) {
-            const srcLower = headerImg.src.toLowerCase();
-            if (srcLower.includes('png') || srcLower.startsWith('data:image/png')) format = 'PNG';
-            else if (srcLower.includes('webp') || srcLower.startsWith('data:image/webp')) format = 'WEBP';
-        }
-
-        try {
-            doc.addImage(headerImg, format, xPos, 15, finalWidth, finalHeight);
-        } catch (e) {
-            try {
-                doc.addImage(headerImg, 'PNG', xPos, 15, finalWidth, finalHeight);
-            } catch (e2) {
-                console.warn("[pdfService] Failed to draw headerImg on PDF:", e2);
-            }
-        }
+        const format = detectPdfImageFormat(headerImg.src, 'JPEG');
+        safeAddImageToDoc(doc, headerImg, format, xPos, 15, finalWidth, finalHeight);
 
         const lineY = 15 + finalHeight + 5;
         doc.setDrawColor(180, 180, 180);
@@ -271,7 +351,7 @@ const createPdfWithLetterhead = (
     if (logoImg) {
         const logoWidth = 25;
         const logoHeight = (logoImg.height * logoWidth) / logoImg.width;
-        doc.addImage(logoImg, 'PNG', margin, margin, logoWidth, logoHeight);
+        safeAddImageToDoc(doc, logoImg, 'PNG', margin, margin, logoWidth, logoHeight);
     }
 
     // Draw Organization Details
@@ -400,8 +480,8 @@ export const drawPdfStampImage = (
         }
         const drawX = centerX - drawW / 2;
         const drawY = centerY - drawH / 2;
-        const format = stampImg.src?.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG';
-        doc.addImage(stampImg, format, drawX, drawY, drawW, drawH);
+        const format = detectPdfImageFormat(stampImg.src, 'PNG');
+        safeAddImageToDoc(doc, stampImg, format, drawX, drawY, drawW, drawH);
     } catch (err) {
         console.warn('[pdfService] Failed to draw stamp image in PDF:', err);
     }
@@ -909,7 +989,7 @@ const renderReceiptPageOnDoc = (
         const stampWidth = 26;
         const stampHeight = (stampImg.height * stampWidth) / stampImg.width;
         // Draw centered on the line Y
-        doc.addImage(stampImg, 'PNG', margin + 12, sigBaseY - 14, stampWidth, stampHeight);
+        safeAddImageToDoc(doc, stampImg, 'PNG', margin + 12, sigBaseY - 14, stampWidth, stampHeight);
     }
 
     doc.setDrawColor(148, 163, 184); // Slate-400
@@ -2548,8 +2628,9 @@ const buildFinanceEposThermalReceiptDoc = async (
     if (logoImg) {
         const logoWidth = 18;
         const logoHeight = (logoImg.height * logoWidth) / logoImg.width;
-        doc.addImage(logoImg, 'PNG', (pageWidth - logoWidth) / 2, yPos, logoWidth, logoHeight, 'epos-logo', 'FAST');
-        yPos += logoHeight + 4;
+        if (safeAddImageToDoc(doc, logoImg, 'PNG', (pageWidth - logoWidth) / 2, yPos, logoWidth, logoHeight, 'epos-logo', 'FAST')) {
+            yPos += logoHeight + 4;
+        }
     }
 
     doc.setFontSize(10);
@@ -2763,8 +2844,9 @@ const buildFinanceEposThermalReceiptDoc = async (
 
             const qrSize = 22;
             const qrX = (pageWidth - qrSize) / 2;
-            doc.addImage(qrDataUri, 'PNG', qrX, yPos, qrSize, qrSize, undefined, 'FAST');
-            yPos += qrSize + 3;
+            if (safeAddImageToDoc(doc, qrDataUri, 'PNG', qrX, yPos, qrSize, qrSize, undefined, 'FAST')) {
+                yPos += qrSize + 3;
+            }
         } catch (err) {
             console.warn("Could not embed QR code for parent portal:", err);
         }
