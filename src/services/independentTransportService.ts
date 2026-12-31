@@ -83,11 +83,39 @@ export interface IndependentBill {
     status: 'unpaid' | 'partial' | 'paid' | 'waived';
     paymentMethod?: string | null;
     paymentReference?: string | null;
+    notes?: string | null;
     paidAt?: string | null;
     studentName?: string;
     schoolName?: string;
+    parentName?: string;
     parentPhone?: string;
+    gradeOrClass?: string | null;
     routeId?: string;
+    createdAt?: string;
+}
+
+export interface IndependentPayment {
+    id: string;
+    operatorId: string;
+    subscriptionId: string;
+    billId?: string | null;
+    receiptNumber: string;
+    amount: number;
+    paymentMethod: string;
+    paymentReference?: string | null;
+    notes?: string | null;
+    paidAt: string;
+    postedBy?: string | null;
+    status: 'posted' | 'reversed';
+    reversalReason?: string | null;
+    reversedAt?: string | null;
+    studentName?: string;
+    schoolName?: string;
+    parentName?: string;
+    parentPhone?: string;
+    gradeOrClass?: string | null;
+    routeId?: string;
+    periodLabel?: string | null;
     createdAt?: string;
 }
 
@@ -216,11 +244,39 @@ const mapBill = (r: any): IndependentBill => ({
     status: r.status || 'unpaid',
     paymentMethod: r.payment_method,
     paymentReference: r.payment_reference,
+    notes: r.notes,
     paidAt: r.paid_at,
     studentName: r.student_name,
     schoolName: r.school_name,
+    parentName: r.parent_name,
     parentPhone: r.parent_phone,
+    gradeOrClass: r.grade_or_class,
     routeId: r.route_id,
+    createdAt: r.created_at,
+});
+
+const mapPayment = (r: any): IndependentPayment => ({
+    id: r.id,
+    operatorId: r.operator_id,
+    subscriptionId: r.subscription_id,
+    billId: r.bill_id,
+    receiptNumber: r.receipt_number,
+    amount: Number(r.amount || 0),
+    paymentMethod: r.payment_method || 'mpesa',
+    paymentReference: r.payment_reference,
+    notes: r.notes,
+    paidAt: r.paid_at || r.created_at,
+    postedBy: r.posted_by,
+    status: r.status || 'posted',
+    reversalReason: r.reversal_reason,
+    reversedAt: r.reversed_at,
+    studentName: r.student_name,
+    schoolName: r.school_name,
+    parentName: r.parent_name,
+    parentPhone: r.parent_phone,
+    gradeOrClass: r.grade_or_class,
+    routeId: r.route_id,
+    periodLabel: r.period_label,
     createdAt: r.created_at,
 });
 
@@ -285,6 +341,7 @@ export const independentTransportService = {
             routes: (data.routes || []).map(mapRoute) as IndependentRoute[],
             subscriptions: (data.subscriptions || []).map(mapSub) as IndependentSubscription[],
             bills: (data.bills || []).map(mapBill) as IndependentBill[],
+            payments: (data.payments || []).map(mapPayment) as IndependentPayment[],
             drivers: (data.drivers || []).map(mapDriver) as IndependentDriver[],
             expenses: (data.expenses || []).map(mapExpense) as IndependentExpense[],
         };
@@ -364,9 +421,54 @@ export const independentTransportService = {
         return data.createdCount || 0;
     },
 
-    async recordBillPayment(input: { id: string; operatorId: string; amountPaid: number; paymentMethod?: string; paymentReference?: string }): Promise<IndependentBill> {
+    async saveBill(input: {
+        id?: string;
+        operatorId: string;
+        subscriptionId: string;
+        periodLabel: string;
+        amount: number;
+        notes?: string;
+        status?: 'unpaid' | 'waived';
+    }): Promise<IndependentBill> {
+        const data = await callTransportApi<any>('bill_save', { method: 'POST', body: input });
+        return mapBill(data.bill);
+    },
+
+    async setBillStatus(id: string, operatorId: string, status: 'waived' | 'unpaid'): Promise<IndependentBill> {
+        const data = await callTransportApi<any>('bill_status', { method: 'POST', body: { id, operatorId, status } });
+        return mapBill(data.bill);
+    },
+
+    async deleteBill(id: string, operatorId: string): Promise<void> {
+        await callTransportApi('bill_delete', { method: 'POST', body: { id, operatorId } });
+    },
+
+    async recordBillPayment(input: { id: string; operatorId: string; amountPaid: number; paymentMethod?: string; paymentReference?: string; notes?: string; paidAt?: string; postedBy?: string }): Promise<IndependentBill> {
         const data = await callTransportApi<any>('bill_record_payment', { method: 'POST', body: input });
         return mapBill(data.bill);
+    },
+
+    async postPayment(input: {
+        operatorId: string;
+        subscriptionId: string;
+        billId?: string;
+        amount: number;
+        paymentMethod?: string;
+        paymentReference?: string;
+        notes?: string;
+        paidAt?: string;
+        postedBy?: string;
+    }): Promise<{ receiptNumber: string; payments: IndependentPayment[] }> {
+        const data = await callTransportApi<any>('payment_post', { method: 'POST', body: input });
+        return {
+            receiptNumber: data.receiptNumber,
+            payments: (data.payments || []).map(mapPayment),
+        };
+    },
+
+    async reversePayment(id: string, operatorId: string, reason: string): Promise<IndependentPayment> {
+        const data = await callTransportApi<any>('payment_reverse', { method: 'POST', body: { id, operatorId, reason } });
+        return mapPayment(data.payment);
     },
 
     async getTripsToday(operatorId: string, routeId?: string): Promise<IndependentTripLog[]> {

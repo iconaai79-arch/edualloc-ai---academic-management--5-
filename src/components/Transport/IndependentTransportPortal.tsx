@@ -5,6 +5,7 @@ import {
     Pencil, Plus, Printer, QrCode, Receipt, RefreshCw, School, Settings, Trash2, UserCheck, Users, X
 } from 'lucide-react';
 import { IndependentStudentsImportModal } from './IndependentStudentsImportModal';
+import { IndependentBillingPanel } from './IndependentBillingPanel';
 import { TransportBulkSmsPanel } from '../TransportBulkSmsPanel';
 import {
     independentTransportService,
@@ -13,6 +14,7 @@ import {
     type IndependentExpense,
     type IndependentExpenseCategory,
     type IndependentOperator,
+    type IndependentPayment,
     type IndependentRoute,
     type IndependentSubscription,
     type IndependentTripLog,
@@ -74,6 +76,7 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
     const [routes, setRoutes] = useState<IndependentRoute[]>([]);
     const [subscriptions, setSubscriptions] = useState<IndependentSubscription[]>([]);
     const [bills, setBills] = useState<IndependentBill[]>([]);
+    const [payments, setPayments] = useState<IndependentPayment[]>([]);
     const [expenses, setExpenses] = useState<IndependentExpense[]>([]);
     const [trips, setTrips] = useState<IndependentTripLog[]>([]);
     const [loading, setLoading] = useState(true);
@@ -202,6 +205,7 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
             setRoutes(data.routes);
             setSubscriptions(data.subscriptions);
             setBills(data.bills);
+            setPayments(data.payments || []);
             setExpenses(data.expenses || []);
             if (data.operator) {
                 setOpBusinessName(data.operator.businessName);
@@ -1429,54 +1433,18 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
 
                     {/* ── BILLING & COLLECTIONS ── */}
                     {tab === 'billing' && (
-                        <div className="space-y-4">
-                            <div className="bg-white dark:bg-slate-900 p-4 rounded-3xl border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                                <div className="flex items-center gap-2">
-                                    <input value={billPeriod} onChange={e => setBillPeriod(e.target.value)} placeholder="Period (e.g. 2027-01)" className="px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold" />
-                                    <button disabled={generatingBills} onClick={handleGenerateBills} className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black uppercase disabled:opacity-50">
-                                        {generatingBills ? 'Generating...' : 'Generate Bills'}
-                                    </button>
-                                </div>
-                                <div className="flex items-center gap-4 text-xs font-black">
-                                    <span className="text-emerald-600">Collected: {fmt(totalCollected)}</span>
-                                    <span className="text-rose-600">Outstanding: {fmt(unpaidBalance)}</span>
-                                </div>
-                            </div>
-                            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
-                                <table className="w-full text-left">
-                                    <thead className="bg-slate-50 dark:bg-slate-950/50 border-b border-slate-100 dark:border-slate-800">
-                                        <tr>
-                                            <th className="px-5 py-3 text-[10px] font-black uppercase text-slate-400">Student</th>
-                                            <th className="px-5 py-3 text-[10px] font-black uppercase text-slate-400">Period</th>
-                                            <th className="px-5 py-3 text-[10px] font-black uppercase text-slate-400 text-right">Amount</th>
-                                            <th className="px-5 py-3 text-[10px] font-black uppercase text-slate-400 text-right">Paid</th>
-                                            <th className="px-5 py-3 text-[10px] font-black uppercase text-slate-400 text-center">Status</th>
-                                            <th className="px-5 py-3 text-[10px] font-black uppercase text-slate-400 text-right">Actions</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                                        {bills.map(b => (
-                                            <tr key={b.id}>
-                                                <td className="px-5 py-3 text-xs font-black text-slate-900 dark:text-white">{b.studentName || 'Student'}<div className="text-[10px] font-normal text-slate-400">{b.schoolName}</div></td>
-                                                <td className="px-5 py-3 text-xs font-bold text-slate-600 dark:text-slate-300">{b.periodLabel}</td>
-                                                <td className="px-5 py-3 text-xs text-right font-bold">{fmt(b.amount)}</td>
-                                                <td className="px-5 py-3 text-xs text-right font-black text-emerald-600">{fmt(b.amountPaid)}</td>
-                                                <td className="px-5 py-3 text-center"><span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${b.status === 'paid' ? 'bg-emerald-50 text-emerald-700' : b.status === 'partial' ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-700'}`}>{b.status}</span></td>
-                                                <td className="px-5 py-3 text-right">
-                                                    {b.status !== 'paid' && (
-                                                        <div className="flex justify-end gap-1.5">
-                                                            <button onClick={() => { setPayBill(b); setPayAmt(String(Math.max(0, b.amount - b.amountPaid))); }} className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[9px] font-black uppercase">Record Pay</button>
-                                                            <button onClick={() => sendFeeReminder(b)} className="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 text-[9px] font-black uppercase">Remind</button>
-                                                        </div>
-                                                    )}
-                                                </td>
-                                            </tr>
-                                        ))}
-                                        {bills.length === 0 && <tr><td colSpan={6} className="px-5 py-12 text-center text-xs font-bold text-slate-400">No bills generated yet.</td></tr>}
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
+                        <IndependentBillingPanel
+                            operator={operator}
+                            routes={routes}
+                            subscriptions={subscriptions}
+                            bills={bills}
+                            payments={payments}
+                            currentUserName={currentUser.name || operator.ownerName || operator.businessName}
+                            smsInstitutionId={currentUser.institutionId || 'SYSTEM'}
+                            onReload={loadAll}
+                            onFlash={flash}
+                            onSendFeeReminder={sendFeeReminder}
+                        />
                     )}
 
                     {/* ── OPERATING EXPENSES ── */}

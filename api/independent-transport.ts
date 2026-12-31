@@ -127,7 +127,28 @@ const ensureTables = async (pool: any) => {
             status VARCHAR(20) NOT NULL DEFAULT 'unpaid',
             payment_method VARCHAR(25),
             payment_reference VARCHAR(120),
+            notes TEXT,
             paid_at TIMESTAMPTZ,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+
+        ALTER TABLE public.independent_transport_bills ADD COLUMN IF NOT EXISTS notes TEXT;
+
+        CREATE TABLE IF NOT EXISTS public.independent_transport_payments (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            operator_id UUID NOT NULL REFERENCES public.independent_transport_operators(id) ON DELETE CASCADE,
+            subscription_id UUID NOT NULL REFERENCES public.independent_transport_subscriptions(id) ON DELETE CASCADE,
+            bill_id UUID REFERENCES public.independent_transport_bills(id) ON DELETE SET NULL,
+            receipt_number VARCHAR(40) NOT NULL,
+            amount NUMERIC(12, 2) NOT NULL,
+            payment_method VARCHAR(25) NOT NULL DEFAULT 'mpesa',
+            payment_reference VARCHAR(120),
+            notes TEXT,
+            paid_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            posted_by VARCHAR(160),
+            status VARCHAR(20) NOT NULL DEFAULT 'posted',
+            reversal_reason TEXT,
+            reversed_at TIMESTAMPTZ,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
 
@@ -243,19 +264,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             if (!userId) return res.status(400).json({ error: 'userId is required.' });
             const opRes = await pool.query(`SELECT * FROM public.independent_transport_operators WHERE owner_user_id = $1 LIMIT 1`, [userId]);
             const operator = opRes.rows[0] || null;
-            if (!operator) return res.status(200).json({ operator: null, vehicles: [], routes: [], subscriptions: [], bills: [], drivers: [], expenses: [] });
+            if (!operator) return res.status(200).json({ operator: null, vehicles: [], routes: [], subscriptions: [], bills: [], payments: [], drivers: [], expenses: [] });
 
-            const [vehRes, rtRes, subRes, billRes, drvRes, expRes] = await Promise.all([
+            const [vehRes, rtRes, subRes, billRes, payRes, drvRes, expRes] = await Promise.all([
                 pool.query(`SELECT * FROM public.independent_transport_vehicles WHERE operator_id = $1 ORDER BY created_at DESC`, [operator.id]),
                 pool.query(`SELECT * FROM public.independent_transport_routes WHERE operator_id = $1 ORDER BY created_at DESC`, [operator.id]),
                 pool.query(`SELECT * FROM public.independent_transport_subscriptions WHERE operator_id = $1 ORDER BY route_id, stop_order ASC, student_name ASC`, [operator.id]),
                 pool.query(`
-                    SELECT b.*, s.student_name, s.school_name, s.parent_phone, s.route_id
+                    SELECT b.*, s.student_name, s.school_name, s.parent_name, s.parent_phone, s.grade_or_class, s.route_id
                       FROM public.independent_transport_bills b
                       JOIN public.independent_transport_subscriptions s ON s.id = b.subscription_id
                      WHERE b.operator_id = $1
                      ORDER BY b.created_at DESC
-                     LIMIT 300
+                     LIMIT 600
+                `, [operator.id]),
+                pool.query(`
+                    SELECT p.*, s.student_name, s.school_name, s.parent_name, s.parent_phone, s.grade_or_class, s.route_id, b.period_label
+                      FROM public.independent_transport_payments p
+                      JOIN public.independent_transport_subscriptions s ON s.id = p.subscription_id
+                      LEFT JOIN public.independent_transport_bills b ON b.id = p.bill_id
+                     WHERE p.operator_id = $1
+                     ORDER BY p.paid_at DESC, p.created_at DESC
+                     LIMIT 400
                 `, [operator.id]),
                 pool.query(`SELECT * FROM public.independent_transport_drivers WHERE operator_id = $1 ORDER BY created_at DESC`, [operator.id]),
                 pool.query(`SELECT * FROM public.independent_transport_expenses WHERE operator_id = $1 ORDER BY expense_date DESC, created_at DESC LIMIT 400`, [operator.id]),
@@ -267,6 +297,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 routes: rtRes.rows,
                 subscriptions: subRes.rows,
                 bills: billRes.rows,
+                payments: payRes.rows,
                 drivers: drvRes.rows,
                 expenses: expRes.rows,
             });
@@ -667,28 +698,317 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             return res.status(200).json({ createdCount });
         }
 
-        if (action === 'bill_record_payment' && req.method === 'POST') {
-            const { id, operatorId, amountPaid, paymentMethod = 'mpesa', paymentReference } = req.body || {};
-            if (!id || !operatorId) return res.status(400).json({ error: 'id and operatorId are required.' });
-            const cur = await pool.query(`SELECT * FROM public.independent_transport_bills WHERE id=$1 AND operator_id=$2 LIMIT 1`, [id, operatorId]);
-            const bill = cur.rows[0];
-            if (!bill) return res.status(404).json({ error: 'Bill not found.' });
-            const newPaid = round2(Math.min(Number(bill.amount), Number(bill.amount_paid || 0) + Math.max(0, Number(amountPaid || 0))));
-            const newStatus = newPaid >= Number(bill.amount) ? 'paid' : newPaid > 0 ? 'partial' : 'unpaid';
-            const r = await pool.query(`
-                UPDATE public.independent_transport_bills
-                   SET amount_paid=$2, status=$3, payment_method=$4, payment_reference=$5, paid_at=CASE WHEN $3='paid' THEN NOW() ELSE paid_at END
-                 WHERE id=$1 AND operator_id=$6
-                 RETURNING *
-            `, [id, newPaid, newStatus, paymentMethod, paymentReference || null, operatorId]);
-            // Auto-activate subscription when bill is settled
-            if (newStatus === 'paid') {
-                await pool.query(
-                    `UPDATE public.independent_transport_subscriptions SET status='active', updated_at=NOW() WHERE id=$1 AND status='pending'`,
-                    [bill.subscription_id]
-                );
+        if (action === 'bill_save' && req.method === 'POST') {
+            const { id, operatorId, subscriptionId, periodLabel, amount, notes, status } = req.body || {};
+            if (!operatorId || !subscriptionId || !periodLabel || Number(amount) <= 0) {
+                return res.status(400).json({ error: 'operatorId, student, periodLabel, and positive amount are required.' });
             }
+            const cleanAmt = round2(Math.max(0, Number(amount)));
+            const cleanPeriod = String(periodLabel).trim().slice(0, 60);
+            const cleanNotes = notes != null && String(notes).trim() ? String(notes).trim().slice(0, 500) : null;
+
+            const subCheck = await pool.query(
+                `SELECT id FROM public.independent_transport_subscriptions WHERE id=$1 AND operator_id=$2 LIMIT 1`,
+                [subscriptionId, operatorId]
+            );
+            if (subCheck.rows.length === 0) return res.status(404).json({ error: 'Student subscription not found.' });
+
+            if (id) {
+                const curRes = await pool.query(
+                    `SELECT * FROM public.independent_transport_bills WHERE id=$1 AND operator_id=$2 LIMIT 1`,
+                    [id, operatorId]
+                );
+                const existing = curRes.rows[0];
+                if (!existing) return res.status(404).json({ error: 'Invoice not found.' });
+                const paid = round2(Math.max(0, Number(existing.amount_paid || 0)));
+                let nextStatus = status === 'waived'
+                    ? 'waived'
+                    : paid >= cleanAmt
+                    ? 'paid'
+                    : paid > 0
+                    ? 'partial'
+                    : 'unpaid';
+                const r = await pool.query(`
+                    UPDATE public.independent_transport_bills
+                       SET subscription_id=$2, period_label=$3, amount=$4, notes=$5, status=$6
+                     WHERE id=$1 AND operator_id=$7
+                     RETURNING *
+                `, [id, subscriptionId, cleanPeriod, cleanAmt, cleanNotes, nextStatus, operatorId]);
+                return res.status(200).json({ bill: r.rows[0] });
+            }
+
+            const r = await pool.query(`
+                INSERT INTO public.independent_transport_bills (
+                    operator_id, subscription_id, period_label, amount, amount_paid, status, notes
+                ) VALUES ($1,$2,$3,$4,0,$5,$6)
+                RETURNING *
+            `, [operatorId, subscriptionId, cleanPeriod, cleanAmt, status === 'waived' ? 'waived' : 'unpaid', cleanNotes]);
             return res.status(200).json({ bill: r.rows[0] });
+        }
+
+        if (action === 'bill_status' && req.method === 'POST') {
+            const { id, operatorId, status } = req.body || {};
+            if (!id || !operatorId || !status) return res.status(400).json({ error: 'id, operatorId, and status are required.' });
+            const curRes = await pool.query(
+                `SELECT * FROM public.independent_transport_bills WHERE id=$1 AND operator_id=$2 LIMIT 1`,
+                [id, operatorId]
+            );
+            const existing = curRes.rows[0];
+            if (!existing) return res.status(404).json({ error: 'Invoice not found.' });
+
+            const paid = round2(Number(existing.amount_paid || 0));
+            const total = round2(Number(existing.amount || 0));
+            const nextStatus = status === 'waived'
+                ? 'waived'
+                : paid >= total
+                ? 'paid'
+                : paid > 0
+                ? 'partial'
+                : 'unpaid';
+
+            const r = await pool.query(
+                `UPDATE public.independent_transport_bills SET status=$2 WHERE id=$1 AND operator_id=$3 RETURNING *`,
+                [id, nextStatus, operatorId]
+            );
+            return res.status(200).json({ bill: r.rows[0] });
+        }
+
+        if (action === 'bill_delete' && req.method === 'POST') {
+            const { id, operatorId } = req.body || {};
+            if (!id || !operatorId) return res.status(400).json({ error: 'id and operatorId are required.' });
+            const curRes = await pool.query(
+                `SELECT amount_paid FROM public.independent_transport_bills WHERE id=$1 AND operator_id=$2 LIMIT 1`,
+                [id, operatorId]
+            );
+            if (curRes.rows.length === 0) return res.status(404).json({ error: 'Invoice not found.' });
+            if (Number(curRes.rows[0].amount_paid || 0) > 0) {
+                return res.status(400).json({ error: 'Cannot delete an invoice that has posted payments. Reverse the payment first or waive the invoice.' });
+            }
+            await pool.query(`DELETE FROM public.independent_transport_bills WHERE id=$1 AND operator_id=$2`, [id, operatorId]);
+            return res.status(200).json({ ok: true });
+        }
+
+        const makeReceiptNo = () => {
+            const d = new Date();
+            const yy = String(d.getFullYear()).slice(-2);
+            const mm = String(d.getMonth() + 1).padStart(2, '0');
+            const dd = String(d.getDate()).padStart(2, '0');
+            const rand = crypto.randomBytes(2).toString('hex').toUpperCase();
+            return `TR-${yy}${mm}${dd}-${rand}`;
+        };
+
+        if (action === 'bill_record_payment' && req.method === 'POST') {
+            const { id, operatorId, amountPaid, paymentMethod = 'mpesa', paymentReference, notes, paidAt, postedBy } = req.body || {};
+            if (!id || !operatorId) return res.status(400).json({ error: 'id and operatorId are required.' });
+            const payAmt = round2(Math.max(0, Number(amountPaid || 0)));
+            if (payAmt <= 0) return res.status(400).json({ error: 'Payment amount must be greater than zero.' });
+
+            const client = await pool.connect();
+            try {
+                await client.query('BEGIN');
+                const cur = await client.query(`SELECT * FROM public.independent_transport_bills WHERE id=$1 AND operator_id=$2 FOR UPDATE`, [id, operatorId]);
+                const bill = cur.rows[0];
+                if (!bill) {
+                    await client.query('ROLLBACK');
+                    return res.status(404).json({ error: 'Bill not found.' });
+                }
+                const newPaid = round2(Math.min(Number(bill.amount), Number(bill.amount_paid || 0) + payAmt));
+                const newStatus = newPaid >= Number(bill.amount) ? 'paid' : newPaid > 0 ? 'partial' : 'unpaid';
+                const paidTimestamp = paidAt ? new Date(paidAt).toISOString() : new Date().toISOString();
+                const cleanRef = paymentReference ? String(paymentReference).trim().slice(0, 120) : null;
+                const cleanNotes = notes ? String(notes).trim().slice(0, 500) : null;
+
+                const r = await client.query(`
+                    UPDATE public.independent_transport_bills
+                       SET amount_paid=$2, status=$3, payment_method=$4, payment_reference=$5, paid_at=CASE WHEN $3='paid' THEN $7::timestamptz ELSE paid_at END
+                     WHERE id=$1 AND operator_id=$6
+                     RETURNING *
+                `, [id, newPaid, newStatus, paymentMethod, cleanRef, operatorId, paidTimestamp]);
+
+                const payRes = await client.query(`
+                    INSERT INTO public.independent_transport_payments (
+                        operator_id, subscription_id, bill_id, receipt_number, amount,
+                        payment_method, payment_reference, notes, paid_at, posted_by, status
+                    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::timestamptz,$10,'posted')
+                    RETURNING *
+                `, [
+                    operatorId, bill.subscription_id, bill.id, makeReceiptNo(), payAmt,
+                    paymentMethod, cleanRef, cleanNotes, paidTimestamp, postedBy ? String(postedBy).trim().slice(0, 160) : null
+                ]);
+
+                // Auto-activate subscription when bill is settled
+                if (newStatus === 'paid') {
+                    await client.query(
+                        `UPDATE public.independent_transport_subscriptions SET status='active', updated_at=NOW() WHERE id=$1 AND status='pending'`,
+                        [bill.subscription_id]
+                    );
+                }
+                await client.query('COMMIT');
+                return res.status(200).json({ bill: r.rows[0], payment: payRes.rows[0] });
+            } catch (txErr) {
+                await client.query('ROLLBACK');
+                throw txErr;
+            } finally {
+                client.release();
+            }
+        }
+
+        if (action === 'payment_post' && req.method === 'POST') {
+            const { operatorId, subscriptionId, billId, amount, paymentMethod = 'mpesa', paymentReference, notes, paidAt, postedBy } = req.body || {};
+            if (!operatorId || !subscriptionId || Number(amount) <= 0) {
+                return res.status(400).json({ error: 'operatorId, student, and positive payment amount are required.' });
+            }
+            const cleanTotal = round2(Math.max(0, Number(amount)));
+            const paidTimestamp = paidAt ? new Date(paidAt).toISOString() : new Date().toISOString();
+            const cleanRef = paymentReference ? String(paymentReference).trim().slice(0, 120) : null;
+            const cleanNotes = notes ? String(notes).trim().slice(0, 500) : null;
+            const cleanPostedBy = postedBy ? String(postedBy).trim().slice(0, 160) : null;
+
+            const client = await pool.connect();
+            try {
+                await client.query('BEGIN');
+                const subRes = await client.query(
+                    `SELECT id FROM public.independent_transport_subscriptions WHERE id=$1 AND operator_id=$2 LIMIT 1`,
+                    [subscriptionId, operatorId]
+                );
+                if (subRes.rows.length === 0) {
+                    await client.query('ROLLBACK');
+                    return res.status(404).json({ error: 'Student subscription not found.' });
+                }
+
+                const receiptNo = makeReceiptNo();
+                const createdPayments: any[] = [];
+                let remaining = cleanTotal;
+
+                // Determine target bills: explicit billId first, else oldest unpaid/partial bills
+                let candidateBills: any[] = [];
+                if (billId) {
+                    const br = await client.query(
+                        `SELECT * FROM public.independent_transport_bills WHERE id=$1 AND operator_id=$2 AND subscription_id=$3 FOR UPDATE`,
+                        [billId, operatorId, subscriptionId]
+                    );
+                    candidateBills = br.rows;
+                } else {
+                    const br = await client.query(
+                        `SELECT * FROM public.independent_transport_bills
+                          WHERE operator_id=$1 AND subscription_id=$2 AND status IN ('unpaid','partial')
+                          ORDER BY created_at ASC
+                          FOR UPDATE`,
+                        [operatorId, subscriptionId]
+                    );
+                    candidateBills = br.rows;
+                }
+
+                let anyBillSettled = false;
+                for (const b of candidateBills) {
+                    if (remaining <= 0) break;
+                    const due = round2(Math.max(0, Number(b.amount || 0) - Number(b.amount_paid || 0)));
+                    if (due <= 0) continue;
+                    const alloc = round2(Math.min(remaining, due));
+                    const newPaid = round2(Number(b.amount_paid || 0) + alloc);
+                    const newStatus = newPaid >= Number(b.amount || 0) ? 'paid' : 'partial';
+                    if (newStatus === 'paid') anyBillSettled = true;
+
+                    await client.query(`
+                        UPDATE public.independent_transport_bills
+                           SET amount_paid=$2, status=$3, payment_method=$4, payment_reference=$5, paid_at=CASE WHEN $3='paid' THEN $7::timestamptz ELSE paid_at END
+                         WHERE id=$1 AND operator_id=$6
+                    `, [b.id, newPaid, newStatus, paymentMethod, cleanRef, operatorId, paidTimestamp]);
+
+                    const pRes = await client.query(`
+                        INSERT INTO public.independent_transport_payments (
+                            operator_id, subscription_id, bill_id, receipt_number, amount,
+                            payment_method, payment_reference, notes, paid_at, posted_by, status
+                        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::timestamptz,$10,'posted')
+                        RETURNING *
+                    `, [operatorId, subscriptionId, b.id, receiptNo, alloc, paymentMethod, cleanRef, cleanNotes, paidTimestamp, cleanPostedBy]);
+                    createdPayments.push(pRes.rows[0]);
+                    remaining = round2(remaining - alloc);
+                }
+
+                // Record any unallocated / advance amount so payments are never dropped
+                if (remaining > 0) {
+                    const advanceNote = cleanNotes ? `${cleanNotes} (Advance / Unallocated)` : 'Advance / Unallocated payment';
+                    const pRes = await client.query(`
+                        INSERT INTO public.independent_transport_payments (
+                            operator_id, subscription_id, bill_id, receipt_number, amount,
+                            payment_method, payment_reference, notes, paid_at, posted_by, status
+                        ) VALUES ($1,$2,NULL,$3,$4,$5,$6,$7,$8::timestamptz,$9,'posted')
+                        RETURNING *
+                    `, [operatorId, subscriptionId, receiptNo, remaining, paymentMethod, cleanRef, advanceNote, paidTimestamp, cleanPostedBy]);
+                    createdPayments.push(pRes.rows[0]);
+                }
+
+                if (anyBillSettled) {
+                    await client.query(
+                        `UPDATE public.independent_transport_subscriptions SET status='active', updated_at=NOW() WHERE id=$1 AND status='pending'`,
+                        [subscriptionId]
+                    );
+                }
+
+                await client.query('COMMIT');
+                return res.status(200).json({ receiptNumber: receiptNo, payments: createdPayments });
+            } catch (txErr) {
+                await client.query('ROLLBACK');
+                throw txErr;
+            } finally {
+                client.release();
+            }
+        }
+
+        if (action === 'payment_reverse' && req.method === 'POST') {
+            const { id, operatorId, reason } = req.body || {};
+            if (!id || !operatorId) return res.status(400).json({ error: 'id and operatorId are required.' });
+            const cleanReason = String(reason || 'Reversed by operator').trim().slice(0, 300);
+
+            const client = await pool.connect();
+            try {
+                await client.query('BEGIN');
+                const pRes = await client.query(
+                    `SELECT * FROM public.independent_transport_payments WHERE id=$1 AND operator_id=$2 FOR UPDATE`,
+                    [id, operatorId]
+                );
+                const payment = pRes.rows[0];
+                if (!payment) {
+                    await client.query('ROLLBACK');
+                    return res.status(404).json({ error: 'Payment not found.' });
+                }
+                if (payment.status === 'reversed') {
+                    await client.query('ROLLBACK');
+                    return res.status(400).json({ error: 'Payment is already reversed.' });
+                }
+
+                const revRes = await client.query(`
+                    UPDATE public.independent_transport_payments
+                       SET status='reversed', reversal_reason=$2, reversed_at=NOW()
+                     WHERE id=$1 AND operator_id=$3
+                     RETURNING *
+                `, [id, cleanReason, operatorId]);
+
+                if (payment.bill_id) {
+                    const bRes = await client.query(
+                        `SELECT * FROM public.independent_transport_bills WHERE id=$1 AND operator_id=$2 FOR UPDATE`,
+                        [payment.bill_id, operatorId]
+                    );
+                    const bill = bRes.rows[0];
+                    if (bill && bill.status !== 'waived') {
+                        const newPaid = round2(Math.max(0, Number(bill.amount_paid || 0) - Number(payment.amount || 0)));
+                        const newStatus = newPaid >= Number(bill.amount || 0) ? 'paid' : newPaid > 0 ? 'partial' : 'unpaid';
+                        await client.query(
+                            `UPDATE public.independent_transport_bills SET amount_paid=$2, status=$3, paid_at=CASE WHEN $3='paid' THEN paid_at ELSE NULL END WHERE id=$1 AND operator_id=$4`,
+                            [bill.id, newPaid, newStatus, operatorId]
+                        );
+                    }
+                }
+
+                await client.query('COMMIT');
+                return res.status(200).json({ payment: revRes.rows[0] });
+            } catch (txErr) {
+                await client.query('ROLLBACK');
+                throw txErr;
+            } finally {
+                client.release();
+            }
         }
 
         // ── Daily Boarding / Drop-off Trips ──
