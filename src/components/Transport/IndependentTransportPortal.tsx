@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-    AlertTriangle, ArrowLeft, BarChart3, Bus, Check, CheckCircle2, Copy, CreditCard,
+    AlertTriangle, ArrowLeft, BarChart3, Bus, Check, CheckCircle2, Copy, CreditCard, Crown,
     Download, ExternalLink, FileSpreadsheet, LayoutDashboard, LogOut, MapPin, Menu, MessageCircle,
     Pencil, Plus, Printer, QrCode, Receipt, RefreshCw, School, Settings, Trash2, UserCheck, Users, Wallet, X
 } from 'lucide-react';
 import { IndependentStudentsImportModal } from './IndependentStudentsImportModal';
 import { IndependentBillingPanel } from './IndependentBillingPanel';
 import { IndependentBalancesPanel } from './IndependentBalancesPanel';
+import { IndependentSubscriptionPanel } from './IndependentSubscriptionPanel';
 import { TransportBulkSmsPanel } from '../TransportBulkSmsPanel';
 import {
     independentTransportService,
@@ -19,6 +20,7 @@ import {
     type IndependentRoute,
     type IndependentSmsPricing,
     type IndependentSubscription,
+    type IndependentSubscriptionInfo,
     type IndependentTripLog,
     type IndependentVehicle
 } from '../../services/independentTransportService';
@@ -41,6 +43,7 @@ interface Props {
 }
 
 type PortalTab =
+    | 'subscription'
     | 'overview'
     | 'manifest'
     | 'routes'
@@ -75,6 +78,7 @@ const isExpiringSoon = (dateStr?: string | null) => {
 export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBack, onLogout }) => {
     const [operator, setOperator] = useState<IndependentOperator | null>(null);
     const [smsPricing, setSmsPricing] = useState<IndependentSmsPricing | null>(null);
+    const [subscriptionInfo, setSubscriptionInfo] = useState<IndependentSubscriptionInfo | null>(null);
     const [vehicles, setVehicles] = useState<IndependentVehicle[]>([]);
     const [drivers, setDrivers] = useState<IndependentDriver[]>([]);
     const [routes, setRoutes] = useState<IndependentRoute[]>([]);
@@ -205,6 +209,7 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
             const data = await independentTransportService.getMyOperatorData(currentUser.id, currentUser.institutionId);
             setOperator(data.operator);
             setSmsPricing(data.smsPricing || null);
+            setSubscriptionInfo(data.subscriptionInfo || null);
             setVehicles(data.vehicles);
             setDrivers(data.drivers || []);
             setRoutes(data.routes);
@@ -697,10 +702,25 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
         win.document.close();
     };
 
+    const subBadge = useMemo(() => {
+        const st = subscriptionInfo?.status;
+        const endIso = (st === 'trial' ? subscriptionInfo?.trialEndsAt : subscriptionInfo?.subscriptionEndsAt) || subscriptionInfo?.subscriptionEndsAt || operator?.subscriptionEndsAt;
+        if (st === 'suspended' || subscriptionInfo?.isSuspendedForBilling) return 'Paused';
+        if (endIso) {
+            const days = Math.ceil((new Date(endIso).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+            if (days <= 0) return 'Expired';
+            if (st === 'trial') return `${days}d Trial`;
+            if (days <= 7) return `${days}d Left`;
+        }
+        if (st === 'trial') return 'Trial';
+        return undefined;
+    }, [subscriptionInfo, operator?.subscriptionEndsAt]);
+
     const navGroups: Array<{ heading: string; items: Array<{ key: PortalTab; label: string; icon: any; badge?: string | number }> }> = [
         {
             heading: 'Dashboard',
             items: [
+                { key: 'subscription', label: 'Subscription', icon: Crown, badge: subBadge },
                 { key: 'overview', label: 'Overview & Link', icon: LayoutDashboard },
                 { key: 'manifest', label: 'Daily Manifest', icon: Bus, badge: trips.length || undefined },
             ],
@@ -891,6 +911,22 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
                             <CheckCircle2 className="w-4 h-4 shrink-0" />
                             <span>{notice.text}</span>
                         </div>
+                    )}
+
+                    {/* ── PLATFORM / ACCOUNT SUBSCRIPTION ── */}
+                    {tab === 'subscription' && (
+                        <IndependentSubscriptionPanel
+                            operator={operator}
+                            subscriptionInfo={subscriptionInfo}
+                            smsPricing={smsPricing}
+                            activeStudentsCount={subscriptions.filter(s => s.status === 'active').length}
+                            vehiclesCount={vehicles.length}
+                            routesCount={routes.length}
+                            currentUserName={currentUser.name || operator.ownerName || operator.businessName}
+                            onReload={loadAll}
+                            onFlash={flash}
+                            onOpenCommsHub={() => setTab('comms')}
+                        />
                     )}
 
                     {/* ── OVERVIEW & SHARE LINK ── */}

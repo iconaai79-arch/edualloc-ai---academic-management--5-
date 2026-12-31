@@ -291,6 +291,35 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 return Number.isFinite(n) && n > 0 ? n : null;
             };
 
+            // Resolve authoritative platform subscription status & pricing alongside SMS pricing
+            let subscriptionInfo: {
+                institutionId: string | null;
+                institutionCode: string | null;
+                status: 'active' | 'trial' | 'suspended' | 'inactive';
+                subscriptionEndsAt: string | null;
+                trialEndsAt: string | null;
+                isSuspendedForBilling: boolean;
+                monthlyPrice: number;
+                quarterlyPrice: number;
+                yearlyPrice: number;
+                hasCustomMonthly: boolean;
+                hasCustomQuarterly: boolean;
+                hasCustomYearly: boolean;
+            } = {
+                institutionId: queryInstId || null,
+                institutionCode: null,
+                status: operator?.is_active === false ? 'inactive' : 'active',
+                subscriptionEndsAt: operator?.subscription_ends_at ? String(operator.subscription_ends_at) : null,
+                trialEndsAt: null,
+                isSuspendedForBilling: false,
+                monthlyPrice: 10000,
+                quarterlyPrice: 30000,
+                yearlyPrice: 100000,
+                hasCustomMonthly: false,
+                hasCustomQuarterly: false,
+                hasCustomYearly: false,
+            };
+
             try {
                 const sysRes = await pool.query(`SELECT data FROM public.system_settings WHERE id = 1 LIMIT 1`).catch(() => null);
                 const rawSys = sysRes?.rows?.[0]?.data;
@@ -299,6 +328,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 if (sysPrice !== null) {
                     smsPricing.defaultSmsUnitPrice = sysPrice;
                     smsPricing.effectiveSmsUnitPrice = sysPrice;
+                }
+                const subCfg = sysData?.subscriptionConfig || sysData?.subscription_config || {};
+                const defMonthly = parsePositiveNum(subCfg.defaultMonthlyPrice ?? subCfg.default_monthly_price ?? subCfg.monthly);
+                const defQuarterly = parsePositiveNum(subCfg.defaultQuarterlyPrice ?? subCfg.default_quarterly_price ?? subCfg.quarterly);
+                const defYearly = parsePositiveNum(subCfg.defaultYearlyPrice ?? subCfg.default_yearly_price ?? subCfg.yearly);
+                if (defMonthly !== null) {
+                    subscriptionInfo.monthlyPrice = defMonthly;
+                    subscriptionInfo.quarterlyPrice = defQuarterly ?? defMonthly * 3;
+                }
+                if (defQuarterly !== null) {
+                    subscriptionInfo.quarterlyPrice = defQuarterly;
+                }
+                if (defYearly !== null) {
+                    subscriptionInfo.yearlyPrice = defYearly;
+                } else if (defMonthly !== null) {
+                    subscriptionInfo.yearlyPrice = defMonthly * 10;
                 }
             } catch (_) {}
 
@@ -336,11 +381,36 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                                 senderId: smsCfg.senderId || smsCfg.sender_id || undefined,
                             };
                         }
+
+                        const rawCustomSub = inst.custom_subscription_price || inst.customSubscriptionPrice || rawMeta?.customSubscriptionPrice || rawMeta?.custom_subscription_price || null;
+                        const customSub = rawCustomSub ? (typeof rawCustomSub === 'string' ? JSON.parse(rawCustomSub) : rawCustomSub) : null;
+                        const cMonthly = parsePositiveNum(customSub?.monthly);
+                        const cQuarterly = parsePositiveNum(customSub?.quarterly);
+                        const cYearly = parsePositiveNum(customSub?.yearly);
+
+                        subscriptionInfo.institutionId = String(inst.id);
+                        subscriptionInfo.institutionCode = inst.institution_code || inst.institutionCode || null;
+                        subscriptionInfo.status = (inst.status || (inst.is_active === false ? 'inactive' : 'active')) as any;
+                        subscriptionInfo.subscriptionEndsAt = inst.subscription_ends_at || inst.subscriptionEndsAt || subscriptionInfo.subscriptionEndsAt;
+                        subscriptionInfo.trialEndsAt = inst.trial_ends_at || inst.trialEndsAt || null;
+                        subscriptionInfo.isSuspendedForBilling = Boolean(inst.is_suspended_for_billing ?? inst.isSuspendedForBilling ?? inst.status === 'suspended');
+                        if (cMonthly !== null) {
+                            subscriptionInfo.monthlyPrice = cMonthly;
+                            subscriptionInfo.hasCustomMonthly = true;
+                        }
+                        if (cQuarterly !== null) {
+                            subscriptionInfo.quarterlyPrice = cQuarterly;
+                            subscriptionInfo.hasCustomQuarterly = true;
+                        }
+                        if (cYearly !== null) {
+                            subscriptionInfo.yearlyPrice = cYearly;
+                            subscriptionInfo.hasCustomYearly = true;
+                        }
                     }
                 }
             } catch (_) {}
 
-            if (!operator) return res.status(200).json({ operator: null, smsPricing, vehicles: [], routes: [], subscriptions: [], bills: [], payments: [], drivers: [], expenses: [] });
+            if (!operator) return res.status(200).json({ operator: null, smsPricing, subscriptionInfo, vehicles: [], routes: [], subscriptions: [], bills: [], payments: [], drivers: [], expenses: [] });
 
             const [vehRes, rtRes, subRes, billRes, payRes, drvRes, expRes] = await Promise.all([
                 pool.query(`SELECT * FROM public.independent_transport_vehicles WHERE operator_id = $1 ORDER BY created_at DESC`, [operator.id]),
@@ -370,6 +440,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             return res.status(200).json({
                 operator,
                 smsPricing,
+                subscriptionInfo,
                 vehicles: vehRes.rows,
                 routes: rtRes.rows,
                 subscriptions: subRes.rows,

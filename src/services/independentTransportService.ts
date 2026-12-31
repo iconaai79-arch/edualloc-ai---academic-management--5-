@@ -342,6 +342,21 @@ export interface IndependentSmsPricing {
     smsConfig?: any | null;
 }
 
+export interface IndependentSubscriptionInfo {
+    institutionId: string | null;
+    institutionCode: string | null;
+    status: 'active' | 'trial' | 'suspended' | 'inactive';
+    subscriptionEndsAt: string | null;
+    trialEndsAt: string | null;
+    isSuspendedForBilling: boolean;
+    monthlyPrice: number;
+    quarterlyPrice: number;
+    yearlyPrice: number;
+    hasCustomMonthly: boolean;
+    hasCustomQuarterly: boolean;
+    hasCustomYearly: boolean;
+}
+
 export const independentTransportService = {
     async getMyOperatorData(userId: string, institutionId?: string | null) {
         const query: Record<string, string> = { userId };
@@ -350,6 +365,7 @@ export const independentTransportService = {
         return {
             operator: data.operator ? mapOp(data.operator) : null,
             smsPricing: (data.smsPricing || null) as IndependentSmsPricing | null,
+            subscriptionInfo: (data.subscriptionInfo || null) as IndependentSubscriptionInfo | null,
             vehicles: (data.vehicles || []).map(mapVehicle) as IndependentVehicle[],
             routes: (data.routes || []).map(mapRoute) as IndependentRoute[],
             subscriptions: (data.subscriptions || []).map(mapSub) as IndependentSubscription[],
