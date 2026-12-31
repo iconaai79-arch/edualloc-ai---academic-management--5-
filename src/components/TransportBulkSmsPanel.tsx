@@ -196,6 +196,71 @@ export const TransportBulkSmsPanel: React.FC<TransportBulkSmsPanelProps> = ({
         return undefined;
     });
     const [isBuySmsOpen, setIsBuySmsOpen] = useState(false);
+    const [resolvedSystemSmsPrice, setResolvedSystemSmsPrice] = useState<number | null>(null);
+    const [fetchedInstSmsPrice, setFetchedInstSmsPrice] = useState<number | null>(null);
+
+    const parsePositivePrice = (val: any): number | null => {
+        if (val === null || val === undefined || val === '') return null;
+        const n = Number(val);
+        return Number.isFinite(n) && n > 0 ? n : null;
+    };
+
+    const effectiveSmsUnitPrice = useMemo(() => {
+        const inst: any = currentInstitution;
+        const cfg: any = smsConfig || inst?.smsConfig;
+        return (
+            parsePositivePrice(inst?.customSmsPrice) ??
+            parsePositivePrice(inst?.custom_sms_price) ??
+            parsePositivePrice(fetchedInstSmsPrice) ??
+            parsePositivePrice(cfg?.smsUnitPrice) ??
+            parsePositivePrice(cfg?.sms_unit_price) ??
+            parsePositivePrice(inst?.smsUnitPrice) ??
+            parsePositivePrice(inst?.sms_unit_price) ??
+            parsePositivePrice(resolvedSystemSmsPrice) ??
+            2
+        );
+    }, [currentInstitution, smsConfig, fetchedInstSmsPrice, resolvedSystemSmsPrice]);
+
+    // Ensure custom/default SMS unit price is loaded whenever Buy SMS opens
+    useEffect(() => {
+        if (!isBuySmsOpen) return;
+        let cancelled = false;
+        const loadSmsPricing = async () => {
+            try {
+                const inst: any = currentInstitution;
+                const directCustom = parsePositivePrice(inst?.customSmsPrice ?? inst?.custom_sms_price);
+                if (directCustom === null && currentInstitution?.id && currentInstitution.id !== 'SYSTEM' && currentInstitution.id !== 'GLOBAL') {
+                    const instRecords = await apiService.fetchModuleRecords<any>('institutions', undefined, undefined, {
+                        filter: { id: currentInstitution.id }
+                    }).catch(() => []);
+                    const matched = instRecords?.[0];
+                    if (!cancelled && matched) {
+                        const instPrice = parsePositivePrice(
+                            matched.customSmsPrice ??
+                            matched.custom_sms_price ??
+                            matched.metadata?.customSmsPrice ??
+                            matched.metadata?.custom_sms_price ??
+                            matched.smsConfig?.smsUnitPrice ??
+                            matched.smsConfig?.sms_unit_price
+                        );
+                        if (instPrice !== null) setFetchedInstSmsPrice(instPrice);
+                    }
+                }
+                const { data: sysData } = await apiService.getSystemSettings();
+                if (!cancelled && sysData) {
+                    const sysPrice = parsePositivePrice(
+                        (sysData as any).smsUnitPrice ??
+                        (sysData as any).sms_unit_price ??
+                        (sysData as any).smsConfig?.smsUnitPrice ??
+                        (sysData as any).smsConfig?.sms_unit_price
+                    );
+                    if (sysPrice !== null) setResolvedSystemSmsPrice(sysPrice);
+                }
+            } catch (_) {}
+        };
+        loadSmsPricing();
+        return () => { cancelled = true; };
+    }, [isBuySmsOpen, currentInstitution?.id, (currentInstitution as any)?.customSmsPrice, (currentInstitution as any)?.custom_sms_price]);
 
     // Dispatch history
     const [dispatchHistory, setDispatchHistory] = useState<SmsDispatchLog[]>(() => {
@@ -1186,7 +1251,7 @@ export const TransportBulkSmsPanel: React.FC<TransportBulkSmsPanelProps> = ({
                 institutionId={currentInstitution?.id || ''}
                 institutionCode={currentInstitution?.institutionCode || ''}
                 institutionName={currentInstitution?.name || 'School'}
-                smsUnitPrice={(currentInstitution as any)?.smsUnitPrice || 2}
+                smsUnitPrice={effectiveSmsUnitPrice}
                 requesterId={currentUser?.id}
             />
         </div>

@@ -2,10 +2,11 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     AlertTriangle, ArrowLeft, BarChart3, Bus, Check, CheckCircle2, Copy, CreditCard,
     Download, ExternalLink, FileSpreadsheet, LayoutDashboard, LogOut, MapPin, Menu, MessageCircle,
-    Pencil, Plus, Printer, QrCode, Receipt, RefreshCw, School, Settings, Trash2, UserCheck, Users, X
+    Pencil, Plus, Printer, QrCode, Receipt, RefreshCw, School, Settings, Trash2, UserCheck, Users, Wallet, X
 } from 'lucide-react';
 import { IndependentStudentsImportModal } from './IndependentStudentsImportModal';
 import { IndependentBillingPanel } from './IndependentBillingPanel';
+import { IndependentBalancesPanel } from './IndependentBalancesPanel';
 import { TransportBulkSmsPanel } from '../TransportBulkSmsPanel';
 import {
     independentTransportService,
@@ -16,6 +17,7 @@ import {
     type IndependentOperator,
     type IndependentPayment,
     type IndependentRoute,
+    type IndependentSmsPricing,
     type IndependentSubscription,
     type IndependentTripLog,
     type IndependentVehicle
@@ -47,6 +49,7 @@ type PortalTab =
     | 'students'
     | 'comms'
     | 'billing'
+    | 'balances'
     | 'expenses'
     | 'reports'
     | 'settings';
@@ -71,6 +74,7 @@ const isExpiringSoon = (dateStr?: string | null) => {
 
 export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBack, onLogout }) => {
     const [operator, setOperator] = useState<IndependentOperator | null>(null);
+    const [smsPricing, setSmsPricing] = useState<IndependentSmsPricing | null>(null);
     const [vehicles, setVehicles] = useState<IndependentVehicle[]>([]);
     const [drivers, setDrivers] = useState<IndependentDriver[]>([]);
     const [routes, setRoutes] = useState<IndependentRoute[]>([]);
@@ -198,8 +202,9 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
     const loadAll = useCallback(async () => {
         setLoading(true);
         try {
-            const data = await independentTransportService.getMyOperatorData(currentUser.id);
+            const data = await independentTransportService.getMyOperatorData(currentUser.id, currentUser.institutionId);
             setOperator(data.operator);
+            setSmsPricing(data.smsPricing || null);
             setVehicles(data.vehicles);
             setDrivers(data.drivers || []);
             setRoutes(data.routes);
@@ -714,6 +719,7 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
             heading: 'Finance & Analytics',
             items: [
                 { key: 'billing', label: 'Billing & Fees', icon: CreditCard, badge: bills.filter(b => b.status === 'unpaid' || b.status === 'partial').length || undefined },
+                { key: 'balances', label: 'Balances', icon: Wallet },
                 { key: 'expenses', label: 'Expenses', icon: Receipt, badge: expenses.length || undefined },
                 { key: 'reports', label: 'Reports & P&L', icon: BarChart3 },
             ],
@@ -1447,6 +1453,20 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
                         />
                     )}
 
+                    {/* ── BALANCES & STUDENT STATEMENTS ── */}
+                    {tab === 'balances' && (
+                        <IndependentBalancesPanel
+                            operator={operator}
+                            routes={routes}
+                            subscriptions={subscriptions}
+                            bills={bills}
+                            payments={payments}
+                            currentUserName={currentUser.name || operator.ownerName || operator.businessName}
+                            smsInstitutionId={currentUser.institutionId || 'SYSTEM'}
+                            onFlash={flash}
+                        />
+                    )}
+
                     {/* ── OPERATING EXPENSES ── */}
                     {tab === 'expenses' && (
                         <div className="space-y-4">
@@ -1585,15 +1605,20 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
                     {tab === 'comms' && (
                         <TransportBulkSmsPanel
                             currentInstitution={{
-                                id: currentUser.institutionId || operator.id,
+                                id: smsPricing?.institutionId || currentUser.institutionId || operator.id,
                                 name: operator.businessName,
-                                institutionCode: operator.slug || '',
-                                smsBalance: operator.smsBalance,
+                                institutionCode: smsPricing?.institutionCode || operator.slug || '',
+                                smsBalance: smsPricing?.smsBalance ?? operator.smsBalance,
+                                customSmsPrice: smsPricing?.customSmsPrice ?? undefined,
+                                custom_sms_price: smsPricing?.customSmsPrice ?? undefined,
+                                smsUnitPrice: smsPricing?.effectiveSmsUnitPrice ?? undefined,
+                                smsConfig: smsPricing?.smsConfig ?? undefined,
                                 phoneNumber: operator.phoneNumber,
                                 email: operator.email || undefined,
                                 location: operator.town,
                             } as any}
                             currentUser={currentUser}
+                            smsConfig={smsPricing?.smsConfig ?? undefined}
                             classFilterLabel="School"
                             allClassesLabel="All Schools"
                             students={subscriptions.map(sub => {
@@ -1626,7 +1651,7 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
                                 model: v.model || undefined,
                                 driverName: v.driverName || undefined,
                             }))}
-                            smsBalance={operator.smsBalance}
+                            smsBalance={smsPricing?.smsBalance ?? operator.smsBalance}
                             onSendSms={(recipient, message, config, units, instId) =>
                                 apiService.sendSms(
                                     recipient,

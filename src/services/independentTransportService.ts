@@ -332,11 +332,24 @@ async function callTransportApi<T>(action: string, opts: { method?: 'GET' | 'POS
     return data as T;
 }
 
+export interface IndependentSmsPricing {
+    institutionId: string | null;
+    institutionCode: string | null;
+    customSmsPrice: number | null;
+    defaultSmsUnitPrice: number;
+    effectiveSmsUnitPrice: number;
+    smsBalance: number | null;
+    smsConfig?: any | null;
+}
+
 export const independentTransportService = {
-    async getMyOperatorData(userId: string) {
-        const data = await callTransportApi<any>('operator_me', { query: { userId } });
+    async getMyOperatorData(userId: string, institutionId?: string | null) {
+        const query: Record<string, string> = { userId };
+        if (institutionId) query.institutionId = institutionId;
+        const data = await callTransportApi<any>('operator_me', { query });
         return {
             operator: data.operator ? mapOp(data.operator) : null,
+            smsPricing: (data.smsPricing || null) as IndependentSmsPricing | null,
             vehicles: (data.vehicles || []).map(mapVehicle) as IndependentVehicle[],
             routes: (data.routes || []).map(mapRoute) as IndependentRoute[],
             subscriptions: (data.subscriptions || []).map(mapSub) as IndependentSubscription[],

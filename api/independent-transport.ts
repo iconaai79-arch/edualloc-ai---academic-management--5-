@@ -261,10 +261,86 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         // ── Operator Profile ──
         if (action === 'operator_me') {
             const userId = String(req.query.userId || '').trim();
+            const queryInstId = String(req.query.institutionId || '').trim();
             if (!userId) return res.status(400).json({ error: 'userId is required.' });
             const opRes = await pool.query(`SELECT * FROM public.independent_transport_operators WHERE owner_user_id = $1 LIMIT 1`, [userId]);
             const operator = opRes.rows[0] || null;
-            if (!operator) return res.status(200).json({ operator: null, vehicles: [], routes: [], subscriptions: [], bills: [], payments: [], drivers: [], expenses: [] });
+
+            // Resolve authoritative SMS pricing (institution custom_sms_price -> sms_config -> global system_settings -> 2)
+            let smsPricing: {
+                institutionId: string | null;
+                institutionCode: string | null;
+                customSmsPrice: number | null;
+                defaultSmsUnitPrice: number;
+                effectiveSmsUnitPrice: number;
+                smsBalance: number | null;
+                smsConfig: any | null;
+            } = {
+                institutionId: queryInstId || null,
+                institutionCode: null,
+                customSmsPrice: null,
+                defaultSmsUnitPrice: 2,
+                effectiveSmsUnitPrice: 2,
+                smsBalance: null,
+                smsConfig: null,
+            };
+
+            const parsePositiveNum = (val: any): number | null => {
+                if (val === null || val === undefined || val === '') return null;
+                const n = Number(val);
+                return Number.isFinite(n) && n > 0 ? n : null;
+            };
+
+            try {
+                const sysRes = await pool.query(`SELECT data FROM public.system_settings WHERE id = 1 LIMIT 1`).catch(() => null);
+                const rawSys = sysRes?.rows?.[0]?.data;
+                const sysData = rawSys ? (typeof rawSys === 'string' ? JSON.parse(rawSys) : rawSys) : null;
+                const sysPrice = parsePositiveNum(sysData?.smsUnitPrice ?? sysData?.sms_unit_price ?? sysData?.smsConfig?.smsUnitPrice ?? sysData?.smsConfig?.sms_unit_price);
+                if (sysPrice !== null) {
+                    smsPricing.defaultSmsUnitPrice = sysPrice;
+                    smsPricing.effectiveSmsUnitPrice = sysPrice;
+                }
+            } catch (_) {}
+
+            try {
+                let targetInstId = queryInstId;
+                if (!targetInstId) {
+                    const uRes = await pool.query(`SELECT institution_id FROM public.users WHERE id = $1 LIMIT 1`, [userId]).catch(() => null);
+                    const uInst = uRes?.rows?.[0]?.institution_id;
+                    if (uInst) targetInstId = String(uInst).trim();
+                }
+                if (targetInstId && targetInstId !== 'SYSTEM' && targetInstId !== 'GLOBAL') {
+                    const instRes = await pool.query(`SELECT * FROM public.institutions WHERE id = $1 LIMIT 1`, [targetInstId]).catch(() => null);
+                    const inst = instRes?.rows?.[0];
+                    if (inst) {
+                        const rawMeta = inst.metadata ? (typeof inst.metadata === 'string' ? JSON.parse(inst.metadata) : inst.metadata) : {};
+                        const rawSmsCfg = inst.sms_config || inst.smsConfig || rawMeta?.smsConfig || null;
+                        const smsCfg = rawSmsCfg ? (typeof rawSmsCfg === 'string' ? JSON.parse(rawSmsCfg) : rawSmsCfg) : null;
+                        const customPrice = parsePositiveNum(
+                            inst.custom_sms_price ??
+                            inst.customSmsPrice ??
+                            rawMeta?.customSmsPrice ??
+                            rawMeta?.custom_sms_price ??
+                            smsCfg?.smsUnitPrice ??
+                            smsCfg?.sms_unit_price
+                        );
+                        smsPricing.institutionId = String(inst.id);
+                        smsPricing.institutionCode = inst.institution_code || inst.institutionCode || null;
+                        smsPricing.customSmsPrice = customPrice;
+                        smsPricing.effectiveSmsUnitPrice = customPrice ?? smsPricing.defaultSmsUnitPrice;
+                        const balNum = Number(inst.sms_balance ?? inst.smsBalance);
+                        if (Number.isFinite(balNum)) smsPricing.smsBalance = balNum;
+                        if (smsCfg) {
+                            smsPricing.smsConfig = {
+                                smsUnitPrice: parsePositiveNum(smsCfg.smsUnitPrice ?? smsCfg.sms_unit_price) ?? undefined,
+                                senderId: smsCfg.senderId || smsCfg.sender_id || undefined,
+                            };
+                        }
+                    }
+                }
+            } catch (_) {}
+
+            if (!operator) return res.status(200).json({ operator: null, smsPricing, vehicles: [], routes: [], subscriptions: [], bills: [], payments: [], drivers: [], expenses: [] });
 
             const [vehRes, rtRes, subRes, billRes, payRes, drvRes, expRes] = await Promise.all([
                 pool.query(`SELECT * FROM public.independent_transport_vehicles WHERE operator_id = $1 ORDER BY created_at DESC`, [operator.id]),
@@ -293,6 +369,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
             return res.status(200).json({
                 operator,
+                smsPricing,
                 vehicles: vehRes.rows,
                 routes: rtRes.rows,
                 subscriptions: subRes.rows,
