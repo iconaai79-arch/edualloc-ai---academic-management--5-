@@ -1,6 +1,14 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import type { AcademicYear, Semester, User, Course, Institution, Invoice, Receipt } from '../../types';
-import { checkPromotionUnlockEligibility, buildDefaultClassProgressionMap, executeBatchStudentPromotion, PromotionCandidate } from '../../services/promotionService';
+import {
+    checkPromotionUnlockEligibility,
+    buildDefaultClassProgressionMap,
+    executeBatchStudentPromotion,
+    getValidPromotionTargetOptions,
+    isGraduationTarget,
+    validatePromotionTarget,
+    PromotionCandidate,
+} from '../../services/promotionService';
 import { apiService } from '../../services/apiService';
 import { computePeriodStudentBalances } from '../../utils/openingBalanceUtils';
 import { XIcon } from '../icons/XIcon';
@@ -76,6 +84,7 @@ export const StudentPromotionWizard: React.FC<StudentPromotionWizardProps> = ({
     const [searchQuery, setSearchQuery] = useState('');
     const [candidates, setCandidates] = useState<PromotionCandidate[]>([]);
     const [isExecuting, setIsExecuting] = useState(false);
+    const [ruleError, setRuleError] = useState<string | null>(null);
     const [fetchedInvoices, setFetchedInvoices] = useState<Invoice[]>([]);
     const [fetchedReceipts, setFetchedReceipts] = useState<Receipt[]>([]);
     const [isLoadingLedger, setIsLoadingLedger] = useState(false);
@@ -166,13 +175,31 @@ export const StudentPromotionWizard: React.FC<StudentPromotionWizardProps> = ({
         return matchesClass && matchesSearch;
     });
 
+    const allClassNames = useMemo(() => Object.keys(progressionRules), [progressionRules]);
+
+    const invalidRuleEntries = useMemo(() => {
+        return Object.entries(progressionRules)
+            .map(([fromCls, toCls]) => ({ fromCls, toCls, check: validatePromotionTarget(fromCls, toCls) }))
+            .filter(entry => !entry.check.valid);
+    }, [progressionRules]);
+
     const updateCandidateAction = (studentId: string, action: PromotionCandidate['action'], targetClass?: string) => {
         setCandidates(prev => prev.map(c => {
             if (c.student.id !== studentId) return c;
-            let updatedTarget = targetClass || c.targetClass;
+            let updatedTarget = targetClass ?? c.targetClass;
             if (action === 'repeated') updatedTarget = c.currentClass;
-            if (action === 'graduated') updatedTarget = 'Alumni';
-            if (action === 'withdrawn') updatedTarget = 'Withdrawn';
+            else if (action === 'graduated') updatedTarget = 'Alumni';
+            else if (action === 'withdrawn') updatedTarget = 'Withdrawn';
+            else if (action === 'promoted') {
+                const candidateTarget = targetClass || progressionRules[c.currentClass] || '';
+                const check = validatePromotionTarget(c.currentClass, candidateTarget);
+                if (check.valid) {
+                    updatedTarget = candidateTarget;
+                } else {
+                    const fallbackOptions = getValidPromotionTargetOptions(c.currentClass, allClassNames);
+                    updatedTarget = fallbackOptions[0] || 'Graduated';
+                }
+            }
             return { ...c, action, targetClass: updatedTarget };
         }));
     };
@@ -303,35 +330,62 @@ export const StudentPromotionWizard: React.FC<StudentPromotionWizardProps> = ({
                                         <div className="flex flex-wrap items-center justify-between gap-2">
                                             <div>
                                                 <h4 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-tight">Class Progression Mapping Rules</h4>
-                                                <p className="text-xs text-slate-500 font-medium">Loaded from {institution?.name || 'your institution'}&apos;s active grades &amp; classes ({Object.keys(progressionRules).length} found):</p>
+                                                <p className="text-xs text-slate-500 font-medium">
+                                                    Loaded from {institution?.name || 'your institution'}&apos;s active grades &amp; classes ({Object.keys(progressionRules).length} found). Choose the next class from each dropdown — same-level classes (e.g. Form 4 B → Form 4 Y) are blocked.
+                                                </p>
                                             </div>
                                         </div>
-                                        <datalist id="institution-real-classes">
-                                            {Object.keys(progressionRules).map(c => <option key={c} value={c} />)}
-                                            <option value="Graduated" />
-                                            <option value="Alumni" />
-                                        </datalist>
+                                        {(ruleError || invalidRuleEntries.length > 0) && (
+                                            <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 text-rose-700 dark:text-rose-300 text-xs font-bold">
+                                                {ruleError || invalidRuleEntries[0].check.reason}
+                                            </div>
+                                        )}
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                            {Object.entries(progressionRules).map(([fromCls, toCls]) => (
-                                                <div key={fromCls} className="flex items-center justify-between gap-2 p-3 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800">
-                                                    <div>
-                                                        <span className="text-xs font-black text-slate-800 dark:text-white">{fromCls}</span>
-                                                        {classStudentCounts[fromCls] != null && (
-                                                            <span className="ml-2 px-1.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-black">
-                                                                {classStudentCounts[fromCls]}
-                                                            </span>
+                                            {Object.entries(progressionRules).map(([fromCls, toCls]) => {
+                                                const check = validatePromotionTarget(fromCls, toCls);
+                                                const options = getValidPromotionTargetOptions(fromCls, allClassNames);
+                                                const selectOptions = check.valid && !options.includes(toCls) && toCls
+                                                    ? [toCls, ...options]
+                                                    : options;
+                                                return (
+                                                    <div
+                                                        key={fromCls}
+                                                        className={`p-3 bg-slate-50 dark:bg-slate-950 rounded-xl border ${check.valid ? 'border-slate-200 dark:border-slate-800' : 'border-rose-400 dark:border-rose-700 bg-rose-50/40 dark:bg-rose-950/20'}`}
+                                                    >
+                                                        <div className="flex items-center justify-between gap-2">
+                                                            <div className="min-w-0">
+                                                                <span className="text-xs font-black text-slate-800 dark:text-white">{fromCls}</span>
+                                                                {classStudentCounts[fromCls] != null && (
+                                                                    <span className="ml-2 px-1.5 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 text-[10px] font-black">
+                                                                        {classStudentCounts[fromCls]}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                            <span className="text-xs font-bold text-slate-400 shrink-0">➔</span>
+                                                            <select
+                                                                value={selectOptions.includes(toCls) ? toCls : ''}
+                                                                onChange={e => {
+                                                                    setRuleError(null);
+                                                                    setProgressionRules(prev => ({ ...prev, [fromCls]: e.target.value }));
+                                                                }}
+                                                                className={`py-1.5 px-3 bg-white dark:bg-slate-900 border rounded-lg text-xs font-black w-44 outline-none cursor-pointer focus:border-indigo-500 ${check.valid ? 'text-indigo-600 dark:text-indigo-400 border-slate-200 dark:border-slate-700' : 'text-rose-600 border-rose-400'}`}
+                                                            >
+                                                                {!selectOptions.includes(toCls) && (
+                                                                    <option value="">-- Select Next Class --</option>
+                                                                )}
+                                                                {selectOptions.map(opt => (
+                                                                    <option key={opt} value={opt}>
+                                                                        {isGraduationTarget(opt) ? `🎓 ${opt}` : opt}
+                                                                    </option>
+                                                                ))}
+                                                            </select>
+                                                        </div>
+                                                        {!check.valid && (
+                                                            <p className="text-[10px] font-bold text-rose-600 mt-1.5">{check.reason}</p>
                                                         )}
                                                     </div>
-                                                    <span className="text-xs font-bold text-slate-400">➔</span>
-                                                    <input
-                                                        type="text"
-                                                        list="institution-real-classes"
-                                                        value={toCls}
-                                                        onChange={e => setProgressionRules(prev => ({ ...prev, [fromCls]: e.target.value }))}
-                                                        className="py-1 px-3 bg-white dark:bg-slate-900 border rounded-lg text-xs font-black text-indigo-600 dark:text-indigo-400 w-36 text-center"
-                                                    />
-                                                </div>
-                                            ))}
+                                                );
+                                            })}
                                         </div>
                                     </div>
                                 </div>
@@ -382,7 +436,30 @@ export const StudentPromotionWizard: React.FC<StudentPromotionWizardProps> = ({
                                                             <span className="block text-[10px] font-normal text-slate-400">{(c.student as any).admissionNumber || '—'}</span>
                                                         </td>
                                                         <td className="py-3 px-4 font-semibold text-slate-600 dark:text-slate-400">{c.currentClass}</td>
-                                                        <td className="py-3 px-4 font-black text-indigo-600 dark:text-indigo-400">{c.targetClass}</td>
+                                                        <td className="py-3 px-4 font-black text-indigo-600 dark:text-indigo-400">
+                                                            {c.action === 'promoted' ? (() => {
+                                                                const opts = getValidPromotionTargetOptions(c.currentClass, allClassNames);
+                                                                const selectOpts = opts.includes(c.targetClass) ? opts : [c.targetClass, ...opts].filter(Boolean);
+                                                                const isTargetValid = validatePromotionTarget(c.currentClass, c.targetClass).valid;
+                                                                return (
+                                                                    <select
+                                                                        value={c.targetClass}
+                                                                        onChange={e => updateCandidateAction(c.student.id, 'promoted', e.target.value)}
+                                                                        className={`py-1 px-2.5 bg-white dark:bg-slate-900 border rounded-lg text-xs font-black outline-none cursor-pointer ${isTargetValid ? 'text-indigo-600 dark:text-indigo-400 border-slate-200 dark:border-slate-700' : 'text-rose-600 border-rose-400'}`}
+                                                                    >
+                                                                        {selectOpts.map(opt => (
+                                                                            <option key={opt} value={opt}>
+                                                                                {isGraduationTarget(opt) ? `🎓 ${opt}` : opt}
+                                                                            </option>
+                                                                        ))}
+                                                                    </select>
+                                                                );
+                                                            })() : (
+                                                                <span className={c.action === 'repeated' ? 'text-amber-600' : c.action === 'graduated' ? 'text-purple-600' : 'text-rose-600'}>
+                                                                    {c.targetClass}
+                                                                </span>
+                                                            )}
+                                                        </td>
                                                         <td className={`py-3 px-4 font-black ${c.closingBalance > 0 ? 'text-rose-600' : c.closingBalance < 0 ? 'text-indigo-600' : 'text-emerald-600'}`}>
                                                             {c.closingBalance < 0
                                                                 ? `(KSh ${Math.abs(c.closingBalance).toLocaleString()} Cr)`
@@ -514,9 +591,16 @@ export const StudentPromotionWizard: React.FC<StudentPromotionWizardProps> = ({
                             {step < 4 && (
                                 <button
                                     type="button"
-                                    disabled={step === 1 && isLoadingLedger}
+                                    disabled={step === 1 && (isLoadingLedger || invalidRuleEntries.length > 0)}
                                     onClick={() => {
-                                        if (step === 1) initializeCandidates();
+                                        if (step === 1) {
+                                            if (invalidRuleEntries.length > 0) {
+                                                setRuleError(invalidRuleEntries[0].check.reason || 'Please fix invalid class mappings before proceeding.');
+                                                return;
+                                            }
+                                            setRuleError(null);
+                                            initializeCandidates();
+                                        }
                                         setStep(prev => (prev + 1) as any);
                                     }}
                                     className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-black uppercase tracking-wider shadow-md cursor-pointer disabled:opacity-50"

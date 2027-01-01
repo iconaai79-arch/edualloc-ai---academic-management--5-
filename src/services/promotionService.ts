@@ -65,47 +65,223 @@ export const checkPromotionUnlockEligibility = (
     };
 };
 
-const STANDARD_PROGRESSION_LOOKUP: Record<string, string> = (() => {
-    const m: Record<string, string> = {
-        'playgroup': 'PP1',
-        'baby class': 'Middle Class',
-        'middle class': 'Top Class',
-        'top class': 'Grade 1',
-        'pp1': 'PP2',
-        'pp2': 'Grade 1',
-        'form 1': 'Form 2',
-        'form 2': 'Form 3',
-        'form 3': 'Form 4',
-        'form 4': 'Graduated',
-    };
-    for (let i = 1; i <= 12; i++) {
-        m[`grade ${i}`] = i === 12 ? 'Graduated' : `Grade ${i + 1}`;
-        m[`standard ${i}`] = i === 8 ? 'Graduated' : `Standard ${i + 1}`;
-        m[`class ${i}`] = i === 8 ? 'Graduated' : `Class ${i + 1}`;
+export type ClassFamily = 'ecde' | 'pp' | 'grade' | 'form' | 'standard' | 'year' | 'other';
+
+export interface ParsedClassLevel {
+    raw: string;
+    normalized: string;
+    family: ClassFamily;
+    level: number | null;
+    stream: string;
+}
+
+const GRADUATION_TARGET_SET = new Set(['graduated', 'alumni', 'graduate', 'completed']);
+
+export const isGraduationTarget = (targetClass: string): boolean =>
+    GRADUATION_TARGET_SET.has(String(targetClass || '').trim().toLowerCase());
+
+/**
+ * Parses a school class name (including optional streams and trailing year suffixes like "Form 4 B 2026")
+ * into its base curriculum family, numeric level, and stream.
+ */
+export const parseClassLevelInfo = (raw: string): ParsedClassLevel => {
+    const clean = String(raw || '').trim();
+    // Strip trailing 4-digit academic year suffix (e.g. "Form 4 B 2026" -> "Form 4 B")
+    const withoutYear = clean.replace(/\s+(?:19|20)\d{2}\s*$/, '').trim();
+    const normalized = withoutYear.toLowerCase().replace(/\s+/g, ' ');
+
+    if (/^(playgroup|daycare|creche)\b/.test(normalized)) {
+        return { raw: clean, normalized, family: 'ecde', level: 1, stream: normalized.replace(/^(playgroup|daycare|creche)\s*/, '') };
     }
-    return m;
-})();
+    if (/^(baby\s*class|kg\s*1)\b/.test(normalized)) {
+        return { raw: clean, normalized, family: 'ecde', level: 2, stream: normalized.replace(/^(baby\s*class|kg\s*1)\s*/, '') };
+    }
+    if (/^(middle\s*class|kg\s*2)\b/.test(normalized)) {
+        return { raw: clean, normalized, family: 'ecde', level: 3, stream: normalized.replace(/^(middle\s*class|kg\s*2)\s*/, '') };
+    }
+    if (/^(top\s*class|kg\s*3)\b/.test(normalized)) {
+        return { raw: clean, normalized, family: 'ecde', level: 4, stream: normalized.replace(/^(top\s*class|kg\s*3)\s*/, '') };
+    }
+    const ppM = normalized.match(/^pp\s*(\d+)(?:\s*(.*))?$/);
+    if (ppM) {
+        return { raw: clean, normalized, family: 'pp', level: Number(ppM[1]), stream: (ppM[2] || '').trim() };
+    }
+    const gradeM = normalized.match(/^grade\s*(\d+)(?:\s*(.*))?$/);
+    if (gradeM) {
+        return { raw: clean, normalized, family: 'grade', level: Number(gradeM[1]), stream: (gradeM[2] || '').trim() };
+    }
+    const formM = normalized.match(/^form\s*(\d+)(?:\s*(.*))?$/);
+    if (formM) {
+        return { raw: clean, normalized, family: 'form', level: Number(formM[1]), stream: (formM[2] || '').trim() };
+    }
+    const stdM = normalized.match(/^(?:std|standard|class)\s*(\d+)(?:\s*(.*))?$/);
+    if (stdM) {
+        return { raw: clean, normalized, family: 'standard', level: Number(stdM[1]), stream: (stdM[2] || '').trim() };
+    }
+    const yearM = normalized.match(/^year\s*(\d+)(?:\s*(.*))?$/);
+    if (yearM) {
+        return { raw: clean, normalized, family: 'year', level: Number(yearM[1]), stream: (yearM[2] || '').trim() };
+    }
+    return { raw: clean, normalized, family: 'other', level: null, stream: '' };
+};
 
 const getClassSortWeight = (name: string): number => {
-    const n = name.trim().toLowerCase();
-    if (n === 'playgroup' || n === 'daycare' || n === 'creche') return 1;
-    if (n === 'baby class' || n === 'kg1') return 2;
-    if (n === 'middle class' || n === 'kg2') return 3;
-    if (n === 'top class' || n === 'kg3') return 4;
-    if (n === 'pp1' || n === 'pp 1') return 5;
-    if (n === 'pp2' || n === 'pp 2') return 6;
-    const gradeM = n.match(/^(?:grade|class|std|standard)\s*(\d+)/);
-    if (gradeM) return 10 + Number(gradeM[1]);
-    const formM = n.match(/^form\s*(\d+)/);
-    if (formM) return 30 + Number(formM[1]);
-    const yearM = n.match(/^year\s*(\d+)/);
-    if (yearM) return 50 + Number(yearM[1]);
+    const info = parseClassLevelInfo(name);
+    if (info.family === 'ecde') return info.level || 1;
+    if (info.family === 'pp') return 4 + (info.level || 1);
+    if (info.family === 'standard') return 10 + (info.level || 0);
+    if (info.family === 'grade') return 10 + (info.level || 0);
+    if (info.family === 'form') return 30 + (info.level || 0);
+    if (info.family === 'year') return 50 + (info.level || 0);
     return 100;
+};
+
+const getStandardNextLabel = (info: ParsedClassLevel): string | null => {
+    if (info.family === 'ecde') {
+        if (info.level === 1) return 'PP1';
+        if (info.level === 2) return 'Middle Class';
+        if (info.level === 3) return 'Top Class';
+        if (info.level === 4) return 'Grade 1';
+    }
+    if (info.family === 'pp' && info.level != null) {
+        return info.level === 1 ? 'PP2' : info.level === 2 ? 'Grade 1' : `PP${info.level + 1}`;
+    }
+    if (info.family === 'grade' && info.level != null) {
+        return info.level >= 12 ? 'Graduated' : `Grade ${info.level + 1}`;
+    }
+    if (info.family === 'standard' && info.level != null) {
+        return info.level >= 8 ? 'Form 1' : `Standard ${info.level + 1}`;
+    }
+    if (info.family === 'form' && info.level != null) {
+        return info.level >= 4 ? 'Graduated' : `Form ${info.level + 1}`;
+    }
+    if (info.family === 'year' && info.level != null) {
+        return info.level >= 13 ? 'Graduated' : `Year ${info.level + 1}`;
+    }
+    return null;
+};
+
+const getCrossFamilyRank = (info: ParsedClassLevel): number | null => {
+    if (info.family === 'ecde' && info.level != null) return info.level; // 1..4
+    if (info.family === 'pp' && info.level != null) return 4 + info.level; // 5..6
+    if (info.family === 'standard' && info.level != null) return 6 + info.level; // 7..14 (Std 8 = 14)
+    if (info.family === 'grade' && info.level != null) return 6 + info.level; // Grade 1=7 .. Grade 12=18
+    if (info.family === 'form' && info.level != null) return 14 + info.level; // Form 1=15 .. Form 4=18
+    if (info.family === 'year' && info.level != null) return 6 + info.level;
+    return null;
+};
+
+/**
+ * Validates that a promotion target is strictly higher than the source class
+ * (prevents promoting e.g. Form 4 B -> Form 4 Y, Form 3 B -> Form 3 G, or backwards).
+ */
+export const validatePromotionTarget = (
+    fromClass: string,
+    toClass: string
+): { valid: boolean; reason?: string } => {
+    const cleanFrom = String(fromClass || '').trim();
+    const cleanTo = String(toClass || '').trim();
+
+    if (!cleanTo) {
+        return { valid: false, reason: 'Please select a target class or Graduated.' };
+    }
+    if (isGraduationTarget(cleanTo)) {
+        return { valid: true };
+    }
+    if (cleanFrom.toLowerCase() === cleanTo.toLowerCase()) {
+        return { valid: false, reason: `Cannot promote ${cleanFrom} to the same class (${cleanTo}).` };
+    }
+
+    const fromInfo = parseClassLevelInfo(cleanFrom);
+    const toInfo = parseClassLevelInfo(cleanTo);
+
+    // Same curriculum family (e.g. Form -> Form, Grade -> Grade, PP -> PP)
+    if (fromInfo.family !== 'other' && fromInfo.family === toInfo.family && fromInfo.level != null && toInfo.level != null) {
+        if (toInfo.level === fromInfo.level) {
+            return {
+                valid: false,
+                reason: `Cannot promote ${cleanFrom} to ${cleanTo} (same class level). Choose a higher class or Graduated.`
+            };
+        }
+        if (toInfo.level < fromInfo.level) {
+            return {
+                valid: false,
+                reason: `Cannot promote ${cleanFrom} backwards to ${cleanTo}.`
+            };
+        }
+        return { valid: true };
+    }
+
+    // Known cross-family progression checks (e.g., PP2 -> Grade 1, Std 8 -> Form 1)
+    if (fromInfo.family !== 'other' && toInfo.family !== 'other') {
+        const fromRank = getCrossFamilyRank(fromInfo);
+        const toRank = getCrossFamilyRank(toInfo);
+        if (fromRank != null && toRank != null && toRank <= fromRank) {
+            return {
+                valid: false,
+                reason: `Cannot promote ${cleanFrom} to ${cleanTo} (same or lower level). Choose a higher class or Graduated.`
+            };
+        }
+        // Prevent confusing accidental jumps like Grade 10 -> Form 4 or Form 3 -> Grade 12
+        if (
+            (fromInfo.family === 'grade' && toInfo.family === 'form') ||
+            (fromInfo.family === 'form' && toInfo.family === 'grade')
+        ) {
+            return {
+                valid: false,
+                reason: `Cannot promote across different tracks (${cleanFrom} → ${cleanTo}).`
+            };
+        }
+    }
+
+    return { valid: true };
+};
+
+/**
+ * Returns valid dropdown target options for promoting students out of `fromClass`.
+ * Never includes same-class, same-level (e.g. Form 4 B -> Form 4 Y), or lower-level classes.
+ */
+export const getValidPromotionTargetOptions = (
+    fromClass: string,
+    allClasses: string[] = []
+): string[] => {
+    const seen = new Set<string>();
+    const options: string[] = [];
+
+    const addIfValid = (candidate: string) => {
+        const clean = String(candidate || '').trim();
+        if (!clean || isGraduationTarget(clean)) return;
+        const key = clean.toLowerCase();
+        if (seen.has(key)) return;
+        if (!validatePromotionTarget(fromClass, clean).valid) return;
+        seen.add(key);
+        options.push(clean);
+    };
+
+    const sortedAll = [...(allClasses || [])].sort((a, b) => {
+        const diff = getClassSortWeight(a) - getClassSortWeight(b);
+        return diff !== 0 ? diff : a.localeCompare(b, undefined, { numeric: true });
+    });
+
+    // Include strictly higher real classes from the institution
+    sortedAll.forEach(addIfValid);
+
+    // Also include the standard next level (e.g., Grade 12 for Grade 11, or Form 4 for Form 3)
+    const fromInfo = parseClassLevelInfo(fromClass);
+    const stdNext = getStandardNextLabel(fromInfo);
+    if (stdNext && !isGraduationTarget(stdNext)) {
+        addIfValid(stdNext);
+    }
+
+    options.push('Graduated');
+    options.push('Alumni');
+    return options;
 };
 
 /**
  * Builds class progression rules from the institution's REAL configured courses/grades
- * and active student classes. Falls back to standard defaults ONLY when no real classes exist.
+ * and active student classes. Never maps a class to another class of the same level or backwards.
+ * Falls back to standard defaults ONLY when no real classes exist.
  */
 export const buildDefaultClassProgressionMap = (
     courses: Course[] = [],
@@ -134,33 +310,71 @@ export const buildDefaultClassProgressionMap = (
         }
     }
 
-    // If the institution has REAL grades/classes, build progression strictly from them
+    // If the institution has REAL grades/classes, build progression strictly from higher levels (never same-level!)
     if (realClassSet.size > 0) {
         const ordered = Array.from(realClassSet.values()).sort((a, b) => {
             const diff = getClassSortWeight(a) - getClassSortWeight(b);
             return diff !== 0 ? diff : a.localeCompare(b, undefined, { numeric: true });
         });
 
+        const parsedByClass = new Map<string, ParsedClassLevel>();
+        ordered.forEach(c => parsedByClass.set(c, parseClassLevelInfo(c)));
+
         const progressionMap: Record<string, string> = {};
-        for (let i = 0; i < ordered.length; i++) {
-            const cls = ordered[i];
-            const lower = cls.toLowerCase();
-            const stdNext = STANDARD_PROGRESSION_LOOKUP[lower];
+        for (const cls of ordered) {
+            const info = parsedByClass.get(cls)!;
+            const stdNext = getStandardNextLabel(info);
 
-            // 1. If standard next exists in THIS institution's real classes, use its exact casing
-            if (stdNext && stdNext !== 'Graduated' && realClassSet.has(stdNext.toLowerCase())) {
-                progressionMap[cls] = realClassSet.get(stdNext.toLowerCase())!;
-                continue;
-            }
-
-            // 2. If it is the highest/final class in this institution (or explicitly Form 4 / Grade 12), mark Graduated
-            if (i === ordered.length - 1 || stdNext === 'Graduated') {
+            // 1. Explicitly final class (e.g. Form 4, Form 4 B, Form 4 B 2026, Form 4 Y, Grade 12) -> Graduated
+            if (stdNext === 'Graduated') {
                 progressionMap[cls] = 'Graduated';
                 continue;
             }
 
-            // 3. Otherwise advance to the next real class in this institution's ordered sequence
-            progressionMap[cls] = ordered[i + 1];
+            // 2. Look for valid strictly-higher real classes in the institution (matching same family when possible)
+            const higherReal = ordered.filter(candidate => {
+                if (candidate.toLowerCase() === cls.toLowerCase()) return false;
+                if (!validatePromotionTarget(cls, candidate).valid) return false;
+                const cInfo = parsedByClass.get(candidate)!;
+                if (info.family !== 'other') {
+                    // Prefer same family for immediate next-level matching
+                    if (info.family === cInfo.family && info.level != null && cInfo.level != null) {
+                        return cInfo.level === info.level + 1;
+                    }
+                    // Allow ECDE/PP -> Grade 1, Std 8 -> Form 1
+                    if (stdNext && cInfo.normalized === stdNext.toLowerCase()) return true;
+                    return false;
+                }
+                return true;
+            });
+
+            if (higherReal.length > 0) {
+                // Prefer exact stream match (e.g. Form 3 B -> Form 4 B, Form 3 G -> FORM 4 G)
+                if (info.stream) {
+                    const streamMatch = higherReal.find(
+                        candidate => parsedByClass.get(candidate)?.stream === info.stream
+                    );
+                    if (streamMatch) {
+                        progressionMap[cls] = streamMatch;
+                        continue;
+                    }
+                }
+                // Otherwise prefer the plain base class (no stream, e.g. FORM 4)
+                const baseMatch = higherReal.find(
+                    candidate => !parsedByClass.get(candidate)?.stream
+                );
+                progressionMap[cls] = baseMatch || higherReal[0];
+                continue;
+            }
+
+            // 3. No higher real class configured yet for this family — use standard next level (e.g. Grade 11 -> Grade 12)
+            if (stdNext) {
+                progressionMap[cls] = stdNext;
+                continue;
+            }
+
+            // 4. Unknown custom class with no valid higher option -> Graduated
+            progressionMap[cls] = 'Graduated';
         }
         return progressionMap;
     }
@@ -205,6 +419,19 @@ export const executeBatchStudentPromotion = async (
     const targetCalYear = options?.targetCalendarYear || (toStartDate ? toStartDate.slice(0, 4) : String(new Date().getFullYear() + 1));
     const shouldRollBalances = options?.rollOverCalendarBalances !== false;
     const coursesList = options?.courses || [];
+
+    // Guardrail: reject any promotion to the same class, same level (e.g. Form 4 B -> Form 4 Y), or lower level
+    const invalidPromotions = candidates
+        .filter(c => c.action === 'promoted')
+        .map(c => ({ c, check: validatePromotionTarget(c.currentClass, c.targetClass) }))
+        .filter(x => !x.check.valid);
+    if (invalidPromotions.length > 0) {
+        const preview = invalidPromotions
+            .slice(0, 3)
+            .map(x => `${x.c.student.name}: ${x.check.reason}`)
+            .join('; ');
+        throw new Error(`Invalid promotion target(s) blocked: ${preview}`);
+    }
 
     const resolveTargetCourseAndLevel = (targetClass: string, targetStream: string) => {
         const clsNorm = String(targetClass || '').trim().toLowerCase();
