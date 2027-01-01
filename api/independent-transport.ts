@@ -107,6 +107,7 @@ const ensureTables = async (pool: any) => {
             parent_phone VARCHAR(30) NOT NULL,
             parent_email VARCHAR(160),
             pickup_landmark VARCHAR(200),
+            dropoff_landmark VARCHAR(200),
             stop_order INTEGER NOT NULL DEFAULT 1,
             trip_preference VARCHAR(20) NOT NULL DEFAULT 'both',
             billing_cycle VARCHAR(20) NOT NULL DEFAULT 'monthly',
@@ -116,6 +117,8 @@ const ensureTables = async (pool: any) => {
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+
+        ALTER TABLE public.independent_transport_subscriptions ADD COLUMN IF NOT EXISTS dropoff_landmark VARCHAR(200);
 
         CREATE TABLE IF NOT EXISTS public.independent_transport_bills (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -562,7 +565,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (action === 'subscription_save' && req.method === 'POST') {
             const {
                 id, operatorId, routeId, studentName, schoolName, schoolInstitutionId,
-                gradeOrClass, parentName, parentPhone, parentEmail, pickupLandmark,
+                gradeOrClass, parentName, parentPhone, parentEmail, pickupLandmark, dropoffLandmark,
                 stopOrder, tripPreference = 'both', billingCycle = 'monthly',
                 feeAmount, status = 'active', source = 'manual'
             } = req.body || {};
@@ -577,28 +580,30 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 ? round2(Number(feeAmount))
                 : calcFeeServer(route, tripPreference, billingCycle);
             const cleanParentPhone = normalizePhone(parentPhone);
+            const cleanPickup = pickupLandmark ? String(pickupLandmark).trim().slice(0, 200) || null : null;
+            const cleanDropoff = dropoffLandmark ? String(dropoffLandmark).trim().slice(0, 200) || null : null;
 
             if (id) {
                 const r = await pool.query(`
                     UPDATE public.independent_transport_subscriptions
                        SET route_id=$2, student_name=$3, school_name=$4, school_institution_id=$5,
                            grade_or_class=$6, parent_name=$7, parent_phone=$8, parent_email=$9,
-                           pickup_landmark=$10, stop_order=$11, trip_preference=$12, billing_cycle=$13,
-                           fee_amount=$14, status=$15, updated_at=NOW()
-                     WHERE id=$1 AND operator_id=$16
+                           pickup_landmark=$10, dropoff_landmark=$11, stop_order=$12, trip_preference=$13, billing_cycle=$14,
+                           fee_amount=$15, status=$16, updated_at=NOW()
+                     WHERE id=$1 AND operator_id=$17
                      RETURNING *
-                `, [id, routeId, String(studentName).trim(), String(schoolName).trim(), schoolInstitutionId || null, gradeOrClass || null, String(parentName).trim(), cleanParentPhone, parentEmail || null, pickupLandmark || null, Math.max(1, Number(stopOrder || 1)), tripPreference, billingCycle, resolvedFee, status, operatorId]);
+                `, [id, routeId, String(studentName).trim(), String(schoolName).trim(), schoolInstitutionId || null, gradeOrClass || null, String(parentName).trim(), cleanParentPhone, parentEmail || null, cleanPickup, cleanDropoff, Math.max(1, Number(stopOrder || 1)), tripPreference, billingCycle, resolvedFee, status, operatorId]);
                 return res.status(200).json({ subscription: r.rows[0] });
             }
 
             const r = await pool.query(`
                 INSERT INTO public.independent_transport_subscriptions (
                     operator_id, route_id, student_name, school_name, school_institution_id,
-                    grade_or_class, parent_name, parent_phone, parent_email, pickup_landmark,
+                    grade_or_class, parent_name, parent_phone, parent_email, pickup_landmark, dropoff_landmark,
                     stop_order, trip_preference, billing_cycle, fee_amount, status, source
-                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
                 RETURNING *
-            `, [operatorId, routeId, String(studentName).trim(), String(schoolName).trim(), schoolInstitutionId || null, gradeOrClass || null, String(parentName).trim(), cleanParentPhone, parentEmail || null, pickupLandmark || null, Math.max(1, Number(stopOrder || 1)), tripPreference, billingCycle, resolvedFee, status, source]);
+            `, [operatorId, routeId, String(studentName).trim(), String(schoolName).trim(), schoolInstitutionId || null, gradeOrClass || null, String(parentName).trim(), cleanParentPhone, parentEmail || null, cleanPickup, cleanDropoff, Math.max(1, Number(stopOrder || 1)), tripPreference, billingCycle, resolvedFee, status, source]);
             return res.status(200).json({ subscription: r.rows[0] });
         }
 
@@ -671,9 +676,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     const ins = await client.query(`
                         INSERT INTO public.independent_transport_subscriptions (
                             operator_id, route_id, student_name, school_name, school_institution_id,
-                            grade_or_class, parent_name, parent_phone, parent_email, pickup_landmark,
+                            grade_or_class, parent_name, parent_phone, parent_email, pickup_landmark, dropoff_landmark,
                             stop_order, trip_preference, billing_cycle, fee_amount, status, source
-                        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+                        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
                         RETURNING *
                     `, [
                         operatorId,
@@ -686,6 +691,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                         parentPhone,
                         item.parentEmail ? String(item.parentEmail).trim().slice(0, 160) : null,
                         item.pickupLandmark ? String(item.pickupLandmark).trim().slice(0, 200) : null,
+                        item.dropoffLandmark ? String(item.dropoffLandmark).trim().slice(0, 200) : null,
                         Math.max(1, Number(item.stopOrder || 1)),
                         tripPreference,
                         billingCycle,
@@ -755,7 +761,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (action === 'public_subscribe' && req.method === 'POST') {
             const {
                 operatorSlug, routeId, studentName, schoolName, gradeOrClass,
-                parentName, parentPhone, parentEmail, pickupLandmark,
+                parentName, parentPhone, parentEmail, pickupLandmark, dropoffLandmark,
                 tripPreference = 'both', billingCycle = 'monthly',
                 paymentMode = 'pay_later', paymentReference
             } = req.body || {};
@@ -788,18 +794,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const isPaidNow = paymentMode === 'paid_now' && Boolean(paymentReference);
             const subStatus = isPaidNow ? 'active' : 'pending';
             const cleanPhone = normalizePhone(parentPhone);
+            const cleanPickup = pickupLandmark ? String(pickupLandmark).trim().slice(0, 200) || null : null;
+            const cleanDropoff = dropoffLandmark ? String(dropoffLandmark).trim().slice(0, 200) || null : null;
 
             const subRes = await pool.query(`
                 INSERT INTO public.independent_transport_subscriptions (
                     operator_id, route_id, student_name, school_name, grade_or_class,
-                    parent_name, parent_phone, parent_email, pickup_landmark,
+                    parent_name, parent_phone, parent_email, pickup_landmark, dropoff_landmark,
                     stop_order, trip_preference, billing_cycle, fee_amount, status, source
-                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'parent_link')
+                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'parent_link')
                 RETURNING *
             `, [
                 operator.id, route.id, String(studentName).trim(), String(schoolName).trim(),
                 gradeOrClass || null, String(parentName).trim(), cleanPhone, parentEmail || null,
-                pickupLandmark || null, Number(cntRes.rows[0]?.cnt || 0) + 1,
+                cleanPickup, cleanDropoff, Number(cntRes.rows[0]?.cnt || 0) + 1,
                 tripPreference, billingCycle, feeAmount, subStatus
             ]);
             const subscription = subRes.rows[0];
@@ -819,6 +827,103 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             ]);
 
             return res.status(200).json({ subscription, bill: billRes.rows[0], operatorName: operator.business_name });
+        }
+
+        // ── Public Parent Self-Service: Lookup & Update Pickup / Drop-off Stops ──
+        if (action === 'public_parent_subscriptions') {
+            const operatorSlug = String(req.query.operatorSlug || req.body?.operatorSlug || '').trim().toLowerCase();
+            const rawPhone = String(req.query.parentPhone || req.body?.parentPhone || '').trim();
+            const cleanPhone = normalizePhone(rawPhone);
+            if (!operatorSlug || cleanPhone.length < 9) {
+                return res.status(400).json({ error: 'Transporter slug and valid registered parent phone number are required.' });
+            }
+            const opRes = await pool.query(
+                `SELECT id, business_name FROM public.independent_transport_operators WHERE LOWER(slug) = $1 AND is_active = TRUE LIMIT 1`,
+                [operatorSlug]
+            );
+            const operator = opRes.rows[0];
+            if (!operator) return res.status(404).json({ error: 'Transporter not found.' });
+
+            const phoneSuffix = cleanPhone.slice(-9);
+            const subRes = await pool.query(`
+                SELECT s.id, s.route_id, r.route_name, s.student_name, s.school_name,
+                       s.grade_or_class, s.pickup_landmark, s.dropoff_landmark,
+                       s.trip_preference, s.status
+                  FROM public.independent_transport_subscriptions s
+                  LEFT JOIN public.independent_transport_routes r ON r.id = s.route_id
+                 WHERE s.operator_id = $1
+                   AND s.status <> 'cancelled'
+                   AND (
+                       s.parent_phone = $2
+                       OR RIGHT(regexp_replace(COALESCE(s.parent_phone, ''), '\\D', '', 'g'), 9) = $3
+                   )
+                 ORDER BY s.student_name ASC
+            `, [operator.id, cleanPhone, phoneSuffix]);
+
+            return res.status(200).json({ subscriptions: subRes.rows, operatorName: operator.business_name });
+        }
+
+        if (action === 'public_parent_update_stops' && req.method === 'POST') {
+            const { operatorSlug, subscriptionId, parentPhone, pickupLandmark, dropoffLandmark } = req.body || {};
+            const cleanSlug = String(operatorSlug || '').trim().toLowerCase();
+            const cleanPhone = normalizePhone(String(parentPhone || ''));
+            if (!cleanSlug || !subscriptionId || cleanPhone.length < 9) {
+                return res.status(400).json({ error: 'Transporter, student record, and registered phone number are required.' });
+            }
+            const opRes = await pool.query(
+                `SELECT id FROM public.independent_transport_operators WHERE LOWER(slug) = $1 AND is_active = TRUE LIMIT 1`,
+                [cleanSlug]
+            );
+            const operator = opRes.rows[0];
+            if (!operator) return res.status(404).json({ error: 'Transporter not found.' });
+
+            const phoneSuffix = cleanPhone.slice(-9);
+            const existingRes = await pool.query(`
+                SELECT id, pickup_landmark, dropoff_landmark
+                  FROM public.independent_transport_subscriptions
+                 WHERE id = $1
+                   AND operator_id = $2
+                   AND status <> 'cancelled'
+                   AND (
+                       parent_phone = $3
+                       OR RIGHT(regexp_replace(COALESCE(parent_phone, ''), '\\D', '', 'g'), 9) = $4
+                   )
+                 LIMIT 1
+            `, [subscriptionId, operator.id, cleanPhone, phoneSuffix]);
+            const existing = existingRes.rows[0];
+            if (!existing) {
+                return res.status(404).json({ error: 'Matching student subscription not found for this phone number.' });
+            }
+
+            const nextPickup = pickupLandmark !== undefined
+                ? (String(pickupLandmark || '').trim().slice(0, 200) || null)
+                : existing.pickup_landmark;
+            const nextDropoff = dropoffLandmark !== undefined
+                ? (String(dropoffLandmark || '').trim().slice(0, 200) || null)
+                : existing.dropoff_landmark;
+
+            const updRes = await pool.query(`
+                UPDATE public.independent_transport_subscriptions
+                   SET pickup_landmark = $2,
+                       dropoff_landmark = $3,
+                       updated_at = NOW()
+                 WHERE id = $1
+                   AND operator_id = $4
+                 RETURNING id, route_id, student_name, school_name, grade_or_class,
+                           pickup_landmark, dropoff_landmark, trip_preference, status
+            `, [subscriptionId, nextPickup, nextDropoff, operator.id]);
+
+            const rtRes = await pool.query(
+                `SELECT route_name FROM public.independent_transport_routes WHERE id = $1 LIMIT 1`,
+                [updRes.rows[0].route_id]
+            );
+
+            return res.status(200).json({
+                subscription: {
+                    ...updRes.rows[0],
+                    route_name: rtRes.rows[0]?.route_name || null,
+                }
+            });
         }
 
         // ── Billing ──

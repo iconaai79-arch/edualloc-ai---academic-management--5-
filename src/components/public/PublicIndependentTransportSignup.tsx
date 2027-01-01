@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Bus, CheckCircle2, MapPin, School, ShieldCheck } from 'lucide-react';
+import { Bus, CheckCircle2, Loader2, MapPin, Save, School, Search, ShieldCheck } from 'lucide-react';
 import {
     independentTransportService,
     type IndependentOperator,
@@ -35,8 +35,31 @@ export const PublicIndependentTransportSignup: React.FC<Props> = ({ operatorSlug
     const [parentName, setParentName] = useState('');
     const [parentPhone, setParentPhone] = useState('');
     const [pickupLandmark, setPickupLandmark] = useState('');
+    const [dropoffLandmark, setDropoffLandmark] = useState('');
     const [tripPreference, setTripPreference] = useState<IndependentTripPreference>('both');
     const [billingCycle, setBillingCycle] = useState<IndependentBillingCycle>('monthly');
+
+    // Mode toggle: enroll new child vs update existing child's pickup/drop-off
+    const [mode, setMode] = useState<'enroll' | 'update_stops'>('enroll');
+    const [lookupPhone, setLookupPhone] = useState('');
+    const [lookupBusy, setLookupBusy] = useState(false);
+    const [lookupSearched, setLookupSearched] = useState(false);
+    const [lookupError, setLookupError] = useState<string | null>(null);
+    const [foundSubs, setFoundSubs] = useState<Array<{
+        id: string;
+        routeId: string;
+        routeName?: string | null;
+        studentName: string;
+        schoolName: string;
+        gradeOrClass?: string | null;
+        pickupLandmark?: string | null;
+        dropoffLandmark?: string | null;
+        tripPreference: IndependentTripPreference;
+        status: string;
+    }>>([]);
+    const [stopDrafts, setStopDrafts] = useState<Record<string, { pickup: string; dropoff: string }>>({});
+    const [savingStopId, setSavingStopId] = useState<string | null>(null);
+    const [savedStopMsg, setSavedStopMsg] = useState<Record<string, string>>({});
 
     useEffect(() => {
         setLoading(true);
@@ -75,6 +98,7 @@ export const PublicIndependentTransportSignup: React.FC<Props> = ({ operatorSlug
                 parentName: parentName.trim(),
                 parentPhone: parentPhone.trim(),
                 pickupLandmark: pickupLandmark.trim() || undefined,
+                dropoffLandmark: dropoffLandmark.trim() || undefined,
                 tripPreference,
                 billingCycle,
                 paymentMode: 'pay_later',
@@ -89,6 +113,66 @@ export const PublicIndependentTransportSignup: React.FC<Props> = ({ operatorSlug
             setError(err?.message || 'Subscription failed. Please try again.');
         } finally {
             setSubmitting(false);
+        }
+    };
+
+    const handleLookupStops = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!lookupPhone.trim()) {
+            setLookupError('Please enter the parent phone number used during registration.');
+            return;
+        }
+        setLookupBusy(true);
+        setLookupError(null);
+        setSavedStopMsg({});
+        try {
+            const list = await independentTransportService.lookupParentSubscriptions(operatorSlug, lookupPhone.trim());
+            setFoundSubs(list);
+            setLookupSearched(true);
+            const drafts: Record<string, { pickup: string; dropoff: string }> = {};
+            list.forEach(s => {
+                drafts[s.id] = {
+                    pickup: s.pickupLandmark || '',
+                    dropoff: s.dropoffLandmark || '',
+                };
+            });
+            setStopDrafts(drafts);
+        } catch (err: any) {
+            setLookupError(err?.message || 'Could not look up your child records. Please check the phone number.');
+            setFoundSubs([]);
+            setLookupSearched(true);
+        } finally {
+            setLookupBusy(false);
+        }
+    };
+
+    const handleSaveParentStops = async (subId: string) => {
+        const draft = stopDrafts[subId];
+        if (!draft) return;
+        setSavingStopId(subId);
+        setLookupError(null);
+        setSavedStopMsg(prev => ({ ...prev, [subId]: '' }));
+        try {
+            const updated = await independentTransportService.updateParentStops({
+                operatorSlug,
+                subscriptionId: subId,
+                parentPhone: lookupPhone.trim(),
+                pickupLandmark: draft.pickup.trim(),
+                dropoffLandmark: draft.dropoff.trim(),
+            });
+            setFoundSubs(prev => prev.map(s => (s.id === subId ? updated : s)));
+            setStopDrafts(prev => ({
+                ...prev,
+                [subId]: {
+                    pickup: updated.pickupLandmark || '',
+                    dropoff: updated.dropoffLandmark || '',
+                },
+            }));
+            setSavedStopMsg(prev => ({ ...prev, [subId]: 'Pickup & drop-off updated!' }));
+        } catch (err: any) {
+            setLookupError(err?.message || 'Failed to save changes. Please try again.');
+        } finally {
+            setSavingStopId(null);
         }
     };
 
@@ -147,6 +231,26 @@ export const PublicIndependentTransportSignup: React.FC<Props> = ({ operatorSlug
                     </p>
                 </div>
 
+                {/* Action Switcher */}
+                <div className="bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm grid grid-cols-2 gap-1.5">
+                    <button
+                        type="button"
+                        onClick={() => { setMode('enroll'); setError(null); }}
+                        className={`py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${mode === 'enroll' ? 'bg-indigo-600 text-white shadow' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-50'}`}
+                    >
+                        Enroll Child
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => { setMode('update_stops'); setLookupError(null); }}
+                        className={`py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${mode === 'update_stops' ? 'bg-indigo-600 text-white shadow' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-50'}`}
+                    >
+                        Update Pickup / Drop-off
+                    </button>
+                </div>
+
+                {mode === 'enroll' && (
+                    <>
                 {error && <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">{error}</div>}
 
                 <form onSubmit={handleSubmit} className="bg-white rounded-3xl p-6 shadow-lg border border-slate-200 space-y-4">
@@ -216,11 +320,123 @@ export const PublicIndependentTransportSignup: React.FC<Props> = ({ operatorSlug
                         <input required value={parentPhone} onChange={e => setParentPhone(e.target.value)} placeholder="Parent Phone (07XX...) *" className="px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold" />
                     </div>
                     <input value={pickupLandmark} onChange={e => setPickupLandmark(e.target.value)} placeholder="Pickup Estate / Gate / Landmark" className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold" />
+                    <input value={dropoffLandmark} onChange={e => setDropoffLandmark(e.target.value)} placeholder="Drop-off Estate / Gate / Landmark (optional)" className="w-full px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold" />
 
                     <button type="submit" disabled={submitting || routes.length === 0} className="w-full py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-widest shadow-lg disabled:opacity-60">
                         {submitting ? 'Submitting...' : 'Reserve Seat & Subscribe Student'}
                     </button>
                 </form>
+                    </>
+                )}
+
+                {mode === 'update_stops' && (
+                    <div className="space-y-4">
+                        <form onSubmit={handleLookupStops} className="bg-white rounded-3xl p-6 shadow-lg border border-slate-200 space-y-3">
+                            <div>
+                                <h2 className="text-sm font-black text-slate-900">Update Pickup &amp; Drop-off Points</h2>
+                                <p className="text-xs text-slate-500 mt-0.5">Enter the parent phone number registered with {operator.businessName} to find your child and update pickup or optional drop-off landmarks.</p>
+                            </div>
+                            <div className="flex flex-col sm:flex-row gap-2">
+                                <input
+                                    required
+                                    value={lookupPhone}
+                                    onChange={e => setLookupPhone(e.target.value)}
+                                    placeholder="Registered Parent Phone (e.g. 0712345678)"
+                                    className="flex-1 px-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold outline-none focus:border-indigo-500"
+                                />
+                                <button
+                                    type="submit"
+                                    disabled={lookupBusy}
+                                    className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider disabled:opacity-60"
+                                >
+                                    {lookupBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+                                    Find Child
+                                </button>
+                            </div>
+                        </form>
+
+                        {lookupError && (
+                            <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+                                {lookupError}
+                            </div>
+                        )}
+
+                        {lookupSearched && !lookupBusy && foundSubs.length === 0 && !lookupError && (
+                            <div className="bg-white rounded-3xl p-8 text-center border border-slate-200 space-y-1">
+                                <Bus className="w-8 h-8 text-slate-300 mx-auto" />
+                                <p className="text-sm font-black text-slate-800">No active student found</p>
+                                <p className="text-xs text-slate-500">Double-check the phone number or call {operator.phoneNumber} for assistance.</p>
+                            </div>
+                        )}
+
+                        {foundSubs.map(sub => {
+                            const draft = stopDrafts[sub.id] || { pickup: sub.pickupLandmark || '', dropoff: sub.dropoffLandmark || '' };
+                            const isSaving = savingStopId === sub.id;
+                            return (
+                                <div key={sub.id} className="bg-white rounded-3xl p-5 shadow-lg border border-slate-200 space-y-3">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div>
+                                            <h3 className="text-sm font-black text-slate-900">
+                                                {sub.studentName}
+                                                {sub.gradeOrClass ? <span className="text-xs text-slate-400 font-bold"> ({sub.gradeOrClass})</span> : null}
+                                            </h3>
+                                            <p className="text-xs text-slate-500">
+                                                {sub.schoolName}{sub.routeName ? ` • ${sub.routeName}` : ''}
+                                            </p>
+                                        </div>
+                                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${sub.status === 'active' ? 'bg-emerald-50 text-emerald-700' : sub.status === 'pending' ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-500'}`}>
+                                            {sub.status}
+                                        </span>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <label className="space-y-1">
+                                            <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Pickup Point / Landmark</span>
+                                            <input
+                                                value={draft.pickup}
+                                                onChange={e => setStopDrafts(prev => ({
+                                                    ...prev,
+                                                    [sub.id]: { ...draft, pickup: e.target.value },
+                                                }))}
+                                                placeholder="Estate / Gate / Stage"
+                                                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-indigo-500"
+                                            />
+                                        </label>
+                                        <label className="space-y-1">
+                                            <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Drop-off Point (Optional)</span>
+                                            <input
+                                                value={draft.dropoff}
+                                                onChange={e => setStopDrafts(prev => ({
+                                                    ...prev,
+                                                    [sub.id]: { ...draft, dropoff: e.target.value },
+                                                }))}
+                                                placeholder="Drop-off Estate / Landmark (optional)"
+                                                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold outline-none focus:border-indigo-500"
+                                            />
+                                        </label>
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        {savedStopMsg[sub.id] ? (
+                                            <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
+                                                <CheckCircle2 className="w-4 h-4" /> {savedStopMsg[sub.id]}
+                                            </span>
+                                        ) : <span className="text-[11px] text-slate-400">Leave drop-off blank if same as pickup.</span>}
+                                        <button
+                                            type="button"
+                                            disabled={isSaving}
+                                            onClick={() => handleSaveParentStops(sub.id)}
+                                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black uppercase tracking-wider disabled:opacity-60"
+                                        >
+                                            {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                                            Save Stops
+                                        </button>
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                )}
             </div>
         </div>
     );

@@ -185,7 +185,7 @@ export const IndependentBillingPanel: React.FC<Props> = ({
         const q = query.trim().toLowerCase();
         if (!q) return subscriptions;
         return subscriptions.filter(s => {
-            const hay = [s.studentName, s.schoolName, s.gradeOrClass, s.parentName, s.parentPhone, s.pickupLandmark]
+            const hay = [s.studentName, s.schoolName, s.gradeOrClass, s.parentName, s.parentPhone, s.pickupLandmark, s.dropoffLandmark]
                 .filter(Boolean)
                 .join(' ')
                 .toLowerCase();

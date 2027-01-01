@@ -93,6 +93,7 @@ test('parseStudentSubscriptionRows validates, normalizes phones, calculates fees
                 'Parent Name': 'John Otieno',
                 Mobile: '0722333444',
                 Pickup: 'Yaya Centre',
+                'Drop-off': 'Kilimani Estate Gate 2',
                 Trip: 'Morning Only',
                 Cycle: 'Monthly',
             },
@@ -121,6 +122,8 @@ test('parseStudentSubscriptionRows validates, normalizes phones, calculates fees
     assert.equal(result.summary.duplicates, 1);
 
     assert.equal(result.rows[0].parentPhone, '254722333444');
+    assert.equal(result.rows[0].pickupLandmark, 'Yaya Centre');
+    assert.equal(result.rows[0].dropoffLandmark, 'Kilimani Estate Gate 2');
     assert.equal(result.rows[0].tripPreference, 'to_school');
     assert.equal(result.rows[0].feeAmount, 3000);
     assert.equal(result.rows[0].isDuplicate, false);

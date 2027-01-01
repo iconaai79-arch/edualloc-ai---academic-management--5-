@@ -64,6 +64,7 @@ export interface IndependentSubscription {
     parentPhone: string;
     parentEmail?: string | null;
     pickupLandmark?: string | null;
+    dropoffLandmark?: string | null;
     stopOrder: number;
     tripPreference: IndependentTripPreference;
     billingCycle: IndependentBillingCycle;
@@ -225,6 +226,7 @@ const mapSub = (r: any): IndependentSubscription => ({
     parentPhone: r.parent_phone,
     parentEmail: r.parent_email,
     pickupLandmark: r.pickup_landmark,
+    dropoffLandmark: r.dropoff_landmark,
     stopOrder: Number(r.stop_order || 1),
     tripPreference: r.trip_preference || 'both',
     billingCycle: r.billing_cycle || 'monthly',
@@ -421,6 +423,7 @@ export const independentTransportService = {
             parentPhone: string;
             parentEmail?: string;
             pickupLandmark?: string;
+            dropoffLandmark?: string;
             tripPreference?: IndependentTripPreference;
             billingCycle?: IndependentBillingCycle;
             feeAmount?: number;
@@ -528,7 +531,7 @@ export const independentTransportService = {
     async publicSubscribe(input: {
         operatorSlug: string; routeId: string; studentName: string; schoolName: string;
         gradeOrClass?: string; parentName: string; parentPhone: string; parentEmail?: string;
-        pickupLandmark?: string; tripPreference: IndependentTripPreference; billingCycle: IndependentBillingCycle;
+        pickupLandmark?: string; dropoffLandmark?: string; tripPreference: IndependentTripPreference; billingCycle: IndependentBillingCycle;
         paymentMode?: 'pay_later' | 'paid_now'; paymentReference?: string;
     }): Promise<{ subscription: IndependentSubscription; bill: IndependentBill; operatorName: string }> {
         const data = await callTransportApi<any>('public_subscribe', { method: 'POST', body: input });
@@ -536,6 +539,73 @@ export const independentTransportService = {
             subscription: mapSub(data.subscription),
             bill: mapBill(data.bill),
             operatorName: data.operatorName,
+        };
+    },
+
+    async lookupParentSubscriptions(operatorSlug: string, parentPhone: string): Promise<Array<{
+        id: string;
+        routeId: string;
+        routeName?: string | null;
+        studentName: string;
+        schoolName: string;
+        gradeOrClass?: string | null;
+        pickupLandmark?: string | null;
+        dropoffLandmark?: string | null;
+        tripPreference: IndependentTripPreference;
+        status: string;
+    }>> {
+        const data = await callTransportApi<any>('public_parent_subscriptions', {
+            method: 'POST',
+            body: { operatorSlug, parentPhone },
+        });
+        return (data.subscriptions || []).map((r: any) => ({
+            id: r.id,
+            routeId: r.route_id,
+            routeName: r.route_name || null,
+            studentName: r.student_name,
+            schoolName: r.school_name,
+            gradeOrClass: r.grade_or_class || null,
+            pickupLandmark: r.pickup_landmark || null,
+            dropoffLandmark: r.dropoff_landmark || null,
+            tripPreference: r.trip_preference || 'both',
+            status: r.status || 'active',
+        }));
+    },
+
+    async updateParentStops(input: {
+        operatorSlug: string;
+        subscriptionId: string;
+        parentPhone: string;
+        pickupLandmark?: string;
+        dropoffLandmark?: string;
+    }): Promise<{
+        id: string;
+        routeId: string;
+        routeName?: string | null;
+        studentName: string;
+        schoolName: string;
+        gradeOrClass?: string | null;
+        pickupLandmark?: string | null;
+        dropoffLandmark?: string | null;
+        tripPreference: IndependentTripPreference;
+        status: string;
+    }> {
+        const data = await callTransportApi<any>('public_parent_update_stops', {
+            method: 'POST',
+            body: input,
+        });
+        const r = data.subscription;
+        return {
+            id: r.id,
+            routeId: r.route_id,
+            routeName: r.route_name || null,
+            studentName: r.student_name,
+            schoolName: r.school_name,
+            gradeOrClass: r.grade_or_class || null,
+            pickupLandmark: r.pickup_landmark || null,
+            dropoffLandmark: r.dropoff_landmark || null,
+            tripPreference: r.trip_preference || 'both',
+            status: r.status || 'active',
         };
     },
 

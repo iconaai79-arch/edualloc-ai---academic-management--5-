@@ -98,6 +98,7 @@ export const IndependentStudentsImportModal: React.FC<IndependentStudentsImportM
                 'Parent Phone': '0712345678',
                 'Parent Email': 'john.otieno@example.com',
                 'Pickup Landmark': 'Main Stage Gate',
+                'Drop-off Landmark': 'Green Court Gate B',
                 'Trip Preference': 'Both',
                 'Billing Cycle': 'Monthly',
                 'Fee Override': '',
@@ -112,6 +113,7 @@ export const IndependentStudentsImportModal: React.FC<IndependentStudentsImportM
                 'Parent Phone': '0722334455',
                 'Parent Email': '',
                 'Pickup Landmark': 'Shell Petrol Station',
+                'Drop-off Landmark': '',
                 'Trip Preference': 'Morning Only',
                 'Billing Cycle': 'Termly',
                 'Fee Override': '',
@@ -124,7 +126,7 @@ export const IndependentStudentsImportModal: React.FC<IndependentStudentsImportM
         ws['!cols'] = [
             { wch: 22 }, { wch: 24 }, { wch: 14 }, { wch: 24 },
             { wch: 20 }, { wch: 16 }, { wch: 26 }, { wch: 22 },
-            { wch: 16 }, { wch: 14 }, { wch: 14 }, { wch: 12 },
+            { wch: 22 }, { wch: 16 }, { wch: 14 }, { wch: 14 }, { wch: 12 },
         ];
         XLSX.utils.book_append_sheet(wb, ws, 'Students');
 
@@ -197,6 +199,7 @@ export const IndependentStudentsImportModal: React.FC<IndependentStudentsImportM
                         parentPhone: r.parentPhone,
                         parentEmail: r.parentEmail || undefined,
                         pickupLandmark: r.pickupLandmark || undefined,
+                        dropoffLandmark: r.dropoffLandmark || undefined,
                         tripPreference: r.tripPreference,
                         billingCycle: r.billingCycle,
                         feeAmount: r.feeAmount,
@@ -420,7 +423,8 @@ export const IndependentStudentsImportModal: React.FC<IndependentStudentsImportM
                                                 <td className="px-3 py-2 text-slate-600 dark:text-slate-300">{row.schoolName || '—'}</td>
                                                 <td className="px-3 py-2 text-slate-600 dark:text-slate-300">
                                                     {row.routeName || row.routeInput || '—'}
-                                                    {row.pickupLandmark && <div className="text-[10px] text-slate-400">{row.pickupLandmark}</div>}
+                                                    {row.pickupLandmark && <div className="text-[10px] text-slate-400">Pickup: {row.pickupLandmark}</div>}
+                                                    {row.dropoffLandmark && <div className="text-[10px] text-slate-400">Drop-off: {row.dropoffLandmark}</div>}
                                                 </td>
                                                 <td className="px-3 py-2 text-slate-600 dark:text-slate-300">
                                                     {row.parentName || '—'}

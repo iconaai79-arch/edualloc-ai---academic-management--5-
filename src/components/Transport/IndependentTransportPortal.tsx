@@ -157,6 +157,7 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
     const [sParentPhone, setSParentPhone] = useState('');
     const [sParentEmail, setSParentEmail] = useState('');
     const [sLandmark, setSLandmark] = useState('');
+    const [sDropoff, setSDropoff] = useState('');
     const [sStopOrder, setSStopOrder] = useState('1');
     const [sPref, setSPref] = useState<IndependentTripPreference>('both');
     const [sCycle, setSCycle] = useState<IndependentBillingCycle>('monthly');
@@ -442,6 +443,7 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
         setSParentPhone('');
         setSParentEmail('');
         setSLandmark('');
+        setSDropoff('');
         setSStopOrder('1');
         setSPref('both');
         setSCycle('monthly');
@@ -461,6 +463,7 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
         setSParentPhone(sub.parentPhone || '');
         setSParentEmail(sub.parentEmail || '');
         setSLandmark(sub.pickupLandmark || '');
+        setSDropoff(sub.dropoffLandmark || '');
         setSStopOrder(String(sub.stopOrder || 1));
         setSPref(sub.tripPreference || 'both');
         setSCycle(sub.billingCycle || 'monthly');
@@ -496,7 +499,8 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
                 parentName: sParentName.trim(),
                 parentPhone: sParentPhone.trim(),
                 parentEmail: sParentEmail.trim() || undefined,
-                pickupLandmark: sLandmark.trim() || undefined,
+                pickupLandmark: sLandmark.trim() || null,
+                dropoffLandmark: sDropoff.trim() || null,
                 stopOrder: parsedStopOrder,
                 tripPreference: sPref,
                 billingCycle: sCycle,
@@ -1295,6 +1299,10 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
                                             <input value={sLandmark} onChange={e => setSLandmark(e.target.value)} placeholder="Pickup Estate / Landmark" className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold" />
                                         </label>
                                         <label className="space-y-1">
+                                            <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Drop-off Point (Optional)</span>
+                                            <input value={sDropoff} onChange={e => setSDropoff(e.target.value)} placeholder="Drop-off Estate / Landmark (optional)" className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold" />
+                                        </label>
+                                        <label className="space-y-1">
                                             <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Trip Preference</span>
                                             <select value={sPref} onChange={e => setSPref(e.target.value as IndependentTripPreference)} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold">
                                                 <option value="both">Both Ways</option>
@@ -1360,7 +1368,7 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
                                         <tr>
                                             <th className="px-5 py-3 text-[10px] font-black uppercase text-slate-400">Student</th>
                                             <th className="px-5 py-3 text-[10px] font-black uppercase text-slate-400">School</th>
-                                            <th className="px-5 py-3 text-[10px] font-black uppercase text-slate-400">Route / Pickup</th>
+                                            <th className="px-5 py-3 text-[10px] font-black uppercase text-slate-400">Route / Stops</th>
                                             <th className="px-5 py-3 text-[10px] font-black uppercase text-slate-400">Parent</th>
                                             <th className="px-5 py-3 text-[10px] font-black uppercase text-slate-400 text-right">Fee</th>
                                             <th className="px-5 py-3 text-[10px] font-black uppercase text-slate-400 text-center">Status</th>
@@ -1376,7 +1384,11 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
                                                     <tr key={sub.id}>
                                                         <td className="px-5 py-3 text-xs font-black text-slate-900 dark:text-white">{sub.studentName} {sub.gradeOrClass ? <span className="text-slate-400 font-normal">({sub.gradeOrClass})</span> : null}</td>
                                                         <td className="px-5 py-3"><span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-bold">{sub.schoolName}</span></td>
-                                                        <td className="px-5 py-3 text-xs text-slate-600 dark:text-slate-300">{rt?.routeName || '—'}<div className="text-[10px] text-slate-400">{sub.pickupLandmark || ''}</div></td>
+                                                        <td className="px-5 py-3 text-xs text-slate-600 dark:text-slate-300">
+                                                            {rt?.routeName || '—'}
+                                                            {sub.pickupLandmark && <div className="text-[10px] text-slate-400">Pickup: {sub.pickupLandmark}</div>}
+                                                            {sub.dropoffLandmark && <div className="text-[10px] text-indigo-500">Drop-off: {sub.dropoffLandmark}</div>}
+                                                        </td>
                                                         <td className="px-5 py-3 text-xs text-slate-600 dark:text-slate-300">{sub.parentName}<div className="font-mono text-[10px] text-slate-400">{sub.parentPhone}</div></td>
                                                         <td className="px-5 py-3 text-xs text-right font-black">{fmt(sub.feeAmount)}<div className="text-[9px] text-slate-400 uppercase">{sub.billingCycle} • {sub.tripPreference}</div></td>
                                                         <td className="px-5 py-3 text-center">
@@ -1458,7 +1470,17 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
                                                         </span>
                                                     )}
                                                 </div>
-                                                <p className="text-xs text-slate-500 mt-0.5">{sub.pickupLandmark || 'Pickup point'} • Parent: {sub.parentName} ({sub.parentPhone})</p>
+                                                <p className="text-xs text-slate-500 mt-0.5">
+                                                    {manifestDirection === 'from_school'
+                                                        ? `Drop-off: ${sub.dropoffLandmark || sub.pickupLandmark || 'Not set'}`
+                                                        : `Pickup: ${sub.pickupLandmark || sub.dropoffLandmark || 'Not set'}`}
+                                                    {manifestDirection === 'to_school' && sub.dropoffLandmark && sub.dropoffLandmark !== sub.pickupLandmark
+                                                        ? ` • Drop-off: ${sub.dropoffLandmark}`
+                                                        : manifestDirection === 'from_school' && sub.pickupLandmark && sub.dropoffLandmark && sub.dropoffLandmark !== sub.pickupLandmark
+                                                            ? ` • Pickup: ${sub.pickupLandmark}`
+                                                            : ''}
+                                                    {' '}• Parent: {sub.parentName} ({sub.parentPhone})
+                                                </p>
                                             </div>
                                             <div className="flex gap-1.5 shrink-0">
                                                 <button disabled={busyTripId === sub.id} onClick={() => handleLogTrip(sub, 'boarded')} className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[10px] font-black uppercase disabled:opacity-50">Boarded</button>

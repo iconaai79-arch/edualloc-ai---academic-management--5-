@@ -112,6 +112,7 @@ export interface ParsedStudentSubscriptionRow {
     parentPhone: string;
     parentEmail: string;
     pickupLandmark: string;
+    dropoffLandmark: string;
     tripPreference: IndependentTripPreference;
     billingCycle: IndependentBillingCycle;
     feeAmount: number;
@@ -143,7 +144,8 @@ const HEADER_ALIASES = {
     parentName: ['parentname', 'parent', 'guardianname', 'guardian', 'contactname', 'parentguardian'],
     parentPhone: ['parentphone', 'phone', 'phonenumber', 'mobile', 'mobilenumber', 'contact', 'contactphone', 'guardianphone', 'telephone', 'tel', 'whatsapp', 'mpesaphone'],
     parentEmail: ['parentemail', 'email', 'guardianemail', 'emailaddress'],
-    pickupLandmark: ['pickuplandmark', 'pickup', 'landmark', 'estate', 'pickuppoint', 'stage', 'stop', 'dropzone', 'address', 'location'],
+    pickupLandmark: ['pickuplandmark', 'pickup', 'landmark', 'estate', 'pickuppoint', 'stage', 'stop', 'address', 'location'],
+    dropoffLandmark: ['dropofflandmark', 'dropoff', 'dropoffpoint', 'drop', 'droppoint', 'dropzone', 'droplandmark', 'eveningdrop', 'eveningdropoff', 'homedrop', 'returnstop', 'returnlandmark'],
     tripPreference: ['trippreference', 'trip', 'triptype', 'direction', 'service', 'way', 'schedule', 'mode'],
     billingCycle: ['billingcycle', 'billing', 'cycle', 'frequency', 'plan', 'period'],
     feeAmount: ['feeoverride', 'feeamount', 'fee', 'amount', 'monthlyfee', 'termlyfee', 'price', 'cost', 'rate'],
@@ -270,6 +272,7 @@ export function parseStudentSubscriptionRows(
         const parentPhone = normalizeKenyanPhone(rawPhone);
         const parentEmail = pickField(normalized, HEADER_ALIASES.parentEmail);
         const pickupLandmark = pickField(normalized, HEADER_ALIASES.pickupLandmark);
+        const dropoffLandmark = pickField(normalized, HEADER_ALIASES.dropoffLandmark);
         const tripPreference = parseTripPreference(pickField(normalized, HEADER_ALIASES.tripPreference));
         const billingCycle = parseBillingCycle(pickField(normalized, HEADER_ALIASES.billingCycle));
         const rawFee = pickField(normalized, HEADER_ALIASES.feeAmount).replace(/[^0-9.]/g, '');
@@ -319,6 +322,7 @@ export function parseStudentSubscriptionRows(
             parentPhone,
             parentEmail,
             pickupLandmark,
+            dropoffLandmark,
             tripPreference,
             billingCycle,
             feeAmount,

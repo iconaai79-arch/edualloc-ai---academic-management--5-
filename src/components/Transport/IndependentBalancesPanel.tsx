@@ -716,7 +716,7 @@ export const IndependentBalancesPanel: React.FC<Props> = ({
                                     <div className="space-y-0.5">
                                         <p><span className="font-bold text-slate-500">Student:</span> <strong className="text-slate-950">{activeStatement.row.sub.studentName}</strong></p>
                                         <p><span className="font-bold text-slate-500">School:</span> {activeStatement.row.sub.schoolName}{activeStatement.row.sub.gradeOrClass ? ` (${activeStatement.row.sub.gradeOrClass})` : ''}</p>
-                                        <p><span className="font-bold text-slate-500">Route:</span> {activeStatement.row.routeName}{activeStatement.row.sub.pickupLandmark ? ` • ${activeStatement.row.sub.pickupLandmark}` : ''}</p>
+                                        <p><span className="font-bold text-slate-500">Route:</span> {activeStatement.row.routeName}{activeStatement.row.sub.pickupLandmark ? ` • Pickup: ${activeStatement.row.sub.pickupLandmark}` : ''}{activeStatement.row.sub.dropoffLandmark ? ` • Drop-off: ${activeStatement.row.sub.dropoffLandmark}` : ''}</p>
                                     </div>
                                     <div className="space-y-0.5">
                                         <p><span className="font-bold text-slate-500">Parent / Guardian:</span> {activeStatement.row.sub.parentName}</p>
