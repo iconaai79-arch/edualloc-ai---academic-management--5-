@@ -377,14 +377,33 @@ export const App: React.FC = () => {
         } catch (e) { return null; }
     });
     const [users, setUsers] = useState<User[]>([]);
-    const [institutions, setInstitutions] = useState<Institution[]>([]);
+    const [institutions, setInstitutions] = useState<Institution[]>(() => {
+        try {
+            const raw = localStorage.getItem('institutions');
+            const parsed = raw ? JSON.parse(raw) : null;
+            if (!Array.isArray(parsed) || parsed.length === 0) return [];
+            const deleted = new Set<string>(JSON.parse(localStorage.getItem('eduai_deleted_institution_ids') || '[]'));
+            return deleted.size > 0 ? parsed.filter((i: any) => i && !deleted.has(i.id)) : parsed;
+        } catch {
+            return [];
+        }
+    });
     const [branches, setBranches] = useState<Branch[]>([]);
     const [events, setEvents] = useState<any[]>([]);
     const [isHealthSystemOpen, setIsHealthSystemOpen] = useState(false);
     const [isPharmacySystemOpen, setIsPharmacySystemOpen] = useState(false);
     const [counties, setCounties] = useState<County[]>([]);
     const [constituencies, setConstituencies] = useState<Constituency[]>([]);
-    const [companyDetails, setCompanyDetails] = useState<CompanyDetails>(INITIAL_COMPANY_DETAILS);
+    const [companyDetails, setCompanyDetails] = useState<CompanyDetails>(() => {
+        try {
+            const raw = localStorage.getItem('eduai_system_settings_cache');
+            if (!raw) return INITIAL_COMPANY_DETAILS;
+            const parsed = JSON.parse(raw);
+            return parsed && typeof parsed === 'object' ? { ...INITIAL_COMPANY_DETAILS, ...parsed } : INITIAL_COMPANY_DETAILS;
+        } catch {
+            return INITIAL_COMPANY_DETAILS;
+        }
+    });
     const [activityLog, setActivityLog] = useState<ActivityLog[]>([]);
     const [departments, setDepartments] = useState<Department[]>([]);
     const [subjects, setSubjects] = useState<Subject[]>([]);
@@ -1734,8 +1753,27 @@ export const App: React.FC = () => {
         isRefreshingRef.current = true;
         lastRefreshTimeRef.current = now;
 
-        if (isFirstLoad) setAppInitializing(true);
-        if (!silent) setLoadStatus("Initializing...");
+        const hasWarmCache = (() => {
+            try {
+                if (institutions && institutions.length > 0) return true;
+                const rawInst = localStorage.getItem('institutions');
+                if (rawInst) {
+                    const parsed = JSON.parse(rawInst);
+                    if (Array.isArray(parsed) && parsed.length > 0) return true;
+                }
+            } catch {}
+            return false;
+        })();
+
+        // Only block the screen on true cold boot with no cached institutions
+        if (isFirstLoad) {
+            if (hasWarmCache) {
+                setAppInitializing(false);
+            } else {
+                setAppInitializing(true);
+            }
+        }
+        if (!silent && !hasWarmCache) setLoadStatus("Initializing...");
 
         try {
             if (!apiService.isConfigured()) initSupabaseClient();
@@ -1754,8 +1792,8 @@ export const App: React.FC = () => {
             let brs: any[] = [];
 
             if (!isOffline) {
-                if (currentUser && apiService.isConfigured()) {
-                    // Non-blocking health check for authenticated users so login/sync starts immediately
+                if (apiService.isConfigured()) {
+                    // Non-blocking health check so login & identity sync start immediately without waiting 2.5s
                     isOffline = false;
                     setIsApiOnline(true);
                     setIsSchemaInitializationRequired(false);
@@ -1763,40 +1801,14 @@ export const App: React.FC = () => {
                         .then(health => {
                             if (health.status === 'setup_required') {
                                 setIsSchemaInitializationRequired(true);
+                            } else if (health.status === 'offline' && !navigator.onLine) {
+                                setIsApiOnline(false);
                             }
                         })
                         .catch(() => {});
                 } else {
-                    if (!silent) setLoadStatus("Connecting...");
-                    try {
-                        const healthPromise = apiService.testDatabaseConnection().catch(() => ({ status: (typeof navigator !== 'undefined' && navigator.onLine) ? 'online' : 'offline' }));
-                        const timeoutPromise = new Promise<{ status: string }>((resolve) =>
-                            setTimeout(() => resolve({ status: (typeof navigator !== 'undefined' && navigator.onLine) ? 'online' : 'offline' }), 2500)
-                        );
-                        const health = await Promise.race([healthPromise, timeoutPromise]);
-                        if (health.status === 'setup_required') {
-                            setIsSchemaInitializationRequired(true);
-                            setIsApiOnline(true);
-                            setAppInitializing(false);
-                            return;
-                        }
-                        if (health.status === 'offline' && (!navigator.onLine || !apiService.isConfigured())) {
-                            isOffline = true;
-                            setIsApiOnline(false);
-                        } else {
-                            isOffline = false;
-                            setIsApiOnline(true);
-                            setIsSchemaInitializationRequired(false);
-                        }
-                    } catch (e) {
-                        if (!navigator.onLine || !apiService.isConfigured()) {
-                            isOffline = true;
-                            setIsApiOnline(false);
-                        } else {
-                            isOffline = false;
-                            setIsApiOnline(true);
-                        }
-                    }
+                    isOffline = true;
+                    setIsApiOnline(false);
                 }
             }
 
@@ -2151,32 +2163,35 @@ NOTIFY pgrst, 'reload schema';
                 const isSuperAdmin = isSuperAdminUser(currentUser);
                 const isCountyRole = Boolean(currentUser?.role && currentUser.role.startsWith('county_'));
                 const isTenantScopedFastBoot = Boolean(currentUser && !isSuperAdmin && currentUser.role !== 'super_admin' && !isCountyRole && currentUser.institutionId && !showAlumnaeRegister && !showInstitutionClaim && !showAlumnaeActivation);
-                const identityTimeout = isSuperAdmin ? 15000 : 8000;
+                const identityTimeout = isSuperAdmin ? 7000 : 4500;
                 const scopedInstId = isTenantScopedFastBoot ? currentUser?.institutionId : undefined;
+                const needsRegistryNow = Boolean(showAlumnaeRegister || showInstitutionClaim || showAlumnaeActivation);
 
                 const results = await Promise.all([
                     withTimeout(apiService.fetchInstitutions(scopedInstId, force).catch(() => []), identityTimeout, []),
-                    (isGuestMode || isTenantScopedFastBoot || (isAlumnaeMode && !currentUser)) ? Promise.resolve([]) : withTimeout(apiService.fetchModuleRecords<County>('counties', undefined, undefined, { limit: 10000 }).catch(() => []), identityTimeout, []),
+                    Promise.resolve([]), // Deferred below so large county lists never block startup
                     withTimeout(apiService.fetchCompanySettings().catch(() => null), identityTimeout, null),
                     (isGuestMode || (isAlumnaeMode && !currentUser)) ? Promise.resolve([]) : (isSuperAdmin || currentUser?.role === 'super_admin' || isCountyRole) ? withTimeout(apiService.fetchModuleRecords<User>('users', undefined, undefined, { limit: 100000 }).catch(() => []), identityTimeout, []) : withTimeout(apiService.fetchUsers(currentUser?.institutionId).catch(() => []), identityTimeout, []),
-                    (!isTenantScopedFastBoot && (currentUser || showAlumnaeRegister || showInstitutionClaim || showAlumnaeActivation)) ? withTimeout(apiService.fetchFullRegistry().catch(() => []), identityTimeout, []) : Promise.resolve([]),
+                    needsRegistryNow ? withTimeout(apiService.fetchFullRegistry().catch(() => []), identityTimeout, []) : Promise.resolve([]),
                     !currentUser ? Promise.resolve([]) : withTimeout(apiService.fetchModuleRecords<InstitutionModuleState>('institution_module_states', (!isSuperAdmin && currentUser?.institutionId) ? currentUser.institutionId : undefined, undefined, { limit: 1000 }).catch(() => []), identityTimeout, []),
-                    (isGuestMode || isTenantScopedFastBoot) ? Promise.resolve([]) : withTimeout(apiService.fetchModuleRecords<any>('events', undefined, undefined, { limit: 10000 }).catch(() => []), identityTimeout, []),
-                    (!isTenantScopedFastBoot && (currentUser || showAlumnaeRegister || showInstitutionClaim || showAlumnaeActivation)) ? withTimeout(apiService.fetchModuleRecords<Constituency>('constituencies', undefined, undefined, { limit: 10000 }).catch(() => []), identityTimeout, []) : Promise.resolve([]),
+                    Promise.resolve([]), // Deferred below so events never block startup
+                    Promise.resolve([]), // Deferred below so constituencies never block startup
                     isGuestMode ? Promise.resolve([]) : withTimeout(apiService.fetchModuleRecords<Branch>('branches', (!isSuperAdmin && currentUser?.institutionId) ? currentUser.institutionId : undefined, undefined, { limit: 500 }).catch(() => []), identityTimeout, []),
                 ]);
 
-                // Non-blocking background sync of secondary platform reference data for tenant users
-                if (isTenantScopedFastBoot) {
+                // Non-blocking background sync of secondary platform reference data for ALL authenticated roles
+                if (!isGuestMode || needsRegistryNow) {
                     setTimeout(() => {
                         Promise.all([
-                            apiService.fetchModuleRecords<County>('counties', undefined, undefined, { limit: 10000 }).catch(() => []),
+                            (isGuestMode || (isAlumnaeMode && !currentUser)) ? Promise.resolve([]) : apiService.fetchModuleRecords<County>('counties', undefined, undefined, { limit: 10000 }).catch(() => []),
                             apiService.fetchModuleRecords<Constituency>('constituencies', undefined, undefined, { limit: 10000 }).catch(() => []),
-                            apiService.fetchModuleRecords<any>('events', currentUser?.institutionId, undefined, { limit: 2000 }).catch(() => []),
-                        ]).then(([bgCounties, bgConstituencies, bgEvents]) => {
+                            isGuestMode ? Promise.resolve([]) : apiService.fetchModuleRecords<any>('events', isTenantScopedFastBoot ? currentUser?.institutionId : undefined, undefined, { limit: isTenantScopedFastBoot ? 2000 : 10000 }).catch(() => []),
+                            (!needsRegistryNow && currentUser) ? apiService.fetchFullRegistry().catch(() => []) : Promise.resolve([]),
+                        ]).then(([bgCounties, bgConstituencies, bgEvents, bgRegistry]) => {
                             if (bgCounties?.length) setCounties(bgCounties);
                             if (bgConstituencies?.length) setConstituencies(bgConstituencies);
                             if (bgEvents?.length) setEvents(bgEvents);
+                            if (bgRegistry?.length) setSchoolRegistry(bgRegistry);
                         }).catch(() => {});
                     }, 50);
                 }
@@ -2248,13 +2263,13 @@ NOTIFY pgrst, 'reload schema';
                 }
                 return (prev && prev.length > 0) ? prev.filter(i => i && !deletedTombstone.has(i.id)) : (insts || []);
             });
-            setEvents(evts || []);
-            if (cnts) setCounties(cnts);
-            if (reg) setSchoolRegistry(reg);
+            if (evts && evts.length > 0) setEvents(evts);
+            if (cnts && cnts.length > 0) setCounties(cnts);
+            if (reg && reg.length > 0) setSchoolRegistry(reg);
             if (sett) setCompanyDetails(prev => ({ ...prev, ...sett }));
-            if (imsPhase1) setInstitutionModuleStates(imsPhase1);
-            if (consts) setConstituencies(consts);
-            if (brs) setBranches(brs);
+            if (imsPhase1 && imsPhase1.length > 0) setInstitutionModuleStates(imsPhase1);
+            if (consts && consts.length > 0) setConstituencies(consts);
+            if (brs && brs.length > 0) setBranches(brs);
 
             const userCleanInstId = cleanId(currentUser?.institutionId);
             const activeInst = insts?.find(i => i.id === currentUser?.institutionId || (userCleanInstId && cleanId(i.id) === userCleanInstId));
@@ -4970,8 +4985,9 @@ NOTIFY pgrst, 'reload schema';
 
 
     useEffect(() => {
-        // Trigger a hard reload when identity, scope, or perspective changes, or limits change
-        loadData(true);
+        // Only show full boot splash on true initial mount; subsequent scope/limit changes sync silently
+        const isTrueFirstBoot = !initialLoadDone.current;
+        loadData(isTrueFirstBoot, false, undefined, !isTrueFirstBoot);
         const role = currentUser?.role;
         const instId = currentUser?.institutionId || activeInstitution?.id;
         if (instId && (role === 'finance_officer' || role === 'finance' || role === 'accounts_clerk' || role === 'admin' || role === 'super_admin' || role === 'head_teacher' || role === 'procurement_officer')) {
