@@ -74,6 +74,8 @@ export const IndependentBillingPanel: React.FC<Props> = ({
     const [showInvModal, setShowInvModal] = useState(false);
     const [editInvId, setEditInvId] = useState<string | null>(null);
     const [invSubId, setInvSubId] = useState('');
+    const [invStudentSearch, setInvStudentSearch] = useState('');
+    const [invPickerOpen, setInvPickerOpen] = useState(false);
     const [invFormPeriod, setInvFormPeriod] = useState(() => new Date().toISOString().slice(0, 7));
     const [invFormAmt, setInvFormAmt] = useState('');
     const [invFormNotes, setInvFormNotes] = useState('');
@@ -82,12 +84,16 @@ export const IndependentBillingPanel: React.FC<Props> = ({
     // Post Payment modal (works standalone OR targeted to a bill)
     const [showPayModal, setShowPayModal] = useState(false);
     const [payTargetSubId, setPayTargetSubId] = useState('');
+    const [payStudentSearch, setPayStudentSearch] = useState('');
+    const [payPickerOpen, setPayPickerOpen] = useState(false);
     const [payTargetBillId, setPayTargetBillId] = useState(''); // '' = auto-allocate oldest unpaid
     const [payAmount, setPayAmount] = useState('');
     const [payMethod, setPayMethod] = useState('mpesa');
     const [payRef, setPayRef] = useState('');
     const [payDate, setPayDate] = useState(() => new Date().toISOString().slice(0, 10));
     const [payNotes, setPayNotes] = useState('');
+    const [paySendSms, setPaySendSms] = useState(true);
+    const [payError, setPayError] = useState<string | null>(null);
     const [paySaving, setPaySaving] = useState(false);
 
     // Reverse payment modal
@@ -164,12 +170,41 @@ export const IndependentBillingPanel: React.FC<Props> = ({
         [bills, payTargetSubId]
     );
 
+    const openBalanceBySubId = useMemo(() => {
+        const map = new Map<string, number>();
+        bills.forEach(b => {
+            if (b.status === 'unpaid' || b.status === 'partial') {
+                const due = Math.max(0, Number(b.amount || 0) - Number(b.amountPaid || 0));
+                map.set(b.subscriptionId, (map.get(b.subscriptionId) || 0) + due);
+            }
+        });
+        return map;
+    }, [bills]);
+
+    const filterStudentsByQuery = (query: string) => {
+        const q = query.trim().toLowerCase();
+        if (!q) return subscriptions;
+        return subscriptions.filter(s => {
+            const hay = [s.studentName, s.schoolName, s.gradeOrClass, s.parentName, s.parentPhone, s.pickupLandmark]
+                .filter(Boolean)
+                .join(' ')
+                .toLowerCase();
+            return hay.includes(q);
+        });
+    };
+
+    const payModalStudents = useMemo(() => filterStudentsByQuery(payStudentSearch), [subscriptions, payStudentSearch]);
+    const invModalStudents = useMemo(() => filterStudentsByQuery(invStudentSearch), [subscriptions, invStudentSearch]);
+    const selectedPayStudent = useMemo(() => subscriptions.find(s => s.id === payTargetSubId) || null, [subscriptions, payTargetSubId]);
+    const selectedInvStudent = useMemo(() => subscriptions.find(s => s.id === invSubId) || null, [subscriptions, invSubId]);
+
     const openNewInvoiceModal = () => {
         setEditInvId(null);
-        const firstSub = subscriptions.find(s => s.status === 'active') || subscriptions[0];
-        setInvSubId(firstSub?.id || '');
+        setInvSubId('');
+        setInvStudentSearch('');
+        setInvPickerOpen(true);
         setInvFormPeriod(billPeriod || new Date().toISOString().slice(0, 7));
-        setInvFormAmt(firstSub?.feeAmount ? String(firstSub.feeAmount) : '');
+        setInvFormAmt('');
         setInvFormNotes('');
         setShowInvModal(true);
     };
@@ -177,6 +212,9 @@ export const IndependentBillingPanel: React.FC<Props> = ({
     const openEditInvoiceModal = (bill: IndependentBill) => {
         setEditInvId(bill.id);
         setInvSubId(bill.subscriptionId);
+        const sub = subscriptions.find(s => s.id === bill.subscriptionId);
+        setInvStudentSearch(sub ? `${sub.studentName} — ${sub.schoolName}` : '');
+        setInvPickerOpen(false);
         setInvFormPeriod(bill.periodLabel);
         setInvFormAmt(String(bill.amount));
         setInvFormNotes(bill.notes || '');
@@ -185,20 +223,27 @@ export const IndependentBillingPanel: React.FC<Props> = ({
 
     const openPostPaymentModal = (opts?: { bill?: IndependentBill; subscriptionId?: string }) => {
         if (opts?.bill) {
+            const sub = subscriptions.find(s => s.id === opts.bill!.subscriptionId);
             setPayTargetSubId(opts.bill.subscriptionId);
+            setPayStudentSearch(sub ? `${sub.studentName} — ${sub.schoolName}` : (opts.bill.studentName || ''));
+            setPayPickerOpen(false);
             setPayTargetBillId(opts.bill.id);
             setPayAmount(String(Math.max(0, Number(opts.bill.amount || 0) - Number(opts.bill.amountPaid || 0))));
         } else {
             const subId = opts?.subscriptionId || '';
-            setPayTargetSubId(subId);
-            setPayTargetBillId('');
             const sub = subscriptions.find(s => s.id === subId);
+            setPayTargetSubId(subId);
+            setPayStudentSearch(sub ? `${sub.studentName} — ${sub.schoolName}` : '');
+            setPayPickerOpen(!subId);
+            setPayTargetBillId('');
             setPayAmount(sub?.feeAmount ? String(sub.feeAmount) : '');
         }
         setPayMethod('mpesa');
         setPayRef('');
         setPayDate(new Date().toISOString().slice(0, 10));
         setPayNotes('');
+        setPaySendSms(true);
+        setPayError(null);
         setShowPayModal(true);
     };
 
@@ -263,11 +308,23 @@ export const IndependentBillingPanel: React.FC<Props> = ({
 
     const handlePostPayment = async (e: React.FormEvent) => {
         e.preventDefault();
+        setPayError(null);
         const amt = Number(payAmount);
-        if (!payTargetSubId || !Number.isFinite(amt) || amt <= 0) return;
+        if (!payTargetSubId) {
+            setPayError('Please select a student from the search list first.');
+            return;
+        }
+        if (!Number.isFinite(amt) || amt <= 0) {
+            setPayError('Please enter a valid payment amount greater than 0.');
+            return;
+        }
         setPaySaving(true);
+        const targetSub = subscriptions.find(s => s.id === payTargetSubId);
+        const targetBill = bills.find(b => b.id === payTargetBillId);
         try {
-            const paidAtIso = payDate ? new Date(`${payDate}T${new Date().toTimeString().slice(0, 8)}`).toISOString() : undefined;
+            const paidAtIso = payDate
+                ? new Date(`${payDate}T${new Date().toTimeString().slice(0, 8)}`).toISOString()
+                : new Date().toISOString();
             const res = await independentTransportService.postPayment({
                 operatorId: operator.id,
                 subscriptionId: payTargetSubId,
@@ -279,27 +336,56 @@ export const IndependentBillingPanel: React.FC<Props> = ({
                 paidAt: paidAtIso,
                 postedBy: currentUserName || operator.ownerName || operator.businessName,
             });
+
+            // Send SMS payment receipt confirmation to parent (non-blocking for recording)
+            let smsOutcome = '';
+            if (paySendSms && targetSub?.parentPhone) {
+                const refPart = payRef.trim() ? ` Ref: ${payRef.trim()}.` : '';
+                const balPart = res.updatedBalance !== undefined
+                    ? ` Bal: ${fmt(res.updatedBalance)}.`
+                    : '';
+                const smsMsg = `${operator.businessName}: Received ${fmt(amt)} (${payMethod.toUpperCase()}) for ${targetSub.studentName}.${refPart} Rcpt: ${res.receiptNumber}.${balPart} Thank you!`;
+                const smsUnits = Math.max(1, Math.ceil(smsMsg.length / 160));
+                try {
+                    const smsRes = await apiService.sendSms(targetSub.parentPhone, smsMsg, undefined, smsUnits, smsInstitutionId);
+                    if (smsRes?.success) {
+                        smsOutcome = ` • SMS sent to ${targetSub.parentPhone}`;
+                    } else {
+                        smsOutcome = ` • SMS failed: ${smsRes?.message || 'gateway error'}`;
+                    }
+                } catch (smsErr: any) {
+                    smsOutcome = ` • SMS failed: ${smsErr?.message || 'network error'}`;
+                }
+            } else if (paySendSms && !targetSub?.parentPhone) {
+                smsOutcome = ' • SMS skipped (no parent phone)';
+            }
+
             setShowPayModal(false);
-            onFlash('ok', `Payment posted! Receipt #${res.receiptNumber}`);
+            setSubTab('payments');
+            onFlash(
+                smsOutcome.includes('SMS failed') ? 'err' : 'ok',
+                `Payment posted! Receipt #${res.receiptNumber}${smsOutcome}`
+            );
             await onReload();
 
-            // Open instant receipt preview for the first created entry
+            // Open instant receipt preview for the posted payment
             if (res.payments?.[0]) {
-                const sub = subscriptions.find(s => s.id === payTargetSubId);
-                const bill = bills.find(b => b.id === (res.payments[0].billId || payTargetBillId));
+                const linkedBill = bills.find(b => b.id === (res.payments[0].billId || payTargetBillId)) || targetBill;
                 setReceiptPreview({
                     ...res.payments[0],
-                    studentName: sub?.studentName,
-                    schoolName: sub?.schoolName,
-                    parentName: sub?.parentName,
-                    parentPhone: sub?.parentPhone,
-                    gradeOrClass: sub?.gradeOrClass,
-                    periodLabel: bill?.periodLabel || null,
+                    studentName: targetSub?.studentName,
+                    schoolName: targetSub?.schoolName,
+                    parentName: targetSub?.parentName,
+                    parentPhone: targetSub?.parentPhone,
+                    gradeOrClass: targetSub?.gradeOrClass,
+                    periodLabel: linkedBill?.periodLabel || null,
                     amount: amt,
                 });
             }
         } catch (err: any) {
-            onFlash('err', err?.message || 'Failed to post payment.');
+            const msg = err?.message || 'Failed to post payment.';
+            setPayError(msg);
+            onFlash('err', msg);
         } finally {
             setPaySaving(false);
         }
@@ -697,27 +783,73 @@ export const IndependentBillingPanel: React.FC<Props> = ({
                             <h3 className="font-black text-base uppercase tracking-tight">{editInvId ? 'Edit Invoice' : 'Create Single Invoice'}</h3>
                             <button type="button" onClick={() => setShowInvModal(false)}><X className="w-4 h-4" /></button>
                         </div>
-                        <label className="block space-y-1">
+                        <div className="space-y-1.5 relative">
                             <span className="text-[10px] font-black uppercase text-slate-400">Student *</span>
-                            <select
-                                required
-                                value={invSubId}
-                                onChange={e => {
-                                    const nextId = e.target.value;
-                                    setInvSubId(nextId);
-                                    if (!editInvId) {
-                                        const sub = subscriptions.find(s => s.id === nextId);
-                                        if (sub?.feeAmount) setInvFormAmt(String(sub.feeAmount));
-                                    }
-                                }}
-                                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold"
-                            >
-                                <option value="">-- Select Student --</option>
-                                {subscriptions.map(s => (
-                                    <option key={s.id} value={s.id}>{s.studentName} — {s.schoolName}</option>
-                                ))}
-                            </select>
-                        </label>
+                            <div className="relative">
+                                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <input
+                                    type="text"
+                                    value={invStudentSearch}
+                                    onFocus={() => setInvPickerOpen(true)}
+                                    onChange={e => {
+                                        setInvStudentSearch(e.target.value);
+                                        setInvPickerOpen(true);
+                                        if (invSubId) setInvSubId('');
+                                    }}
+                                    placeholder="Search student, school or parent phone..."
+                                    className="w-full pl-9 pr-8 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold outline-none focus:border-indigo-500"
+                                />
+                                {(invStudentSearch || invSubId) && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setInvSubId('');
+                                            setInvStudentSearch('');
+                                            setInvPickerOpen(true);
+                                        }}
+                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                                        title="Clear student"
+                                    >
+                                        <X className="w-3.5 h-3.5" />
+                                    </button>
+                                )}
+                            </div>
+                            {selectedInvStudent && !invPickerOpen && (
+                                <p className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400">
+                                    Selected: {selectedInvStudent.studentName} ({selectedInvStudent.schoolName})
+                                </p>
+                            )}
+                            {invPickerOpen && (
+                                <div className="max-h-44 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg divide-y divide-slate-100 dark:divide-slate-800">
+                                    {invModalStudents.map(s => (
+                                        <button
+                                            key={s.id}
+                                            type="button"
+                                            onClick={() => {
+                                                setInvSubId(s.id);
+                                                setInvStudentSearch(`${s.studentName} — ${s.schoolName}`);
+                                                setInvPickerOpen(false);
+                                                if (!editInvId && s.feeAmount) {
+                                                    setInvFormAmt(String(s.feeAmount));
+                                                }
+                                            }}
+                                            className={`w-full text-left px-3 py-2 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 transition-colors flex items-center justify-between gap-2 ${
+                                                s.id === invSubId ? 'bg-indigo-50/70 dark:bg-indigo-950/40' : ''
+                                            }`}
+                                        >
+                                            <div className="min-w-0">
+                                                <p className="text-xs font-black text-slate-900 dark:text-white truncate">{s.studentName}</p>
+                                                <p className="text-[10px] text-slate-500 truncate">{s.schoolName}{s.parentPhone ? ` • ${s.parentPhone}` : ''}</p>
+                                            </div>
+                                            <span className="text-[10px] font-bold text-slate-400 shrink-0">{fmt(s.feeAmount)}</span>
+                                        </button>
+                                    ))}
+                                    {invModalStudents.length === 0 && (
+                                        <p className="px-3 py-4 text-center text-xs font-bold text-slate-400">No matching students found.</p>
+                                    )}
+                                </div>
+                            )}
+                        </div>
                         <div className="grid grid-cols-2 gap-3">
                             <label className="block space-y-1">
                                 <span className="text-[10px] font-black uppercase text-slate-400">Period / Label *</span>
@@ -734,7 +866,7 @@ export const IndependentBillingPanel: React.FC<Props> = ({
                         </label>
                         <div className="flex justify-end gap-2 pt-1">
                             <button type="button" onClick={() => setShowInvModal(false)} className="px-4 py-2.5 text-xs font-bold text-slate-500">Cancel</button>
-                            <button type="submit" disabled={invSaving} className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase disabled:opacity-50">
+                            <button type="submit" disabled={invSaving || !invSubId} className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase disabled:opacity-50">
                                 {invSaving ? 'Saving...' : editInvId ? 'Save Changes' : 'Create Invoice'}
                             </button>
                         </div>
@@ -750,29 +882,83 @@ export const IndependentBillingPanel: React.FC<Props> = ({
                             <h3 className="font-black text-base uppercase tracking-tight">Post Payment</h3>
                             <button type="button" onClick={() => setShowPayModal(false)}><X className="w-4 h-4" /></button>
                         </div>
-                        <label className="block space-y-1">
+                        <div className="space-y-1.5 relative">
                             <span className="text-[10px] font-black uppercase text-slate-400">Student *</span>
-                            <select
-                                required
-                                value={payTargetSubId}
-                                onChange={e => {
-                                    const nextId = e.target.value;
-                                    setPayTargetSubId(nextId);
-                                    setPayTargetBillId('');
-                                    const unpaidSum = bills
-                                        .filter(b => b.subscriptionId === nextId && (b.status === 'unpaid' || b.status === 'partial'))
-                                        .reduce((s, b) => s + Math.max(0, Number(b.amount || 0) - Number(b.amountPaid || 0)), 0);
-                                    const sub = subscriptions.find(s => s.id === nextId);
-                                    setPayAmount(unpaidSum > 0 ? String(unpaidSum) : (sub?.feeAmount ? String(sub.feeAmount) : ''));
-                                }}
-                                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold"
-                            >
-                                <option value="">-- Select Student --</option>
-                                {subscriptions.map(s => (
-                                    <option key={s.id} value={s.id}>{s.studentName} — {s.schoolName}</option>
-                                ))}
-                            </select>
-                        </label>
+                            <div className="relative">
+                                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <input
+                                    type="text"
+                                    value={payStudentSearch}
+                                    onFocus={() => setPayPickerOpen(true)}
+                                    onChange={e => {
+                                        setPayStudentSearch(e.target.value);
+                                        setPayPickerOpen(true);
+                                        if (payTargetSubId) {
+                                            setPayTargetSubId('');
+                                            setPayTargetBillId('');
+                                        }
+                                    }}
+                                    placeholder="Search student, school or parent phone..."
+                                    className="w-full pl-9 pr-8 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold outline-none focus:border-emerald-500"
+                                />
+                                {(payStudentSearch || payTargetSubId) && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setPayTargetSubId('');
+                                            setPayTargetBillId('');
+                                            setPayStudentSearch('');
+                                            setPayAmount('');
+                                            setPayPickerOpen(true);
+                                        }}
+                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                                        title="Clear student"
+                                    >
+                                        <X className="w-3.5 h-3.5" />
+                                    </button>
+                                )}
+                            </div>
+                            {selectedPayStudent && !payPickerOpen && (
+                                <p className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                                    Selected: {selectedPayStudent.studentName} ({selectedPayStudent.schoolName})
+                                    {selectedPayStudent.parentPhone ? ` • ${selectedPayStudent.parentPhone}` : ''}
+                                </p>
+                            )}
+                            {payPickerOpen && (
+                                <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg divide-y divide-slate-100 dark:divide-slate-800">
+                                    {payModalStudents.map(s => {
+                                        const due = openBalanceBySubId.get(s.id) || 0;
+                                        return (
+                                            <button
+                                                key={s.id}
+                                                type="button"
+                                                onClick={() => {
+                                                    setPayTargetSubId(s.id);
+                                                    setPayTargetBillId('');
+                                                    setPayStudentSearch(`${s.studentName} — ${s.schoolName}`);
+                                                    setPayPickerOpen(false);
+                                                    setPayAmount(due > 0 ? String(due) : (s.feeAmount ? String(s.feeAmount) : ''));
+                                                }}
+                                                className={`w-full text-left px-3 py-2 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 transition-colors flex items-center justify-between gap-2 ${
+                                                    s.id === payTargetSubId ? 'bg-emerald-50/70 dark:bg-emerald-950/40' : ''
+                                                }`}
+                                            >
+                                                <div className="min-w-0">
+                                                    <p className="text-xs font-black text-slate-900 dark:text-white truncate">{s.studentName}</p>
+                                                    <p className="text-[10px] text-slate-500 truncate">{s.schoolName}{s.parentPhone ? ` • ${s.parentPhone}` : ''}</p>
+                                                </div>
+                                                <span className={`text-[10px] font-black shrink-0 ${due > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                                                    {due > 0 ? `Due ${fmt(due)}` : 'Cleared'}
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
+                                    {payModalStudents.length === 0 && (
+                                        <p className="px-3 py-4 text-center text-xs font-bold text-slate-400">No matching students found.</p>
+                                    )}
+                                </div>
+                            )}
+                        </div>
                         {payTargetSubId && (
                             <label className="block space-y-1">
                                 <span className="text-[10px] font-black uppercase text-slate-400">Apply To Invoice</span>
@@ -825,7 +1011,27 @@ export const IndependentBillingPanel: React.FC<Props> = ({
                             <span className="text-[10px] font-black uppercase text-slate-400">Notes (optional)</span>
                             <input value={payNotes} onChange={e => setPayNotes(e.target.value)} placeholder="Paid by parent / notes" className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold" />
                         </label>
-                        <button type="submit" disabled={paySaving} className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase disabled:opacity-50 flex items-center justify-center gap-2">
+                        <label className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={paySendSms}
+                                onChange={e => setPaySendSms(e.target.checked)}
+                                className="rounded accent-emerald-600 w-4 h-4 shrink-0"
+                            />
+                            <span className="text-xs font-bold text-emerald-900 dark:text-emerald-200 leading-tight">
+                                Send SMS payment receipt to parent
+                                {selectedPayStudent?.parentPhone ? (
+                                    <span className="block text-[10px] font-mono text-emerald-700 dark:text-emerald-400">{selectedPayStudent.parentPhone}</span>
+                                ) : null}
+                            </span>
+                        </label>
+                        {payError && (
+                            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs font-bold text-rose-700 dark:text-rose-300 flex items-start gap-2">
+                                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                                <span>{payError}</span>
+                            </div>
+                        )}
+                        <button type="submit" disabled={paySaving || !payTargetSubId} className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase disabled:opacity-50 flex items-center justify-center gap-2">
                             <CheckCircle2 className="w-4 h-4" />
                             {paySaving ? 'Posting...' : 'Post Payment & Generate Receipt'}
                         </button>

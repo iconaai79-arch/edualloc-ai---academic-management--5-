@@ -1482,7 +1482,7 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
                             bills={bills}
                             payments={payments}
                             currentUserName={currentUser.name || operator.ownerName || operator.businessName}
-                            smsInstitutionId={currentUser.institutionId || 'SYSTEM'}
+                            smsInstitutionId={smsPricing?.institutionId || currentUser.institutionId || 'SYSTEM'}
                             onReload={loadAll}
                             onFlash={flash}
                             onSendFeeReminder={sendFeeReminder}
@@ -1498,7 +1498,7 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
                             bills={bills}
                             payments={payments}
                             currentUserName={currentUser.name || operator.ownerName || operator.businessName}
-                            smsInstitutionId={currentUser.institutionId || 'SYSTEM'}
+                            smsInstitutionId={smsPricing?.institutionId || currentUser.institutionId || 'SYSTEM'}
                             onFlash={flash}
                         />
                     )}

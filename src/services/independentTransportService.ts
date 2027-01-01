@@ -487,11 +487,12 @@ export const independentTransportService = {
         notes?: string;
         paidAt?: string;
         postedBy?: string;
-    }): Promise<{ receiptNumber: string; payments: IndependentPayment[] }> {
+    }): Promise<{ receiptNumber: string; payments: IndependentPayment[]; updatedBalance?: number }> {
         const data = await callTransportApi<any>('payment_post', { method: 'POST', body: input });
         return {
             receiptNumber: data.receiptNumber,
             payments: (data.payments || []).map(mapPayment),
+            updatedBalance: data.updatedBalance != null ? Number(data.updatedBalance) : undefined,
         };
     },
 

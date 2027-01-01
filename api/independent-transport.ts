@@ -962,22 +962,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 }
                 const newPaid = round2(Math.min(Number(bill.amount), Number(bill.amount_paid || 0) + payAmt));
                 const newStatus = newPaid >= Number(bill.amount) ? 'paid' : newPaid > 0 ? 'partial' : 'unpaid';
-                const paidTimestamp = paidAt ? new Date(paidAt).toISOString() : new Date().toISOString();
+                const parsedPaidDate = paidAt ? new Date(paidAt) : new Date();
+                const paidTimestamp = Number.isFinite(parsedPaidDate.getTime()) ? parsedPaidDate.toISOString() : new Date().toISOString();
+                const nextBillPaidAt = newStatus === 'paid' ? paidTimestamp : (bill.paid_at ? new Date(bill.paid_at).toISOString() : null);
                 const cleanRef = paymentReference ? String(paymentReference).trim().slice(0, 120) : null;
                 const cleanNotes = notes ? String(notes).trim().slice(0, 500) : null;
 
                 const r = await client.query(`
                     UPDATE public.independent_transport_bills
-                       SET amount_paid=$2, status=$3, payment_method=$4, payment_reference=$5, paid_at=CASE WHEN $3='paid' THEN $7::timestamptz ELSE paid_at END
-                     WHERE id=$1 AND operator_id=$6
+                       SET amount_paid=$2::numeric, status=$3::varchar, payment_method=$4::varchar, payment_reference=$5::varchar, paid_at=$7::timestamptz
+                     WHERE id=$1::uuid AND operator_id=$6::uuid
                      RETURNING *
-                `, [id, newPaid, newStatus, paymentMethod, cleanRef, operatorId, paidTimestamp]);
+                `, [id, newPaid, newStatus, paymentMethod, cleanRef, operatorId, nextBillPaidAt]);
 
                 const payRes = await client.query(`
                     INSERT INTO public.independent_transport_payments (
                         operator_id, subscription_id, bill_id, receipt_number, amount,
                         payment_method, payment_reference, notes, paid_at, posted_by, status
-                    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::timestamptz,$10,'posted')
+                    ) VALUES ($1::uuid,$2::uuid,$3::uuid,$4::varchar,$5::numeric,$6::varchar,$7::varchar,$8::text,$9::timestamptz,$10::varchar,'posted')
                     RETURNING *
                 `, [
                     operatorId, bill.subscription_id, bill.id, makeReceiptNo(), payAmt,
@@ -1007,7 +1009,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 return res.status(400).json({ error: 'operatorId, student, and positive payment amount are required.' });
             }
             const cleanTotal = round2(Math.max(0, Number(amount)));
-            const paidTimestamp = paidAt ? new Date(paidAt).toISOString() : new Date().toISOString();
+            const parsedPaidDate = paidAt ? new Date(paidAt) : new Date();
+            const paidTimestamp = Number.isFinite(parsedPaidDate.getTime()) ? parsedPaidDate.toISOString() : new Date().toISOString();
             const cleanRef = paymentReference ? String(paymentReference).trim().slice(0, 120) : null;
             const cleanNotes = notes ? String(notes).trim().slice(0, 500) : null;
             const cleanPostedBy = postedBy ? String(postedBy).trim().slice(0, 160) : null;
@@ -1016,7 +1019,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             try {
                 await client.query('BEGIN');
                 const subRes = await client.query(
-                    `SELECT id FROM public.independent_transport_subscriptions WHERE id=$1 AND operator_id=$2 LIMIT 1`,
+                    `SELECT id, student_name, parent_name, parent_phone FROM public.independent_transport_subscriptions WHERE id=$1::uuid AND operator_id=$2::uuid LIMIT 1`,
                     [subscriptionId, operatorId]
                 );
                 if (subRes.rows.length === 0) {
@@ -1032,14 +1035,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 let candidateBills: any[] = [];
                 if (billId) {
                     const br = await client.query(
-                        `SELECT * FROM public.independent_transport_bills WHERE id=$1 AND operator_id=$2 AND subscription_id=$3 FOR UPDATE`,
+                        `SELECT * FROM public.independent_transport_bills WHERE id=$1::uuid AND operator_id=$2::uuid AND subscription_id=$3::uuid FOR UPDATE`,
                         [billId, operatorId, subscriptionId]
                     );
                     candidateBills = br.rows;
                 } else {
                     const br = await client.query(
                         `SELECT * FROM public.independent_transport_bills
-                          WHERE operator_id=$1 AND subscription_id=$2 AND status IN ('unpaid','partial')
+                          WHERE operator_id=$1::uuid AND subscription_id=$2::uuid AND status IN ('unpaid','partial')
                           ORDER BY created_at ASC
                           FOR UPDATE`,
                         [operatorId, subscriptionId]
@@ -1055,19 +1058,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     const alloc = round2(Math.min(remaining, due));
                     const newPaid = round2(Number(b.amount_paid || 0) + alloc);
                     const newStatus = newPaid >= Number(b.amount || 0) ? 'paid' : 'partial';
+                    const nextBillPaidAt = newStatus === 'paid' ? paidTimestamp : (b.paid_at ? new Date(b.paid_at).toISOString() : null);
                     if (newStatus === 'paid') anyBillSettled = true;
 
                     await client.query(`
                         UPDATE public.independent_transport_bills
-                           SET amount_paid=$2, status=$3, payment_method=$4, payment_reference=$5, paid_at=CASE WHEN $3='paid' THEN $7::timestamptz ELSE paid_at END
-                         WHERE id=$1 AND operator_id=$6
-                    `, [b.id, newPaid, newStatus, paymentMethod, cleanRef, operatorId, paidTimestamp]);
+                           SET amount_paid=$2::numeric, status=$3::varchar, payment_method=$4::varchar, payment_reference=$5::varchar, paid_at=$7::timestamptz
+                         WHERE id=$1::uuid AND operator_id=$6::uuid
+                    `, [b.id, newPaid, newStatus, paymentMethod, cleanRef, operatorId, nextBillPaidAt]);
 
                     const pRes = await client.query(`
                         INSERT INTO public.independent_transport_payments (
                             operator_id, subscription_id, bill_id, receipt_number, amount,
                             payment_method, payment_reference, notes, paid_at, posted_by, status
-                        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::timestamptz,$10,'posted')
+                        ) VALUES ($1::uuid,$2::uuid,$3::uuid,$4::varchar,$5::numeric,$6::varchar,$7::varchar,$8::text,$9::timestamptz,$10::varchar,'posted')
                         RETURNING *
                     `, [operatorId, subscriptionId, b.id, receiptNo, alloc, paymentMethod, cleanRef, cleanNotes, paidTimestamp, cleanPostedBy]);
                     createdPayments.push(pRes.rows[0]);
@@ -1081,7 +1085,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                         INSERT INTO public.independent_transport_payments (
                             operator_id, subscription_id, bill_id, receipt_number, amount,
                             payment_method, payment_reference, notes, paid_at, posted_by, status
-                        ) VALUES ($1,$2,NULL,$3,$4,$5,$6,$7,$8::timestamptz,$9,'posted')
+                        ) VALUES ($1::uuid,$2::uuid,NULL,$3::varchar,$4::numeric,$5::varchar,$6::varchar,$7::text,$8::timestamptz,$9::varchar,'posted')
                         RETURNING *
                     `, [operatorId, subscriptionId, receiptNo, remaining, paymentMethod, cleanRef, advanceNote, paidTimestamp, cleanPostedBy]);
                     createdPayments.push(pRes.rows[0]);
@@ -1089,13 +1093,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
                 if (anyBillSettled) {
                     await client.query(
-                        `UPDATE public.independent_transport_subscriptions SET status='active', updated_at=NOW() WHERE id=$1 AND status='pending'`,
+                        `UPDATE public.independent_transport_subscriptions SET status='active', updated_at=NOW() WHERE id=$1::uuid AND status='pending'`,
                         [subscriptionId]
                     );
                 }
 
+                // Compute updated student balance for accurate SMS receipt
+                const balRes = await client.query(
+                    `SELECT
+                        COALESCE(SUM(CASE WHEN status <> 'waived' THEN amount ELSE 0 END), 0) AS total_billed,
+                        COALESCE(SUM(CASE WHEN status <> 'waived' THEN amount_paid ELSE 0 END), 0) AS total_bill_paid
+                       FROM public.independent_transport_bills
+                      WHERE operator_id=$1::uuid AND subscription_id=$2::uuid`,
+                    [operatorId, subscriptionId]
+                );
+                const advRes = await client.query(
+                    `SELECT COALESCE(SUM(amount), 0) AS total_advance
+                       FROM public.independent_transport_payments
+                      WHERE operator_id=$1::uuid AND subscription_id=$2::uuid AND status='posted' AND bill_id IS NULL`,
+                    [operatorId, subscriptionId]
+                );
+                const updatedBalance = round2(
+                    Math.max(0, Number(balRes.rows[0]?.total_billed || 0) - Number(balRes.rows[0]?.total_bill_paid || 0) - Number(advRes.rows[0]?.total_advance || 0))
+                );
+
                 await client.query('COMMIT');
-                return res.status(200).json({ receiptNumber: receiptNo, payments: createdPayments });
+                return res.status(200).json({ receiptNumber: receiptNo, payments: createdPayments, updatedBalance });
             } catch (txErr) {
                 await client.query('ROLLBACK');
                 throw txErr;
@@ -1142,9 +1165,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     if (bill && bill.status !== 'waived') {
                         const newPaid = round2(Math.max(0, Number(bill.amount_paid || 0) - Number(payment.amount || 0)));
                         const newStatus = newPaid >= Number(bill.amount || 0) ? 'paid' : newPaid > 0 ? 'partial' : 'unpaid';
+                        const nextBillPaidAt = newStatus === 'paid' ? (bill.paid_at ? new Date(bill.paid_at).toISOString() : null) : null;
                         await client.query(
-                            `UPDATE public.independent_transport_bills SET amount_paid=$2, status=$3, paid_at=CASE WHEN $3='paid' THEN paid_at ELSE NULL END WHERE id=$1 AND operator_id=$4`,
-                            [bill.id, newPaid, newStatus, operatorId]
+                            `UPDATE public.independent_transport_bills SET amount_paid=$2::numeric, status=$3::varchar, paid_at=$5::timestamptz WHERE id=$1::uuid AND operator_id=$4::uuid`,
+                            [bill.id, newPaid, newStatus, operatorId, nextBillPaidAt]
                         );
                     }
                 }
