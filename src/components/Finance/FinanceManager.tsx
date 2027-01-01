@@ -11160,6 +11160,15 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                         </button>
                         <button
                             type="button"
+                            onClick={() => setIsFinancePromotionOpen(true)}
+                            className="py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 transition-all shadow-lg shadow-emerald-500/25 active:scale-95 cursor-pointer shrink-0"
+                            title="Promote students to the next class & carry forward fee balances"
+                        >
+                            <AcademicCapIcon className="w-4 h-4" />
+                            <span>Promote Students</span>
+                        </button>
+                        <button
+                            type="button"
                             onClick={() => {
                                 setIsFeeReminderModalOpen(true);
                             }}
@@ -11281,6 +11290,15 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                         >
                             <ClockIcon className="w-3.5 h-3.5" />
                             <span>PTP Tracker ({Object.keys(studentActivePromiseMap).length})</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setIsFinancePromotionOpen(true)}
+                            className="py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 transition-all shadow-xs cursor-pointer active:scale-95"
+                            title="Promote students to the next class & carry forward fee balances"
+                        >
+                            <AcademicCapIcon className="w-3.5 h-3.5" />
+                            <span>Promote</span>
                         </button>
                         <button
                             type="button"
@@ -13181,6 +13199,23 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                             )}
                         </button>
                     ))}
+                    {isEduInstitution(props.institution) && !isDrivingSchool && (
+                        <button
+                            type="button"
+                            onClick={() => setIsFinancePromotionOpen(true)}
+                            className={`w-full flex items-center gap-4 px-4 py-3 rounded-2xl transition-all duration-300 relative group cursor-pointer mt-2 ${
+                                themeMode === 'futuristic'
+                                    ? 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30'
+                                    : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/40'
+                            }`}
+                            title="Promote students to the next class & carry forward fee balances"
+                        >
+                            <div className="group-hover:scale-110 transition-transform duration-300">
+                                <AcademicCapIcon className="w-5 h-5" />
+                            </div>
+                            {isSidebarOpen && <span className="text-[11px] font-black uppercase tracking-widest text-left">Promote Students</span>}
+                        </button>
+                    )}
                 </nav>
 
                 <div className="mt-8 pt-6 border-t border-slate-50 dark:border-slate-800 text-center flex flex-col items-center">
@@ -15156,28 +15191,6 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                                 Promote Students
                             </button>
                         </div>
-
-                        {isFinancePromotionOpen && (
-                            <React.Suspense fallback={<div className="p-8 text-center text-xs text-slate-400 font-medium">Launching Student Promotion Wizard...</div>}>
-                                <StudentPromotionWizard
-                                    isOpen={isFinancePromotionOpen}
-                                    onClose={() => setIsFinancePromotionOpen(false)}
-                                    activeAcademicYear={activeAcademicYearForPromotion}
-                                    semesters={props.semesters || []}
-                                    students={mergedStudents.length > 0 ? mergedStudents : (props.students || [])}
-                                    courses={effectiveCourses || props.courses || []}
-                                    institution={props.institution}
-                                    currentUser={props.currentUser || ((props.users || [])[0] as User)}
-                                    invoices={mappedInvoices}
-                                    receipts={mappedReceipts}
-                                    onPromotionSuccess={() => {
-                                        setIsFinancePromotionOpen(false);
-                                        props.onRefreshData?.();
-                                        props.onLogAction?.('Executed batch student promotion & fee balance rollover from Finance');
-                                    }}
-                                />
-                            </React.Suspense>
-                        )}
 
                         {studentSubTab === 'registry' && (
                             <div className="animate-in fade-in duration-300">
@@ -20398,6 +20411,28 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                         </div>
                     </div>
                 </div>
+            )}
+
+            {isFinancePromotionOpen && (
+                <React.Suspense fallback={<div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 text-xs text-white font-bold">Launching Student Promotion Wizard...</div>}>
+                    <StudentPromotionWizard
+                        isOpen={isFinancePromotionOpen}
+                        onClose={() => setIsFinancePromotionOpen(false)}
+                        activeAcademicYear={activeAcademicYearForPromotion}
+                        semesters={props.semesters || []}
+                        students={mergedStudents.length > 0 ? mergedStudents : (props.students || [])}
+                        courses={effectiveCourses || props.courses || []}
+                        institution={props.institution}
+                        currentUser={props.currentUser || ((props.users || [])[0] as User)}
+                        invoices={mappedInvoices}
+                        receipts={mappedReceipts}
+                        onPromotionSuccess={() => {
+                            setIsFinancePromotionOpen(false);
+                            props.onRefreshData?.();
+                            props.onLogAction?.('Executed batch student promotion & fee balance rollover from Finance');
+                        }}
+                    />
+                </React.Suspense>
             )}
             </div>
         </div>

@@ -490,6 +490,15 @@ export const AcademicsOfficerView: React.FC<AcademicsOfficerViewProps> = (props)
                             </button>
                         ))}
                     </div>
+                    <button
+                        type="button"
+                        onClick={() => setIsPromotionWizardOpen(true)}
+                        className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black uppercase tracking-widest shadow-md shadow-emerald-500/20 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                        title="Promote students to the next class & carry forward fee balances"
+                    >
+                        <AcademicCapIcon className="w-4 h-4" />
+                        <span>Promote Students</span>
+                    </button>
                 </div>
 
                 {activeTab === 'home' && (
@@ -860,6 +869,27 @@ export const AcademicsOfficerView: React.FC<AcademicsOfficerViewProps> = (props)
 
             {(activeTab === 'students' || activeTab === 'teachers') && (
                 <div className="animate-fade-in space-y-6">
+                    {activeTab === 'students' && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800/60 px-6 py-4 rounded-[2rem] shadow-sm">
+                            <div>
+                                <h4 className="text-sm font-black uppercase tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
+                                    <AcademicCapIcon className="w-5 h-5 text-emerald-600" />
+                                    Students Registry &amp; Promotion
+                                </h4>
+                                <p className="text-xs text-slate-500 dark:text-slate-400">
+                                    Enroll learners or run the end-of-year batch promotion wizard to advance classes and roll over balances.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setIsPromotionWizardOpen(true)}
+                                className="flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-black uppercase tracking-widest shadow-md shadow-emerald-500/20 transition-all cursor-pointer shrink-0"
+                            >
+                                <AcademicCapIcon className="w-4 h-4" />
+                                <span>Promote Students</span>
+                            </button>
+                        </div>
+                    )}
                     <Suspense fallback={<AcademicTabLoader label="Loading Students Registry..." />}>
                         <StudentEnrollmentManager
                             context="academic"
