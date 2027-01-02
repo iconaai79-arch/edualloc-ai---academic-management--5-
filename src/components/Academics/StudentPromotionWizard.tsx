@@ -50,13 +50,26 @@ export const StudentPromotionWizard: React.FC<StudentPromotionWizardProps> = ({
     // 2. Wizard Stepper State
     const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
 
-    // Step 1: Mapping & Target Year Config
-    const [targetYearName, setTargetYearName] = useState(() => {
-        const yearNum = new Date().getFullYear();
-        return `Academic Year ${yearNum + 1}/${yearNum + 2}`;
-    });
-    const [targetStartDate, setTargetStartDate] = useState(() => `${new Date().getFullYear() + 1}-01-08`);
-    const [targetEndDate, setTargetEndDate] = useState(() => `${new Date().getFullYear() + 1}-11-25`);
+    // Step 1: Mapping & Target Year Config (derive next year from activeAcademicYear when available)
+    const defaultNextYearNum = useMemo(() => {
+        const match = String(activeAcademicYear?.startDate || activeAcademicYear?.name || '').match(/\b(19\d{2}|20\d{2})\b/);
+        const activeYr = match ? Number(match[1]) : NaN;
+        const currentYr = new Date().getFullYear();
+        if (Number.isFinite(activeYr) && activeYr >= 2000 && activeYr < currentYr) {
+            return activeYr + 1;
+        }
+        return currentYr;
+    }, [activeAcademicYear]);
+    const [targetYearName, setTargetYearName] = useState(() => `Academic Year ${defaultNextYearNum}`);
+    const [targetStartDate, setTargetStartDate] = useState(() => `${defaultNextYearNum}-01-01`);
+    const [targetEndDate, setTargetEndDate] = useState(() => `${defaultNextYearNum}-12-31`);
+
+    useEffect(() => {
+        if (!isOpen) return;
+        setTargetYearName(`Academic Year ${defaultNextYearNum}`);
+        setTargetStartDate(`${defaultNextYearNum}-01-01`);
+        setTargetEndDate(`${defaultNextYearNum}-12-31`);
+    }, [isOpen, defaultNextYearNum]);
     const [progressionRules, setProgressionRules] = useState<Record<string, string>>(() => {
         return buildDefaultClassProgressionMap(courses, students);
     });

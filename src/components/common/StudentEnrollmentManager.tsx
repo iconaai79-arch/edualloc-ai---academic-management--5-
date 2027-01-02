@@ -870,6 +870,22 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
         return false;
     }, [currentUser]);
 
+    const isStrictSuperAdmin = useMemo(() => {
+        if (isSuperAdminUser(currentUser)) return true;
+        const role = String(currentUser?.role || '').toLowerCase().trim();
+        if (['super_admin', 'superadmin', 'superadministrator', 'super_administrator'].includes(role)) return true;
+        if ((currentUser as any)?.isSuperAdmin || (currentUser as any)?.is_super_admin) return true;
+        try {
+            const activeSession = apiService.getSession();
+            if (activeSession && isSuperAdminUser(activeSession)) return true;
+            if (localStorage.getItem('eduai_super_admin_session')) return true;
+        } catch (_) {}
+        return false;
+    }, [currentUser]);
+
+    const [bulkTargetYear, setBulkTargetYear] = useState<string>(() => String(new Date().getFullYear()));
+    const [isBulkUpdatingYear, setIsBulkUpdatingYear] = useState(false);
+
     const isNameUnknown = (name: string | undefined | null): boolean => {
         if (!name) return true;
         const clean = name.trim().toLowerCase();
@@ -6306,6 +6322,106 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
         setSelectedStudentEnrollmentIds([]);
     };
 
+    const handleBulkUpdateYear = async () => {
+        if (!isStrictSuperAdmin) return;
+        if (selectedStudentEnrollmentIds.length === 0) return;
+        const targetYr = String(bulkTargetYear || '').trim();
+        if (!/^\d{4}$/.test(targetYr)) {
+            setStatusMsg({ type: 'error', message: 'Please choose a valid 4-digit Academic Year.' });
+            return;
+        }
+        const total = selectedStudentEnrollmentIds.length;
+        if (!confirm(`Update Academic Year to ${targetYr} for ${total} selected student record${total > 1 ? 's' : ''}?`)) {
+            return;
+        }
+
+        setIsBulkUpdatingYear(true);
+        setStatusMsg({ type: 'info', message: `Updating Academic Year to ${targetYr} for ${total} students...` });
+
+        try {
+            const selectedSet = new Set(selectedStudentEnrollmentIds);
+            const targetEnrs = enrollments.filter(e => selectedSet.has(e.id));
+            let updatedCount = 0;
+
+            for (const enr of targetEnrs) {
+                const user = findStudentUser(enr);
+                const oldYear = getEnrollmentAcademicYear(enr, user);
+                const parseMeta = (m: any) => {
+                    if (!m) return {};
+                    if (typeof m === 'string') {
+                        try { return JSON.parse(m); } catch { return {}; }
+                    }
+                    return typeof m === 'object' ? { ...m } : {};
+                };
+
+                const enrMeta = parseMeta(enr.metadata);
+                enrMeta.academicYear = targetYr;
+                enrMeta.academic_year = targetYr;
+
+                // Migrate rolled opening balance key if it was stored under oldYear (e.g. 2028 -> 2027)
+                const migrateBalMap = (metaObj: Record<string, any>) => {
+                    const byYear = { ...(metaObj.openingBalancesByYear || metaObj.opening_balances_by_year || {}) };
+                    if (oldYear && /^\d{4}$/.test(oldYear) && oldYear !== targetYr && byYear[oldYear] !== undefined) {
+                        if (byYear[targetYr] === undefined) {
+                            byYear[targetYr] = byYear[oldYear];
+                        }
+                        delete byYear[oldYear];
+                        metaObj.openingBalancesByYear = byYear;
+                        metaObj.opening_balances_by_year = byYear;
+                    }
+                    if (String(metaObj.openingBalanceYear || '') === oldYear) metaObj.openingBalanceYear = targetYr;
+                    if (String(metaObj.opening_balance_year || '') === oldYear) metaObj.opening_balance_year = targetYr;
+                };
+                migrateBalMap(enrMeta);
+
+                await apiService.updateModuleRecord('student_enrollments', enr.id, {
+                    metadata: enrMeta,
+                    updatedAt: new Date().toISOString(),
+                }).catch(() => {});
+
+                const targetUserId = String(enr.userId || (enr as any).user_id || user?.id || '').trim();
+                if (targetUserId && !targetUserId.startsWith('enr_')) {
+                    const userMeta = parseMeta(user?.metadata);
+                    userMeta.academicYear = targetYr;
+                    userMeta.academic_year = targetYr;
+                    migrateBalMap(userMeta);
+                    await apiService.updateModuleRecord('users', targetUserId, {
+                        metadata: userMeta,
+                    }).catch(() => {});
+                }
+                updatedCount++;
+            }
+
+            setEnrollments(prev => prev.map(e => {
+                if (!selectedSet.has(e.id)) return e;
+                const oldMeta = typeof e.metadata === 'object' && e.metadata ? { ...e.metadata } : {};
+                return {
+                    ...e,
+                    metadata: {
+                        ...oldMeta,
+                        academicYear: targetYr,
+                        academic_year: targetYr,
+                    },
+                };
+            }));
+
+            hasUserChangedYearFilterRef.current = true;
+            setYearFilter(targetYr);
+            setSelectedStudentEnrollmentIds([]);
+            setStatusMsg({
+                type: 'success',
+                message: `Updated Academic Year to ${targetYr} for ${updatedCount} student${updatedCount !== 1 ? 's' : ''}.`,
+            });
+            if (onLogAction) {
+                await onLogAction(`Super Admin updated Academic Year to ${targetYr} for ${updatedCount} student(s)`);
+            }
+        } catch (err: any) {
+            setStatusMsg({ type: 'error', message: err?.message || 'Failed to update Academic Year.' });
+        } finally {
+            setIsBulkUpdatingYear(false);
+        }
+    };
+
     const handleOpenBulkDelete = () => {
         if (selectedStudentEnrollmentIds.length === 0) return;
         setDeleteStudentUserAccounts(false);
@@ -8182,6 +8298,31 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                                         >
                                             Deselect All
                                         </button>
+                                        {isStrictSuperAdmin && (
+                                            <div className="flex items-center gap-1.5 bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 rounded-xl p-1">
+                                                <select
+                                                    value={bulkTargetYear}
+                                                    onChange={e => setBulkTargetYear(e.target.value)}
+                                                    disabled={isBulkUpdatingYear}
+                                                    className="px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 rounded-lg text-xs font-black text-indigo-700 dark:text-indigo-300 outline-none cursor-pointer"
+                                                    title="Target Academic Year (Super Admin Only)"
+                                                >
+                                                    {[2024, 2025, 2026, 2027, 2028, 2029].map(y => (
+                                                        <option key={y} value={String(y)}>{y}</option>
+                                                    ))}
+                                                </select>
+                                                <button
+                                                    type="button"
+                                                    disabled={isBulkUpdatingYear}
+                                                    onClick={handleBulkUpdateYear}
+                                                    className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-black uppercase tracking-wider transition-all shadow-sm flex items-center gap-1.5 active:scale-95 disabled:opacity-50 cursor-pointer"
+                                                    title="Update Academic Year for selected students (Super Admin Only)"
+                                                >
+                                                    <Calendar className="w-3.5 h-3.5" />
+                                                    {isBulkUpdatingYear ? 'Updating...' : `Update Year (${selectedStudentEnrollmentIds.length})`}
+                                                </button>
+                                            </div>
+                                        )}
                                         <button
                                             type="button"
                                             onClick={handleOpenBulkDelete}
