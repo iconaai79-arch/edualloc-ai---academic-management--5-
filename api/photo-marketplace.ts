@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { signSessionToken, verifySessionToken } from './_sessionAuth';
 import { trySendAutoStudioSms } from './_photoSmsHelper';
-import { extractCallerUserId, logStudioActivity, requireStudioAccess, resolveStudioAccess } from './_photoTeamAuth';
+import { extractCallerUserId, isResellerManagingTargetUser, logStudioActivity, requireStudioAccess, resolveStudioAccess } from './_photoTeamAuth';
 
 let _pgPool: any = null;
 let _schemaChecked = false;
@@ -1491,7 +1491,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             let userId = caller.userId;
             const requestedUserId = String(req.query?.userId || '').trim();
             if (userId && requestedUserId && requestedUserId !== userId) {
-                // Also support Super Admin logged in via Supabase JWT / DB role
+                // Allow Super Admin or a Reseller managing this photographer's institution
                 try {
                     const rawId = userId.replace(/^u_/, '');
                     const r = await pool.query(
@@ -1500,6 +1500,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     );
                     const dbRole = String(r?.rows?.[0]?.role || '').toLowerCase();
                     if (dbRole === 'super_admin' || dbRole === 'superadmin') {
+                        userId = requestedUserId;
+                    } else if (dbRole === 'reseller' && await isResellerManagingTargetUser(pool, userId, requestedUserId)) {
                         userId = requestedUserId;
                     }
                 } catch (_) {}
@@ -1707,6 +1709,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             const r = await pool.query(`
                 INSERT INTO public.photo_photographers (user_id, display_name, business_name, phone_number, email, mpesa_phone_number, id_number)
                 VALUES ($1,$2,$3,$4,$5,$6,$7)
+                ON CONFLICT (user_id) DO UPDATE SET
+                    display_name = COALESCE(NULLIF(EXCLUDED.display_name, ''), public.photo_photographers.display_name),
+                    business_name = COALESCE(EXCLUDED.business_name, public.photo_photographers.business_name),
+                    phone_number = COALESCE(NULLIF(EXCLUDED.phone_number, ''), public.photo_photographers.phone_number),
+                    email = COALESCE(EXCLUDED.email, public.photo_photographers.email),
+                    mpesa_phone_number = COALESCE(NULLIF(EXCLUDED.mpesa_phone_number, ''), public.photo_photographers.mpesa_phone_number),
+                    id_number = COALESCE(EXCLUDED.id_number, public.photo_photographers.id_number),
+                    updated_at = NOW()
                 RETURNING *
             `, [b.userId, String(b.displayName).trim(), b.businessName?.trim() || null, String(b.phoneNumber).trim(), b.email?.trim() || null, String(b.mpesaPhoneNumber || b.phoneNumber).trim(), b.idNumber?.trim() || null]);
             return res.status(200).json({ photographer: r.rows[0] });

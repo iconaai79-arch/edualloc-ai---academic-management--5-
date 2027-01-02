@@ -2,6 +2,54 @@
 import { verifySessionToken } from './_sessionAuth';
 
 /**
+ * Checks whether `resellerUserId` is a reseller who manages `targetUserId`'s institution.
+ */
+export async function isResellerManagingTargetUser(
+    pool: any,
+    resellerUserId: string,
+    targetUserId: string
+): Promise<boolean> {
+    if (!pool || !resellerUserId || !targetUserId) return false;
+    try {
+        const rawReseller = String(resellerUserId).trim().replace(/^u_/, '');
+        const resellerVariants = Array.from(new Set([String(resellerUserId).trim(), rawReseller, `u_${rawReseller}`])).filter(Boolean);
+        const rawTarget = String(targetUserId).trim().replace(/^u_/, '');
+        const targetVariants = Array.from(new Set([String(targetUserId).trim(), rawTarget, `u_${rawTarget}`])).filter(Boolean);
+
+        const rCheck = await pool.query(
+            `SELECT role FROM public.users WHERE id = ANY($1::text[]) LIMIT 1`,
+            [resellerVariants]
+        ).catch(() => ({ rows: [] }));
+        const callerRole = String(rCheck?.rows?.[0]?.role || '').toLowerCase();
+        if (callerRole !== 'reseller') return false;
+
+        const uRes = await pool.query(
+            `SELECT institution_id FROM public.users WHERE id = ANY($1::text[]) LIMIT 1`,
+            [targetVariants]
+        ).catch(() => ({ rows: [] }));
+        const targetInstId = String(uRes?.rows?.[0]?.institution_id || '').trim();
+        if (!targetInstId) return false;
+        const cleanInst = targetInstId.replace(/^inst_/, '');
+        const instVariants = Array.from(new Set([targetInstId, cleanInst, `inst_${cleanInst}`])).filter(Boolean);
+
+        const instRes = await pool.query(
+            `SELECT id FROM public.institutions
+             WHERE id = ANY($1::text[])
+               AND (
+                   reseller_id::text = ANY($2::text[])
+                   OR "resellerId"::text = ANY($2::text[])
+                   OR COALESCE(metadata->>'resellerId', metadata->>'reseller_id', '') = ANY($2::text[])
+               )
+             LIMIT 1`,
+            [instVariants, resellerVariants]
+        ).catch(() => ({ rows: [] }));
+        return Boolean(instRes?.rows?.[0]?.id);
+    } catch {
+        return false;
+    }
+}
+
+/**
  * Resolves the caller's userId from Authorization header (eduai_v1 HMAC token,
  * Supabase JWT, or legacy session token when REQUIRE_SIGNED_TOKENS !== 'true')
  * with optional query/body fallback. Returns null for anonymous requests.
@@ -515,6 +563,24 @@ export async function requireStudioAccess(
                         isOwner: true,
                         role: 'owner',
                         fullName: ph.display_name || ph.business_name || 'Super Admin',
+                    }),
+                };
+            }
+        } else {
+            // Allow Reseller impersonating a photographer studio belonging to one of their managed institutions
+            const phRes = await pool.query(
+                `SELECT * FROM public.photo_photographers WHERE id = $1 LIMIT 1`,
+                [pid]
+            ).catch(() => ({ rows: [] }));
+            const ph = phRes?.rows?.[0];
+            if (ph?.user_id && await isResellerManagingTargetUser(pool, uid, String(ph.user_id))) {
+                access = {
+                    photographer: ph,
+                    staffContext: buildStaffContext({
+                        photographerId: ph.id,
+                        isOwner: true,
+                        role: 'owner',
+                        fullName: ph.display_name || ph.business_name || 'Reseller Admin',
                     }),
                 };
             }
