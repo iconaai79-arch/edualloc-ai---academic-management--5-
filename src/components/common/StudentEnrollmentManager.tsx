@@ -1706,6 +1706,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
         leadershipPosition: '',
         status: 'Enrolled' as StudentEnrollment['status'],
         enrollmentDate: new Date().toISOString().split('T')[0],
+        academicYear: String(new Date().getFullYear()),
         gender: '' as 'Male' | 'Female' | 'Other' | '',
         passportPhoto: '',
         biometricCredentials: null as any,
@@ -2392,6 +2393,9 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
             if (existingUser) {
                 userId = existingUser.id;
                 const studentDob = formData.dateOfBirth || formData.metadata.dateOfBirth || existingUser.dateOfBirth || existingUser.metadata?.dateOfBirth || '';
+                const editedYear = /^\d{4}$/.test(String((formData as any).academicYear || '').trim())
+                    ? String((formData as any).academicYear).trim()
+                    : '';
                 const updatedUser: any = {
                     ...existingUser,
                     name: (formData.fullName || '').trim() || existingUser.name,
@@ -2420,7 +2424,8 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                         fingerprintTemplate: formData.biometricTemplate || existingUser.metadata?.fingerprintTemplate,
                         boardingStatus: formData.metadata.boardingStatus,
                         residenceType: formData.metadata.boardingStatus,
-                        assessmentNo: formData.metadata.assessmentNo || (formData as any).assessmentNo || existingUser.metadata?.assessmentNo
+                        assessmentNo: formData.metadata.assessmentNo || (formData as any).assessmentNo || existingUser.metadata?.assessmentNo,
+                        ...(editedYear ? { academicYear: editedYear, academic_year: editedYear } : {})
                     }
                 };
                 if (formData.gender && existingUser.gender !== formData.gender) {
@@ -2461,7 +2466,11 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                         fingerprintTemplate: formData.biometricTemplate,
                         boardingStatus: formData.metadata.boardingStatus,
                         residenceType: formData.metadata.boardingStatus,
-                        assessmentNo: formData.metadata.assessmentNo || (formData as any).assessmentNo || ''
+                        assessmentNo: formData.metadata.assessmentNo || (formData as any).assessmentNo || '',
+                        ...(/^\d{4}$/.test(String((formData as any).academicYear || '').trim()) ? {
+                            academicYear: String((formData as any).academicYear).trim(),
+                            academic_year: String((formData as any).academicYear).trim()
+                        } : {})
                     }
                 };
                 if (formData.gender) {
@@ -2509,7 +2518,11 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                 gender: formData.gender,
                 boardingStatus: formData.metadata.boardingStatus,
                 residenceType: formData.metadata.boardingStatus,
-                passportPhoto: formData.passportPhoto
+                passportPhoto: formData.passportPhoto,
+                ...(/^\d{4}$/.test(String((formData as any).academicYear || '').trim()) ? {
+                    academicYear: String((formData as any).academicYear).trim(),
+                    academic_year: String((formData as any).academicYear).trim()
+                } : {})
             };
 
             const effectiveStatus = (!requireStudentApproval && formData.status === 'Enrolled') ? 'Active' : formData.status;
@@ -2643,6 +2656,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                 leadershipPosition: '',
                 status: 'Enrolled',
                 enrollmentDate: new Date().toISOString().split('T')[0],
+                academicYear: String(new Date().getFullYear()),
                 gender: '',
                 passportPhoto: '',
                 biometricCredentials: null,
@@ -2705,6 +2719,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
             leadershipPosition: '',
             status: requireStudentApproval ? 'Enrolled' : 'Active',
             enrollmentDate: new Date().toISOString().split('T')[0],
+            academicYear: yearFilter || resolvedDefaultYear || String(new Date().getFullYear()),
             gender: '',
             passportPhoto: '',
             biometricCredentials: null,
@@ -2823,6 +2838,8 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
         const leadershipVal = enr.leadershipPosition || enr.metadata?.leadershipPosition || (enr as any)?.leadership_position || associatedUser?.metadata?.leadershipPosition || '';
 
         const resolvedAdm = getEnrollmentAdmNo(enr, associatedUser);
+        const resolvedYear = getEnrollmentAcademicYear(enr, associatedUser);
+        const editableYear = /^\d{4}$/.test(resolvedYear) ? resolvedYear : String(new Date().getFullYear());
 
         setFormData({
             fullName: associatedUser?.name || enr.metadata?.studentName || enr.metadata?.name || 'Unknown',
@@ -2834,6 +2851,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
             leadershipPosition: leadershipVal,
             status: enr.status,
             enrollmentDate: enr.enrollmentDate,
+            academicYear: editableYear,
             gender: (associatedUser?.gender || enr.metadata?.gender || '') as any,
             passportPhoto: associatedUser?.metadata?.passportPhoto || enr.metadata?.passportPhoto || '',
             biometricCredentials: associatedUser?.metadata?.webauthnCredentials || null,
@@ -10657,6 +10675,18 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                                         onChange={e => setFormData({ ...formData, enrollmentDate: e.target.value })}
                                         className="form-input mt-1 w-full bg-slate-50/50 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 font-bold text-xs text-slate-800 dark:text-white focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition-all duration-300"
                                     />
+                                </div>
+                                <div>
+                                    <label className="text-[10px] font-black text-slate-550 dark:text-slate-400 uppercase tracking-widest ml-1">Academic Year</label>
+                                    <select
+                                        value={(formData as any).academicYear || String(new Date().getFullYear())}
+                                        onChange={e => setFormData({ ...formData, academicYear: e.target.value } as any)}
+                                        className="form-select mt-1 w-full bg-slate-50/50 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 font-bold text-xs text-slate-800 dark:text-white focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 transition-all duration-300"
+                                    >
+                                        {[2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029].map(y => (
+                                            <option key={y} value={String(y)}>{y}</option>
+                                        ))}
+                                    </select>
                                 </div>
                             </div>
                             )}
