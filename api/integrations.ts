@@ -2125,7 +2125,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 await ensureWhatsAppTablesPg(pool);
                 if (targetInstId === 'global' || targetInstId === 'SYSTEM') {
                     const r = await pool.query(
-                        `SELECT * FROM public.whatsapp_configs WHERE COALESCE(institution_id, "institutionId") IN ('global','SYSTEM') ORDER BY COALESCE(updated_at, "updatedAt") DESC NULLS LAST LIMIT 1`
+                        `SELECT * FROM public.whatsapp_configs WHERE COALESCE(institution_id::text, "institutionId"::text) IN ('global','SYSTEM') ORDER BY COALESCE(updated_at::text, "updatedAt"::text) DESC NULLS LAST LIMIT 1`
                     ).catch(() =>
                         pool.query(`SELECT * FROM public.whatsapp_configs WHERE institution_id IN ('global','SYSTEM') ORDER BY updated_at DESC NULLS LAST LIMIT 1`).catch(() => ({ rows: [] }))
                     );
@@ -2245,7 +2245,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 });
 
                 if (checkRes && checkRes.ok) {
-                    const stateData = await checkRes.json().catch(() => ({}));
+                    const checkType = (checkRes.headers.get('content-type') || '').toLowerCase();
+                    const checkText = await checkRes.text().catch(() => '');
+                    let stateData: any = null;
+                    try { stateData = JSON.parse(checkText); } catch (_) {}
+                    if (!stateData || checkType.includes('text/html') || checkText.trim().startsWith('<')) {
+                        return res.status(200).json({
+                            success: false,
+                            message: `Gateway URL (${gatewayUrl}) returned an HTML web page instead of the Evolution API JSON server. Point your DNS/reverse proxy for ${gatewayUrl} to your Evolution API container (port 8080), or switch to Meta Cloud API.`
+                        });
+                    }
                     return res.status(200).json({
                         success: true,
                         alreadyExists: true,
@@ -2559,7 +2568,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                     }
 
                     if (statusRes.ok) {
-                        const statusData = await statusRes.json().catch(() => ({}));
+                        const statusType = (statusRes.headers.get('content-type') || '').toLowerCase();
+                        const statusText = await statusRes.text().catch(() => '');
+                        let statusData: any = null;
+                        try { statusData = JSON.parse(statusText); } catch (_) {}
+
+                        if (!statusData || statusType.includes('text/html') || statusText.trim().startsWith('<')) {
+                            return res.status(200).json({
+                                success: false,
+                                isConnected: false,
+                                providerType: 'gateway',
+                                message: `Gateway URL (${cleanBase}) is serving an HTML web page (EduAI portal) instead of the Evolution API server. Point ${cleanBase} to your Evolution API container, or switch to Meta Cloud API.`
+                            });
+                        }
+
                         const isConnected = statusData?.state === 'open' || statusData?.status === 'CONNECTED' || statusData?.instance?.state === 'open';
                         
                         let qrCode = config.qr_code_data;
