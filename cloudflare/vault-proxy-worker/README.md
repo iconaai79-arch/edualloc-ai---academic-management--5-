@@ -10,7 +10,7 @@ Serves **private, expiring, payment-gated** Studio Cloud Vault downloads and pre
 
 1. **Create the Worker**
    - Go to **Cloudflare Dashboard → Workers & Pages → Create → Create Worker**
-   - Name it `eduai-vault-proxy` and click **Deploy**
+   - Name it `56fe` and click **Deploy**
    - Click **Edit code**, replace everything with [`worker.js`](./worker.js), and click **Deploy**
 
 2. **Bind your R2 bucket**

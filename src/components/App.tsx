@@ -2584,8 +2584,12 @@ NOTIFY pgrst, 'reload schema';
             setBuildings(b || []);
             setAcademicLevels(al || []);
             setUserTasks(tasks || []);
-            setTransactions(txns || []);
-            setReceipts(recs || []);
+            if (isOffline || (txns && txns.length > 0)) {
+                setTransactions(txns || []);
+            }
+            if (isOffline || (recs && recs.length > 0)) {
+                setReceipts(recs || []);
+            }
             setActivityLog(logs || []);
             setNotifications(notifs || []);
 
