@@ -1077,9 +1077,14 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
             const gLvl = s.gradeLevel || s.metadata?.gradeLevel || s.metadata?.studentClass || s.studentClass || existing?.gradeLevel || '';
             const strm = s.stream || s.metadata?.stream || existing?.stream || '';
             const fullCls = s.studentClass || (gLvl && strm && !gLvl.toLowerCase().includes(strm.toLowerCase()) ? `${gLvl} ${strm}` : (gLvl || strm)) || existing?.studentClass || '';
-            const effectiveAdm = (rawAdm && rawAdm !== '—' && !isSyntheticAdm(rawAdm))
+            const isGenericAdmPrefixed = (val: string) => /^ADM-\d+$/i.test(String(val || '').trim());
+            const existingAdm = String(existing?.admissionNumber || '').trim();
+            let effectiveAdm = (rawAdm && rawAdm !== '—' && !isSyntheticAdm(rawAdm))
                 ? rawAdm
-                : (existing?.admissionNumber || rawAdm || '');
+                : (existingAdm || rawAdm || '');
+            if (existingAdm && existingAdm !== '—' && !isSyntheticAdm(existingAdm) && !isGenericAdmPrefixed(existingAdm) && isGenericAdmPrefixed(effectiveAdm)) {
+                effectiveAdm = existingAdm;
+            }
 
             const mergedMetadata = {
                 ...(existing?.metadata || {}),
@@ -1166,6 +1171,15 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
 
         return Array.from(studentMap.values());
     }, [props.students, props.users, props.studentEnrollments, enrollments, allBranchStudents, dsStudents, isDrivingSchool, props.institution?.id, branches, cleanId, isNameUnknown]);
+
+    const cohortUsesPlainNumericAdm = useMemo(() => {
+        const adms = mergedStudents
+            .map(s => String(s?.admissionNumber || s?.admission_number || '').trim())
+            .filter(a => a && a !== '—' && a !== '-' && !isSyntheticAdm(a));
+        if (adms.length < 10) return false;
+        const plainCount = adms.filter(a => /^\d+$/.test(a)).length;
+        return plainCount / adms.length >= 0.7;
+    }, [mergedStudents, isSyntheticAdm]);
 
     const mergedStudentsMap = useMemo(() => {
         const map = new Map<string, any>();
@@ -5739,7 +5753,10 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
                     if (adm && adm !== '—' && !isSyntheticAdm(adm)) break;
                 }
             }
-            const finalAdm = (adm && adm !== '—' && !isSyntheticAdm(adm)) ? adm : '—';
+            let finalAdm = (adm && adm !== '—' && !isSyntheticAdm(adm)) ? adm : '—';
+            if (cohortUsesPlainNumericAdm && /^ADM-\d{3,6}$/i.test(finalAdm)) {
+                finalAdm = finalAdm.replace(/^ADM-/i, '');
+            }
 
             return {
                 ...s,
@@ -5791,7 +5808,7 @@ export const FinanceManager: React.FC<FinanceManagerProps> = (props) => {
         }
 
         return uniqueFinanceData;
-    }, [mergedStudents, mappedInvoices, mappedReceipts, mergedEnrollments, matchesSelectedBranch, getStudentAdmNumber, cleanId, isSyntheticAdm, effectiveCourses, getStudentClassName, getStudentStream, getStudentTransportOpeningBalance]);
+    }, [mergedStudents, cohortUsesPlainNumericAdm, mappedInvoices, mappedReceipts, mergedEnrollments, matchesSelectedBranch, getStudentAdmNumber, cleanId, isSyntheticAdm, effectiveCourses, getStudentClassName, getStudentStream, getStudentTransportOpeningBalance]);
 
     const availableClassesForBalances = useMemo(() => {
         const classesSet = new Set<string>();

@@ -1087,6 +1087,19 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
             const m = String(v).trim().match(/\b(19\d{2}|20\d{2})\b/);
             return m ? m[1] : '';
         };
+        // If student was recently promoted/repeated, include promoted target year from openingBalancesByYear or lastPromotedAt
+        const lastPromoAction = String(userMeta?.lastPromotionAction || enrMeta?.lastPromotionAction || '').toLowerCase();
+        const lastPromotedAt = userMeta?.lastPromotedAt || enrMeta?.lastPromotedAt;
+        if (lastPromotedAt && lastPromoAction !== 'graduated' && lastPromoAction !== 'withdrawn') {
+            const promoBalMap = userMeta?.openingBalancesByYear || userMeta?.opening_balances_by_year || enrMeta?.openingBalancesByYear || {};
+            const rolledYears = Object.keys(promoBalMap || {}).filter(y => /^\d{4}$/.test(y)).sort((a, b) => Number(b) - Number(a));
+            if (rolledYears.length > 0) {
+                return rolledYears[0];
+            }
+            const promoYr = extractYear(lastPromotedAt);
+            if (promoYr) return promoYr;
+        }
+
         const candidates = [
             enrMeta?.academicYear,
             enrMeta?.academic_year,
@@ -8190,10 +8203,28 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                             <p className="text-xs font-black uppercase tracking-widest">Retrieving enrollments...</p>
                         </div>
                     ) : filteredEnrollments.length === 0 ? (
-                        <div className="text-center py-20 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl border-dashed">
-                            <Users className="w-12 h-12 mx-auto text-slate-400 mb-4" />
-                            <p className="text-sm font-bold text-slate-600 dark:text-slate-400">No enrollment records found.</p>
-                            <p className="text-xs text-slate-500 mt-1">Enroll a new student to get started or adjust your filters.</p>
+                        <div className="text-center py-20 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl border-dashed space-y-3">
+                            <Users className="w-12 h-12 mx-auto text-slate-400" />
+                            <div>
+                                <p className="text-sm font-bold text-slate-600 dark:text-slate-400">
+                                    {yearFilter && enrollments.length > 0
+                                        ? `No enrollment records found for Academic Year ${yearFilter}.`
+                                        : 'No enrollment records found.'}
+                                </p>
+                                <p className="text-xs text-slate-500 mt-1">Enroll a new student to get started or adjust your filters.</p>
+                            </div>
+                            {yearFilter && enrollments.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        hasUserChangedYearFilterRef.current = true;
+                                        setYearFilter('');
+                                    }}
+                                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider shadow-sm cursor-pointer"
+                                >
+                                    Show All Years ({enrollments.length} records)
+                                </button>
+                            )}
                         </div>
                     ) : (
                         <div className="space-y-3">

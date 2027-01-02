@@ -420,6 +420,39 @@ export const executeBatchStudentPromotion = async (
     const shouldRollBalances = options?.rollOverCalendarBalances !== false;
     const coursesList = options?.courses || [];
 
+    // Detect if this institution's student cohort predominantly uses plain numeric admission numbers (without "ADM-" prefix)
+    const cohortAdms = candidates
+        .map(c => String((c.student as any).admissionNumber || (c.student as any).admission_number || (c.student as any).metadata?.admissionNumber || '').trim())
+        .filter(a => a && a !== '—' && a !== '-');
+    const plainNumericCount = cohortAdms.filter(a => /^\d+$/.test(a)).length;
+    const cohortUsesPlainNumericAdm = cohortAdms.length >= 10 && plainNumericCount / cohortAdms.length >= 0.7;
+
+    const resolveCleanStudentAdmNo = (s: any): string => {
+        const meta = typeof s?.metadata === 'object' && s?.metadata ? s.metadata : {};
+        const rawCands = [
+            s?.admissionNumber,
+            s?.admission_number,
+            s?.admNo,
+            s?.adm_no,
+            meta.admissionNumber,
+            meta.admission_number,
+            meta.admNo,
+            s?.staffId,
+        ]
+            .map(v => String(v || '').trim())
+            .filter(v => v && v !== '—' && v !== '-' && !/^usr_|^user_|^st_|^enr_/i.test(v));
+
+        if (rawCands.length === 0) return '';
+        // Prefer any real admission number that does NOT have an auto-generated ADM- prefix
+        const nonAdm = rawCands.find(v => !/^ADM-\d+$/i.test(v) && !/^ADM-\d{4}-[A-Za-z0-9]{4}$/i.test(v));
+        const chosen = nonAdm || rawCands[0];
+        if (cohortUsesPlainNumericAdm) {
+            const m = chosen.match(/^ADM-(\d{3,6})$/i);
+            if (m) return m[1];
+        }
+        return chosen;
+    };
+
     // Guardrail: reject any promotion to the same class, same level (e.g. Form 4 B -> Form 4 Y), or lower level
     const invalidPromotions = candidates
         .filter(c => c.action === 'promoted')
@@ -487,15 +520,17 @@ export const executeBatchStudentPromotion = async (
         const student = candidate.student;
         const targetClass = candidate.targetClass;
         const targetStream = candidate.targetStream || candidate.currentStream;
+        const cleanAdmNo = resolveCleanStudentAdmNo(student);
+        const targetUserId = String((student as any).userId || (student as any).user_id || student.id || '').trim();
 
         // Calculate opening balance carry-forward
         const carriedBalance = Math.round(candidate.closingBalance || 0);
 
         // Create promotion ledger entry
         const record: StudentPromotionRecord = {
-            id: `prom_${student.id}_${Date.now()}`,
+            id: `prom_${targetUserId || student.id}_${Date.now()}`,
             institutionId,
-            studentId: student.id,
+            studentId: targetUserId || student.id,
             fromAcademicYearId: fromAcademicYear.id,
             toAcademicYearId: newAcademicYearId,
             fromClass: candidate.currentClass,
@@ -510,7 +545,7 @@ export const executeBatchStudentPromotion = async (
             metadata: {
                 notes: candidate.notes || '',
                 studentName: student.name,
-                admNo: (student as any).admissionNumber || student.staffId || '',
+                admNo: cleanAdmNo,
                 targetCalendarYear: targetCalYear,
                 rollOverCalendarBalances: shouldRollBalances,
             }
@@ -528,6 +563,8 @@ export const executeBatchStudentPromotion = async (
 
         const updatedMetadata: Record<string, any> = {
             ...(student.metadata || {}),
+            ...(cleanAdmNo ? { admissionNumber: cleanAdmNo } : {}),
+            ...(!isGraduated && !isWithdrawn ? { academicYear: targetCalYear, academic_year: targetCalYear } : {}),
             gradeLevel: targetClass,
             stream: targetStream,
             academicYearId: newAcademicYearId,
@@ -568,15 +605,32 @@ export const executeBatchStudentPromotion = async (
             metadata: updatedMetadata
         };
 
+        let nextCourseId: string | undefined;
+        let nextLevelId: string | undefined;
         if (!isGraduated && !isWithdrawn) {
             const resolved = resolveTargetCourseAndLevel(targetClass, targetStream);
-            const nextCourseId = candidate.targetCourseId || resolved.courseId;
-            const nextLevelId = candidate.targetCourseLevelId || resolved.courseLevelId;
+            nextCourseId = candidate.targetCourseId || resolved.courseId;
+            nextLevelId = candidate.targetCourseLevelId || resolved.courseLevelId;
             if (nextCourseId) userUpdatePayload.courseId = nextCourseId;
             if (nextLevelId) userUpdatePayload.courseLevelId = nextLevelId;
         }
 
-        await apiService.updateModuleRecord('users', student.id, userUpdatePayload);
+        if (targetUserId && !targetUserId.startsWith('enr_')) {
+            await apiService.updateModuleRecord('users', targetUserId, userUpdatePayload);
+        }
+
+        // Also keep matching student_enrollments record in sync without mutating or prefixing admission number
+        const rawEnrId = (student as any).enrollmentId || (String(student.id || '').startsWith('enr_') ? student.id : `enr_${targetUserId.replace(/^u_/, '')}`);
+        if (rawEnrId) {
+            const enrPatch: Record<string, any> = {
+                status: isGraduated ? 'Graduated' : isWithdrawn ? 'Inactive' : 'Active',
+                metadata: updatedMetadata,
+                ...(cleanAdmNo ? { admissionNumber: cleanAdmNo } : {}),
+                ...(nextCourseId ? { courseId: nextCourseId } : {}),
+                ...(nextLevelId ? { classId: nextLevelId } : {}),
+            };
+            await apiService.updateModuleRecord('student_enrollments', rawEnrId, enrPatch).catch(() => {});
+        }
 
         processedCount++;
     }
