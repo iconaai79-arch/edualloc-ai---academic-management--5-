@@ -162,6 +162,21 @@ export interface IndependentExpense {
     createdAt?: string;
 }
 
+export interface IndependentSchool {
+    id: string;
+    operatorId: string;
+    schoolName: string;
+    town?: string | null;
+    gateLandmark?: string | null;
+    morningArrival?: string | null;
+    eveningPickup?: string | null;
+    coordinatorName?: string | null;
+    coordinatorPhone?: string | null;
+    status: 'active' | 'inactive';
+    notes?: string | null;
+    createdAt?: string;
+}
+
 const mapOp = (r: any): IndependentOperator => ({
     id: r.id,
     ownerUserId: r.owner_user_id,
@@ -309,6 +324,21 @@ const mapDriver = (r: any): IndependentDriver => ({
     status: r.status || 'active',
 });
 
+const mapSchool = (r: any): IndependentSchool => ({
+    id: r.id,
+    operatorId: r.operator_id,
+    schoolName: r.school_name,
+    town: r.town || null,
+    gateLandmark: r.gate_landmark || null,
+    morningArrival: r.morning_arrival || null,
+    eveningPickup: r.evening_pickup || null,
+    coordinatorName: r.coordinator_name || null,
+    coordinatorPhone: r.coordinator_phone || null,
+    status: r.status || 'active',
+    notes: r.notes || null,
+    createdAt: r.created_at,
+});
+
 const mapExpense = (r: any): IndependentExpense => ({
     id: r.id,
     operatorId: r.operator_id,
@@ -375,6 +405,7 @@ export const independentTransportService = {
             payments: (data.payments || []).map(mapPayment) as IndependentPayment[],
             drivers: (data.drivers || []).map(mapDriver) as IndependentDriver[],
             expenses: (data.expenses || []).map(mapExpense) as IndependentExpense[],
+            schools: (data.schools || []).map(mapSchool) as IndependentSchool[],
         };
     },
 
@@ -625,5 +656,30 @@ export const independentTransportService = {
 
     async deleteExpense(id: string, operatorId: string): Promise<void> {
         await callTransportApi('expense_delete', { method: 'POST', body: { id, operatorId } });
+    },
+
+    async saveSchool(input: Partial<IndependentSchool> & { operatorId: string; schoolName: string }): Promise<IndependentSchool> {
+        const data = await callTransportApi<any>('school_save', { method: 'POST', body: input });
+        return mapSchool(data.school);
+    },
+
+    async deleteSchool(id: string, operatorId: string): Promise<void> {
+        await callTransportApi('school_delete', { method: 'POST', body: { id, operatorId } });
+    },
+
+    async mergeSchools(input: { operatorId: string; sourceNames: string[]; targetSchoolName: string }): Promise<{ studentsUpdated: number; routesUpdated: number }> {
+        const data = await callTransportApi<any>('school_merge', { method: 'POST', body: input });
+        return {
+            studentsUpdated: Number(data.studentsUpdated || 0),
+            routesUpdated: Number(data.routesUpdated || 0),
+        };
+    },
+
+    async syncSchoolsFromRecords(operatorId: string): Promise<{ addedCount: number; schools: IndependentSchool[] }> {
+        const data = await callTransportApi<any>('schools_sync_from_records', { method: 'POST', body: { operatorId } });
+        return {
+            addedCount: Number(data.addedCount || 0),
+            schools: (data.schools || []).map(mapSchool),
+        };
     },
 };

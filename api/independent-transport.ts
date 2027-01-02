@@ -197,6 +197,22 @@ const ensureTables = async (pool: any) => {
             receipt_ref VARCHAR(80),
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+
+        CREATE TABLE IF NOT EXISTS public.independent_transport_schools (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            operator_id UUID NOT NULL REFERENCES public.independent_transport_operators(id) ON DELETE CASCADE,
+            school_name VARCHAR(160) NOT NULL,
+            town VARCHAR(120),
+            gate_landmark VARCHAR(200),
+            morning_arrival VARCHAR(20),
+            evening_pickup VARCHAR(20),
+            coordinator_name VARCHAR(160),
+            coordinator_phone VARCHAR(30),
+            status VARCHAR(20) NOT NULL DEFAULT 'active',
+            notes TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
     `);
     _schemaChecked = true;
 };
@@ -413,9 +429,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 }
             } catch (_) {}
 
-            if (!operator) return res.status(200).json({ operator: null, smsPricing, subscriptionInfo, vehicles: [], routes: [], subscriptions: [], bills: [], payments: [], drivers: [], expenses: [] });
+            if (!operator) return res.status(200).json({ operator: null, smsPricing, subscriptionInfo, vehicles: [], routes: [], subscriptions: [], bills: [], payments: [], drivers: [], expenses: [], schools: [] });
 
-            const [vehRes, rtRes, subRes, billRes, payRes, drvRes, expRes] = await Promise.all([
+            const [vehRes, rtRes, subRes, billRes, payRes, drvRes, expRes, schRes] = await Promise.all([
                 pool.query(`SELECT * FROM public.independent_transport_vehicles WHERE operator_id = $1 ORDER BY created_at DESC`, [operator.id]),
                 pool.query(`SELECT * FROM public.independent_transport_routes WHERE operator_id = $1 ORDER BY created_at DESC`, [operator.id]),
                 pool.query(`SELECT * FROM public.independent_transport_subscriptions WHERE operator_id = $1 ORDER BY route_id, stop_order ASC, student_name ASC`, [operator.id]),
@@ -438,6 +454,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 `, [operator.id]),
                 pool.query(`SELECT * FROM public.independent_transport_drivers WHERE operator_id = $1 ORDER BY created_at DESC`, [operator.id]),
                 pool.query(`SELECT * FROM public.independent_transport_expenses WHERE operator_id = $1 ORDER BY expense_date DESC, created_at DESC LIMIT 400`, [operator.id]),
+                pool.query(`SELECT * FROM public.independent_transport_schools WHERE operator_id = $1 ORDER BY school_name ASC`, [operator.id]),
             ]);
 
             return res.status(200).json({
@@ -451,6 +468,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 payments: payRes.rows,
                 drivers: drvRes.rows,
                 expenses: expRes.rows,
+                schools: schRes.rows,
             });
         }
 
@@ -559,6 +577,229 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             if (!id || !operatorId) return res.status(400).json({ error: 'id and operatorId are required.' });
             await pool.query(`DELETE FROM public.independent_transport_routes WHERE id=$1 AND operator_id=$2`, [id, operatorId]);
             return res.status(200).json({ ok: true });
+        }
+
+        // ── Schools Directory & Consolidation ──
+        if (action === 'school_save' && req.method === 'POST') {
+            const {
+                id, operatorId, schoolName, town, gateLandmark,
+                morningArrival, eveningPickup, coordinatorName, coordinatorPhone,
+                status = 'active', notes
+            } = req.body || {};
+            const cleanName = String(schoolName || '').trim().slice(0, 160);
+            if (!operatorId || !cleanName) {
+                return res.status(400).json({ error: 'operatorId and schoolName are required.' });
+            }
+            const cleanPhone = coordinatorPhone ? normalizePhone(coordinatorPhone) : null;
+
+            if (id) {
+                const prevRes = await pool.query(
+                    `SELECT school_name FROM public.independent_transport_schools WHERE id=$1 AND operator_id=$2 LIMIT 1`,
+                    [id, operatorId]
+                );
+                const oldName = String(prevRes.rows[0]?.school_name || '').trim();
+                const upd = await pool.query(`
+                    UPDATE public.independent_transport_schools
+                       SET school_name=$2, town=$3, gate_landmark=$4, morning_arrival=$5,
+                           evening_pickup=$6, coordinator_name=$7, coordinator_phone=$8,
+                           status=$9, notes=$10, updated_at=NOW()
+                     WHERE id=$1 AND operator_id=$11
+                     RETURNING *
+                `, [
+                    id, cleanName, town ? String(town).trim().slice(0, 120) : null,
+                    gateLandmark ? String(gateLandmark).trim().slice(0, 200) : null,
+                    morningArrival ? String(morningArrival).trim().slice(0, 20) : null,
+                    eveningPickup ? String(eveningPickup).trim().slice(0, 20) : null,
+                    coordinatorName ? String(coordinatorName).trim().slice(0, 160) : null,
+                    cleanPhone || null,
+                    ['active', 'inactive'].includes(status) ? status : 'active',
+                    notes ? String(notes).trim() : null,
+                    operatorId
+                ]);
+
+                if (oldName && oldName !== cleanName) {
+                    await pool.query(
+                        `UPDATE public.independent_transport_subscriptions
+                            SET school_name=$3, updated_at=NOW()
+                          WHERE operator_id=$1 AND LOWER(school_name)=LOWER($2)`,
+                        [operatorId, oldName, cleanName]
+                    );
+                    const rtRows = await pool.query(
+                        `SELECT id, schools_served FROM public.independent_transport_routes WHERE operator_id=$1`,
+                        [operatorId]
+                    );
+                    for (const rt of rtRows.rows) {
+                        const arr = Array.isArray(rt.schools_served) ? rt.schools_served : [];
+                        if (arr.some((s: string) => String(s).trim().toLowerCase() === oldName.toLowerCase())) {
+                            const nextArr = parseSchools(arr.map((s: string) =>
+                                String(s).trim().toLowerCase() === oldName.toLowerCase() ? cleanName : s
+                            ));
+                            await pool.query(
+                                `UPDATE public.independent_transport_routes SET schools_served=$2 WHERE id=$1`,
+                                [rt.id, nextArr]
+                            );
+                        }
+                    }
+                }
+                return res.status(200).json({ school: upd.rows[0] });
+            }
+
+            const existingRes = await pool.query(
+                `SELECT * FROM public.independent_transport_schools WHERE operator_id=$1 AND LOWER(school_name)=LOWER($2) LIMIT 1`,
+                [operatorId, cleanName]
+            );
+            if (existingRes.rows[0]) {
+                const upd = await pool.query(`
+                    UPDATE public.independent_transport_schools
+                       SET school_name=$2, town=$3, gate_landmark=$4, morning_arrival=$5,
+                           evening_pickup=$6, coordinator_name=$7, coordinator_phone=$8,
+                           status=$9, notes=$10, updated_at=NOW()
+                     WHERE id=$1 AND operator_id=$11
+                     RETURNING *
+                `, [
+                    existingRes.rows[0].id, cleanName, town ? String(town).trim().slice(0, 120) : null,
+                    gateLandmark ? String(gateLandmark).trim().slice(0, 200) : null,
+                    morningArrival ? String(morningArrival).trim().slice(0, 20) : null,
+                    eveningPickup ? String(eveningPickup).trim().slice(0, 20) : null,
+                    coordinatorName ? String(coordinatorName).trim().slice(0, 160) : null,
+                    cleanPhone || null,
+                    ['active', 'inactive'].includes(status) ? status : 'active',
+                    notes ? String(notes).trim() : null,
+                    operatorId
+                ]);
+                return res.status(200).json({ school: upd.rows[0] });
+            }
+
+            const ins = await pool.query(`
+                INSERT INTO public.independent_transport_schools (
+                    operator_id, school_name, town, gate_landmark, morning_arrival,
+                    evening_pickup, coordinator_name, coordinator_phone, status, notes
+                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+                RETURNING *
+            `, [
+                operatorId, cleanName, town ? String(town).trim().slice(0, 120) : null,
+                gateLandmark ? String(gateLandmark).trim().slice(0, 200) : null,
+                morningArrival ? String(morningArrival).trim().slice(0, 20) : null,
+                eveningPickup ? String(eveningPickup).trim().slice(0, 20) : null,
+                coordinatorName ? String(coordinatorName).trim().slice(0, 160) : null,
+                cleanPhone || null,
+                ['active', 'inactive'].includes(status) ? status : 'active',
+                notes ? String(notes).trim() : null
+            ]);
+            return res.status(200).json({ school: ins.rows[0] });
+        }
+
+        if (action === 'school_delete' && req.method === 'POST') {
+            const { id, operatorId } = req.body || {};
+            if (!id || !operatorId) return res.status(400).json({ error: 'id and operatorId are required.' });
+            await pool.query(`DELETE FROM public.independent_transport_schools WHERE id=$1 AND operator_id=$2`, [id, operatorId]);
+            return res.status(200).json({ ok: true });
+        }
+
+        if (action === 'school_merge' && req.method === 'POST') {
+            const { operatorId, sourceNames, targetSchoolName } = req.body || {};
+            const target = String(targetSchoolName || '').trim().slice(0, 160);
+            const sources = Array.isArray(sourceNames)
+                ? sourceNames.map((s: any) => String(s || '').trim()).filter(Boolean)
+                : [];
+            if (!operatorId || !target || sources.length === 0) {
+                return res.status(400).json({ error: 'operatorId, sourceNames, and targetSchoolName are required.' });
+            }
+            const sourceLowers = Array.from(new Set(sources.map(s => s.toLowerCase())));
+
+            // Ensure canonical target exists in schools table
+            const existingTarget = await pool.query(
+                `SELECT id FROM public.independent_transport_schools WHERE operator_id=$1 AND LOWER(school_name)=LOWER($2) LIMIT 1`,
+                [operatorId, target]
+            );
+            if (!existingTarget.rows[0]) {
+                await pool.query(
+                    `INSERT INTO public.independent_transport_schools (operator_id, school_name, status) VALUES ($1, $2, 'active')`,
+                    [operatorId, target]
+                );
+            }
+
+            // Update subscriptions
+            const subUpd = await pool.query(
+                `UPDATE public.independent_transport_subscriptions
+                    SET school_name=$3, updated_at=NOW()
+                  WHERE operator_id=$1 AND LOWER(school_name) = ANY($2::text[])`,
+                [operatorId, sourceLowers, target]
+            );
+
+            // Update routes schools_served arrays
+            const rtRows = await pool.query(
+                `SELECT id, schools_served FROM public.independent_transport_routes WHERE operator_id=$1`,
+                [operatorId]
+            );
+            let routesUpdated = 0;
+            for (const rt of rtRows.rows) {
+                const arr = Array.isArray(rt.schools_served) ? rt.schools_served : [];
+                if (arr.some((s: string) => sourceLowers.includes(String(s).trim().toLowerCase()))) {
+                    const nextArr = parseSchools(arr.map((s: string) =>
+                        sourceLowers.includes(String(s).trim().toLowerCase()) ? target : s
+                    ));
+                    await pool.query(
+                        `UPDATE public.independent_transport_routes SET schools_served=$2 WHERE id=$1`,
+                        [rt.id, nextArr]
+                    );
+                    routesUpdated += 1;
+                }
+            }
+
+            // Remove redundant school directory entries whose lowercase name was merged into target
+            const toDelete = sourceLowers.filter(s => s !== target.toLowerCase());
+            if (toDelete.length > 0) {
+                await pool.query(
+                    `DELETE FROM public.independent_transport_schools WHERE operator_id=$1 AND LOWER(school_name) = ANY($2::text[])`,
+                    [operatorId, toDelete]
+                );
+            }
+
+            return res.status(200).json({
+                ok: true,
+                studentsUpdated: Number(subUpd.rowCount || 0),
+                routesUpdated,
+            });
+        }
+
+        if (action === 'schools_sync_from_records' && req.method === 'POST') {
+            const { operatorId } = req.body || {};
+            if (!operatorId) return res.status(400).json({ error: 'operatorId is required.' });
+            const [rtRes, subRes, exRes] = await Promise.all([
+                pool.query(`SELECT schools_served FROM public.independent_transport_routes WHERE operator_id=$1`, [operatorId]),
+                pool.query(`SELECT DISTINCT school_name FROM public.independent_transport_subscriptions WHERE operator_id=$1`, [operatorId]),
+                pool.query(`SELECT school_name FROM public.independent_transport_schools WHERE operator_id=$1`, [operatorId]),
+            ]);
+            const existing = new Set<string>(exRes.rows.map((r: any) => String(r.school_name || '').trim().toLowerCase()));
+            const discovered = new Map<string, string>();
+            rtRes.rows.forEach((r: any) => {
+                (Array.isArray(r.schools_served) ? r.schools_served : []).forEach((s: string) => {
+                    const clean = String(s || '').trim().slice(0, 160);
+                    if (clean && !existing.has(clean.toLowerCase()) && !discovered.has(clean.toLowerCase())) {
+                        discovered.set(clean.toLowerCase(), clean);
+                    }
+                });
+            });
+            subRes.rows.forEach((r: any) => {
+                const clean = String(r.school_name || '').trim().slice(0, 160);
+                if (clean && !existing.has(clean.toLowerCase()) && !discovered.has(clean.toLowerCase())) {
+                    discovered.set(clean.toLowerCase(), clean);
+                }
+            });
+            let addedCount = 0;
+            for (const name of discovered.values()) {
+                await pool.query(
+                    `INSERT INTO public.independent_transport_schools (operator_id, school_name, status) VALUES ($1, $2, 'active')`,
+                    [operatorId, name]
+                );
+                addedCount += 1;
+            }
+            const allRes = await pool.query(
+                `SELECT * FROM public.independent_transport_schools WHERE operator_id = $1 ORDER BY school_name ASC`,
+                [operatorId]
+            );
+            return res.status(200).json({ addedCount, schools: allRes.rows });
         }
 
         // ── Student Subscriptions (No School Approval Required) ──

@@ -18,6 +18,7 @@ import {
     type IndependentOperator,
     type IndependentPayment,
     type IndependentRoute,
+    type IndependentSchool,
     type IndependentSmsPricing,
     type IndependentSubscription,
     type IndependentSubscriptionInfo,
@@ -47,6 +48,7 @@ type PortalTab =
     | 'overview'
     | 'manifest'
     | 'routes'
+    | 'schools'
     | 'vehicles'
     | 'drivers'
     | 'students'
@@ -82,6 +84,7 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
     const [vehicles, setVehicles] = useState<IndependentVehicle[]>([]);
     const [drivers, setDrivers] = useState<IndependentDriver[]>([]);
     const [routes, setRoutes] = useState<IndependentRoute[]>([]);
+    const [schools, setSchools] = useState<IndependentSchool[]>([]);
     const [subscriptions, setSubscriptions] = useState<IndependentSubscription[]>([]);
     const [bills, setBills] = useState<IndependentBill[]>([]);
     const [payments, setPayments] = useState<IndependentPayment[]>([]);
@@ -169,6 +172,25 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
     const [sFilterRoute, setSFilterRoute] = useState('all');
     const [sFilterSchool, setSFilterSchool] = useState('all');
 
+    // Schools directory & merge form
+    const [showSchoolForm, setShowSchoolForm] = useState(false);
+    const [editSchoolId, setEditSchoolId] = useState<string | null>(null);
+    const [schName, setSchName] = useState('');
+    const [schTown, setSchTown] = useState('');
+    const [schGate, setSchGate] = useState('');
+    const [schMorning, setSchMorning] = useState('07:15');
+    const [schEvening, setSchEvening] = useState('15:45');
+    const [schCoordName, setSchCoordName] = useState('');
+    const [schCoordPhone, setSchCoordPhone] = useState('');
+    const [schStatus, setSchStatus] = useState<'active' | 'inactive'>('active');
+    const [schNotes, setSchNotes] = useState('');
+    const [schSaving, setSchSaving] = useState(false);
+    const [schSearch, setSchSearch] = useState('');
+    const [showMergeSchools, setShowMergeSchools] = useState(false);
+    const [mergeSourceNames, setMergeSourceNames] = useState<string[]>([]);
+    const [mergeTargetName, setMergeTargetName] = useState('');
+    const [schSyncing, setSchSyncing] = useState(false);
+
     // Manifest state
     const [manifestRouteId, setManifestRouteId] = useState('');
     const [manifestDirection, setManifestDirection] = useState<'to_school' | 'from_school'>('to_school');
@@ -214,6 +236,7 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
             setVehicles(data.vehicles);
             setDrivers(data.drivers || []);
             setRoutes(data.routes);
+            setSchools(data.schools || []);
             setSubscriptions(data.subscriptions);
             setBills(data.bills);
             setPayments(data.payments || []);
@@ -249,10 +272,11 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
 
     const uniqueSchools = useMemo(() => {
         const map = new Map<string, string>();
+        schools.forEach(sc => map.set(sc.schoolName.toLowerCase(), sc.schoolName));
         routes.forEach(r => r.schoolsServed.forEach(s => map.set(s.toLowerCase(), s)));
         subscriptions.forEach(s => map.set(s.schoolName.toLowerCase(), s.schoolName));
         return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
-    }, [routes, subscriptions]);
+    }, [schools, routes, subscriptions]);
 
     const totalBilled = useMemo(() => bills.reduce((sum, b) => sum + Number(b.amount || 0), 0), [bills]);
     const totalCollected = useMemo(() => bills.reduce((sum, b) => sum + Number(b.amountPaid || 0), 0), [bills]);
@@ -520,6 +544,99 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
         }
     };
 
+    const resetSchoolForm = () => {
+        setEditSchoolId(null);
+        setSchName('');
+        setSchTown('');
+        setSchGate('');
+        setSchMorning('07:15');
+        setSchEvening('15:45');
+        setSchCoordName('');
+        setSchCoordPhone('');
+        setSchStatus('active');
+        setSchNotes('');
+    };
+
+    const openEditSchool = (sc: IndependentSchool) => {
+        setEditSchoolId(sc.id);
+        setSchName(sc.schoolName || '');
+        setSchTown(sc.town || '');
+        setSchGate(sc.gateLandmark || '');
+        setSchMorning(sc.morningArrival || '');
+        setSchEvening(sc.eveningPickup || '');
+        setSchCoordName(sc.coordinatorName || '');
+        setSchCoordPhone(sc.coordinatorPhone || '');
+        setSchStatus(sc.status || 'active');
+        setSchNotes(sc.notes || '');
+        setShowSchoolForm(true);
+    };
+
+    const handleSaveSchool = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!operator || !schName.trim()) return;
+        setSchSaving(true);
+        try {
+            await independentTransportService.saveSchool({
+                id: editSchoolId || undefined,
+                operatorId: operator.id,
+                schoolName: schName.trim(),
+                town: schTown.trim() || null,
+                gateLandmark: schGate.trim() || null,
+                morningArrival: schMorning.trim() || null,
+                eveningPickup: schEvening.trim() || null,
+                coordinatorName: schCoordName.trim() || null,
+                coordinatorPhone: schCoordPhone.trim() || null,
+                status: schStatus,
+                notes: schNotes.trim() || null,
+            });
+            setShowSchoolForm(false);
+            const wasEdit = Boolean(editSchoolId);
+            resetSchoolForm();
+            flash('ok', wasEdit ? 'School updated across directory, students & routes.' : 'School added to directory.');
+            await loadAll();
+        } catch (err: any) {
+            flash('err', err?.message || 'Failed to save school.');
+        } finally {
+            setSchSaving(false);
+        }
+    };
+
+    const handleSyncSchools = async () => {
+        if (!operator) return;
+        setSchSyncing(true);
+        try {
+            const res = await independentTransportService.syncSchoolsFromRecords(operator.id);
+            flash('ok', res.addedCount > 0 ? `Imported ${res.addedCount} school(s) from routes & students.` : 'All schools are already in your directory.');
+            await loadAll();
+        } catch (err: any) {
+            flash('err', err?.message || 'Failed to sync schools.');
+        } finally {
+            setSchSyncing(false);
+        }
+    };
+
+    const handleMergeSchools = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!operator || mergeSourceNames.length === 0 || !mergeTargetName.trim()) return;
+        setSchSaving(true);
+        try {
+            const res = await independentTransportService.mergeSchools({
+                operatorId: operator.id,
+                sourceNames: mergeSourceNames,
+                targetSchoolName: mergeTargetName.trim(),
+            });
+            setShowMergeSchools(false);
+            setMergeSourceNames([]);
+            setMergeTargetName('');
+            flash('ok', `Merged schools into "${mergeTargetName.trim()}" (${res.studentsUpdated} student(s), ${res.routesUpdated} route(s) updated).`);
+            await loadAll();
+        } catch (err: any) {
+            flash('err', err?.message || 'Failed to merge schools.');
+        } finally {
+            setSchSaving(false);
+        }
+    };
+
     const handleSaveExpense = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!operator || !eDesc.trim() || Number(eAmount) <= 0) return;
@@ -733,6 +850,7 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
             heading: 'Operations',
             items: [
                 { key: 'routes', label: 'Routes & Pricing', icon: MapPin, badge: routes.length || undefined },
+                { key: 'schools', label: 'Schools', icon: School, badge: uniqueSchools.length || undefined },
                 { key: 'vehicles', label: 'Fleet & Vehicles', icon: Bus, badge: vehicles.length || undefined },
                 { key: 'drivers', label: 'Drivers & Minders', icon: UserCheck, badge: drivers.length || undefined },
                 { key: 'students', label: 'Students', icon: Users, badge: pendingCount > 0 ? `${pendingCount} New` : (subscriptions.length || undefined) },
@@ -1137,6 +1255,25 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
                                     </select>
                                     <input required value={rSchools} onChange={e => setRSchools(e.target.value)} placeholder="Schools Served (comma-separated) *" className="sm:col-span-2 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold" />
                                     <input type="number" min="1" value={rCap} onChange={e => setRCap(e.target.value)} placeholder="Seat Capacity" className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold" />
+                                    {uniqueSchools.length > 0 && (
+                                        <div className="sm:col-span-2 lg:col-span-3 flex flex-wrap items-center gap-1.5">
+                                            <span className="text-[10px] font-black uppercase text-slate-400 mr-1">Quick Add School:</span>
+                                            {uniqueSchools.map(sc => {
+                                                const already = rSchools.split(',').map(x => x.trim().toLowerCase()).includes(sc.toLowerCase());
+                                                return (
+                                                    <button
+                                                        key={sc}
+                                                        type="button"
+                                                        disabled={already}
+                                                        onClick={() => setRSchools(prev => prev.trim() ? `${prev.trim().replace(/,\s*$/, '')}, ${sc}` : sc)}
+                                                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold transition-colors ${already ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-indigo-50 hover:text-indigo-700'}`}
+                                                    >
+                                                        {already ? '✓ ' : '+ '}{sc}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
                                     <input type="number" min="0" value={rMonthly} onChange={e => setRMonthly(e.target.value)} placeholder="Monthly Fee (KES)" className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold" />
                                     <input type="number" min="0" value={rTermly} onChange={e => setRTermly(e.target.value)} placeholder="Termly Fee (KES)" className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold" />
                                     <input type="number" min="0" max="100" value={rOneWayPct} onChange={e => setROneWayPct(e.target.value)} placeholder="One-Way %" className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold" />
@@ -1185,6 +1322,302 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
                             </div>
                         </div>
                     )}
+
+                    {/* ── SCHOOLS DIRECTORY ── */}
+                    {tab === 'schools' && (() => {
+                        const schoolMap = new Map<string, {
+                            managed: IndependentSchool | null;
+                            name: string;
+                            students: number;
+                            routes: string[];
+                            billed: number;
+                            collected: number;
+                        }>();
+
+                        schools.forEach(sc => {
+                            schoolMap.set(sc.schoolName.toLowerCase(), {
+                                managed: sc,
+                                name: sc.schoolName,
+                                students: 0,
+                                routes: [],
+                                billed: 0,
+                                collected: 0,
+                            });
+                        });
+
+                        routes.forEach(r => {
+                            r.schoolsServed.forEach(scName => {
+                                const k = scName.toLowerCase();
+                                const entry = schoolMap.get(k) || { managed: null, name: scName, students: 0, routes: [], billed: 0, collected: 0 };
+                                if (!entry.routes.includes(r.routeName)) entry.routes.push(r.routeName);
+                                schoolMap.set(k, entry);
+                            });
+                        });
+
+                        subscriptions.forEach(sub => {
+                            const k = sub.schoolName.toLowerCase();
+                            const entry = schoolMap.get(k) || { managed: null, name: sub.schoolName, students: 0, routes: [], billed: 0, collected: 0 };
+                            if (sub.status === 'active' || sub.status === 'pending') entry.students += 1;
+                            schoolMap.set(k, entry);
+                        });
+
+                        bills.forEach(b => {
+                            if (!b.schoolName) return;
+                            const k = b.schoolName.toLowerCase();
+                            const entry = schoolMap.get(k);
+                            if (entry) {
+                                entry.billed += Number(b.amount || 0);
+                                entry.collected += Number(b.amountPaid || 0);
+                            }
+                        });
+
+                        const q = schSearch.trim().toLowerCase();
+                        const allEntries = Array.from(schoolMap.values())
+                            .filter(e => !q || e.name.toLowerCase().includes(q) || (e.managed?.town || '').toLowerCase().includes(q) || (e.managed?.gateLandmark || '').toLowerCase().includes(q))
+                            .sort((a, b) => b.students - a.students || a.name.localeCompare(b.name));
+                        const unmanagedCount = Array.from(schoolMap.values()).filter(e => !e.managed).length;
+
+                        return (
+                            <div className="space-y-4">
+                                <div className="flex flex-wrap justify-between items-center gap-3">
+                                    <input
+                                        value={schSearch}
+                                        onChange={e => setSchSearch(e.target.value)}
+                                        placeholder="Search schools by name, town, or gate..."
+                                        className="px-4 py-2 rounded-xl bg-white dark:bg-slate-900 border text-xs font-bold w-full sm:w-72"
+                                    />
+                                    <div className="flex flex-wrap gap-2">
+                                        {unmanagedCount > 0 && (
+                                            <button
+                                                type="button"
+                                                disabled={schSyncing}
+                                                onClick={handleSyncSchools}
+                                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black uppercase disabled:opacity-50"
+                                            >
+                                                <RefreshCw className={`w-3.5 h-3.5 ${schSyncing ? 'animate-spin' : ''}`} />
+                                                Sync {unmanagedCount} From Routes/Students
+                                            </button>
+                                        )}
+                                        {uniqueSchools.length >= 2 && (
+                                            <button
+                                                type="button"
+                                                onClick={() => { setShowMergeSchools(v => !v); setMergeSourceNames([]); setMergeTargetName(''); }}
+                                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black uppercase"
+                                            >
+                                                Merge Duplicates
+                                            </button>
+                                        )}
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                if (showSchoolForm && !editSchoolId) {
+                                                    setShowSchoolForm(false);
+                                                } else {
+                                                    resetSchoolForm();
+                                                    setShowSchoolForm(true);
+                                                }
+                                            }}
+                                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase"
+                                        >
+                                            <Plus className="w-4 h-4" /> Add School
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {showMergeSchools && (
+                                    <form onSubmit={handleMergeSchools} className="bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 p-5 rounded-3xl space-y-3">
+                                        <div className="flex justify-between items-center">
+                                            <div>
+                                                <h4 className="text-sm font-black uppercase text-slate-900 dark:text-white">Merge Duplicate School Names</h4>
+                                                <p className="text-xs text-slate-600 dark:text-slate-300">Select misspelled/duplicate school names below and unify them into one official school name across all students &amp; routes.</p>
+                                            </div>
+                                            <button type="button" onClick={() => setShowMergeSchools(false)} className="p-1 text-slate-500"><X className="w-4 h-4" /></button>
+                                        </div>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {uniqueSchools.map(sc => {
+                                                const checked = mergeSourceNames.includes(sc);
+                                                return (
+                                                    <button
+                                                        key={sc}
+                                                        type="button"
+                                                        onClick={() => setMergeSourceNames(prev => checked ? prev.filter(x => x !== sc) : [...prev, sc])}
+                                                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${checked ? 'bg-amber-600 text-white border-amber-700' : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'}`}
+                                                    >
+                                                        {checked ? '✓ ' : ''}{sc}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                        <div className="flex flex-col sm:flex-row gap-2">
+                                            <input
+                                                required
+                                                value={mergeTargetName}
+                                                onChange={e => setMergeTargetName(e.target.value)}
+                                                placeholder="Official Target School Name (e.g. St. Georges Primary)"
+                                                className="flex-1 px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border text-xs font-bold"
+                                            />
+                                            <button
+                                                type="submit"
+                                                disabled={schSaving || mergeSourceNames.length === 0 || !mergeTargetName.trim()}
+                                                className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-black uppercase disabled:opacity-50"
+                                            >
+                                                {schSaving ? 'Merging...' : `Merge ${mergeSourceNames.length} Selected`}
+                                            </button>
+                                        </div>
+                                    </form>
+                                )}
+
+                                {showSchoolForm && (
+                                    <form onSubmit={handleSaveSchool} className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-indigo-300 dark:border-indigo-700 shadow-sm space-y-4">
+                                        <div className="flex items-center justify-between">
+                                            <div>
+                                                <h3 className="text-sm font-black uppercase tracking-tight text-slate-900 dark:text-white">
+                                                    {editSchoolId ? 'Edit School Details' : 'Add School to Directory'}
+                                                </h3>
+                                                <p className="text-[11px] text-slate-500">Renaming a managed school automatically updates linked students &amp; routes.</p>
+                                            </div>
+                                            <button type="button" onClick={() => { setShowSchoolForm(false); resetSchoolForm(); }} className="p-1.5 text-slate-400 hover:text-slate-700">
+                                                <X className="w-4 h-4" />
+                                            </button>
+                                        </div>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                                            <label className="space-y-1">
+                                                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">School Name *</span>
+                                                <input required value={schName} onChange={e => setSchName(e.target.value)} placeholder="e.g. St. Georges Primary" className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold" />
+                                            </label>
+                                            <label className="space-y-1">
+                                                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Town / Estate</span>
+                                                <input value={schTown} onChange={e => setSchTown(e.target.value)} placeholder="e.g. Kilimani, Nairobi" className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold" />
+                                            </label>
+                                            <label className="space-y-1">
+                                                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Drop-off Gate / Landmark</span>
+                                                <input value={schGate} onChange={e => setSchGate(e.target.value)} placeholder="e.g. Main Gate / Bus Bay" className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold" />
+                                            </label>
+                                            <label className="space-y-1">
+                                                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Morning Arrival</span>
+                                                <input value={schMorning} onChange={e => setSchMorning(e.target.value)} placeholder="07:15" className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold" />
+                                            </label>
+                                            <label className="space-y-1">
+                                                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Evening Pickup</span>
+                                                <input value={schEvening} onChange={e => setSchEvening(e.target.value)} placeholder="15:45" className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold" />
+                                            </label>
+                                            <label className="space-y-1">
+                                                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Coordinator Name</span>
+                                                <input value={schCoordName} onChange={e => setSchCoordName(e.target.value)} placeholder="Transport Teacher / Gate" className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold" />
+                                            </label>
+                                            <label className="space-y-1">
+                                                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Coordinator Phone</span>
+                                                <input value={schCoordPhone} onChange={e => setSchCoordPhone(e.target.value)} placeholder="07XX..." className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold" />
+                                            </label>
+                                            <label className="space-y-1">
+                                                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Status</span>
+                                                <select value={schStatus} onChange={e => setSchStatus(e.target.value as 'active' | 'inactive')} className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold">
+                                                    <option value="active">Active</option>
+                                                    <option value="inactive">Inactive</option>
+                                                </select>
+                                            </label>
+                                            <label className="space-y-1">
+                                                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Notes</span>
+                                                <input value={schNotes} onChange={e => setSchNotes(e.target.value)} placeholder="Optional notes" className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold" />
+                                            </label>
+                                        </div>
+                                        <div className="flex justify-end gap-2">
+                                            <button type="button" onClick={() => { setShowSchoolForm(false); resetSchoolForm(); }} className="px-4 py-2 text-xs font-bold text-slate-500">Cancel</button>
+                                            <button type="submit" disabled={schSaving} className="px-5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black uppercase disabled:opacity-50">
+                                                {schSaving ? 'Saving...' : editSchoolId ? 'Update School' : 'Save School'}
+                                            </button>
+                                        </div>
+                                    </form>
+                                )}
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                                    {allEntries.map(entry => (
+                                        <div key={entry.name} className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-slate-200 dark:border-slate-800 space-y-3">
+                                            <div className="flex justify-between items-start gap-2">
+                                                <div className="flex items-start gap-2.5 min-w-0">
+                                                    <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 flex items-center justify-center shrink-0">
+                                                        <School className="w-4 h-4" />
+                                                    </div>
+                                                    <div className="min-w-0">
+                                                        <h4 className="font-black text-sm text-slate-900 dark:text-white truncate">{entry.name}</h4>
+                                                        <p className="text-[11px] text-slate-500 truncate">
+                                                            {entry.managed?.town || entry.managed?.gateLandmark || (entry.managed ? 'Managed School' : 'Discovered from routes/students')}
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                                <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase shrink-0 ${entry.managed ? (entry.managed.status === 'active' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500') : 'bg-amber-50 text-amber-700'}`}>
+                                                    {entry.managed ? entry.managed.status : 'Unsaved'}
+                                                </span>
+                                            </div>
+
+                                            <div className="text-[11px] text-slate-600 dark:text-slate-300 space-y-1">
+                                                {(entry.managed?.morningArrival || entry.managed?.eveningPickup) && (
+                                                    <p>Bell Times: <strong>{entry.managed.morningArrival || '—'}</strong> AM • <strong>{entry.managed.eveningPickup || '—'}</strong> PM</p>
+                                                )}
+                                                {entry.managed?.gateLandmark && (
+                                                    <p>Gate: <strong>{entry.managed.gateLandmark}</strong></p>
+                                                )}
+                                                {(entry.managed?.coordinatorName || entry.managed?.coordinatorPhone) && (
+                                                    <p>Contact: {entry.managed.coordinatorName || 'Coordinator'} {entry.managed.coordinatorPhone ? `(${entry.managed.coordinatorPhone})` : ''}</p>
+                                                )}
+                                                <p>Routes ({entry.routes.length}): <span className="text-slate-400">{entry.routes.join(', ') || 'None'}</span></p>
+                                            </div>
+
+                                            <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-center">
+                                                <div>
+                                                    <p className="text-[9px] font-black uppercase text-slate-400">Students</p>
+                                                    <p className="text-sm font-black text-slate-900 dark:text-white">{entry.students}</p>
+                                                </div>
+                                                <div>
+                                                    <p className="text-[9px] font-black uppercase text-slate-400">Billed</p>
+                                                    <p className="text-xs font-black text-slate-700 dark:text-slate-200">{fmt(entry.billed)}</p>
+                                                </div>
+                                                <div>
+                                                    <p className="text-[9px] font-black uppercase text-slate-400">Collected</p>
+                                                    <p className="text-xs font-black text-emerald-600">{fmt(entry.collected)}</p>
+                                                </div>
+                                            </div>
+
+                                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => { setSFilterSchool(entry.name); setTab('students'); }}
+                                                    className="px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-[10px] font-black uppercase hover:bg-indigo-100"
+                                                >
+                                                    View Students
+                                                </button>
+                                                <div className="flex items-center gap-1">
+                                                    {entry.managed ? (
+                                                        <>
+                                                            <button type="button" onClick={() => openEditSchool(entry.managed!)} className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50" title="Edit school">
+                                                                <Pencil className="w-3.5 h-3.5" />
+                                                            </button>
+                                                            <button type="button" onClick={() => independentTransportService.deleteSchool(entry.managed!.id, operator.id).then(loadAll)} className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50" title="Delete from directory">
+                                                                <Trash2 className="w-3.5 h-3.5" />
+                                                            </button>
+                                                        </>
+                                                    ) : (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => { resetSchoolForm(); setSchName(entry.name); setShowSchoolForm(true); }}
+                                                            className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-[10px] font-black uppercase hover:bg-emerald-100"
+                                                        >
+                                                            + Save to Directory
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    ))}
+                                    {allEntries.length === 0 && (
+                                        <div className="md:col-span-2 lg:col-span-3 bg-white dark:bg-slate-900 rounded-3xl p-12 text-center text-xs font-bold text-slate-400">
+                                            No schools added yet. Click &ldquo;Add School&rdquo; or create a route to get started.
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        );
+                    })()}
 
                     {/* ── STUDENTS / SUBSCRIBERS ── */}
                     {tab === 'students' && (
@@ -1276,7 +1709,10 @@ export const IndependentTransportPortal: React.FC<Props> = ({ currentUser, onBac
                                         </label>
                                         <label className="space-y-1">
                                             <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">School Name *</span>
-                                            <input required value={sSchool} onChange={e => setSSchool(e.target.value)} placeholder="School Name (any school) *" className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold" />
+                                            <input required list="independent-managed-schools" value={sSchool} onChange={e => setSSchool(e.target.value)} placeholder="Select or type school name *" className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border text-xs font-bold" />
+                                            <datalist id="independent-managed-schools">
+                                                {uniqueSchools.map(sc => <option key={sc} value={sc} />)}
+                                            </datalist>
                                         </label>
                                         <label className="space-y-1">
                                             <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Grade / Class</span>
