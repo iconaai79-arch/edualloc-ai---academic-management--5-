@@ -1140,6 +1140,74 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
         return 'Unspecified';
     }, []);
 
+    const getStudentHistoricalYears = useCallback((enr?: any, user?: any): string[] => {
+        const parseMeta = (m: any) => {
+            if (!m) return {};
+            if (typeof m === 'string') {
+                try { return JSON.parse(m); } catch { return {}; }
+            }
+            return typeof m === 'object' ? m : {};
+        };
+        const enrMeta = parseMeta(enr?.metadata);
+        const userMeta = parseMeta(user?.metadata);
+        const extractYear = (v: any): string => {
+            if (v === null || v === undefined) return '';
+            const m = String(v).trim().match(/\b(19\d{2}|20\d{2})\b/);
+            return m ? m[1] : '';
+        };
+
+        const years = new Set<string>();
+        const currentYr = getEnrollmentAcademicYear(enr, user);
+        if (currentYr) years.add(currentYr);
+
+        // Add any calendar years present in openingBalancesByYear (e.g. 2026 & 2027)
+        const balMaps = [
+            userMeta?.openingBalancesByYear,
+            userMeta?.opening_balances_by_year,
+            enrMeta?.openingBalancesByYear,
+            enrMeta?.opening_balances_by_year,
+        ];
+        for (const bm of balMaps) {
+            if (bm && typeof bm === 'object') {
+                Object.keys(bm).forEach(k => {
+                    if (/^(19|20)\d{2}$/.test(k)) years.add(k);
+                });
+            }
+        }
+
+        // Add initial enrollment/creation year and, if promoted from an earlier year, include the prior year
+        const originCandidates = [
+            enrMeta?.admissionYear,
+            enrMeta?.enrollmentYear,
+            userMeta?.admissionYear,
+            userMeta?.enrollmentYear,
+            enr?.enrollmentDate,
+            (enr as any)?.enrollment_date,
+            enr?.createdAt,
+            (enr as any)?.created_at,
+        ];
+        let originYr = '';
+        for (const c of originCandidates) {
+            const y = extractYear(c);
+            if (y) { originYr = y; break; }
+        }
+        if (originYr) {
+            years.add(originYr);
+            const currNum = Number(currentYr);
+            const origNum = Number(originYr);
+            if (Number.isFinite(currNum) && Number.isFinite(origNum) && origNum < currNum) {
+                const spanStart = Math.max(origNum, currNum - 5);
+                for (let y = spanStart; y < currNum; y++) {
+                    years.add(String(y));
+                }
+            }
+        } else if ((userMeta?.previousClass || enrMeta?.previousClass || userMeta?.lastPromotedAt || enrMeta?.lastPromotedAt) && /^(19|20)\d{2}$/.test(currentYr)) {
+            years.add(String(Number(currentYr) - 1));
+        }
+
+        return Array.from(years);
+    }, [getEnrollmentAcademicYear]);
+
     const getEnrollmentResidence = useCallback((enr?: any, user?: any): 'boarder' | 'day_scholar' => {
         const raw = String(
             enr?.metadata?.boardingStatus ||
@@ -6186,8 +6254,10 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
         const counts = new Map<string, number>();
         for (const enr of enrollments) {
             const u = findStudentUser(enr);
-            const yr = getEnrollmentAcademicYear(enr, u);
-            counts.set(yr, (counts.get(yr) || 0) + 1);
+            const yrs = getStudentHistoricalYears(enr, u);
+            for (const yr of yrs) {
+                counts.set(yr, (counts.get(yr) || 0) + 1);
+            }
         }
         const years = Array.from(counts.keys()).sort((a, b) => {
             if (a === 'Unspecified') return 1;
@@ -6195,7 +6265,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
             return b.localeCompare(a, undefined, { numeric: true });
         });
         return { years, counts };
-    }, [enrollments, findStudentUser, getEnrollmentAcademicYear]);
+    }, [enrollments, findStudentUser, getStudentHistoricalYears]);
 
     const filteredEnrollments = useMemo(() => {
         const search = searchTerm.trim().toLowerCase();
@@ -6281,8 +6351,8 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
             }
 
             if (yearFilter) {
-                const yr = getEnrollmentAcademicYear(enr, associatedUser);
-                if (yr !== yearFilter) continue;
+                const yrs = getStudentHistoricalYears(enr, associatedUser);
+                if (!yrs.includes(yearFilter)) continue;
             }
 
             if (residenceFilter !== 'All') {
@@ -6305,7 +6375,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
             });
         }
         return matched.map(m => m.enr);
-    }, [enrollments, findStudentUser, searchTerm, statusFilter, gradeFilter, streamFilter, residenceFilter, yearFilter, groupByYear, getEnrollmentAcademicYear, getEnrollmentResidence]);
+    }, [enrollments, findStudentUser, searchTerm, statusFilter, gradeFilter, streamFilter, residenceFilter, yearFilter, groupByYear, getEnrollmentAcademicYear, getStudentHistoricalYears, getEnrollmentResidence]);
 
     const paginatedEnrollments = useMemo(() => {
         const startIndex = (currentPage - 1) * itemsPerPage;
@@ -7954,7 +8024,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                         });
                         const activeEnrolledList = allActiveList.filter(e => {
                             if (!targetActiveYear) return true;
-                            return getEnrollmentAcademicYear(e, findStudentUser(e)) === targetActiveYear;
+                            return getStudentHistoricalYears(e, findStudentUser(e)).includes(targetActiveYear);
                         });
                         const graduatedCount = enrollments.filter(e => isEnrollmentGraduated(e, findStudentUser(e))).length;
                         const inactiveCount = Math.max(0, enrollments.length - allActiveList.length - graduatedCount);
