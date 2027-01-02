@@ -1157,6 +1157,24 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
         return 'day_scholar';
     }, []);
 
+    const isEnrollmentGraduated = useCallback((enr?: any, user?: any): boolean => {
+        const enrStatus = String(enr?.status || '').toLowerCase().trim();
+        const userStatus = String(user?.status || '').toLowerCase().trim();
+        const enrAction = String(enr?.metadata?.lastPromotionAction || '').toLowerCase().trim();
+        const userAction = String(user?.metadata?.lastPromotionAction || '').toLowerCase().trim();
+        const gradeVal = String(getEnrollmentGrade(enr, user) || '').toLowerCase().trim();
+        return (
+            enrStatus === 'graduated' ||
+            userStatus === 'graduated' ||
+            enrAction === 'graduated' ||
+            userAction === 'graduated' ||
+            (enr as any)?.isGraduated === true ||
+            (user as any)?.isGraduated === true ||
+            gradeVal === 'alumni' ||
+            gradeVal === 'graduated'
+        );
+    }, []);
+
     useEffect(() => {
         if (defaultGradeFilter && !gradeFilter) {
             setGradeFilter(defaultGradeFilter);
@@ -6215,16 +6233,18 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
 
         const matched: Array<{ enr: StudentEnrollment; rank: number }> = [];
         for (const enr of enrollments) {
-            if (statusFilter === 'Inactive') {
+            const associatedUser = findStudentUser(enr);
+            const isGrad = isEnrollmentGraduated(enr, associatedUser);
+            if (statusFilter === 'Graduated') {
+                if (!isGrad) continue;
+            } else if (statusFilter === 'Inactive') {
                 const st = String(enr.status || 'Active').toLowerCase().trim();
-                if (st === 'active' || st === 'enrolled' || st === 'graduated' || st === '') {
+                if (isGrad || st === 'active' || st === 'enrolled' || st === 'graduated' || st === '') {
                     continue;
                 }
-            } else if (statusFilter !== 'All' && enr.status !== statusFilter) {
-                continue;
+            } else if (statusFilter !== 'All') {
+                if (isGrad || enr.status !== statusFilter) continue;
             }
-
-            const associatedUser = findStudentUser(enr);
             const admNo = getEnrollmentAdmNo(enr, associatedUser);
             let rank = 0;
 
@@ -7927,6 +7947,8 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                     {(() => {
                         const targetActiveYear = yearFilter || resolvedDefaultYear;
                         const allActiveList = enrollments.filter(e => {
+                            const u = findStudentUser(e);
+                            if (isEnrollmentGraduated(e, u)) return false;
                             const st = String(e.status || 'Active').toLowerCase().trim();
                             return st === 'active' || st === 'enrolled' || st === '';
                         });
@@ -7934,7 +7956,7 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                             if (!targetActiveYear) return true;
                             return getEnrollmentAcademicYear(e, findStudentUser(e)) === targetActiveYear;
                         });
-                        const graduatedCount = enrollments.filter(e => String(e.status || '').toLowerCase() === 'graduated').length;
+                        const graduatedCount = enrollments.filter(e => isEnrollmentGraduated(e, findStudentUser(e))).length;
                         const inactiveCount = Math.max(0, enrollments.length - allActiveList.length - graduatedCount);
                         const isSynced = activeEnrolledList.length === enrollments.length;
                         let boardersCount = 0;
@@ -8064,7 +8086,14 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                                     </div>
                                     <button
                                         type="button"
-                                        onClick={() => setStatusFilter(statusFilter === 'Graduated' ? 'All' : 'Graduated')}
+                                        onClick={() => {
+                                            const next = statusFilter === 'Graduated' ? 'All' : 'Graduated';
+                                            setStatusFilter(next);
+                                            if (next === 'Graduated') {
+                                                hasUserChangedYearFilterRef.current = true;
+                                                setYearFilter('');
+                                            }
+                                        }}
                                         className="w-12 h-12 rounded-2xl bg-purple-500/10 hover:bg-purple-500/20 flex items-center justify-center text-purple-500 dark:text-purple-400 shrink-0 cursor-pointer transition-colors"
                                         title="Filter to Graduated students"
                                     >
@@ -8391,7 +8420,11 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                                             Suspended: 'bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-400',
                                             Dropped:   'bg-red-50 border-red-200 text-red-700 dark:bg-red-950/40 dark:border-red-800 dark:text-red-400',
                                         };
-                                        const statusCls = statusCfg[enr.status] || 'bg-slate-50 border-slate-200 text-slate-600';
+                                        const isGradRow = isEnrollmentGraduated(enr, user);
+                                        const effectiveStatusLabel = isGradRow ? 'Graduated' : enr.status;
+                                        const statusCls = isGradRow
+                                            ? 'bg-purple-50 border-purple-200 text-purple-700 dark:bg-purple-950/40 dark:border-purple-800 dark:text-purple-300'
+                                            : (statusCfg[enr.status] || 'bg-slate-50 border-slate-200 text-slate-600');
 
                                         const enrYear = getEnrollmentAcademicYear(enr, user);
                                         const prevEnr = i > 0 ? paginatedEnrollments[i - 1] : null;
@@ -8599,9 +8632,9 @@ export const StudentEnrollmentManager: React.FC<StudentEnrollmentManagerProps> =
                                                         </span>
                                                     )}
                                                     <span className={`text-[10px] font-black px-3 py-1 rounded-full uppercase tracking-wider border ${statusCls}`}>
-                                                        {enr.status === 'Enrolled'
+                                                        {effectiveStatusLabel === 'Enrolled'
                                                             ? (requireStudentApproval ? '⏳ Approval Stage' : 'Active')
-                                                            : enr.status}
+                                                            : effectiveStatusLabel}
                                                     </span>
                                                     {requireStudentApproval && enr.status === 'Enrolled' && currentUser && ['admin', 'head_teacher', 'headteacher', 'hoi', 'principal', 'dos', 'super_admin', 'main_admin', 'finance_officer', 'bursar'].includes(currentUser.role) && (
                                                         <button
