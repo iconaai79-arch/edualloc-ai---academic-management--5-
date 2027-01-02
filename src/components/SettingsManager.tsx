@@ -7,6 +7,7 @@ import type {
     ExamTimetableSettings, BiometricConfig, VoteHead, FeeStructure, FinancialPeriod,
     MpesaTransaction, InvoiceItem, TransactionStatus, ExtensionRequest,
     CompanyDetails, MpesaConfig, SubscriptionConfig, ScheduleProfile,
+    StudentBillingCycle, EducationModuleRateConfig,
     TimetableConstraint, TimetableConstraintType, Break, TimetablePeriod, AcademicLevel,
     TeacherLogicRule, TeacherRuleType, Invoice, Receipt, NcbaConfig, FtpConfig, GoogleDriveConfig,
     DSSettings, DSFeeStructure, KcbConfig, CoopB2bConfig, WhatsAppConfig
@@ -23,6 +24,8 @@ import { GradingSystemManager } from './GradingSystemManager';
 import { SubjectGroupingManager } from './SubjectGroupingManager';
 import { KcpeScoresManager } from './KcpeScoresManager';
 import { ExamConfigManager } from './ExamConfigManager';
+import { EducationModulePricingEditor } from './common/EducationModulePricingEditor';
+import { STUDENT_BILLING_CYCLE_OPTIONS } from '../utils/educationBilling';
 import { SubscriptionManager } from './SubscriptionManager';
 import { StampCustomizerModal } from './common/StampCustomizerModal';
 import { KenyanOfficialStamp } from './common/KenyanOfficialStamp';
@@ -2171,7 +2174,40 @@ export const SettingsManager: React.FC<SettingsManagerProps> = (props) => {
                                             <div><label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5 ml-1">Quarterly License (KES)</label><input type="number" value={localSubConfig.defaultQuarterlyPrice || 15000} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setLocalSubConfig({ ...localSubConfig, defaultQuarterlyPrice: Number(e.target.value) })} className="form-input font-bold" /></div>
                                             <div><label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5 ml-1">Yearly License (KES)</label><input type="number" value={localSubConfig.defaultYearlyPrice} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setLocalSubConfig({ ...localSubConfig, defaultYearlyPrice: Number(e.target.value) })} className="form-input font-bold" /></div>
                                         </div>
-                                        <div><label className="block text-[10px] font-black uppercase text-indigo-600 mb-1.5 ml-1">Base Cost Per Additional Student (KES)</label><input type="number" value={localSubConfig.baseCostPerStudent || 0} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setLocalSubConfig({ ...localSubConfig, baseCostPerStudent: Number(e.target.value) })} className="form-input font-bold border-indigo-200 focus:ring-indigo-500" /></div>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                            <div><label className="block text-[10px] font-black uppercase text-indigo-600 mb-1.5 ml-1">Base Cost Per Additional Student (KES)</label><input type="number" value={localSubConfig.baseCostPerStudent || 0} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setLocalSubConfig({ ...localSubConfig, baseCostPerStudent: Number(e.target.value) })} className="form-input font-bold border-indigo-200 focus:ring-indigo-500" /></div>
+                                            <div>
+                                                <label className="block text-[10px] font-black uppercase text-indigo-600 mb-1.5 ml-1">Default Student Billing Option</label>
+                                                <select
+                                                    value={localSubConfig.studentBillingCycle || 'per_student_month'}
+                                                    onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setLocalSubConfig({ ...localSubConfig, studentBillingCycle: e.target.value as StudentBillingCycle })}
+                                                    className="form-select font-bold border-indigo-200 focus:ring-indigo-500"
+                                                >
+                                                    {STUDENT_BILLING_CYCLE_OPTIONS.map(opt => (
+                                                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <EducationModulePricingEditor
+                                            rates={localSubConfig.educationModuleRates || {}}
+                                            baseSubConfig={localSubConfig}
+                                            defaultBillingCycle={localSubConfig.studentBillingCycle || 'per_student_month'}
+                                            onChange={(moduleId, next: EducationModuleRateConfig) => {
+                                                const nextRates = {
+                                                    ...(localSubConfig.educationModuleRates || {}),
+                                                    [moduleId]: next,
+                                                };
+                                                setLocalSubConfig({
+                                                    ...localSubConfig,
+                                                    educationModuleRates: nextRates,
+                                                    ...(moduleId === 'library' ? { libraryCostPerStudent: next.rate } : {}),
+                                                    ...(moduleId === 'boarding' ? { boardingCostPerStudent: next.rate } : {}),
+                                                    ...(moduleId === 'transport' ? { transportCostPerStudent: next.rate } : {}),
+                                                });
+                                            }}
+                                            compact
+                                        />
                                     </div>
                                     <div className="pt-4">
                                         <button onClick={handleSaveGlobalConfigs} className="btn-primary w-full h-12 shadow-indigo-100 uppercase tracking-widest text-xs">Save Financial Configuration</button>

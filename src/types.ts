@@ -779,7 +779,8 @@ export interface Institution {
     whatsappConfig?: WhatsAppConfig;
     mpesaConfig?: MpesaConfig;
     emailConfig?: EmailConfig;
-    customModulePricing?: Record<string, { monthly?: number; yearly?: number }>;
+    customModulePricing?: Record<string, { monthly?: number; yearly?: number; perStudent?: number; billingCycle?: StudentBillingCycle }>;
+    studentBillingCycle?: StudentBillingCycle;
     parentAbsenceNotificationsEnabled?: boolean;
     marketplaceEnabled?: boolean;
     listingQuota?: number;
@@ -1446,15 +1447,24 @@ export interface InstitutionModuleState {
     data?: any;  // arbitrary JSON payload stored alongside the module state
 }
 
+export type StudentBillingCycle = 'per_student_month' | 'per_student_term' | 'per_student_year';
+
+export interface EducationModuleRateConfig {
+    rate: number;
+    billingCycle: StudentBillingCycle;
+}
+
 export interface SubscriptionConfig {
     defaultMonthlyPrice: number;
     defaultQuarterlyPrice?: number;
     defaultYearlyPrice: number;
     baseCostPerStudent?: number;
+    studentBillingCycle?: StudentBillingCycle;
     libraryCostPerStudent?: number;
     boardingCostPerStudent?: number;
     transportCostPerStudent?: number;
     propertyCostPerTenant?: number;
+    educationModuleRates?: Record<string, EducationModuleRateConfig>;
     resellerMaxTrialExtensions?: number;
     resellerMaxTrialExtensionDays?: number;
 }

@@ -6,6 +6,7 @@ import type {
     Receipt, InvoiceItem, ActivityLog, Course, ExtensionRequest, Semester, DisciplineIncident,
     SmsConfig, AllocationRequest, LetterheadConfig, Priority, Unavailability,
     UserUpdateData, MpesaConfig, SubscriptionConfig, EmailConfig, TransactionStatus,
+    StudentBillingCycle, EducationModuleRateConfig,
     Room, Building, AcademicLevel, TimetableSettings, ExamTimetableSettings, RequestStatus, AcademicYear, TimetableEntry, Conflict, TimeOffRequest, TimeOffRequestStatus, EnrollmentRequest, AbsenceRequest, LecturerContract, FeedbackSubmission, LessonRating, LeaveOutRequest,
     Invoice, VoteHead, FeeStructure, FinancialPeriod, UserTask, BiometricConfig, StudentAbsenceRequest, StudentAbsenceRequestStatus, SecurityAlert, Visitor, Requisition, StudentAttendance, Assessment, AssessmentMark, ExamTimetableEntry, Role,
     Assignment, Submission, County, CommissionWithdrawalRequest, ShowcaseItem,
@@ -23,6 +24,8 @@ import { DatabaseSettings } from './DatabaseSettings';
 import { ActivityLogView } from './ActivityLogView';
 import { UserManager } from './UserManager';
 import { InteractionsManager } from './InteractionsManager';
+import { EducationModulePricingEditor } from './common/EducationModulePricingEditor';
+import { STUDENT_BILLING_CYCLE_OPTIONS } from '../utils/educationBilling';
 import { SubjectManager } from './SubjectManager';
 import { CourseManager } from './CourseManager';
 import { DepartmentManager } from './DepartmentManager';
@@ -712,7 +715,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = (props: SuperAdminV
     const [tenantEquityConfig, setTenantEquityConfig] = useState<{ billerCode: string; apiKey: string; secretKey: string }>({ billerCode: '', apiKey: '', secretKey: '' });
     const [managingImFor, setManagingImFor] = useState<Institution | null>(null);
     const [tenantImConfig, setTenantImConfig] = useState<{ apiKey: string; callbackUser: string; callbackSecret: string; validationEndpoint: string }>({ apiKey: '', callbackUser: '', callbackSecret: '', validationEndpoint: '' });
-    const [tenantModulePricing, setTenantModulePricing] = useState<Record<string, { monthly?: number; yearly?: number }>>({});
+    const [tenantModulePricing, setTenantModulePricing] = useState<Record<string, { monthly?: number; yearly?: number; perStudent?: number; billingCycle?: StudentBillingCycle }>>({});
     const [tenantSmsAdjustment, setTenantSmsAdjustment] = useState<{ amount: number; reason: string }>({ amount: 0, reason: '' });
     const [isSavingTenantConfig, setIsSavingTenantConfig] = useState(false);
     const [isTestingFtp, setIsTestingFtp] = useState(false);
@@ -6400,12 +6403,43 @@ Please change it after login.`;
 
                                                 <div className="space-y-6">
                                                     <h4 className="text-sm font-bold uppercase text-slate-500 border-b pb-1">Standard Subscription Pricing</h4>
-                                                    <div><label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5 ml-1">Monthly License (KES)</label><input type="number" value={localSubConfig.defaultMonthlyPrice} onChange={e => setLocalSubConfig({ ...localSubConfig, defaultMonthlyPrice: Number(e.target.value) })} className="form-input font-bold text-lg" /></div>
-                                                    <div><label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5 ml-1">Yearly License (KES)</label><input type="number" value={localSubConfig.defaultYearlyPrice} onChange={e => setLocalSubConfig({ ...localSubConfig, defaultYearlyPrice: Number(e.target.value) })} className="form-input font-bold text-lg" /></div>
-                                                    <div><label className="block text-[10px] font-black uppercase text-indigo-600 mb-1.5 ml-1">Base Cost Per Additional Student (KES)</label><input type="number" value={localSubConfig.baseCostPerStudent || 0} onChange={e => setLocalSubConfig({ ...localSubConfig, baseCostPerStudent: Number(e.target.value) })} className="form-input font-bold text-lg border-indigo-200 focus:ring-indigo-500" /></div>
-                                                    <div><label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5 ml-1">Library Module Cost per Student/Month (KES)</label><input type="number" value={localSubConfig.libraryCostPerStudent || 0} onChange={e => setLocalSubConfig({ ...localSubConfig, libraryCostPerStudent: Number(e.target.value) })} className="form-input font-bold text-lg" /></div>
-                                                    <div><label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5 ml-1">Boarding Module Cost per Student/Month (KES)</label><input type="number" value={localSubConfig.boardingCostPerStudent || 0} onChange={e => setLocalSubConfig({ ...localSubConfig, boardingCostPerStudent: Number(e.target.value) })} className="form-input font-bold text-lg" /></div>
-                                                    <div><label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5 ml-1">Transport Module Cost per Student/Month (KES)</label><input type="number" value={localSubConfig.transportCostPerStudent || 0} onChange={e => setLocalSubConfig({ ...localSubConfig, transportCostPerStudent: Number(e.target.value) })} className="form-input font-bold text-lg" /></div>
+                                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                                        <div><label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5 ml-1">Monthly License (KES)</label><input type="number" value={localSubConfig.defaultMonthlyPrice} onChange={e => setLocalSubConfig({ ...localSubConfig, defaultMonthlyPrice: Number(e.target.value) })} className="form-input font-bold text-lg" /></div>
+                                                        <div><label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5 ml-1">Yearly License (KES)</label><input type="number" value={localSubConfig.defaultYearlyPrice} onChange={e => setLocalSubConfig({ ...localSubConfig, defaultYearlyPrice: Number(e.target.value) })} className="form-input font-bold text-lg" /></div>
+                                                    </div>
+                                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                                        <div><label className="block text-[10px] font-black uppercase text-indigo-600 mb-1.5 ml-1">Base Cost Per Additional Student (KES)</label><input type="number" value={localSubConfig.baseCostPerStudent || 0} onChange={e => setLocalSubConfig({ ...localSubConfig, baseCostPerStudent: Number(e.target.value) })} className="form-input font-bold text-lg border-indigo-200 focus:ring-indigo-500" /></div>
+                                                        <div>
+                                                            <label className="block text-[10px] font-black uppercase text-indigo-600 mb-1.5 ml-1">Default Student Billing Option</label>
+                                                            <select
+                                                                value={localSubConfig.studentBillingCycle || 'per_student_month'}
+                                                                onChange={e => setLocalSubConfig({ ...localSubConfig, studentBillingCycle: e.target.value as StudentBillingCycle })}
+                                                                className="form-select font-bold border-indigo-200 focus:ring-indigo-500"
+                                                            >
+                                                                {STUDENT_BILLING_CYCLE_OPTIONS.map(opt => (
+                                                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                                                ))}
+                                                            </select>
+                                                        </div>
+                                                    </div>
+                                                    <EducationModulePricingEditor
+                                                        rates={localSubConfig.educationModuleRates || {}}
+                                                        baseSubConfig={localSubConfig}
+                                                        defaultBillingCycle={localSubConfig.studentBillingCycle || 'per_student_month'}
+                                                        onChange={(moduleId, next: EducationModuleRateConfig) => {
+                                                            const nextRates = {
+                                                                ...(localSubConfig.educationModuleRates || {}),
+                                                                [moduleId]: next,
+                                                            };
+                                                            setLocalSubConfig({
+                                                                ...localSubConfig,
+                                                                educationModuleRates: nextRates,
+                                                                ...(moduleId === 'library' ? { libraryCostPerStudent: next.rate } : {}),
+                                                                ...(moduleId === 'boarding' ? { boardingCostPerStudent: next.rate } : {}),
+                                                                ...(moduleId === 'transport' ? { transportCostPerStudent: next.rate } : {}),
+                                                            });
+                                                        }}
+                                                    />
                                                     <div><label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5 ml-1">Property Management Cost per Tenant/Month (KES)</label><input type="number" value={localSubConfig.propertyCostPerTenant || 0} onChange={e => setLocalSubConfig({ ...localSubConfig, propertyCostPerTenant: Number(e.target.value) })} className="form-input font-bold text-lg" /></div>
 
                                                     <div className="p-6 bg-slate-50 dark:bg-slate-900 rounded-[2rem] border border-slate-200">
@@ -10107,11 +10141,11 @@ Please change it after login.`;
                                             <p className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-tight">{opt.label}</p>
                                             <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Pricing for {opt.role}</p>
                                         </div>
-                                        <div className="flex gap-3">
-                                            <div className="w-28 space-y-1">
+                                        <div className="flex flex-wrap gap-3">
+                                            <div className="w-24 space-y-1">
                                                 <label className="block text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Monthly</label>
                                                 <div className="relative">
-                                                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[10px] font-black text-slate-400">KES</span>
+                                                    <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[9px] font-black text-slate-400">KES</span>
                                                     <input
                                                         type="number"
                                                         value={tenantModulePricing[opt.role]?.monthly || ''}
@@ -10119,15 +10153,15 @@ Please change it after login.`;
                                                             ...tenantModulePricing,
                                                             [opt.role]: { ...tenantModulePricing[opt.role], monthly: Number(e.target.value) }
                                                         })}
-                                                        className="form-input text-xs font-black pl-10 h-10"
+                                                        className="form-input text-xs font-black pl-9 h-10"
                                                         placeholder="0"
                                                     />
                                                 </div>
                                             </div>
-                                            <div className="w-28 space-y-1">
+                                            <div className="w-24 space-y-1">
                                                 <label className="block text-[9px] font-black uppercase text-slate-400 tracking-widest ml-1">Yearly</label>
                                                 <div className="relative">
-                                                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[10px] font-black text-slate-400">KES</span>
+                                                    <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[9px] font-black text-slate-400">KES</span>
                                                     <input
                                                         type="number"
                                                         value={tenantModulePricing[opt.role]?.yearly || ''}
@@ -10135,10 +10169,41 @@ Please change it after login.`;
                                                             ...tenantModulePricing,
                                                             [opt.role]: { ...tenantModulePricing[opt.role], yearly: Number(e.target.value) }
                                                         })}
-                                                        className="form-input text-xs font-black pl-10 h-10"
+                                                        className="form-input text-xs font-black pl-9 h-10"
                                                         placeholder="0"
                                                     />
                                                 </div>
+                                            </div>
+                                            <div className="w-24 space-y-1">
+                                                <label className="block text-[9px] font-black uppercase text-indigo-500 tracking-widest ml-1">Per Student</label>
+                                                <div className="relative">
+                                                    <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[9px] font-black text-slate-400">KES</span>
+                                                    <input
+                                                        type="number"
+                                                        value={tenantModulePricing[opt.role]?.perStudent || ''}
+                                                        onChange={e => setTenantModulePricing({
+                                                            ...tenantModulePricing,
+                                                            [opt.role]: { ...tenantModulePricing[opt.role], perStudent: Number(e.target.value) }
+                                                        })}
+                                                        className="form-input text-xs font-black pl-9 h-10"
+                                                        placeholder="0"
+                                                    />
+                                                </div>
+                                            </div>
+                                            <div className="w-36 space-y-1">
+                                                <label className="block text-[9px] font-black uppercase text-indigo-500 tracking-widest ml-1">Billing Option</label>
+                                                <select
+                                                    value={tenantModulePricing[opt.role]?.billingCycle || 'per_student_month'}
+                                                    onChange={e => setTenantModulePricing({
+                                                        ...tenantModulePricing,
+                                                        [opt.role]: { ...tenantModulePricing[opt.role], billingCycle: e.target.value as StudentBillingCycle }
+                                                    })}
+                                                    className="form-select text-[11px] font-bold h-10"
+                                                >
+                                                    {STUDENT_BILLING_CYCLE_OPTIONS.map(c => (
+                                                        <option key={c.value} value={c.value}>{c.label}</option>
+                                                    ))}
+                                                </select>
                                             </div>
                                         </div>
                                     </div>

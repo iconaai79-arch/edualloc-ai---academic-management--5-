@@ -9,6 +9,12 @@ import { downloadInvoicePdf, downloadReceiptPdf } from '../services/pdfService';
 import { apiService } from '../services/apiService';
 import { billingService } from '../services/billingService';
 import { isFinancialSaccoInstitution } from '../utils/roleUtils';
+import {
+    EDUCATION_BILLABLE_MODULES,
+    convertStudentRateToPlanPeriod,
+    getBillingCycleShortLabel,
+    getInstitutionModuleRate,
+} from '../utils/educationBilling';
 
 interface SubscriptionManagerProps {
     institution: Institution;
@@ -180,6 +186,46 @@ export const SubscriptionManager: React.FC<SubscriptionManagerProps> = ({ instit
         fetchModuleData();
     }, [institution.id, institution.institutionType]);
 
+    const educationModuleBreakdown = useMemo(() => {
+        return EDUCATION_BILLABLE_MODULES.map((mod) => {
+            const { rate, billingCycle } = getInstitutionModuleRate(institution, subscriptionConfig, mod.id);
+            let count = activeStudents;
+            if (mod.id === 'library') count = activeLibraryStudents;
+            else if (mod.id === 'boarding') count = activeBoardingStudents;
+            else if (mod.id === 'transport') count = activeTransportStudents;
+
+            const monthlyAmount = convertStudentRateToPlanPeriod(rate, billingCycle, 'monthly') * count;
+            const quarterlyAmount = convertStudentRateToPlanPeriod(rate, billingCycle, 'quarterly') * count;
+            const yearlyAmount = convertStudentRateToPlanPeriod(rate, billingCycle, 'yearly') * count;
+
+            return {
+                id: mod.id,
+                label: mod.label,
+                rate,
+                billingCycle,
+                count,
+                monthlyAmount,
+                quarterlyAmount,
+                yearlyAmount,
+            };
+        }).filter(item => item.rate > 0 && item.count > 0);
+    }, [institution, subscriptionConfig, activeStudents, activeLibraryStudents, activeBoardingStudents, activeTransportStudents]);
+
+    const totalMonthlyPrice = useMemo(() => {
+        const modTotal = educationModuleBreakdown.reduce((sum, m) => sum + m.monthlyAmount, 0);
+        return monthlyPrice + modTotal + ((subscriptionConfig.propertyCostPerTenant || 0) * activePropertyTenants);
+    }, [monthlyPrice, educationModuleBreakdown, subscriptionConfig.propertyCostPerTenant, activePropertyTenants]);
+
+    const totalQuarterlyPrice = useMemo(() => {
+        const modTotal = educationModuleBreakdown.reduce((sum, m) => sum + m.quarterlyAmount, 0);
+        return quarterlyPrice + modTotal + ((subscriptionConfig.propertyCostPerTenant || 0) * activePropertyTenants * 4);
+    }, [quarterlyPrice, educationModuleBreakdown, subscriptionConfig.propertyCostPerTenant, activePropertyTenants]);
+
+    const totalYearlyPrice = useMemo(() => {
+        const modTotal = educationModuleBreakdown.reduce((sum, m) => sum + m.yearlyAmount, 0);
+        return yearlyPrice + modTotal + ((subscriptionConfig.propertyCostPerTenant || 0) * activePropertyTenants * 12);
+    }, [yearlyPrice, educationModuleBreakdown, subscriptionConfig.propertyCostPerTenant, activePropertyTenants]);
+
     const isSubscriptionExpired = useMemo(() => {
         if (!institution) return false;
         if (institution.institutionType === 'Reseller') return false;
@@ -314,24 +360,14 @@ export const SubscriptionManager: React.FC<SubscriptionManagerProps> = ({ instit
                                         <span className="text-slate-600 dark:text-slate-400">Base License:</span>
                                         <span className="font-bold">KES {monthlyPrice?.toLocaleString()}</span>
                                     </div>
-                                    {subscriptionConfig.libraryCostPerStudent !== undefined && subscriptionConfig.libraryCostPerStudent > 0 && activeLibraryStudents > 0 && (
-                                        <div className="flex justify-between items-center text-sm">
-                                            <span className="text-slate-600 dark:text-slate-400">Library ({activeLibraryStudents} active):</span>
-                                            <span className="font-bold">KES {(subscriptionConfig.libraryCostPerStudent * activeLibraryStudents)?.toLocaleString()}</span>
+                                    {educationModuleBreakdown.map(mod => (
+                                        <div key={mod.id} className="flex justify-between items-center text-sm">
+                                            <span className="text-slate-600 dark:text-slate-400">
+                                                {mod.label} ({mod.count} × KES {mod.rate}{getBillingCycleShortLabel(mod.billingCycle)}):
+                                            </span>
+                                            <span className="font-bold">KES {mod.monthlyAmount.toLocaleString()}</span>
                                         </div>
-                                    )}
-                                    {subscriptionConfig.boardingCostPerStudent !== undefined && subscriptionConfig.boardingCostPerStudent > 0 && activeBoardingStudents > 0 && (
-                                        <div className="flex justify-between items-center text-sm">
-                                            <span className="text-slate-600 dark:text-slate-400">Boarding ({activeBoardingStudents} active):</span>
-                                            <span className="font-bold">KES {(subscriptionConfig.boardingCostPerStudent * activeBoardingStudents)?.toLocaleString()}</span>
-                                        </div>
-                                    )}
-                                    {subscriptionConfig.transportCostPerStudent !== undefined && subscriptionConfig.transportCostPerStudent > 0 && activeTransportStudents > 0 && (
-                                        <div className="flex justify-between items-center text-sm">
-                                            <span className="text-slate-600 dark:text-slate-400">Transport ({activeTransportStudents} active):</span>
-                                            <span className="font-bold">KES {(subscriptionConfig.transportCostPerStudent * activeTransportStudents)?.toLocaleString()}</span>
-                                        </div>
-                                    )}
+                                    ))}
                                     {subscriptionConfig.propertyCostPerTenant !== undefined && subscriptionConfig.propertyCostPerTenant > 0 && activePropertyTenants > 0 && (
                                         <div className="flex justify-between items-center text-sm">
                                             <span className="text-slate-600 dark:text-slate-400">Property Tenants ({activePropertyTenants} active):</span>
@@ -341,7 +377,7 @@ export const SubscriptionManager: React.FC<SubscriptionManagerProps> = ({ instit
                                     <div className="pt-2 mt-2 border-t border-slate-100 dark:border-slate-700 flex justify-between items-center">
                                         <span className="text-slate-900 dark:text-white font-bold">Total:</span>
                                         <span className="text-2xl font-bold text-[var(--color-primary)]">
-                                            KES {(monthlyPrice + (subscriptionConfig.libraryCostPerStudent || 0) * activeLibraryStudents + (subscriptionConfig.boardingCostPerStudent || 0) * activeBoardingStudents + (subscriptionConfig.transportCostPerStudent || 0) * activeTransportStudents + (subscriptionConfig.propertyCostPerTenant || 0) * activePropertyTenants)?.toLocaleString()}
+                                            KES {totalMonthlyPrice.toLocaleString()}
                                             <span className="text-xs font-normal text-slate-500 dark:text-slate-400 ml-1">/mo</span>
                                         </span>
                                     </div>
@@ -359,24 +395,14 @@ export const SubscriptionManager: React.FC<SubscriptionManagerProps> = ({ instit
                                         <span className="text-slate-600 dark:text-slate-400">Base License:</span>
                                         <span className="font-bold">KES {yearlyPrice?.toLocaleString()}</span>
                                     </div>
-                                    {subscriptionConfig.libraryCostPerStudent !== undefined && subscriptionConfig.libraryCostPerStudent > 0 && activeLibraryStudents > 0 && (
-                                        <div className="flex justify-between items-center text-sm">
-                                            <span className="text-slate-600 dark:text-slate-400">Library ({activeLibraryStudents} active x 12):</span>
-                                            <span className="font-bold">KES {(subscriptionConfig.libraryCostPerStudent * activeLibraryStudents * 12)?.toLocaleString()}</span>
+                                    {educationModuleBreakdown.map(mod => (
+                                        <div key={mod.id} className="flex justify-between items-center text-sm">
+                                            <span className="text-slate-600 dark:text-slate-400">
+                                                {mod.label} ({mod.count} × KES {mod.rate}{getBillingCycleShortLabel(mod.billingCycle)}):
+                                            </span>
+                                            <span className="font-bold">KES {mod.yearlyAmount.toLocaleString()}</span>
                                         </div>
-                                    )}
-                                    {subscriptionConfig.boardingCostPerStudent !== undefined && subscriptionConfig.boardingCostPerStudent > 0 && activeBoardingStudents > 0 && (
-                                        <div className="flex justify-between items-center text-sm">
-                                            <span className="text-slate-600 dark:text-slate-400">Boarding ({activeBoardingStudents} active x 12):</span>
-                                            <span className="font-bold">KES {(subscriptionConfig.boardingCostPerStudent * activeBoardingStudents * 12)?.toLocaleString()}</span>
-                                        </div>
-                                    )}
-                                    {subscriptionConfig.transportCostPerStudent !== undefined && subscriptionConfig.transportCostPerStudent > 0 && activeTransportStudents > 0 && (
-                                        <div className="flex justify-between items-center text-sm">
-                                            <span className="text-slate-600 dark:text-slate-400">Transport ({activeTransportStudents} active x 12):</span>
-                                            <span className="font-bold">KES {(subscriptionConfig.transportCostPerStudent * activeTransportStudents * 12)?.toLocaleString()}</span>
-                                        </div>
-                                    )}
+                                    ))}
                                     {subscriptionConfig.propertyCostPerTenant !== undefined && subscriptionConfig.propertyCostPerTenant > 0 && activePropertyTenants > 0 && (
                                         <div className="flex justify-between items-center text-sm">
                                             <span className="text-slate-600 dark:text-slate-400">Property Tenants ({activePropertyTenants} active x 12):</span>
@@ -386,7 +412,7 @@ export const SubscriptionManager: React.FC<SubscriptionManagerProps> = ({ instit
                                     <div className="pt-2 mt-2 border-t border-slate-100 dark:border-slate-700 flex justify-between items-center">
                                         <span className="text-slate-900 dark:text-white font-bold">Total:</span>
                                         <span className="text-2xl font-bold text-[var(--color-primary)]">
-                                            KES {(yearlyPrice + ((subscriptionConfig.libraryCostPerStudent || 0) * activeLibraryStudents * 12) + ((subscriptionConfig.boardingCostPerStudent || 0) * activeBoardingStudents * 12) + ((subscriptionConfig.transportCostPerStudent || 0) * activeTransportStudents * 12) + ((subscriptionConfig.propertyCostPerTenant || 0) * activePropertyTenants * 12))?.toLocaleString()}
+                                            KES {totalYearlyPrice.toLocaleString()}
                                             <span className="text-xs font-normal text-slate-500 dark:text-slate-400 ml-1">/yr</span>
                                         </span>
                                     </div>
@@ -405,24 +431,14 @@ export const SubscriptionManager: React.FC<SubscriptionManagerProps> = ({ instit
                                         <span className="text-slate-600 dark:text-slate-400">Base License:</span>
                                         <span className="font-bold">KES {quarterlyPrice?.toLocaleString()}</span>
                                     </div>
-                                    {subscriptionConfig.libraryCostPerStudent !== undefined && subscriptionConfig.libraryCostPerStudent > 0 && activeLibraryStudents > 0 && (
-                                        <div className="flex justify-between items-center text-sm">
-                                            <span className="text-slate-600 dark:text-slate-400">Library ({activeLibraryStudents} active x 4):</span>
-                                            <span className="font-bold">KES {(subscriptionConfig.libraryCostPerStudent * activeLibraryStudents * 4)?.toLocaleString()}</span>
+                                    {educationModuleBreakdown.map(mod => (
+                                        <div key={mod.id} className="flex justify-between items-center text-sm">
+                                            <span className="text-slate-600 dark:text-slate-400">
+                                                {mod.label} ({mod.count} × KES {mod.rate}{getBillingCycleShortLabel(mod.billingCycle)}):
+                                            </span>
+                                            <span className="font-bold">KES {mod.quarterlyAmount.toLocaleString()}</span>
                                         </div>
-                                    )}
-                                    {subscriptionConfig.boardingCostPerStudent !== undefined && subscriptionConfig.boardingCostPerStudent > 0 && activeBoardingStudents > 0 && (
-                                        <div className="flex justify-between items-center text-sm">
-                                            <span className="text-slate-600 dark:text-slate-400">Boarding ({activeBoardingStudents} active x 4):</span>
-                                            <span className="font-bold">KES {(subscriptionConfig.boardingCostPerStudent * activeBoardingStudents * 4)?.toLocaleString()}</span>
-                                        </div>
-                                    )}
-                                    {subscriptionConfig.transportCostPerStudent !== undefined && subscriptionConfig.transportCostPerStudent > 0 && activeTransportStudents > 0 && (
-                                        <div className="flex justify-between items-center text-sm">
-                                            <span className="text-slate-600 dark:text-slate-400">Transport ({activeTransportStudents} active x 4):</span>
-                                            <span className="font-bold">KES {(subscriptionConfig.transportCostPerStudent * activeTransportStudents * 4)?.toLocaleString()}</span>
-                                        </div>
-                                    )}
+                                    ))}
                                     {subscriptionConfig.propertyCostPerTenant !== undefined && subscriptionConfig.propertyCostPerTenant > 0 && activePropertyTenants > 0 && (
                                         <div className="flex justify-between items-center text-sm">
                                             <span className="text-slate-600 dark:text-slate-400">Property Tenants ({activePropertyTenants} active x 4):</span>
@@ -432,7 +448,7 @@ export const SubscriptionManager: React.FC<SubscriptionManagerProps> = ({ instit
                                     <div className="pt-2 mt-2 border-t border-slate-100 dark:border-slate-700 flex justify-between items-center">
                                         <span className="text-slate-900 dark:text-white font-bold">Total:</span>
                                         <span className="text-2xl font-bold text-[var(--color-primary)]">
-                                            KES {(quarterlyPrice + ((subscriptionConfig.libraryCostPerStudent || 0) * activeLibraryStudents * 4) + ((subscriptionConfig.boardingCostPerStudent || 0) * activeBoardingStudents * 4) + ((subscriptionConfig.transportCostPerStudent || 0) * activeTransportStudents * 4) + ((subscriptionConfig.propertyCostPerTenant || 0) * activePropertyTenants * 4))?.toLocaleString()}
+                                            KES {totalQuarterlyPrice.toLocaleString()}
                                             <span className="text-xs font-normal text-slate-500 dark:text-slate-400 ml-1">/qtr</span>
                                         </span>
                                     </div>
@@ -659,8 +675,8 @@ export const SubscriptionManager: React.FC<SubscriptionManagerProps> = ({ instit
                 <PayNowModal
                     isOpen={isPayModalOpen}
                     onClose={() => setIsPayModalOpen(false)}
-                    monthlyPrice={monthlyPrice + ((subscriptionConfig.libraryCostPerStudent || 0) * activeLibraryStudents) + ((subscriptionConfig.boardingCostPerStudent || 0) * activeBoardingStudents) + ((subscriptionConfig.transportCostPerStudent || 0) * activeTransportStudents) + ((subscriptionConfig.propertyCostPerTenant || 0) * activePropertyTenants)}
-                    yearlyPrice={yearlyPrice + ((subscriptionConfig.libraryCostPerStudent || 0) * activeLibraryStudents * 12) + ((subscriptionConfig.boardingCostPerStudent || 0) * activeBoardingStudents * 12) + ((subscriptionConfig.transportCostPerStudent || 0) * activeTransportStudents * 12) + ((subscriptionConfig.propertyCostPerTenant || 0) * activePropertyTenants * 12)}
+                    monthlyPrice={totalMonthlyPrice}
+                    yearlyPrice={totalYearlyPrice}
                     onPay={handlePayNow}
                     institutionName={institution.name}
                     institutionId={institution.id}

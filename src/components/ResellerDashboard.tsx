@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import type { User, Institution, CompanyDetails, MpesaTransaction, Invoice, Role, CommissionWithdrawalRequest, ResellerSmsTransaction, ResellerSubscriptionOrder, TrialExtensionLog } from '../types';
+import type { User, Institution, CompanyDetails, MpesaTransaction, Invoice, Role, CommissionWithdrawalRequest, ResellerSmsTransaction, ResellerSubscriptionOrder, TrialExtensionLog, StudentBillingCycle, EducationModuleRateConfig } from '../types';
+import { EducationModulePricingEditor } from './common/EducationModulePricingEditor';
+import { STUDENT_BILLING_CYCLE_OPTIONS, getInstitutionModuleRate } from '../utils/educationBilling';
 import { ResellerSubscriptionPackagesManager } from './ResellerSubscriptionPackagesManager';
 import { ResellerConfigurationManager, type ResellerOnboardingDefaults } from './ResellerConfigurationManager';
 import { TransactionOtpModal, type TransactionOtpRequest } from './common/TransactionOtpModal';
@@ -139,6 +141,9 @@ const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
     const [editMonthlyPrice, setEditMonthlyPrice] = useState(0);
     const [editQuarterlyPrice, setEditQuarterlyPrice] = useState(0);
     const [editYearlyPrice, setEditYearlyPrice] = useState(0);
+    const [editRatePerStudent, setEditRatePerStudent] = useState(0);
+    const [editStudentBillingCycle, setEditStudentBillingCycle] = useState<StudentBillingCycle>('per_student_month');
+    const [editModuleRates, setEditModuleRates] = useState<Record<string, EducationModuleRateConfig>>({});
     const [isUpdatingPricing, setIsUpdatingPricing] = useState(false);
 
     // Delete Tenant State
@@ -323,13 +328,27 @@ const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
 
         setIsUpdatingPricing(true);
         try {
-            const updatedInst = {
+            const mergedCustomModulePricing: Record<string, { monthly?: number; yearly?: number; perStudent?: number; billingCycle?: StudentBillingCycle }> = {
+                ...(selectedTenantForPricing.customModulePricing || {}),
+            };
+            Object.entries(editModuleRates).forEach(([modId, cfg]) => {
+                mergedCustomModulePricing[modId] = {
+                    ...(mergedCustomModulePricing[modId] || {}),
+                    perStudent: cfg.rate,
+                    billingCycle: cfg.billingCycle,
+                };
+            });
+
+            const updatedInst: Institution = {
                 ...selectedTenantForPricing,
                 customSubscriptionPrice: {
                     monthly: editMonthlyPrice,
                     quarterly: editQuarterlyPrice,
                     yearly: editYearlyPrice
-                }
+                },
+                ratePerStudent: editRatePerStudent,
+                studentBillingCycle: editStudentBillingCycle,
+                customModulePricing: mergedCustomModulePricing,
             };
             await apiService.saveInstitution(updatedInst);
             setTenants(prev => prev.map(t => t.id === updatedInst.id ? updatedInst : t));
@@ -349,6 +368,15 @@ const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
         setEditMonthlyPrice(tenant.customSubscriptionPrice?.monthly || companyDetails.subscriptionConfig.defaultMonthlyPrice);
         setEditQuarterlyPrice(tenant.customSubscriptionPrice?.quarterly || companyDetails.subscriptionConfig.defaultQuarterlyPrice || companyDetails.subscriptionConfig.defaultMonthlyPrice * 3);
         setEditYearlyPrice(tenant.customSubscriptionPrice?.yearly || companyDetails.subscriptionConfig.defaultYearlyPrice);
+        setEditRatePerStudent(tenant.ratePerStudent ?? companyDetails.subscriptionConfig.baseCostPerStudent ?? 0);
+        setEditStudentBillingCycle(tenant.studentBillingCycle || companyDetails.subscriptionConfig.studentBillingCycle || 'per_student_month');
+        const initialModRates: Record<string, EducationModuleRateConfig> = {};
+        if (tenant.customModulePricing) {
+            Object.keys(tenant.customModulePricing).forEach((modId) => {
+                initialModRates[modId] = getInstitutionModuleRate(tenant, companyDetails.subscriptionConfig, modId);
+            });
+        }
+        setEditModuleRates(initialModRates);
         setIsEditPricingModalOpen(true);
     };
 
@@ -1692,6 +1720,47 @@ const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
                                         />
                                         <p className="text-[9px] text-slate-400 mt-1 ml-1">Min: KES {companyDetails.subscriptionConfig.defaultYearlyPrice?.toLocaleString()}</p>
                                     </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+                                    <div>
+                                        <label className="block text-[10px] font-black uppercase text-indigo-600 mb-1 ml-1">Rate Per Student (KES)</label>
+                                        <input
+                                            type="number"
+                                            min={companyDetails.subscriptionConfig.baseCostPerStudent || 0}
+                                            value={editRatePerStudent}
+                                            onChange={(e) => setEditRatePerStudent(Number(e.target.value))}
+                                            className="w-full border border-indigo-200 rounded-xl px-4 py-2 outline-none focus:ring-2 focus:ring-indigo-500 font-bold"
+                                        />
+                                        <p className="text-[9px] text-slate-400 mt-1 ml-1">
+                                            Min: KES {(companyDetails.subscriptionConfig.baseCostPerStudent || 0).toLocaleString()}
+                                        </p>
+                                    </div>
+                                    <div>
+                                        <label className="block text-[10px] font-black uppercase text-indigo-600 mb-1 ml-1">Student Billing Option</label>
+                                        <select
+                                            value={editStudentBillingCycle}
+                                            onChange={(e) => setEditStudentBillingCycle(e.target.value as StudentBillingCycle)}
+                                            className="w-full border border-indigo-200 rounded-xl px-4 py-2 outline-none focus:ring-2 focus:ring-indigo-500 font-bold bg-white"
+                                        >
+                                            {STUDENT_BILLING_CYCLE_OPTIONS.map((opt) => (
+                                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div className="pt-2 border-t border-slate-100">
+                                    <EducationModulePricingEditor
+                                        rates={editModuleRates}
+                                        baseSubConfig={companyDetails.subscriptionConfig}
+                                        defaultBillingCycle={editStudentBillingCycle}
+                                        enforceBaseMinimum
+                                        compact
+                                        onChange={(modId, next) =>
+                                            setEditModuleRates(prev => ({ ...prev, [modId]: next }))
+                                        }
+                                    />
                                 </div>
 
                                 <div className="p-3 bg-indigo-50 rounded-xl border border-indigo-100 flex items-center justify-between">
