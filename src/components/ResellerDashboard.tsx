@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import type { User, Institution, CompanyDetails, MpesaTransaction, Invoice, Role, CommissionWithdrawalRequest, ResellerSmsTransaction, ResellerSubscriptionOrder, TrialExtensionLog, StudentBillingCycle, EducationModuleRateConfig } from '../types';
+import type { User, Institution, CompanyDetails, MpesaTransaction, Invoice, Role, CommissionWithdrawalRequest, ResellerSmsTransaction, ResellerSubscriptionOrder, TrialExtensionLog, StudentBillingCycle, StandaloneEmployeeBillingCycle, EducationModuleRateConfig } from '../types';
 import { EducationModulePricingEditor } from './common/EducationModulePricingEditor';
-import { STUDENT_BILLING_CYCLE_OPTIONS, getInstitutionModuleRate } from '../utils/educationBilling';
+import { STUDENT_BILLING_CYCLE_OPTIONS, HR_PAYROLL_BILLING_CYCLE_OPTIONS, getInstitutionModuleRate, getStandaloneHrPayrollRate } from '../utils/educationBilling';
 import { ResellerSubscriptionPackagesManager } from './ResellerSubscriptionPackagesManager';
 import { ResellerConfigurationManager, type ResellerOnboardingDefaults } from './ResellerConfigurationManager';
 import { TransactionOtpModal, type TransactionOtpRequest } from './common/TransactionOtpModal';
@@ -144,6 +144,8 @@ const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
     const [editRatePerStudent, setEditRatePerStudent] = useState(0);
     const [editStudentBillingCycle, setEditStudentBillingCycle] = useState<StudentBillingCycle>('per_student_month');
     const [editModuleRates, setEditModuleRates] = useState<Record<string, EducationModuleRateConfig>>({});
+    const [editHrPayrollRate, setEditHrPayrollRate] = useState(0);
+    const [editHrPayrollCycle, setEditHrPayrollCycle] = useState<StandaloneEmployeeBillingCycle>('per_employee_month');
     const [isUpdatingPricing, setIsUpdatingPricing] = useState(false);
 
     // Delete Tenant State
@@ -328,7 +330,7 @@ const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
 
         setIsUpdatingPricing(true);
         try {
-            const mergedCustomModulePricing: Record<string, { monthly?: number; yearly?: number; perStudent?: number; billingCycle?: StudentBillingCycle }> = {
+            const mergedCustomModulePricing: Record<string, { monthly?: number; yearly?: number; perStudent?: number; perEmployee?: number; billingCycle?: StudentBillingCycle | StandaloneEmployeeBillingCycle }> = {
                 ...(selectedTenantForPricing.customModulePricing || {}),
             };
             Object.entries(editModuleRates).forEach(([modId, cfg]) => {
@@ -338,6 +340,11 @@ const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
                     billingCycle: cfg.billingCycle,
                 };
             });
+            mergedCustomModulePricing.hr_payroll = {
+                ...(mergedCustomModulePricing.hr_payroll || {}),
+                perEmployee: editHrPayrollRate,
+                billingCycle: editHrPayrollCycle,
+            };
 
             const updatedInst: Institution = {
                 ...selectedTenantForPricing,
@@ -377,6 +384,9 @@ const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
             });
         }
         setEditModuleRates(initialModRates);
+        const hrRate = getStandaloneHrPayrollRate(tenant, companyDetails.subscriptionConfig);
+        setEditHrPayrollRate(hrRate.rate);
+        setEditHrPayrollCycle(hrRate.billingCycle);
         setIsEditPricingModalOpen(true);
     };
 
@@ -1751,6 +1761,36 @@ const ResellerDashboard: React.FC<ResellerDashboardProps> = ({
                                 </div>
 
                                 <div className="pt-2 border-t border-slate-100">
+                                    <div className="p-3 rounded-2xl border border-emerald-200 bg-emerald-50/40 space-y-2 mb-4">
+                                        <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700">HR &amp; Payroll (Standalone Module Only)</p>
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                            <div>
+                                                <label className="block text-[9px] font-black uppercase text-slate-500 mb-1 ml-1">Rate Per Employee (KES)</label>
+                                                <input
+                                                    type="number"
+                                                    min={companyDetails.subscriptionConfig.hrPayrollCostPerEmployee || 0}
+                                                    value={editHrPayrollRate}
+                                                    onChange={(e) => setEditHrPayrollRate(Number(e.target.value))}
+                                                    className="w-full border border-emerald-200 rounded-xl px-3 py-1.5 text-sm font-bold bg-white"
+                                                />
+                                                <p className="text-[9px] text-slate-400 mt-1 ml-1">
+                                                    Min: KES {(companyDetails.subscriptionConfig.hrPayrollCostPerEmployee || 0).toLocaleString()}
+                                                </p>
+                                            </div>
+                                            <div>
+                                                <label className="block text-[9px] font-black uppercase text-slate-500 mb-1 ml-1">HR &amp; Payroll Billing Option</label>
+                                                <select
+                                                    value={editHrPayrollCycle}
+                                                    onChange={(e) => setEditHrPayrollCycle(e.target.value as StandaloneEmployeeBillingCycle)}
+                                                    className="w-full border border-emerald-200 rounded-xl px-3 py-1.5 text-sm font-bold bg-white"
+                                                >
+                                                    {HR_PAYROLL_BILLING_CYCLE_OPTIONS.map((opt) => (
+                                                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                        </div>
+                                    </div>
                                     <EducationModulePricingEditor
                                         rates={editModuleRates}
                                         baseSubConfig={companyDetails.subscriptionConfig}

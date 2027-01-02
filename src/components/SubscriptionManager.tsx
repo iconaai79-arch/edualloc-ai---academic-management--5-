@@ -11,9 +11,12 @@ import { billingService } from '../services/billingService';
 import { isFinancialSaccoInstitution } from '../utils/roleUtils';
 import {
     EDUCATION_BILLABLE_MODULES,
+    convertEmployeeRateToPlanPeriod,
     convertStudentRateToPlanPeriod,
     getBillingCycleShortLabel,
     getInstitutionModuleRate,
+    getStandaloneHrPayrollRate,
+    isStandaloneHrPayrollInstitution,
 } from '../utils/educationBilling';
 
 interface SubscriptionManagerProps {
@@ -145,6 +148,7 @@ export const SubscriptionManager: React.FC<SubscriptionManagerProps> = ({ instit
     const [activeBoardingStudents, setActiveBoardingStudents] = useState(0);
     const [activeTransportStudents, setActiveTransportStudents] = useState(0);
     const [activePropertyTenants, setActivePropertyTenants] = useState(0);
+    const [activeHrEmployees, setActiveHrEmployees] = useState(0);
 
     useEffect(() => {
         if (institution.institutionType === 'Reseller') return;
@@ -152,17 +156,22 @@ export const SubscriptionManager: React.FC<SubscriptionManagerProps> = ({ instit
         const fetchModuleData = async () => {
             try {
                 // Fetch required data in parallel
-                const [usersData, bedAllocationsData, transportOnboardingData, academicYearsData, pmTenantsData] = await Promise.all([
+                const [usersData, bedAllocationsData, transportOnboardingData, academicYearsData, pmTenantsData, hrEmployeesData] = await Promise.all([
                     apiService.fetchModuleRecords<any>('users', institution.id).catch(() => []),
                     apiService.fetchModuleRecords<any>('bed_allocations', institution.id).catch(() => []),
                     apiService.fetchModuleRecords<any>('transport_onboarding', institution.id).catch(() => []),
                     apiService.fetchModuleRecords<any>('academic_years', institution.id).catch(() => []),
                     apiService.fetchModuleRecords<any>('pm_tenants', institution.id).catch(() => []),
+                    apiService.fetchModuleRecords<any>('hr_employees', institution.id).catch(() => []),
                 ]);
 
                 // Filter users to only 'student' role
                 const students = usersData.filter((u: any) => u.role === 'student');
                 setActiveStudents(students.length);
+
+                // Standalone HR & Payroll active employee count
+                const staffUsers = usersData.filter((u: any) => u.role !== 'student' && u.role !== 'parent');
+                setActiveHrEmployees(hrEmployeesData.length > 0 ? hrEmployeesData.length : staffUsers.length);
 
                 // Determine active library students (all students if an active academic year exists)
                 const hasActiveAcademicYear = academicYearsData.some((ay: any) => ay.status === 'active');
@@ -211,20 +220,38 @@ export const SubscriptionManager: React.FC<SubscriptionManagerProps> = ({ instit
         }).filter(item => item.rate > 0 && item.count > 0);
     }, [institution, subscriptionConfig, activeStudents, activeLibraryStudents, activeBoardingStudents, activeTransportStudents]);
 
+    const standaloneHrPayrollBreakdown = useMemo(() => {
+        if (!isStandaloneHrPayrollInstitution(institution)) return null;
+        const { rate, billingCycle } = getStandaloneHrPayrollRate(institution, subscriptionConfig);
+        if (rate <= 0 || activeHrEmployees <= 0) return null;
+        return {
+            rate,
+            billingCycle,
+            shortLabel: billingCycle === 'per_employee_year' ? '/employee/yr' : '/employee/mo',
+            count: activeHrEmployees,
+            monthlyAmount: convertEmployeeRateToPlanPeriod(rate, billingCycle, 'monthly') * activeHrEmployees,
+            quarterlyAmount: convertEmployeeRateToPlanPeriod(rate, billingCycle, 'quarterly') * activeHrEmployees,
+            yearlyAmount: convertEmployeeRateToPlanPeriod(rate, billingCycle, 'yearly') * activeHrEmployees,
+        };
+    }, [institution, subscriptionConfig, activeHrEmployees]);
+
     const totalMonthlyPrice = useMemo(() => {
         const modTotal = educationModuleBreakdown.reduce((sum, m) => sum + m.monthlyAmount, 0);
-        return monthlyPrice + modTotal + ((subscriptionConfig.propertyCostPerTenant || 0) * activePropertyTenants);
-    }, [monthlyPrice, educationModuleBreakdown, subscriptionConfig.propertyCostPerTenant, activePropertyTenants]);
+        const hrTotal = standaloneHrPayrollBreakdown?.monthlyAmount || 0;
+        return monthlyPrice + modTotal + hrTotal + ((subscriptionConfig.propertyCostPerTenant || 0) * activePropertyTenants);
+    }, [monthlyPrice, educationModuleBreakdown, standaloneHrPayrollBreakdown, subscriptionConfig.propertyCostPerTenant, activePropertyTenants]);
 
     const totalQuarterlyPrice = useMemo(() => {
         const modTotal = educationModuleBreakdown.reduce((sum, m) => sum + m.quarterlyAmount, 0);
-        return quarterlyPrice + modTotal + ((subscriptionConfig.propertyCostPerTenant || 0) * activePropertyTenants * 4);
-    }, [quarterlyPrice, educationModuleBreakdown, subscriptionConfig.propertyCostPerTenant, activePropertyTenants]);
+        const hrTotal = standaloneHrPayrollBreakdown?.quarterlyAmount || 0;
+        return quarterlyPrice + modTotal + hrTotal + ((subscriptionConfig.propertyCostPerTenant || 0) * activePropertyTenants * 4);
+    }, [quarterlyPrice, educationModuleBreakdown, standaloneHrPayrollBreakdown, subscriptionConfig.propertyCostPerTenant, activePropertyTenants]);
 
     const totalYearlyPrice = useMemo(() => {
         const modTotal = educationModuleBreakdown.reduce((sum, m) => sum + m.yearlyAmount, 0);
-        return yearlyPrice + modTotal + ((subscriptionConfig.propertyCostPerTenant || 0) * activePropertyTenants * 12);
-    }, [yearlyPrice, educationModuleBreakdown, subscriptionConfig.propertyCostPerTenant, activePropertyTenants]);
+        const hrTotal = standaloneHrPayrollBreakdown?.yearlyAmount || 0;
+        return yearlyPrice + modTotal + hrTotal + ((subscriptionConfig.propertyCostPerTenant || 0) * activePropertyTenants * 12);
+    }, [yearlyPrice, educationModuleBreakdown, standaloneHrPayrollBreakdown, subscriptionConfig.propertyCostPerTenant, activePropertyTenants]);
 
     const isSubscriptionExpired = useMemo(() => {
         if (!institution) return false;
@@ -368,6 +395,14 @@ export const SubscriptionManager: React.FC<SubscriptionManagerProps> = ({ instit
                                             <span className="font-bold">KES {mod.monthlyAmount.toLocaleString()}</span>
                                         </div>
                                     ))}
+                                    {standaloneHrPayrollBreakdown && (
+                                        <div className="flex justify-between items-center text-sm">
+                                            <span className="text-slate-600 dark:text-slate-400">
+                                                HR &amp; Payroll ({standaloneHrPayrollBreakdown.count} × KES {standaloneHrPayrollBreakdown.rate}{standaloneHrPayrollBreakdown.shortLabel}):
+                                            </span>
+                                            <span className="font-bold">KES {standaloneHrPayrollBreakdown.monthlyAmount.toLocaleString()}</span>
+                                        </div>
+                                    )}
                                     {subscriptionConfig.propertyCostPerTenant !== undefined && subscriptionConfig.propertyCostPerTenant > 0 && activePropertyTenants > 0 && (
                                         <div className="flex justify-between items-center text-sm">
                                             <span className="text-slate-600 dark:text-slate-400">Property Tenants ({activePropertyTenants} active):</span>
@@ -403,6 +438,14 @@ export const SubscriptionManager: React.FC<SubscriptionManagerProps> = ({ instit
                                             <span className="font-bold">KES {mod.yearlyAmount.toLocaleString()}</span>
                                         </div>
                                     ))}
+                                    {standaloneHrPayrollBreakdown && (
+                                        <div className="flex justify-between items-center text-sm">
+                                            <span className="text-slate-600 dark:text-slate-400">
+                                                HR &amp; Payroll ({standaloneHrPayrollBreakdown.count} × KES {standaloneHrPayrollBreakdown.rate}{standaloneHrPayrollBreakdown.shortLabel}):
+                                            </span>
+                                            <span className="font-bold">KES {standaloneHrPayrollBreakdown.yearlyAmount.toLocaleString()}</span>
+                                        </div>
+                                    )}
                                     {subscriptionConfig.propertyCostPerTenant !== undefined && subscriptionConfig.propertyCostPerTenant > 0 && activePropertyTenants > 0 && (
                                         <div className="flex justify-between items-center text-sm">
                                             <span className="text-slate-600 dark:text-slate-400">Property Tenants ({activePropertyTenants} active x 12):</span>
@@ -439,6 +482,14 @@ export const SubscriptionManager: React.FC<SubscriptionManagerProps> = ({ instit
                                             <span className="font-bold">KES {mod.quarterlyAmount.toLocaleString()}</span>
                                         </div>
                                     ))}
+                                    {standaloneHrPayrollBreakdown && (
+                                        <div className="flex justify-between items-center text-sm">
+                                            <span className="text-slate-600 dark:text-slate-400">
+                                                HR &amp; Payroll ({standaloneHrPayrollBreakdown.count} × KES {standaloneHrPayrollBreakdown.rate}{standaloneHrPayrollBreakdown.shortLabel}):
+                                            </span>
+                                            <span className="font-bold">KES {standaloneHrPayrollBreakdown.quarterlyAmount.toLocaleString()}</span>
+                                        </div>
+                                    )}
                                     {subscriptionConfig.propertyCostPerTenant !== undefined && subscriptionConfig.propertyCostPerTenant > 0 && activePropertyTenants > 0 && (
                                         <div className="flex justify-between items-center text-sm">
                                             <span className="text-slate-600 dark:text-slate-400">Property Tenants ({activePropertyTenants} active x 4):</span>

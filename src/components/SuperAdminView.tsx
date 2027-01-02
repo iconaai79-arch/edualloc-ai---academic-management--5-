@@ -6,7 +6,7 @@ import type {
     Receipt, InvoiceItem, ActivityLog, Course, ExtensionRequest, Semester, DisciplineIncident,
     SmsConfig, AllocationRequest, LetterheadConfig, Priority, Unavailability,
     UserUpdateData, MpesaConfig, SubscriptionConfig, EmailConfig, TransactionStatus,
-    StudentBillingCycle, EducationModuleRateConfig,
+    StudentBillingCycle, StandaloneEmployeeBillingCycle, EducationModuleRateConfig,
     Room, Building, AcademicLevel, TimetableSettings, ExamTimetableSettings, RequestStatus, AcademicYear, TimetableEntry, Conflict, TimeOffRequest, TimeOffRequestStatus, EnrollmentRequest, AbsenceRequest, LecturerContract, FeedbackSubmission, LessonRating, LeaveOutRequest,
     Invoice, VoteHead, FeeStructure, FinancialPeriod, UserTask, BiometricConfig, StudentAbsenceRequest, StudentAbsenceRequestStatus, SecurityAlert, Visitor, Requisition, StudentAttendance, Assessment, AssessmentMark, ExamTimetableEntry, Role,
     Assignment, Submission, County, CommissionWithdrawalRequest, ShowcaseItem,
@@ -25,7 +25,7 @@ import { ActivityLogView } from './ActivityLogView';
 import { UserManager } from './UserManager';
 import { InteractionsManager } from './InteractionsManager';
 import { EducationModulePricingEditor } from './common/EducationModulePricingEditor';
-import { STUDENT_BILLING_CYCLE_OPTIONS } from '../utils/educationBilling';
+import { STUDENT_BILLING_CYCLE_OPTIONS, HR_PAYROLL_BILLING_CYCLE_OPTIONS } from '../utils/educationBilling';
 import { SubjectManager } from './SubjectManager';
 import { CourseManager } from './CourseManager';
 import { DepartmentManager } from './DepartmentManager';
@@ -715,7 +715,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = (props: SuperAdminV
     const [tenantEquityConfig, setTenantEquityConfig] = useState<{ billerCode: string; apiKey: string; secretKey: string }>({ billerCode: '', apiKey: '', secretKey: '' });
     const [managingImFor, setManagingImFor] = useState<Institution | null>(null);
     const [tenantImConfig, setTenantImConfig] = useState<{ apiKey: string; callbackUser: string; callbackSecret: string; validationEndpoint: string }>({ apiKey: '', callbackUser: '', callbackSecret: '', validationEndpoint: '' });
-    const [tenantModulePricing, setTenantModulePricing] = useState<Record<string, { monthly?: number; yearly?: number; perStudent?: number; billingCycle?: StudentBillingCycle }>>({});
+    const [tenantModulePricing, setTenantModulePricing] = useState<Record<string, { monthly?: number; yearly?: number; perStudent?: number; perEmployee?: number; billingCycle?: StudentBillingCycle | StandaloneEmployeeBillingCycle }>>({});
     const [tenantSmsAdjustment, setTenantSmsAdjustment] = useState<{ amount: number; reason: string }>({ amount: 0, reason: '' });
     const [isSavingTenantConfig, setIsSavingTenantConfig] = useState(false);
     const [isTestingFtp, setIsTestingFtp] = useState(false);
@@ -6441,6 +6441,27 @@ Please change it after login.`;
                                                         }}
                                                     />
                                                     <div><label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5 ml-1">Property Management Cost per Tenant/Month (KES)</label><input type="number" value={localSubConfig.propertyCostPerTenant || 0} onChange={e => setLocalSubConfig({ ...localSubConfig, propertyCostPerTenant: Number(e.target.value) })} className="form-input font-bold text-lg" /></div>
+                                                    <div className="p-4 rounded-2xl border border-emerald-200 dark:border-emerald-800/40 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-3">
+                                                        <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700 dark:text-emerald-300">HR &amp; Payroll (Standalone Module Only)</p>
+                                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                                            <div>
+                                                                <label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5 ml-1">Cost Per Employee (KES)</label>
+                                                                <input type="number" value={localSubConfig.hrPayrollCostPerEmployee || 0} onChange={e => setLocalSubConfig({ ...localSubConfig, hrPayrollCostPerEmployee: Number(e.target.value) })} className="form-input font-bold text-lg" />
+                                                            </div>
+                                                            <div>
+                                                                <label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5 ml-1">HR &amp; Payroll Billing Option</label>
+                                                                <select
+                                                                    value={localSubConfig.hrPayrollBillingCycle || 'per_employee_month'}
+                                                                    onChange={e => setLocalSubConfig({ ...localSubConfig, hrPayrollBillingCycle: e.target.value as StandaloneEmployeeBillingCycle })}
+                                                                    className="form-select font-bold"
+                                                                >
+                                                                    {HR_PAYROLL_BILLING_CYCLE_OPTIONS.map(opt => (
+                                                                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                                                    ))}
+                                                                </select>
+                                                            </div>
+                                                        </div>
+                                                    </div>
 
                                                     <div className="p-6 bg-slate-50 dark:bg-slate-900 rounded-[2rem] border border-slate-200">
                                                         <div className="flex items-center gap-2 mb-2">

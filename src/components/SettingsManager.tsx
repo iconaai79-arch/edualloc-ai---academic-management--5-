@@ -7,7 +7,7 @@ import type {
     ExamTimetableSettings, BiometricConfig, VoteHead, FeeStructure, FinancialPeriod,
     MpesaTransaction, InvoiceItem, TransactionStatus, ExtensionRequest,
     CompanyDetails, MpesaConfig, SubscriptionConfig, ScheduleProfile,
-    StudentBillingCycle, EducationModuleRateConfig,
+    StudentBillingCycle, StandaloneEmployeeBillingCycle, EducationModuleRateConfig,
     TimetableConstraint, TimetableConstraintType, Break, TimetablePeriod, AcademicLevel,
     TeacherLogicRule, TeacherRuleType, Invoice, Receipt, NcbaConfig, FtpConfig, GoogleDriveConfig,
     DSSettings, DSFeeStructure, KcbConfig, CoopB2bConfig, WhatsAppConfig
@@ -25,7 +25,7 @@ import { SubjectGroupingManager } from './SubjectGroupingManager';
 import { KcpeScoresManager } from './KcpeScoresManager';
 import { ExamConfigManager } from './ExamConfigManager';
 import { EducationModulePricingEditor } from './common/EducationModulePricingEditor';
-import { STUDENT_BILLING_CYCLE_OPTIONS } from '../utils/educationBilling';
+import { STUDENT_BILLING_CYCLE_OPTIONS, HR_PAYROLL_BILLING_CYCLE_OPTIONS } from '../utils/educationBilling';
 import { SubscriptionManager } from './SubscriptionManager';
 import { StampCustomizerModal } from './common/StampCustomizerModal';
 import { KenyanOfficialStamp } from './common/KenyanOfficialStamp';
@@ -2208,6 +2208,27 @@ export const SettingsManager: React.FC<SettingsManagerProps> = (props) => {
                                             }}
                                             compact
                                         />
+                                        <div className="p-4 rounded-2xl border border-emerald-200 dark:border-emerald-800/40 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-3">
+                                            <p className="text-[10px] font-black uppercase tracking-widest text-emerald-700 dark:text-emerald-300">HR &amp; Payroll (Standalone Module Only)</p>
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                                <div>
+                                                    <label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5 ml-1">Cost Per Employee (KES)</label>
+                                                    <input type="number" value={localSubConfig.hrPayrollCostPerEmployee || 0} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setLocalSubConfig({ ...localSubConfig, hrPayrollCostPerEmployee: Number(e.target.value) })} className="form-input font-bold" />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-[10px] font-black uppercase text-slate-500 mb-1.5 ml-1">HR &amp; Payroll Billing Option</label>
+                                                    <select
+                                                        value={localSubConfig.hrPayrollBillingCycle || 'per_employee_month'}
+                                                        onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setLocalSubConfig({ ...localSubConfig, hrPayrollBillingCycle: e.target.value as StandaloneEmployeeBillingCycle })}
+                                                        className="form-select font-bold"
+                                                    >
+                                                        {HR_PAYROLL_BILLING_CYCLE_OPTIONS.map(opt => (
+                                                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                                        ))}
+                                                    </select>
+                                                </div>
+                                            </div>
+                                        </div>
                                     </div>
                                     <div className="pt-4">
                                         <button onClick={handleSaveGlobalConfigs} className="btn-primary w-full h-12 shadow-indigo-100 uppercase tracking-widest text-xs">Save Financial Configuration</button>

@@ -1,4 +1,10 @@
-import type { EducationModuleRateConfig, Institution, StudentBillingCycle, SubscriptionConfig } from '../types';
+import type {
+    EducationModuleRateConfig,
+    Institution,
+    StandaloneEmployeeBillingCycle,
+    StudentBillingCycle,
+    SubscriptionConfig,
+} from '../types';
 
 export interface EducationBillableModuleDef {
     id: string;
@@ -13,6 +19,11 @@ export const STUDENT_BILLING_CYCLE_OPTIONS: Array<{ value: StudentBillingCycle; 
     { value: 'per_student_year', label: 'Per Student / Year', shortLabel: '/student/yr' },
 ];
 
+export const HR_PAYROLL_BILLING_CYCLE_OPTIONS: Array<{ value: StandaloneEmployeeBillingCycle; label: string; shortLabel: string }> = [
+    { value: 'per_employee_month', label: 'Per Employee / Month', shortLabel: '/employee/mo' },
+    { value: 'per_employee_year', label: 'Per Employee / Year', shortLabel: '/employee/yr' },
+];
+
 export const EDUCATION_BILLABLE_MODULES: EducationBillableModuleDef[] = [
     { id: 'academics', label: 'Academics & Exams', description: 'Curriculum, grading, report cards & exam processing' },
     { id: 'timetable', label: 'Timetable & Scheduling', description: 'Master course & class timetable generation' },
@@ -21,7 +32,6 @@ export const EDUCATION_BILLABLE_MODULES: EducationBillableModuleDef[] = [
     { id: 'boarding', label: 'Boarding & Dormitories', description: 'Hostel beds, allocations & roll call', legacySubConfigKey: 'boardingCostPerStudent' },
     { id: 'transport', label: 'Transport & Fleet', description: 'Bus routes, GPS tracking & parent onboarding', legacySubConfigKey: 'transportCostPerStudent' },
     { id: 'school_store', label: 'Inventory & School Store', description: 'Stock, uniforms, stationery & requisitions' },
-    { id: 'hr_payroll', label: 'HR & Payroll', description: 'Staff records, attendance, leave & payroll' },
     { id: 'attendance', label: 'Attendance & Biometrics', description: 'Daily student roll call & biometric integration' },
     { id: 'enrollment_manager', label: 'Enrollment & Admissions', description: 'Admissions pipeline, intake & student onboarding' },
     { id: 'events', label: 'Events & Calendar', description: 'School events, announcements & term calendar' },
@@ -69,8 +79,63 @@ export function getInstitutionModuleRate(
     if (!customMod) return base;
 
     const rate = customMod.perStudent !== undefined ? Number(customMod.perStudent) : base.rate;
-    const billingCycle = customMod.billingCycle || institution?.studentBillingCycle || base.billingCycle;
+    const billingCycle = (customMod.billingCycle as StudentBillingCycle) || institution?.studentBillingCycle || base.billingCycle;
     return { rate, billingCycle };
+}
+
+export function getStandaloneHrPayrollRate(
+    institution: Institution | undefined,
+    subConfig: SubscriptionConfig | undefined
+): { rate: number; billingCycle: StandaloneEmployeeBillingCycle } {
+    const baseRate = Number(subConfig?.hrPayrollCostPerEmployee || 0);
+    const baseCycle: StandaloneEmployeeBillingCycle = subConfig?.hrPayrollBillingCycle || 'per_employee_month';
+    const customMod = institution?.customModulePricing?.hr_payroll || (institution as any)?.custom_module_pricing?.hr_payroll;
+    if (!customMod) return { rate: baseRate, billingCycle: baseCycle };
+
+    const rate = customMod.perEmployee !== undefined ? Number(customMod.perEmployee) : baseRate;
+    const billingCycle: StandaloneEmployeeBillingCycle =
+        customMod.billingCycle === 'per_employee_year' || customMod.billingCycle === 'per_employee_month'
+            ? customMod.billingCycle
+            : baseCycle;
+    return { rate, billingCycle };
+}
+
+export function isStandaloneHrPayrollInstitution(institution: Institution | undefined): boolean {
+    if (!institution) return false;
+    const instType = (institution.institutionType || '').toLowerCase();
+    const subType = (institution.businessSubType || '').toLowerCase();
+    const category = ((institution as any).category || '').toLowerCase();
+    if (
+        instType.includes('hr') ||
+        instType.includes('payroll') ||
+        subType.includes('hr') ||
+        subType.includes('payroll') ||
+        category.includes('hr') ||
+        category.includes('payroll')
+    ) {
+        return true;
+    }
+    // Standalone hr_payroll module state (active/trial) on non-education or explicitly standalone tenants
+    const hrState = institution.moduleStates?.find(m => m.moduleId === 'hr_payroll' || (m as any).module_id === 'hr_payroll');
+    const hrStatus = (hrState?.status || '').toLowerCase();
+    return hrStatus === 'active' || hrStatus === 'trial';
+}
+
+export function convertEmployeeRateToPlanPeriod(
+    rate: number,
+    rateCycle: StandaloneEmployeeBillingCycle,
+    planPeriod: 'monthly' | 'quarterly' | 'yearly'
+): number {
+    if (!rate || rate <= 0) return 0;
+    if (rateCycle === 'per_employee_month') {
+        if (planPeriod === 'monthly') return rate;
+        if (planPeriod === 'quarterly') return rate * 4;
+        return rate * 12;
+    }
+    // per_employee_year
+    if (planPeriod === 'monthly') return Math.round(rate / 12);
+    if (planPeriod === 'quarterly') return Math.round(rate / 3);
+    return rate;
 }
 
 export function convertStudentRateToPlanPeriod(
